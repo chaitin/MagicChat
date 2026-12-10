@@ -209,18 +209,11 @@ func (s *Service) createUserMessage(
 		}
 		now := time.Now().UTC()
 		message = store.Message{
-			ID: uuid.NewString(), ConversationID: conversationID, Seq: conversation.LastMessageSeq + 1,
 			SenderType: store.MessageSenderTypeUser, SenderID: &userID, ClientMessageID: &clientMessageID,
 			ReplyToMessageID: replyToMessageID, Body: finalBody, Summary: summary,
 			CreatedAt: now, UpdatedAt: now,
 		}
-		if err := tx.Create(&message).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&store.Conversation{}).Where("id = ?", conversationID).Updates(map[string]any{
-			"last_message_at": message.CreatedAt, "last_message_id": message.ID,
-			"last_message_seq": message.Seq, "last_message_summary": message.Summary, "updated_at": now,
-		}).Error; err != nil {
+		if err := store.AppendMessagesTx(tx, &conversation, &message); err != nil {
 			return err
 		}
 		if err := advanceUserConversationReadSeq(tx, access.Context, userID, message.Seq, &message.ID, now); err != nil {

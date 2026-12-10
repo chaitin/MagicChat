@@ -10,7 +10,6 @@ import (
 	"app/internal/application/conversationaccess"
 	"app/internal/store"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -113,17 +112,10 @@ func (s *Service) CreateAsApp(ctx context.Context, cmd CreateAsAppCommand) (Crea
 			return err
 		}
 		message = store.Message{
-			ID: uuid.NewString(), ConversationID: cmd.ConversationID, Seq: conversation.LastMessageSeq + 1,
 			SenderType: store.MessageSenderTypeApp, SenderID: &cmd.AppID, ClientMessageID: &cmd.ClientMessageID,
 			ReplyToMessageID: replyToMessageID, Body: finalBody, Summary: summary, CreatedAt: now, UpdatedAt: now,
 		}
-		if err := tx.Create(&message).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&store.Conversation{}).Where("id = ?", cmd.ConversationID).Updates(map[string]any{
-			"last_message_at": message.CreatedAt, "last_message_id": message.ID,
-			"last_message_seq": message.Seq, "last_message_summary": message.Summary, "updated_at": now,
-		}).Error; err != nil {
+		if err := store.AppendMessagesTx(tx, &conversation, &message); err != nil {
 			return err
 		}
 		mentionedUserIDs, err = updateConversationMentionedSeq(tx, access, message.Seq, finalBody, now)
@@ -190,18 +182,11 @@ func (s *Service) CreateDelegated(ctx context.Context, cmd CreateDelegatedComman
 		delegatedByID := cmd.DelegatedBy.ID
 		now := time.Now().UTC()
 		message = store.Message{
-			ID: uuid.NewString(), ConversationID: cmd.ConversationID, Seq: conversation.LastMessageSeq + 1,
 			SenderType: store.MessageSenderTypeUser, SenderID: &cmd.AccountID, ClientMessageID: &cmd.ClientMessageID,
 			DelegatedByType: &delegatedByType, DelegatedByID: &delegatedByID, DelegatedByName: cmd.DelegatedBy.Name,
 			Body: finalBody, Summary: summary, CreatedAt: now, UpdatedAt: now,
 		}
-		if err := tx.Create(&message).Error; err != nil {
-			return err
-		}
-		if err := tx.Model(&store.Conversation{}).Where("id = ?", cmd.ConversationID).Updates(map[string]any{
-			"last_message_at": message.CreatedAt, "last_message_id": message.ID,
-			"last_message_seq": message.Seq, "last_message_summary": message.Summary, "updated_at": now,
-		}).Error; err != nil {
+		if err := store.AppendMessagesTx(tx, &conversation, &message); err != nil {
 			return err
 		}
 		if err := advanceUserConversationReadSeq(tx, access.Context, cmd.AccountID, message.Seq, &message.ID, now); err != nil {

@@ -488,7 +488,7 @@ func truncateForwardSummary(content string, limit int) string {
 
 func (s *Service) createForwardedMessagesForTarget(ctx context.Context, user store.User, conversationID string, drafts []forwardMessageDraft) ([]store.Message, error) {
 	var messages []store.Message
-	var createdMessages []store.Message
+	var createdMessages []*store.Message
 	var memberUserIDs []string
 	var appEvents []AppEvent
 	appEventLockHeld := false
@@ -539,32 +539,22 @@ func (s *Service) createForwardedMessagesForTarget(ctx context.Context, user sto
 		}
 
 		now := time.Now().UTC()
-		messages = make([]store.Message, 0, len(drafts))
-		for _, draft := range drafts {
+		messages = make([]store.Message, len(drafts))
+		for i, draft := range drafts {
 			if existing, ok := existingByClientID[draft.ClientMessageID]; ok {
-				messages = append(messages, existing)
+				messages[i] = existing
 				continue
 			}
 			clientMessageID := draft.ClientMessageID
-			message := store.Message{
-				ID: uuid.NewString(), ConversationID: conversationID, Seq: conversation.LastMessageSeq + 1,
+			messages[i] = store.Message{
 				SenderType: store.MessageSenderTypeUser, SenderID: &user.ID, ClientMessageID: &clientMessageID,
 				Body: draft.Body, Summary: draft.Summary, CreatedAt: now, UpdatedAt: now,
 			}
-			if err := tx.Create(&message).Error; err != nil {
-				return err
-			}
-			conversation.LastMessageSeq = message.Seq
-			messages = append(messages, message)
-			createdMessages = append(createdMessages, message)
+			createdMessages = append(createdMessages, &messages[i])
 		}
 
 		if len(createdMessages) > 0 {
-			lastMessage := createdMessages[len(createdMessages)-1]
-			if err := tx.Model(&store.Conversation{}).Where("id = ?", conversationID).Updates(map[string]any{
-				"last_message_at": lastMessage.CreatedAt, "last_message_id": lastMessage.ID,
-				"last_message_seq": lastMessage.Seq, "last_message_summary": lastMessage.Summary, "updated_at": now,
-			}).Error; err != nil {
+			if err := store.AppendMessagesTx(tx, &conversation, createdMessages...); err != nil {
 				return err
 			}
 			ids, err := loadConversationDeliveryUserIDs(tx, access.Context)
@@ -578,7 +568,7 @@ func (s *Service) createForwardedMessagesForTarget(ctx context.Context, user sto
 					appEventLockHeld = true
 				}
 				for _, message := range createdMessages {
-					events, err := createAppMessageEventOutbox(tx, access.Context, user, message)
+					events, err := createAppMessageEventOutbox(tx, access.Context, user, *message)
 					if err != nil {
 						return err
 					}
@@ -605,11 +595,11 @@ func (s *Service) createForwardedMessagesForTarget(ctx context.Context, user sto
 	}
 
 	for _, storedMessage := range createdMessages {
-		message := newMessage(storedMessage)
+		message := newMessage(*storedMessage)
 		if s.notifications != nil {
 			deliveries := make([]Delivery, 0, len(memberUserIDs))
 			for _, userID := range memberUserIDs {
-				converted, viewErr := newMessageForUser(s.db.WithContext(ctx), storedMessage, userID)
+				converted, viewErr := newMessageForUser(s.db.WithContext(ctx), *storedMessage, userID)
 				if viewErr != nil {
 					converted = message
 				}

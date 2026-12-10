@@ -9,7 +9,6 @@ import (
 	taskapp "app/internal/application/task"
 	"app/internal/store"
 
-	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -49,17 +48,10 @@ func (s *Service) PrepareTaskReminderNotification(ctx context.Context, tx *gorm.
 	}
 	now := s.nowUTC()
 	message := store.Message{
-		ID: uuid.NewString(), ConversationID: conversation.ID, Seq: conversation.LastMessageSeq + 1,
 		SenderType: store.MessageSenderTypeApp, SenderID: &assistant.ID, ClientMessageID: &clientMessageID,
 		Body: body, Summary: summary, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := tx.Create(&message).Error; err != nil {
-		return nil, err
-	}
-	if err := tx.Model(&store.Conversation{}).Where("id = ?", conversation.ID).Updates(map[string]any{
-		"last_message_at": message.CreatedAt, "last_message_id": message.ID,
-		"last_message_seq": message.Seq, "last_message_summary": message.Summary, "updated_at": now,
-	}).Error; err != nil {
+	if err := store.AppendMessagesTx(tx, &conversation, &message); err != nil {
 		return nil, err
 	}
 	return &TaskNotificationResult{Created: true, Message: newMessage(message), RecipientUserID: recipient.ID}, nil
