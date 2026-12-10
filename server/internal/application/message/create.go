@@ -2,7 +2,6 @@ package message
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -39,8 +38,7 @@ func (s *Service) Create(ctx context.Context, cmd CreateCommand) (CreateResult, 
 	}
 
 	return s.createFinalizedMessage(
-		ctx, cmd.AccountID, conversationID, clientMessageID, replyToMessageID, preparedBody,
-		s.bodies.Finalize,
+		ctx, cmd.AccountID, conversationID, clientMessageID, replyToMessageID, sendBody{raw: preparedBody, finalize: s.bodies.Finalize},
 	)
 }
 
@@ -58,10 +56,7 @@ func (s *Service) CreatePrepared(ctx context.Context, cmd CreatePreparedCommand)
 		return CreateResult{}, InvalidRequestError(err.Error(), err)
 	}
 	return s.createFinalizedMessage(
-		ctx, cmd.AccountID, conversationID, clientMessageID, replyToMessageID, cmd.Body,
-		func(_ context.Context, body json.RawMessage) (json.RawMessage, string, error) {
-			return body, cmd.Summary, nil
-		},
+		ctx, cmd.AccountID, conversationID, clientMessageID, replyToMessageID, sendBody{raw: cmd.Body, summary: cmd.Summary},
 	)
 }
 
@@ -111,19 +106,16 @@ func (s *Service) PrepareUpload(ctx context.Context, cmd PrepareUploadCommand) (
 	return PrepareUploadResult{}, nil
 }
 
-type finalizeBodyFunc func(context.Context, json.RawMessage) (json.RawMessage, string, error)
-
 func (s *Service) createFinalizedMessage(
 	ctx context.Context,
 	accountID string,
 	conversationID string,
 	clientMessageID string,
 	replyToMessageID *string,
-	body json.RawMessage,
-	finalize finalizeBodyFunc,
+	body sendBody,
 ) (CreateResult, error) {
 	stored, created, memberUserIDs, mentionedUserIDs, choiceUserIDs, events, lockHeld, err := s.createUserMessage(
-		ctx, accountID, conversationID, clientMessageID, replyToMessageID, body, finalize,
+		ctx, accountID, conversationID, clientMessageID, replyToMessageID, body,
 	)
 	if lockHeld {
 		defer s.appEventLocker.Unlock()
@@ -167,8 +159,7 @@ func (s *Service) createUserMessage(
 	conversationID string,
 	clientMessageID string,
 	replyToMessageID *string,
-	body json.RawMessage,
-	finalize finalizeBodyFunc,
+	body sendBody,
 ) (store.Message, bool, []string, []string, []string, []AppEvent, bool, error) {
 	var created bool
 	var message store.Message
@@ -178,7 +169,8 @@ func (s *Service) createUserMessage(
 	mentionedUserIDs := []string{}
 	choiceUserIDs := []string{}
 
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	key := linkSendKey{store.MessageSenderTypeUser, userID, conversationID, clientMessageID}
+	err := s.runSendTransaction(ctx, key, body, func(tx *gorm.DB, finish finishSendBody) error {
 		access, err := loadUserConversationAccess(tx, conversationID, userID, true)
 		if err != nil {
 			return err
@@ -203,7 +195,7 @@ func (s *Service) createUserMessage(
 		if err := validateReplyToMessage(tx, conversationID, access.visibleFromSeq(), replyToMessageID); err != nil {
 			return err
 		}
-		finalBody, summary, err := finalize(ctx, body)
+		finalBody, summary, err := finish()
 		if err != nil {
 			return err
 		}

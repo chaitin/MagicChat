@@ -343,12 +343,14 @@ type CreateAsAppCommand struct {
 }
 
 type CreateDelegatedCommand struct {
-	AccountID       string
-	Body            json.RawMessage
-	ClientMessageID string
-	ConversationID  string
-	DelegatedBy     Identity
-	Finalize        FinalizeBody
+	TriggerMessageID            string
+	AuthorizationConversationID string
+	AccountID                   string
+	Body                        json.RawMessage
+	ClientMessageID             string
+	ConversationID              string
+	DelegatedBy                 Identity
+	Finalize                    FinalizeBody
 }
 
 type AppConversationAccessCommand struct {

@@ -1,6 +1,7 @@
 package message
 
 import (
+	"sync"
 	"time"
 
 	"app/internal/application/directmessagepolicy"
@@ -28,6 +29,7 @@ type Dependencies struct {
 }
 
 type Service struct {
+	linkSends              sync.Map // linkSendKey -> chan struct{}, only while a send is in flight
 	db                     *gorm.DB
 	now                    func() time.Time
 	bodies                 BodyProcessor

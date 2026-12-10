@@ -506,13 +506,10 @@ func TestServiceRevokeChoiceRewindsUnreadChoiceSequence(t *testing.T) {
 	body := json.RawMessage(`{"type":"choice","content_type":"text","content":"请选择","selection":"single","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`)
 	createChoice := func(clientMessageID string) CreateResult {
 		t.Helper()
-		result, err := service.createFinalizedMessage(
-			context.Background(), fixture.user.ID, fixture.conversation.ID,
-			clientMessageID, nil, body,
-			func(_ context.Context, body json.RawMessage) (json.RawMessage, string, error) {
-				return body, "[选择] 请选择", nil
-			},
-		)
+		result, err := service.CreatePrepared(context.Background(), CreatePreparedCommand{
+			AccountID: fixture.user.ID, ConversationID: fixture.conversation.ID,
+			ClientMessageID: clientMessageID, Body: body, Summary: "[选择] 请选择",
+		})
 		if err != nil {
 			t.Fatalf("create choice %s: %v", clientMessageID, err)
 		}
@@ -734,7 +731,8 @@ func TestServiceAppCreateRetriesPreserveStoredBodyAfterRevoke(t *testing.T) {
 		t.Fatalf("create revoked delegated message: %v", err)
 	}
 	delegatedResult, err := service.CreateDelegated(context.Background(), CreateDelegatedCommand{
-		AccountID: fixture.user.ID, ConversationID: fixture.conversation.ID, ClientMessageID: delegatedClientMessageID,
+		TriggerMessageID: seedDelegationTrigger(t, db, fixture).ID,
+		AccountID:        fixture.user.ID, ConversationID: fixture.conversation.ID, ClientMessageID: delegatedClientMessageID,
 		DelegatedBy: Identity{ID: fixture.app.ID, Name: fixture.app.Name, Type: store.MessageSenderTypeApp},
 		Body:        json.RawMessage(`{"type":"text","content":"ignored"}`),
 		Finalize: func(context.Context, json.RawMessage) (json.RawMessage, string, error) {

@@ -819,6 +819,7 @@ func (s *Server) handleAppSendMessageAsUser(appID string, request realtime.Envel
 	delegatedByType := store.MessageSenderTypeApp
 	delegatedByID := app.ID
 	createdMessage, err := s.messages.CreateDelegated(context.Background(), messageapp.CreateDelegatedCommand{
+		TriggerMessageID: req.TriggerMessageID, AuthorizationConversationID: req.AuthorizationConversationID,
 		AccountID: actor.ID, Body: prepared.Body, ClientMessageID: request.ID, ConversationID: conversation.ID,
 		DelegatedBy: messageapp.Identity{ID: delegatedByID, Name: app.Name, Type: delegatedByType},
 		Finalize:    messageapp.FinalizeBody(prepared.Finalize),

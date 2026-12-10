@@ -13,7 +13,10 @@ import (
 )
 
 func (s *Service) AuthorizeAppConversation(ctx context.Context, cmd AppConversationAccessCommand) (AppConversationAccess, error) {
-	db := s.db.WithContext(ctx)
+	return authorizeAppConversation(s.db.WithContext(ctx), cmd)
+}
+
+func authorizeAppConversation(db *gorm.DB, cmd AppConversationAccessCommand) (AppConversationAccess, error) {
 	_, member, participant, err := requireAppConversationAccess(db, cmd.ConversationID, cmd.AppID, false, true)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -56,7 +59,13 @@ func (s *Service) AuthorizeAppConversationSend(ctx context.Context, cmd AppConve
 }
 
 func (s *Service) AuthorizeRunAsTrigger(ctx context.Context, cmd RunAsTriggerCommand) error {
-	db := s.db.WithContext(ctx)
+	return authorizeRunAsTrigger(s.db.WithContext(ctx), cmd)
+}
+
+func authorizeRunAsTrigger(db *gorm.DB, cmd RunAsTriggerCommand) error {
+	if cmd.TriggerMessageID == "" {
+		return forbidden("缺少代发授权触发消息", nil)
+	}
 	var conversationID string
 	triggerNotFound := false
 	if store.MessagePartitioningEnabled(db) {
@@ -106,7 +115,7 @@ func (s *Service) AuthorizeRunAsTrigger(ctx context.Context, cmd RunAsTriggerCom
 	if cmd.AuthorizationConversationID != "" && conversationID != cmd.AuthorizationConversationID {
 		return forbidden("触发消息无效", errConversationAccessDenied)
 	}
-	_, err := s.AuthorizeAppConversation(ctx, AppConversationAccessCommand{
+	_, err := authorizeAppConversation(db, AppConversationAccessCommand{
 		AppID: cmd.AppID, ConversationID: conversationID,
 	})
 	return err
