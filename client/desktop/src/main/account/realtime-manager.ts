@@ -6,6 +6,33 @@ const MAX_BUFFERED_EVENTS = 1_000
 const MAX_MESSAGE_BYTES = 1024 * 1024
 const HEARTBEAT_TIMEOUT_MS = 65_000
 const READY_EVENT = "system.ready"
+const STABLE_CONNECTION_MS = 30_000
+
+type RecoveryDetails = {
+  phase?: "connecting" | "waiting" | "synchronizing"
+  attempt?: number
+  nextRetryAt?: number
+  error?: { code: string; message: string }
+}
+
+function authenticationError(error: unknown): error is AuthFailure {
+  return (
+    error instanceof AuthFailure &&
+    [
+      "unauthorized",
+      "not_authenticated",
+      "invalid_session",
+      "expired_session",
+      "http_401",
+      "account_disabled",
+    ].includes(error.code)
+  )
+}
+
+export function reconnectDelay(attempt: number, random = Math.random()): number {
+  const base = Math.min(30_000, 1_000 * 2 ** Math.min(Math.max(attempt - 1, 0), 5))
+  return Math.round(base * (0.8 + Math.max(0, Math.min(random, 1)) * 0.2))
+}
 
 export type RealtimeEvent = {
   id: string
@@ -14,7 +41,7 @@ export type RealtimeEvent = {
   payload: unknown
 }
 
-export type RealtimeState = "loading" | "ready"
+export type RealtimeState = "loading" | "ready" | "failed"
 
 type PendingRequest = {
   resolve: (payload: unknown) => void
@@ -34,6 +61,8 @@ export class RealtimeManager {
   private heartbeatTimer?: NodeJS.Timeout
   private reconnectAttempt = 0
   private generation = 0
+  private connecting = false
+  private readyAt = 0
   private running = false
   private ready = false
   private synchronizing = false
@@ -41,6 +70,7 @@ export class RealtimeManager {
   private overflowed = false
   private unauthorizedRecoveryAttempted = false
   private eventQueue = Promise.resolve()
+  private synchronizationQueue = Promise.resolve()
   private readyWaiters: Array<{ resolve: () => void; reject: (error: unknown) => void }> = []
   private pendingRequests = new Map<string, PendingRequest>()
 
@@ -51,7 +81,7 @@ export class RealtimeManager {
       synchronize: () => Promise<void>
       applyPresenceEvent: (event: RealtimeEvent) => void
       applyEvent: (event: RealtimeEvent) => Promise<void>
-      onStateChange: (state: RealtimeState) => void
+      onStateChange: (state: RealtimeState, details?: RecoveryDetails) => void
     },
   ) {}
 
@@ -96,6 +126,7 @@ export class RealtimeManager {
     this.running = false
     this.ready = false
     this.synchronizing = false
+    this.connecting = false
     this.generation += 1
     this.bufferedEvents = []
     this.clearReconnectTimer()
@@ -108,10 +139,37 @@ export class RealtimeManager {
     this.rejectPendingRequests(error)
   }
 
+  retry() {
+    if (!this.running || this.ready || this.synchronizing || this.connecting || this.socket) return
+    this.clearReconnectTimer()
+    this.connect()
+  }
+
+  private scheduleReconnect() {
+    if (!this.running || this.reconnectTimer) return
+    const delay = reconnectDelay(this.reconnectAttempt++)
+    this.options.onStateChange("loading", {
+      phase: "waiting",
+      attempt: this.reconnectAttempt,
+      nextRetryAt: Date.now() + delay,
+    })
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined
+      this.connect()
+    }, delay)
+  }
+
   private connect() {
-    if (!this.running || this.socket || this.reconnectTimer) return
+    if (!this.running || this.connecting || this.socket || this.reconnectTimer) return
+    this.connecting = true
+    this.options.onStateChange("loading", { phase: "connecting", attempt: this.reconnectAttempt })
     const generation = ++this.generation
-    void this.connectWithToken(generation)
+    void this.connectWithToken(generation).catch(() => {
+      if (this.running && generation === this.generation)
+        this.failPermanently(
+          new AuthFailure("realtime_connect", "无法创建实时连接，请检查服务器配置"),
+        )
+    })
   }
 
   private async connectWithToken(generation: number) {
@@ -120,26 +178,19 @@ export class RealtimeManager {
       token =
         typeof this.options.token === "string" ? this.options.token : await this.options.token()
     } catch (error) {
-      if (
-        this.running &&
-        generation === this.generation &&
-        error instanceof AuthFailure &&
-        ["unauthorized", "invalid_session", "expired_session"].includes(error.code)
-      ) {
+      if (this.running && generation === this.generation && authenticationError(error)) {
         this.failPermanently(new AuthFailure("unauthorized", "登录已失效，请重新登录"))
         return
       }
       if (this.running && generation === this.generation) {
+        this.connecting = false
         this.setLoading()
-        const delaySeconds = Math.min(++this.reconnectAttempt, 30)
-        this.reconnectTimer = setTimeout(() => {
-          this.reconnectTimer = undefined
-          this.connect()
-        }, delaySeconds * 1_000)
+        this.scheduleReconnect()
       }
       return
     }
     if (!this.running || generation !== this.generation) return
+    this.connecting = false
     const socket = new WebSocket(buildRealtimeWebSocketUrl(this.options.serverUrl), {
       headers: { Authorization: `Bearer ${token}` },
       handshakeTimeout: 20_000,
@@ -158,7 +209,21 @@ export class RealtimeManager {
       this.handleMessage(socket, generation, data)
     })
     socket.on("close", () => this.handleClose(socket, generation))
-    socket.on("error", () => undefined)
+    socket.on("error", (error: Error & { code?: string }) => {
+      if (
+        this.isCurrent(socket, generation) &&
+        [
+          "CERT_HAS_EXPIRED",
+          "DEPTH_ZERO_SELF_SIGNED_CERT",
+          "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+          "ERR_TLS_CERT_ALTNAME_INVALID",
+        ].includes(error.code ?? "")
+      ) {
+        this.failPermanently(
+          new AuthFailure("realtime_certificate", "服务器证书验证失败，请检查证书配置"),
+        )
+      }
+    })
     socket.on("unexpected-response", (_request, response) => {
       response.resume()
       if (
@@ -176,16 +241,17 @@ export class RealtimeManager {
           })
           .catch((error: unknown) => {
             if (!this.isCurrent(socket, generation)) return
-            if (
-              error instanceof AuthFailure &&
-              ["unauthorized", "invalid_session", "expired_session"].includes(error.code)
-            ) {
-              this.failPermanently(new AuthFailure("unauthorized", "登录已失效，请重新登录"))
-            } else socket.terminate()
+            this.unauthorizedRecoveryAttempted = false
+            this.handleProcessingFailure(socket, generation, error)
           })
-      } else if (response.statusCode === 401 || response.statusCode === 403) {
+      } else if (response.statusCode === 401) {
         this.failPermanently(new AuthFailure("unauthorized", "登录已失效，请重新登录"))
-      } else socket.terminate()
+      } else if (response.statusCode === 429 || (response.statusCode ?? 0) >= 500)
+        socket.terminate()
+      else
+        this.failPermanently(
+          new AuthFailure("realtime_handshake", "服务器拒绝实时连接，请检查服务器配置或客户端版本"),
+        )
     })
   }
 
@@ -222,12 +288,27 @@ export class RealtimeManager {
     this.enqueueEvent(socket, generation, envelope)
   }
 
-  private async synchronize(socket: WebSocket, generation: number) {
+  private synchronize(socket: WebSocket, generation: number) {
     this.synchronizing = true
+    this.options.onStateChange("loading", {
+      phase: "synchronizing",
+      attempt: this.reconnectAttempt,
+    })
+    // 上一代连接的同步和缓冲事件落库结束后，新一代才可开始写入。
+    const pending = this.synchronizationQueue.then(() =>
+      this.runSynchronization(socket, generation),
+    )
+    this.synchronizationQueue = pending.catch(() => undefined)
+    return pending
+  }
+
+  private async runSynchronization(socket: WebSocket, generation: number) {
     try {
+      if (!this.isCurrent(socket, generation)) return
       await this.eventQueue
       if (!this.isCurrent(socket, generation)) return
       await this.options.synchronize()
+      if (!this.isCurrent(socket, generation)) return
       while (this.bufferedEvents.length > 0) {
         const event = this.bufferedEvents.shift()
         if (event) await this.options.applyEvent(event)
@@ -237,11 +318,11 @@ export class RealtimeManager {
       this.synchronizing = false
       this.ready = true
       this.unauthorizedRecoveryAttempted = false
-      this.reconnectAttempt = 0
+      this.readyAt = Date.now()
       this.options.onStateChange("ready")
       this.resolveReadyWaiters()
-    } catch {
-      if (this.isCurrent(socket, generation)) socket.terminate()
+    } catch (error) {
+      this.handleProcessingFailure(socket, generation, error)
     }
   }
 
@@ -251,30 +332,51 @@ export class RealtimeManager {
         if (!this.isCurrent(socket, generation) || !this.ready) return
         await this.options.applyEvent(event)
       })
-      .catch(() => {
-        if (this.isCurrent(socket, generation)) socket.terminate()
+      .catch((error: unknown) => {
+        this.handleProcessingFailure(socket, generation, error)
       })
+  }
+
+  private handleProcessingFailure(socket: WebSocket, generation: number, error: unknown) {
+    if (!this.isCurrent(socket, generation)) return
+    if (authenticationError(error)) {
+      this.failPermanently(new AuthFailure("unauthorized", error.message))
+    } else if (
+      error instanceof AuthFailure &&
+      (["network", "timeout", "http_429"].includes(error.code) || /^http_5\d\d$/.test(error.code))
+    ) {
+      socket.terminate()
+    } else {
+      this.failPermanently(
+        error instanceof AuthFailure
+          ? error
+          : new AuthFailure(
+              "realtime_event",
+              error instanceof Error ? error.message : "实时数据处理失败",
+            ),
+      )
+    }
   }
 
   private handleClose(socket: WebSocket, generation: number) {
     if (!this.isCurrent(socket, generation)) return
     this.socket = undefined
+    if (this.ready && Date.now() - this.readyAt >= STABLE_CONNECTION_MS) this.reconnectAttempt = 0
     this.clearHeartbeatTimer()
     this.synchronizing = false
     this.bufferedEvents = []
     this.rejectPendingRequests(new AuthFailure("realtime_closed", "实时连接已断开"))
     this.setLoading()
     if (!this.running) return
-    const delaySeconds = Math.min(++this.reconnectAttempt, 30)
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = undefined
+    if (this.reconnectAttempt === 0) {
+      this.reconnectAttempt = 1
       this.connect()
-    }, delaySeconds * 1_000)
+    } else this.scheduleReconnect()
   }
 
   private setLoading() {
     if (this.ready) this.ready = false
-    this.options.onStateChange("loading")
+    this.options.onStateChange("loading", { phase: "connecting", attempt: this.reconnectAttempt })
   }
 
   private failPermanently(error: AuthFailure) {
@@ -286,6 +388,8 @@ export class RealtimeManager {
     const socket = this.socket
     this.socket = undefined
     if (socket && socket.readyState !== WebSocket.CLOSED) socket.terminate()
+    this.connecting = false
+    this.options.onStateChange("failed", { error: { code: error.code, message: error.message } })
     this.rejectReadyWaiters(error)
     this.rejectPendingRequests(error)
   }

@@ -28,6 +28,7 @@ import { SigningInPage } from "./signing-in-page"
 import { ChatPage } from "../chat/chat-page"
 import { useConnection } from "./use-connection"
 import type { ThemePreference } from "../../../shared/desktop"
+import type { AccountDataSyncEvent } from "../../../shared/account-data"
 import { isAuthenticationFailure } from "../../../shared/auth"
 
 export function LoginPage({
@@ -59,6 +60,7 @@ export function LoginPage({
   const [screen, setScreen] = useState<"startup" | "servers" | "login" | "signing-in" | "chat">(
     "startup",
   )
+  const [recovery, setRecovery] = useState<AccountDataSyncEvent | null>(null)
   const shownConnectionError = useRef("")
   const [busy, setBusy] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -113,6 +115,51 @@ export function LoginPage({
       return false
     }
   }, [accept, connection, showToast])
+
+  const leaveRecovery = useCallback(async () => {
+    if (!connection || !window.desktop) return
+    const result = await window.desktop.accountData.leaveRealtime(connection.targetId)
+    if (!result.ok) {
+      showToast({ status: "error", title: "返回登录失败", description: result.error.message })
+      return
+    }
+    accept({ ...connection, user: null })
+    setRecovery(null)
+    setScreen("login")
+  }, [connection, accept, showToast])
+
+  useEffect(() => {
+    if (screen !== "chat" || !connection?.targetId || !window.desktop) return
+    const targetId = connection.targetId
+    const bridge = window.desktop.accountData
+    let cancelled = false
+    let revision = -1
+    setRecovery(null)
+    const receive = (event: AccountDataSyncEvent) => {
+      if (cancelled || event.targetId !== targetId || (event.revision ?? 0) < revision) return
+      revision = event.revision ?? 0
+      setRecovery(event.state === "ready" ? null : event)
+      if (event.state === "failed" && event.error && isAuthenticationFailure(event.error.code)) {
+        void leaveRecovery()
+        showToast({ status: "error", title: "登录已失效", description: event.error.message })
+      }
+    }
+    const unsubscribe = bridge.onSyncStateChange(receive)
+    void bridge.getSyncState(targetId).then((result) => {
+      if (result.ok) receive(result.data)
+    })
+    const retry = () => {
+      void bridge.retryRealtime(targetId)
+    }
+    window.addEventListener("online", retry)
+    window.addEventListener("focus", retry)
+    return () => {
+      cancelled = true
+      unsubscribe()
+      window.removeEventListener("online", retry)
+      window.removeEventListener("focus", retry)
+    }
+  }, [screen, connection, accept, showToast, leaveRecovery])
 
   useEffect(() => window.desktop?.onOpenSettings(() => setSettingsOpen(true)), [])
   useEffect(() => window.desktop?.onRequestQuit(() => setQuitOpen(true)), [])
@@ -207,31 +254,77 @@ export function LoginPage({
   if (screen === "chat") {
     return (
       <>
-        <ChatPage
-          targetId={connection?.targetId ?? ""}
-          serverUrl={connection?.server.url ?? ""}
-          userId={connection?.user?.id ?? ""}
-          userName={connection?.user?.nickname?.trim() || connection?.user?.name || "我"}
-          onUserUpdated={acceptUser}
-          userEmail={connection?.user?.email ?? ""}
-          organizationName={connection?.info.organizationName ?? "通讯录"}
-          resolvedTheme={resolvedTheme}
-          theme={theme}
-          catalog={catalog}
-          isPreview={isPreview}
-          onThemeChange={onThemeChange}
-          onSignOut={handleSignOut}
-          onRequestQuit={() => setQuitOpen(true)}
-          onCatalogChange={acceptCatalog}
-          onRefresh={() => {
-            setRefreshingAll(true)
-            setScreen("signing-in")
-          }}
-          notificationTarget={
-            notificationTarget?.targetId === connection?.targetId ? notificationTarget : null
-          }
-          onNotificationHandled={() => setNotificationTarget(null)}
-        />
+        <div
+          inert={Boolean(recovery)}
+          aria-hidden={recovery ? true : undefined}
+          className="contents"
+        >
+          <ChatPage
+            targetId={connection?.targetId ?? ""}
+            serverUrl={connection?.server.url ?? ""}
+            userId={connection?.user?.id ?? ""}
+            userName={connection?.user?.nickname?.trim() || connection?.user?.name || "我"}
+            onUserUpdated={acceptUser}
+            userEmail={connection?.user?.email ?? ""}
+            organizationName={connection?.info.organizationName ?? "通讯录"}
+            resolvedTheme={resolvedTheme}
+            theme={theme}
+            catalog={catalog}
+            isPreview={isPreview}
+            onThemeChange={onThemeChange}
+            onSignOut={handleSignOut}
+            onRequestQuit={() => setQuitOpen(true)}
+            onCatalogChange={acceptCatalog}
+            onRefresh={() => {
+              setRefreshingAll(true)
+              setScreen("signing-in")
+            }}
+            notificationTarget={
+              notificationTarget?.targetId === connection?.targetId ? notificationTarget : null
+            }
+            onNotificationHandled={() => setNotificationTarget(null)}
+          />
+        </div>
+        {recovery && (
+          <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="恢复连接">
+            <AuthBackground theme={resolvedTheme} supportsWebGL={supportsWebGL}>
+              <SigningInPage
+                loadingOnly
+                label={
+                  recovery.state === "failed"
+                    ? "连接失败"
+                    : recovery.phase === "synchronizing"
+                      ? "正在同步聊天数据"
+                      : "正在重新连接"
+                }
+              >
+                {recovery.phase === "waiting" && (
+                  <p className="text-sm text-muted-foreground">
+                    第 {recovery.attempt} 次重连，稍后自动重试
+                  </p>
+                )}
+                {recovery.error && (
+                  <p className="text-sm text-muted-foreground">{recovery.error.message}</p>
+                )}
+                <div className="flex gap-3">
+                  {recovery.state !== "failed" && (
+                    <BeButton
+                      variant="secondary"
+                      onClick={() =>
+                        void window.desktop?.accountData.retryRealtime(connection!.targetId)
+                      }
+                    >
+                      立即重试
+                    </BeButton>
+                  )}
+                  <BeButton variant="secondary" onClick={() => void leaveRecovery()}>
+                    返回登录
+                  </BeButton>
+                </div>
+              </SigningInPage>
+            </AuthBackground>
+          </div>
+        )}
         {traySettingsDialog}
         {quitConfirmDialog}
       </>

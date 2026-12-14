@@ -11,12 +11,16 @@ export function SigningInPage({
   onFailure,
   loadingOnly = false,
   refreshAll = false,
+  label = "正在准备聊天数据",
+  children,
 }: {
   targetId?: string
   onComplete?: () => void
   onFailure?: (error: AuthProblem) => void
   loadingOnly?: boolean
   refreshAll?: boolean
+  label?: string
+  children?: import("react").ReactNode
 }) {
   useEffect(() => {
     if (loadingOnly || !targetId || !onComplete || !onFailure) return
@@ -57,12 +61,13 @@ export function SigningInPage({
                 variant="dither"
                 size={64}
                 speed={2}
-                label="正在准备聊天数据"
+                label={label}
                 className="text-muted-foreground"
               />
               <TextShimmer as="h1" className="text-base font-normal">
-                正在准备聊天数据
+                {label}
               </TextShimmer>
+              {children}
             </CardContent>
           </Card>
         </div>

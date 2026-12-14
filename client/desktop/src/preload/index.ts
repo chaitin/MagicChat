@@ -90,6 +90,9 @@ const bridge: DesktopBridge = {
   },
   accountData: {
     initialize: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.initialize, targetId),
+    leaveRealtime: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.leaveRealtime, targetId),
+    getSyncState: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.getSyncState, targetId),
+    retryRealtime: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.retryRealtime, targetId),
     refreshAll: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.refreshAll, targetId),
     getProfile: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.getProfile, targetId),
     updateProfile: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.updateProfile, input),

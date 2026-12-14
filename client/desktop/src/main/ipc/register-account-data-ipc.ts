@@ -63,6 +63,9 @@ export function registerAccountDataIpc({
   getMainWindow: () => BrowserWindow | null
 }) {
   handle(ACCOUNT_DATA_CHANNELS.initialize, (input) => auth.initializeAccountData(input as string))
+  handle(ACCOUNT_DATA_CHANNELS.leaveRealtime, (input) => auth.leaveRealtime(input as string))
+  handle(ACCOUNT_DATA_CHANNELS.getSyncState, (input) => auth.getSyncState(input as string))
+  handle(ACCOUNT_DATA_CHANNELS.retryRealtime, (input) => auth.retryRealtime(input as string))
   handle(ACCOUNT_DATA_CHANNELS.refreshAll, (input) => auth.refreshAll(input as string))
   handle(ACCOUNT_DATA_CHANNELS.getProfile, (input) => auth.getProfile(input as string))
   handle(ACCOUNT_DATA_CHANNELS.updateProfile, (input) =>
@@ -153,9 +156,13 @@ export function registerAccountDataIpc({
     const window = getMainWindow()
     // 主动进入可豁免文档焦点误判，但不能豁免原生窗口的后台状态。
     if (
-      !window || window.isDestroyed() || !window.isVisible() ||
-      window.isMinimized() || !window.isFocused()
-    ) throw new AuthFailure("window_inactive", "窗口尚未就绪，暂不标记已读")
+      !window ||
+      window.isDestroyed() ||
+      !window.isVisible() ||
+      window.isMinimized() ||
+      !window.isFocused()
+    )
+      throw new AuthFailure("window_inactive", "窗口尚未就绪，暂不标记已读")
     return auth.markConversationRead(input as MarkConversationReadInput)
   })
   handle(ACCOUNT_DATA_CHANNELS.createGroupConversation, (input) =>

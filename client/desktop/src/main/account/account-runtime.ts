@@ -98,7 +98,19 @@ export class AccountRuntime {
       onMediaProgress: (event: MediaDownloadProgress) => void
       isDesktopActive?: () => boolean
     },
-  ) {}
+  ) {
+    this.syncState = { targetId: input.targetId, state: "loading", phase: "connecting", revision: 0 }
+  }
+
+  private syncState: AccountDataSyncEvent
+
+  getSyncState() {
+    return this.syncState
+  }
+
+  retryRealtime() {
+    this.realtimeManager?.retry()
+  }
 
   initialize(): Promise<void> {
     if (this.closed) return Promise.reject(new AuthFailure("account_closed", "账号数据已关闭"))
@@ -191,9 +203,14 @@ export class AccountRuntime {
     this.assertInitialized()
     const payload = this.database!.getConversationPayload(conversationId)
     if (!isRecord(payload)) return null
-    const groupId = payload.type === "group" ? conversationId :
-      payload.type === "topic" && isRecord(payload.topic) && payload.topic.parent_conversation_type === "group"
-        ? payload.topic.parent_conversation_id : null
+    const groupId =
+      payload.type === "group"
+        ? conversationId
+        : payload.type === "topic" &&
+            isRecord(payload.topic) &&
+            payload.topic.parent_conversation_type === "group"
+          ? payload.topic.parent_conversation_id
+          : null
     if (typeof groupId === "string") await this.entitySync!.refreshGroup(groupId)
     return null
   }
@@ -388,7 +405,8 @@ export class AccountRuntime {
     try {
       await this.conversationManager!.ensureLatestOnOpen(conversationId)
     } catch (error) {
-      if (!(error instanceof AuthFailure && (error.code === "network" || error.code === "timeout"))) throw error
+      if (!(error instanceof AuthFailure && (error.code === "network" || error.code === "timeout")))
+        throw error
     }
     return this.conversationManager!.listMessages(conversationId, latestLimit)
   }
@@ -609,7 +627,11 @@ export class AccountRuntime {
   async resolveContact(input: { type: "user" | "app" | "group"; id: string }) {
     this.assertInitialized()
     let entity
-    try { entity = parseContactLink(contactLink(input)) } catch { /* Validated below. */ }
+    try {
+      entity = parseContactLink(contactLink(input))
+    } catch {
+      /* Validated below. */
+    }
     if (!entity) throw new AuthFailure("invalid_contact", "名片目标格式不正确")
     return this.contactManager!.resolveProfile(entity)
   }
@@ -708,7 +730,11 @@ export class AccountRuntime {
   async getAvatar(request: Omit<AvatarRequest, "targetId">): Promise<AvatarResult> {
     this.assertInitialized()
     const result = await this.avatarManager!.getAvatar(request)
-    if (request.refresh && !request.cacheOnly && (request.type === "user" || request.type === "group")) {
+    if (
+      request.refresh &&
+      !request.cacheOnly &&
+      (request.type === "user" || request.type === "group")
+    ) {
       this.notifyChanged([], [], { type: request.type, id: request.id })
     }
     return result
@@ -783,7 +809,8 @@ export class AccountRuntime {
         client,
         this.input.userId,
         this.input.userName,
-        (conversationId, failure) => this.notifyChanged(["conversations", "messages"], [conversationId], undefined, failure),
+        (conversationId, failure) =>
+          this.notifyChanged(["conversations", "messages"], [conversationId], undefined, failure),
         (conversationId) => this.notifyChanged(["conversations"], [conversationId]),
       )
       this.contactManager = new ContactManager(this.database, client)
@@ -815,14 +842,22 @@ export class AccountRuntime {
         this.contactManager,
         this.projectManager,
         currentUserAvatar,
-        (changes) => { if (!this.closed) this.notifyChanged([], [], changes) },
+        (changes) => {
+          if (!this.closed) this.notifyChanged([], [], changes)
+        },
       )
       const groupCache = new GroupProfileSyncCache({
         read: async (ids) => this.database!.getGroupProfileSyncStates(ids),
-        write: async (ids, at) => { this.database!.markGroupProfilesSynced(ids, at) },
-        remove: async (ids) => { this.database!.invalidateGroupProfiles(ids) },
+        write: async (ids, at) => {
+          this.database!.markGroupProfilesSynced(ids, at)
+        },
+        remove: async (ids) => {
+          this.database!.invalidateGroupProfiles(ids)
+        },
         isCurrent: () => !this.closed,
-        onError: (error) => { if (!this.closed) console.warn("更新群资料缓存失败", error) },
+        onError: (error) => {
+          if (!this.closed) console.warn("更新群资料缓存失败", error)
+        },
       })
       this.entitySync = createDesktopEntitySync({
         groupCache,
@@ -832,8 +867,11 @@ export class AccountRuntime {
         avatars: this.avatarManager,
         currentUser: currentUserAvatar,
         isCurrent: () => !this.closed,
-        onChanged: (ids, avatars) => this.notifyChanged(["contacts", "conversations", "messages"], ids, avatars),
-        onError: (error) => { if (!this.closed) console.warn("同步实体资料失败", error) },
+        onChanged: (ids, avatars) =>
+          this.notifyChanged(["contacts", "conversations", "messages"], ids, avatars),
+        onError: (error) => {
+          if (!this.closed) console.warn("同步实体资料失败", error)
+        },
       })
       const credential = this.input.token
       this.realtimeManager = new RealtimeManager({
@@ -845,17 +883,25 @@ export class AccountRuntime {
         synchronize: () => this.synchronize(),
         applyPresenceEvent: (event) => this.applyPresenceEvent(event),
         applyEvent: (event) => this.applyRealtimeEvent(event),
-        onStateChange: (state) => {
+        onStateChange: (state, details) => {
           this.realtimeReady = state === "ready"
           this.refreshPushPresence()
-          this.input.onSyncStateChange({ targetId: this.input.targetId, state })
+          this.syncState = {
+            targetId: this.input.targetId,
+            state,
+            ...details,
+            revision: (this.syncState.revision ?? 0) + 1,
+          }
+          this.input.onSyncStateChange(this.syncState)
         },
       })
       this.initialConversations = this.database.hasConversationSnapshot()
         ? Promise.resolve()
         : this.conversationManager.refreshSnapshot().then(() => undefined)
       const online = this.realtimeManager.start()
-      void online.catch((error) => { if (!this.closed) console.warn("后台同步账号数据失败", error) })
+      void online.catch((error) => {
+        if (!this.closed) console.warn("后台同步账号数据失败", error)
+      })
       await this.initialConversations
       if (this.closed) throw new AuthFailure("account_closed", "账号数据已关闭")
       this.initialized = true
@@ -912,7 +958,8 @@ export class AccountRuntime {
 
   private async applyRealtimeEvent(event: RealtimeEvent) {
     if (this.entitySync?.notify(event.name, event.payload)) return
-    if (event.name === "conversation.removed") this.entitySync?.forget(conversationIdFromEvent(event.payload))
+    if (event.name === "conversation.removed")
+      this.entitySync?.forget(conversationIdFromEvent(event.payload))
     if (event.name === "conversation.status") return
 
     const conversationChange = await this.conversationManager!.applyRealtimeEvent(
@@ -978,7 +1025,9 @@ export class AccountRuntime {
   private notifyChanged(
     domains: AccountDataDomain[],
     conversationIds: string[],
-    avatarChange?: AccountDataChangedEvent["avatarChange"] | AccountDataChangedEvent["avatarChanges"],
+    avatarChange?:
+      | AccountDataChangedEvent["avatarChange"]
+      | AccountDataChangedEvent["avatarChanges"],
     messageSendFailure?: AccountDataChangedEvent["messageSendFailure"],
   ) {
     this.revision += 1
@@ -989,8 +1038,13 @@ export class AccountRuntime {
       conversationIds,
       ...(messageSendFailure ? { messageSendFailure } : {}),
       ...(Array.isArray(avatarChange)
-        ? { avatarChanges: avatarChange, ...(avatarChange.length === 1 ? { avatarChange: avatarChange[0] } : {}) }
-        : avatarChange ? { avatarChange } : {}),
+        ? {
+            avatarChanges: avatarChange,
+            ...(avatarChange.length === 1 ? { avatarChange: avatarChange[0] } : {}),
+          }
+        : avatarChange
+          ? { avatarChange }
+          : {}),
     })
   }
 

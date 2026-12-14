@@ -65,7 +65,9 @@ async function fixture(blockDurable = false) {
       durable.push(event)
       if (blockDurable) await eventBarrier
     },
-    onStateChange: (state: string) => states.push(state),
+    onStateChange: (state: string) => {
+      if (states.at(-1) !== state) states.push(state)
+    },
   })
   const connected = once(server, "connection")
   const online: Promise<void> = manager.start()

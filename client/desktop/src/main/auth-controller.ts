@@ -268,6 +268,37 @@ export class AuthController {
     return this.initializeAccountRuntime(active, runtime)
   }
 
+  async leaveRealtime(targetId: string): Promise<null> {
+    await this.initialized
+    return this.exclusive(async () => {
+      const active = this.requireTarget(targetId)
+      const state = this.accountRuntime?.getSyncState()
+      const invalid = state?.state === "failed" && state.error && isAuthenticationFailure(state.error.code)
+      if (invalid) {
+        const accountKey = active.user ? createAccountKey(active.server.url, active.user.id) : null
+        if (accountKey) await this.forgetStoredAccount(accountKey)
+        await clearServerAuthCookies(active.session, active.server.url)
+      }
+      this.destroyAccountRuntime()
+      active.user = null
+      active.credential = null
+      return null
+    })
+  }
+
+  async getSyncState(targetId: string) {
+    await this.initialized
+    this.requireTarget(targetId)
+    return this.requireAccountRuntime().getSyncState()
+  }
+
+  async retryRealtime(targetId: string): Promise<null> {
+    await this.initialized
+    this.requireTarget(targetId)
+    this.requireAccountRuntime().retryRealtime()
+    return null
+  }
+
   async refreshAll(targetId: string): Promise<null> {
     await this.initialized
     const active = this.requireTarget(targetId)
@@ -896,9 +927,10 @@ export class AuthController {
       await operation()
       return null
     } catch (error) {
-      if (this.accountRuntime === runtime && (
-        resetOnFailure || (error instanceof AuthFailure && isAuthenticationFailure(error.code))
-      )) {
+      if (
+        this.accountRuntime === runtime &&
+        (resetOnFailure || (error instanceof AuthFailure && isAuthenticationFailure(error.code)))
+      ) {
         const credential = active.credential
         const accountKey = active.user ? createAccountKey(active.server.url, active.user.id) : null
         this.destroyAccountRuntime()

@@ -11,7 +11,9 @@ type Element = { type: unknown; props: Record<string, any> }
 function fixture(initialScreen: Screen = "chat") {
   const chat = Symbol("ChatPage")
   const signingIn = Symbol("SigningInPage")
-  const listeners = new Set<(event: { targetId: string; state: string }) => void>()
+  const listeners = new Set<(event: any) => void>()
+  let resolveSnapshot: ((value: any) => void) | undefined
+  let leaves = 0
   const slots: any[] = [initialScreen]
   let cursor = 0
   let effectCursor = 0
@@ -33,7 +35,13 @@ function fixture(initialScreen: Screen = "chat") {
       if (!(index in slots)) slots[index] = { current: initial }
       return slots[index]
     },
-    useCallback: (fn: Function) => fn,
+    useCallback(fn: Function, deps: unknown[]) {
+      const index = cursor++
+      const previous = slots[index]
+      if (!previous || !deps.every((value, i) => Object.is(value, previous.deps[i])))
+        slots[index] = { fn, deps }
+      return slots[index].fn
+    },
     useEffect(effect: () => (() => void) | void, deps: unknown[]) {
       const index = effectCursor++
       const previous = effects.get(index)
@@ -64,6 +72,8 @@ function fixture(initialScreen: Screen = "chat") {
     onThemeChange: noop,
     onOrganizationNameChange: noop,
   }
+  const acceptConnection = (value: unknown) => accepted.push(value)
+  const showToast = (toast: (typeof toasts)[number]) => toasts.push({ ...toast })
   const fallback = new Proxy({}, { get: () => noop })
   const source = readFileSync(
     new URL("../src/renderer/features/auth/login-page.tsx", import.meta.url),
@@ -81,11 +91,22 @@ function fixture(initialScreen: Screen = "chat") {
     exports,
     document: { createElement: () => ({ getContext: () => null }) },
     window: {
+      addEventListener: noop,
+      removeEventListener: noop,
       desktop: {
         onOpenSettings: () => noop,
         onRequestQuit: () => noop,
         onOpenMessageNotification: () => noop,
         accountData: {
+          getSyncState: () =>
+            new Promise((resolve) => {
+              resolveSnapshot = resolve
+            }),
+          retryRealtime: async () => ({ ok: true, data: null }),
+          leaveRealtime: async () => {
+            leaves++
+            return { ok: true, data: null }
+          },
           onSyncStateChange: (listener: (event: { targetId: string; state: string }) => void) => {
             listeners.add(listener)
             return () => listeners.delete(listener)
@@ -109,7 +130,7 @@ function fixture(initialScreen: Screen = "chat") {
             catalog: { activeServerId: connection.server.id, servers: [connection.server] },
             loading: false,
             isPreview: false,
-            accept: (value: unknown) => accepted.push(value),
+            accept: acceptConnection,
             acceptUser: noop,
             acceptCatalog: noop,
             reloadCatalog: noop,
@@ -121,7 +142,7 @@ function fixture(initialScreen: Screen = "chat") {
       if (name.endsWith("animated-toast-provider"))
         return {
           useAnimatedToast: () => ({
-            showToast: (toast: (typeof toasts)[number]) => toasts.push({ ...toast }),
+            showToast,
           }),
         }
       return fallback
@@ -149,16 +170,18 @@ function fixture(initialScreen: Screen = "chat") {
     accepted,
     toasts,
     screen: () => slots[0] as Screen,
-    emit: (state: string, targetId = "target") => {
-      for (const listener of listeners) listener({ targetId, state })
+    emit: (state: string, targetId = "target", details = {}) => {
+      for (const listener of listeners) listener({ targetId, state, ...details })
     },
+    resolveSnapshot: (data: any) => resolveSnapshot?.({ ok: true, data }),
+    leaves: () => leaves,
     cleanup: () => {
       for (const effect of effects.values()) effect.cleanup?.()
     },
   }
 }
 
-test("进入聊天后后台断线、重连和同步不会卸载聊天页或返回初始化页", (t) => {
+test("断线显示纯展示恢复遮罩，保持聊天页挂载，ready撤掉遮罩", (t) => {
   const f = fixture()
   t.after(f.cleanup)
   assert.ok(f.render().chat)
@@ -167,8 +190,28 @@ test("进入聊天后后台断线、重连和同步不会卸载聊天页或返�
     const page = f.render()
     assert.equal(f.screen(), "chat")
     assert.ok(page.chat)
-    assert.equal(page.signingIn, undefined)
+    assert.equal(Boolean(page.signingIn), state === "loading")
+    if (page.signingIn) assert.equal(page.signingIn.props.loadingOnly, true)
   }
+})
+
+test("过期快照不能覆盖较新断线事件，认证失败才自动回登录", async (t) => {
+  const f = fixture()
+  t.after(f.cleanup)
+  f.render()
+  f.emit("loading", "target", { revision: 5, phase: "waiting" })
+  f.resolveSnapshot({ targetId: "target", state: "ready", revision: 4 })
+  await Promise.resolve()
+  assert.ok(f.render().signingIn)
+  f.emit("failed", "target", {
+    revision: 6,
+    error: { code: "realtime_certificate", message: "证书错误" },
+  })
+  assert.equal(f.screen(), "chat")
+  f.emit("failed", "target", { revision: 7, error: { code: "unauthorized", message: "失效" } })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(f.screen(), "login")
+  assert.equal(f.leaves(), 1)
 })
 
 test("其他账号的后台同步不影响当前聊天页", (t) => {
