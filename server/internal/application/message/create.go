@@ -114,12 +114,9 @@ func (s *Service) createFinalizedMessage(
 	replyToMessageID *string,
 	body sendBody,
 ) (CreateResult, error) {
-	stored, created, memberUserIDs, mentionedUserIDs, choiceUserIDs, events, lockHeld, err := s.createUserMessage(
+	stored, created, memberUserIDs, mentionedUserIDs, choiceUserIDs, events, err := s.createUserMessage(
 		ctx, accountID, conversationID, clientMessageID, replyToMessageID, body,
 	)
-	if lockHeld {
-		defer s.appEventLocker.Unlock()
-	}
 	if err != nil {
 		return CreateResult{}, mapCreateError(err)
 	}
@@ -160,17 +157,20 @@ func (s *Service) createUserMessage(
 	clientMessageID string,
 	replyToMessageID *string,
 	body sendBody,
-) (store.Message, bool, []string, []string, []string, []AppEvent, bool, error) {
+) (store.Message, bool, []string, []string, []string, []AppEvent, error) {
 	var created bool
 	var message store.Message
 	var events []AppEvent
-	lockHeld := false
 	memberUserIDs := []string{}
 	mentionedUserIDs := []string{}
 	choiceUserIDs := []string{}
 
 	key := linkSendKey{store.MessageSenderTypeUser, userID, conversationID, clientMessageID}
 	err := s.runSendTransaction(ctx, key, body, func(tx *gorm.DB, finish finishSendBody) error {
+		plan, err := lockSendApps(tx, conversationID, userID, body.raw)
+		if err != nil {
+			return err
+		}
 		access, err := loadUserConversationAccess(tx, conversationID, userID, true)
 		if err != nil {
 			return err
@@ -228,18 +228,10 @@ func (s *Service) createUserMessage(
 		if err := tx.First(&sender, "id = ?", userID).Error; err != nil {
 			return err
 		}
-		converted := newMessage(message)
-		if s.beforeAppEventLock != nil {
-			s.beforeAppEventLock(converted)
-		}
-		if s.appEventLocker != nil {
-			s.appEventLocker.Lock()
-			lockHeld = true
-		}
-		events, err = createAppMessageEventOutbox(tx, access.Context, sender, message)
+		events, err = createAppMessageEventOutbox(tx, access.Context, sender, message, plan)
 		return err
 	})
-	return message, created, memberUserIDs, mentionedUserIDs, choiceUserIDs, events, lockHeld, err
+	return message, created, memberUserIDs, mentionedUserIDs, choiceUserIDs, events, err
 }
 
 func ensureConversationSendable(db *gorm.DB, conversation store.Conversation) error {

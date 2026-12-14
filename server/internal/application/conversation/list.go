@@ -374,6 +374,20 @@ func conversationVisibleForPreference(conversation store.Conversation, preferenc
 	return preference.HiddenThroughSeq == nil || conversation.LastMessageSeq > *preference.HiddenThroughSeq
 }
 
+// EnsureSyncAssistant lets first-time V2 callers discover the assistant without
+// first loading the legacy (member-heavy) conversation list.
+func (s *Service) EnsureSyncAssistant(ctx context.Context, userID string) error {
+	db := s.db.WithContext(ctx)
+	// Avoid taking the assistant conversation's write lock on every reconnect.
+	var existing store.AppConversation
+	result := db.Select("conversation_id").Where("conversation_id = ? AND user_id = ?", builtinAssistantConversationID(userID), userID).Limit(1).Find(&existing)
+	if result.Error != nil || result.RowsAffected > 0 {
+		return result.Error
+	}
+	_, _, err := s.ensureBuiltinAssistantConversation(db, userID)
+	return err
+}
+
 func (s *Service) ensureBuiltinAssistantConversation(db *gorm.DB, userID string) (store.Conversation, bool, error) {
 	assistant, err := appregistry.EnsureAIAssistantApp(db, s.apps)
 	if err != nil {

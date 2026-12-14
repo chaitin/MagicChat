@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	appapp "app/internal/application/app"
 	"app/internal/application/conversationaccess"
 	"app/internal/store"
 
@@ -48,15 +49,43 @@ func (s *Service) SubmitChoiceResponse(ctx context.Context, cmd SubmitChoiceResp
 	}
 
 	result := SubmitChoiceResponseResult{ConversationID: conversationID, MessageID: messageID}
+	change := store.ConversationEvent{ConversationID: conversationID, MessageID: messageID, EventType: store.EventChoiceUpdated}
 	var recipients []string
 	var events []AppEvent
-	lockHeld := false
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		access, err := loadUserConversationAccess(tx, conversationID, accountID, false)
 		if err != nil {
 			return err
 		}
+		// App deletion locks apps before owned groups. Only use the unlocked
+		// message reference for lock planning; recheck access and message below.
+		ref, err := loadReactionMessageReference(tx, conversationID, messageID)
+		if err != nil {
+			return err
+		}
+		if ref.Seq < access.visibleFromSeq() {
+			return errConversationAccessDenied
+		}
+		var appIDs []string
+		if ref.SenderType == store.MessageSenderTypeApp && ref.SenderID != nil {
+			appIDs = append(appIDs, *ref.SenderID)
+		}
+		if directID, ok := conversationaccess.DirectAppConversationID(access.Context); ok {
+			var directApps []string
+			if err := tx.Model(&store.ConversationMember{}).Where("conversation_id = ? AND member_type = ? AND left_at IS NULL", directID, store.ConversationMemberTypeApp).Pluck("member_id", &directApps).Error; err != nil {
+				return err
+			}
+			appIDs = append(appIDs, directApps...)
+		}
+		lockedApps, err := appapp.LockOutboxApps(tx, appIDs)
+		if err != nil {
+			return err
+		}
 		if err := lockReactionAccessRows(tx, access); err != nil {
+			return err
+		}
+		access, err = loadUserConversationAccess(tx, conversationID, accountID, false)
+		if err != nil {
 			return err
 		}
 		message, err := lockChoiceMessage(ctx, tx, conversationID, messageID)
@@ -138,34 +167,36 @@ func (s *Service) SubmitChoiceResponse(ctx context.Context, cmd SubmitChoiceResp
 		if err := attachChoiceResultState(tx, message, accountID, &result); err != nil {
 			return err
 		}
-		recipients, err = loadConversationDeliveryUserIDs(tx, access.Context)
+		change.MessageSeq = message.Seq
+		if err := store.AppendConversationEventTx(tx, &change); err != nil {
+			return err
+		}
+		recipients, err = changeRecipients(tx, access.Context, message.Seq)
 		if err != nil {
 			return err
 		}
 		if message.SenderType == store.MessageSenderTypeApp && message.SenderID != nil {
+			activeIDs, err := filterActiveConversationApps(tx, access.Context.MembershipConversationID, []string{*message.SenderID}, lockedApps)
+			if err != nil || len(activeIDs) == 0 {
+				return err
+			}
 			var sender store.User
 			if err := tx.First(&sender, "id = ?", accountID).Error; err != nil {
 				return err
 			}
-			if s.appEventLocker != nil {
-				s.appEventLocker.Lock()
-				lockHeld = true
-			}
-			events, err = createChoiceResponseAppEventOutbox(tx, access.Context, message, stored, optionIDs, sender)
+			events, err = createChoiceResponseAppEventOutbox(tx, activeIDs[0], access.Context, message, stored, optionIDs, sender)
 			if err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if lockHeld {
-		defer s.appEventLocker.Unlock()
-	}
 	if err != nil {
 		return SubmitChoiceResponseResult{}, mapChoiceResponseError(err)
 	}
 	if result.Created && s.notifications != nil {
 		s.notifications.PublishMessageChoiceUpdated(ctx, recipients, ChoiceUpdatedEvent{
+			Change:         change,
 			ActorOptionIDs: result.Response.OptionIDs, ActorUserID: result.Response.UserID,
 			Choice: result.Choice, ConversationID: conversationID, MessageID: messageID,
 		})
@@ -403,19 +434,13 @@ func mapChoiceResponseError(err error) error {
 
 func createChoiceResponseAppEventOutbox(
 	db *gorm.DB,
+	appID string,
 	access conversationaccess.Context,
 	message store.Message,
 	response store.MessageChoiceResponse,
 	optionIDs []string,
 	sender store.User,
 ) ([]AppEvent, error) {
-	if message.SenderType != store.MessageSenderTypeApp || message.SenderID == nil {
-		return nil, nil
-	}
-	appIDs, err := lockAndFilterActiveConversationApps(db, access.MembershipConversationID, []string{*message.SenderID})
-	if err != nil || len(appIDs) == 0 {
-		return nil, err
-	}
 	conversationPayload := appMessageConversationPayload{ID: access.Conversation.ID, Name: access.Conversation.Name, Type: access.Conversation.Kind}
 	if access.IsTopic() && access.ParentConversation != nil && access.Topic != nil {
 		conversationPayload.Parent = &appMessageConversationReference{
@@ -446,7 +471,7 @@ func createChoiceResponseAppEventOutbox(
 	if err != nil {
 		return nil, err
 	}
-	stored := store.AppEventOutbox{AppID: appIDs[0], Event: "choice.response_created", Payload: raw, CreatedAt: time.Now().UTC()}
+	stored := store.AppEventOutbox{AppID: appID, Event: "choice.response_created", Payload: raw, CreatedAt: time.Now().UTC()}
 	if err := db.Create(&stored).Error; err != nil {
 		return nil, err
 	}

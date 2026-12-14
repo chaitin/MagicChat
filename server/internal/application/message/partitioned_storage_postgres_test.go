@@ -10,12 +10,16 @@ import (
 	"testing"
 	"time"
 
+	"app/internal/config"
 	"app/internal/store"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-func TestPostgresPartitionedMessageServiceEnforcesOnlineWindowAndPreservesCurrentBehavior(t *testing.T) {
+func openPartitionedMessageTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	baseDSN := strings.TrimSpace(os.Getenv("POSTGRES_TEST_DSN"))
 	if baseDSN == "" {
 		t.Skip("POSTGRES_TEST_DSN is not configured")
@@ -47,7 +51,14 @@ func TestPostgresPartitionedMessageServiceEnforcesOnlineWindowAndPreservesCurren
 	if err := store.RunPostgresMigrations(db, "../../../migrations"); err != nil {
 		t.Fatalf("migrate postgres test schema: %v", err)
 	}
+	if err := store.MaintainEventPartitions(t.Context(), db, config.ConversationEventsConfig{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return db
+}
 
+func TestPostgresPartitionedMessageServiceEnforcesOnlineWindowAndPreservesCurrentBehavior(t *testing.T) {
+	db := openPartitionedMessageTestDB(t)
 	fixture := insertMessageTestFixture(t, db)
 	now := time.Now().UTC()
 	oldYear := store.MessageMinimumOnlineYear(now) - 1
@@ -86,7 +97,7 @@ func TestPostgresPartitionedMessageServiceEnforcesOnlineWindowAndPreservesCurren
 	}
 
 	service := NewService(Dependencies{
-		DB: db, Bodies: &messageBodyProcessorRecorder{}, AppEventLocker: &sync.Mutex{},
+		DB: db, Bodies: &messageBodyProcessorRecorder{},
 	})
 	created, err := service.Create(context.Background(), CreateCommand{
 		AccountID: fixture.user.ID, ConversationID: fixture.conversation.ID,
@@ -253,5 +264,50 @@ func TestPostgresPartitionedMessageServiceEnforcesOnlineWindowAndPreservesCurren
 	}
 	if responseCounts[1] != 1 || responseCounts[2] != 1 {
 		t.Fatalf("concurrent choice response counts = %v, want one each of 1 and 2", responseCounts)
+	}
+}
+
+func TestPostgresVoteDoesNotBlockAppOwnerCleanup(t *testing.T) {
+	db := openPartitionedMessageTestDB(t)
+	cmd, appID := seedOwnedGroupChoice(t, db)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	// Hold the first lock of deleteStoredApp. The vote must not pin the group
+	// while waiting for this app, so owner cleanup can still lock its group.
+	cleanup := db.WithContext(ctx).Begin()
+	if cleanup.Error != nil {
+		t.Fatal(cleanup.Error)
+	}
+	defer cleanup.Rollback()
+	if err := cleanup.Clauses(clause.Locking{Strength: "UPDATE"}).First(&store.App{}, "id = ?", appID).Error; err != nil {
+		t.Fatal(err)
+	}
+	requested := make(chan struct{})
+	var once sync.Once
+	if err := db.Callback().Query().Before("gorm:query").Register("test:vote_app_lock", func(tx *gorm.DB) {
+		if tx.Statement.Table == "apps" && tx.Statement.Clauses["FOR"].Expression != nil {
+			once.Do(func() { close(requested) })
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := NewService(Dependencies{DB: db}).SubmitChoiceResponse(ctx, cmd); done <- err }()
+	select {
+	case <-requested:
+	case err := <-done:
+		t.Fatalf("vote ended without requesting the app lock: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	groupErr := cleanup.Clauses(clause.Locking{Strength: "UPDATE", Options: "NOWAIT"}).First(&store.Conversation{}, "id = ?", cmd.ConversationID).Error
+	if err := cleanup.Rollback().Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if groupErr != nil {
+		t.Fatalf("group locked while waiting for owner app: %v", groupErr)
 	}
 }

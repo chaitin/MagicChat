@@ -20,22 +20,55 @@ type topicClosedAppEventPayload struct {
 	SourceMessageID      string `json:"source_message_id"`
 }
 
-func createTopicClosedAppEventOutbox(db *gorm.DB, access conversationaccess.Context, now time.Time) ([]AppEvent, error) {
-	appIDs, err := conversationaccess.ActiveTopicParticipantIDs(db, access, store.ConversationMemberTypeApp)
-	if err != nil || len(appIDs) == 0 {
-		return nil, err
-	}
-	apps, err := appapp.LockUsableApps(db, appIDs)
+// Lock application rows before the parent, as in app deletion. Re-read the
+// active participants after waiting; never deliver to a departed participant.
+func loadTopicForArchive(db *gorm.DB, topicID string) (conversationaccess.Context, []store.App, error) {
+	var candidates []string
+	err := db.Model(&store.ConversationTopicParticipant{}).
+		Where("conversation_id = ? AND participant_type = ?", topicID, store.ConversationMemberTypeApp).
+		Pluck("participant_id", &candidates).Error
 	if err != nil {
-		return nil, err
+		return conversationaccess.Context{}, nil, err
 	}
-	activeAppIDs, err := conversationaccess.ActiveTopicParticipantIDs(db, access, store.ConversationMemberTypeApp)
+	var direct []string
+	err = db.Model(&store.AppConversation{}).Joins("JOIN conversation_topics ct ON ct.parent_conversation_id=app_conversations.conversation_id").Where("ct.conversation_id=?", topicID).Pluck("app_conversations.app_id", &direct).Error
 	if err != nil {
-		return nil, err
+		return conversationaccess.Context{}, nil, err
 	}
-	activeApps := make(map[string]struct{}, len(activeAppIDs))
-	for _, appID := range activeAppIDs {
-		activeApps[appID] = struct{}{}
+	apps, err := appapp.LockOutboxApps(db, append(candidates, direct...))
+	if err != nil {
+		return conversationaccess.Context{}, nil, err
+	}
+	access, err := conversationaccess.Load(db, topicID, true)
+	if err != nil || !access.IsTopic() || access.IsArchived() {
+		return access, nil, err
+	}
+	active, err := conversationaccess.ActiveTopicParticipantIDs(db, access, store.ConversationMemberTypeApp)
+	if err != nil {
+		return access, nil, err
+	}
+	eligible := make(map[string]bool, len(candidates))
+	for _, id := range candidates {
+		eligible[id] = false
+	}
+	for _, id := range active {
+		if _, known := eligible[id]; !known {
+			return access, nil, ErrTopicChanged
+		}
+		eligible[id] = true
+	}
+	recipients := apps[:0]
+	for _, app := range apps {
+		if eligible[app.ID] {
+			recipients = append(recipients, app)
+		}
+	}
+	return access, recipients, nil
+}
+
+func createTopicClosedAppEventOutbox(db *gorm.DB, access conversationaccess.Context, apps []store.App, now time.Time) ([]AppEvent, error) {
+	if len(apps) == 0 {
+		return nil, nil
 	}
 	payload, err := json.Marshal(topicClosedAppEventPayload{
 		Archived: true, ConversationID: access.Conversation.ID,
@@ -47,9 +80,6 @@ func createTopicClosedAppEventOutbox(db *gorm.DB, access conversationaccess.Cont
 	}
 	events := make([]AppEvent, 0, len(apps))
 	for _, app := range apps {
-		if _, ok := activeApps[app.ID]; !ok {
-			continue
-		}
 		stored := store.AppEventOutbox{
 			AppID: app.ID, Event: appEventTopicClosed, Payload: payload, CreatedAt: now,
 		}

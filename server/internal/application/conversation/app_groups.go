@@ -311,6 +311,9 @@ func (s *Service) AddGroupMembersAsApplication(ctx context.Context, cmd AddGroup
 	var storedMessage *store.Message
 	userIDs := []string{}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if _, err := appapp.LockUsableApps(tx, append(appIDs, appID)); err != nil {
+			return err
+		}
 		actor, err := appapp.LockUsableApp(tx, appID)
 		if err != nil {
 			return err

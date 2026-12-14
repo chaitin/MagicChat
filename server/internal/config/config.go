@@ -11,13 +11,20 @@ import (
 )
 
 type Config struct {
-	Server   ServerConfig
-	Database DatabaseConfig
-	Admin    AdminConfig
-	Storage  StorageConfig
-	Apps     AppsConfig
-	ASRModel ASRModelConfig
-	Push     PushConfig
+	ConversationEvents ConversationEventsConfig
+	Server             ServerConfig
+	Database           DatabaseConfig
+	Admin              AdminConfig
+	Storage            StorageConfig
+	Apps               AppsConfig
+	ASRModel           ASRModelConfig
+	Push               PushConfig
+}
+
+type ConversationEventsConfig struct {
+	RetentionWeeks           int32
+	PrecreateWeeks           int32
+	MaintenanceIntervalHours int32
 }
 
 type ServerConfig struct {
@@ -95,6 +102,18 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.Database = database
+	if cfg.ConversationEvents.RetentionWeeks, err = positiveInt32FromEnv("CONVERSATION_EVENT_RETENTION_WEEKS", 20); err != nil {
+		return Config{}, err
+	}
+	if cfg.ConversationEvents.PrecreateWeeks, err = positiveInt32FromEnv("CONVERSATION_EVENT_PRECREATE_WEEKS", 2); err != nil {
+		return Config{}, err
+	}
+	if cfg.ConversationEvents.MaintenanceIntervalHours, err = positiveInt32FromEnv("CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS", 24); err != nil {
+		return Config{}, err
+	}
+	if cfg.ConversationEvents.RetentionWeeks > 520 || cfg.ConversationEvents.PrecreateWeeks > 52 || cfg.ConversationEvents.MaintenanceIntervalHours > 168 {
+		return Config{}, fmt.Errorf("invalid conversation event partition window")
+	}
 	if cfg.Admin.Password, err = requiredEnv("ADMIN_PASSWORD"); err != nil {
 		return Config{}, err
 	}

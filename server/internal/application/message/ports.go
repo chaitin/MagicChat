@@ -3,7 +3,8 @@ package message
 import (
 	"context"
 	"encoding/json"
-	"sync"
+
+	"app/internal/store"
 )
 
 type BodyProcessor interface {
@@ -33,6 +34,7 @@ type TaskReminderBodyBuilder interface {
 }
 
 type Delivery struct {
+	Change  store.ConversationEvent
 	Message Message
 	UserID  string
 }
@@ -59,8 +61,4 @@ type AppEvent struct {
 
 type AppEventPort interface {
 	DeliverAppEvents(context.Context, []AppEvent)
-}
-
-type AppEventLocker interface {
-	sync.Locker
 }

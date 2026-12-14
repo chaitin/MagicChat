@@ -591,7 +591,7 @@ func normalizeLinkMessageTitle(title string) string {
 func realtimeMessageCreatedEvent(message messageResponse, notificationMuted bool) realtime.Envelope {
 	return realtime.NewEvent(realtime.EventMessageCreated, messageCreatedEventPayload{
 		Message: message, NotificationMuted: notificationMuted,
-	})
+	}).WithV2("message", realtime.EventMessageCreated, message.ConversationID, message.Seq, nil)
 }
 
 func realtimeMessageUpdatedEvent(message messageResponse) realtime.Envelope {

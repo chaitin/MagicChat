@@ -8,6 +8,7 @@ import (
 
 const (
 	ProtocolVersion = 1
+	ProtocolV2      = 2
 
 	KindRequest  = "request"
 	KindResponse = "response"
@@ -33,16 +34,62 @@ const (
 )
 
 type Envelope struct {
-	V       int             `json:"v"`
-	Kind    string          `json:"kind"`
-	Cursor  int64           `json:"cursor,omitempty"`
-	ID      string          `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Event   string          `json:"event,omitempty"`
-	ReplyTo string          `json:"reply_to,omitempty"`
-	OK      *bool           `json:"ok,omitempty"`
-	Payload json.RawMessage `json:"payload,omitempty"`
-	Error   *ErrorPayload   `json:"error,omitempty"`
+	Stream         string `json:"stream,omitempty"`
+	ConversationID string `json:"conversation_id,omitempty"`
+	Seq            int64  `json:"seq,omitempty"`
+	v2             *Envelope
+	V              int             `json:"v"`
+	Kind           string          `json:"kind"`
+	Cursor         int64           `json:"cursor,omitempty"`
+	ID             string          `json:"id,omitempty"`
+	Method         string          `json:"method,omitempty"`
+	Event          string          `json:"event,omitempty"`
+	ReplyTo        string          `json:"reply_to,omitempty"`
+	OK             *bool           `json:"ok,omitempty"`
+	Payload        json.RawMessage `json:"payload,omitempty"`
+	Error          *ErrorPayload   `json:"error,omitempty"`
+}
+
+// WithV2 keeps a single publication for all the recipient's connections.
+// Only the selected wire representation is enqueued.
+func (e Envelope) WithV2(stream, event, conversationID string, seq int64, payload any) Envelope {
+	v := e
+	v.V, v.Stream, v.Event, v.ConversationID, v.Seq = ProtocolV2, stream, event, conversationID, seq
+	if payload != nil {
+		v.Payload = mustMarshalPayload(payload)
+	}
+	e.v2 = &v
+	return e
+}
+
+func (e Envelope) forVersion(version int) Envelope {
+	if version != ProtocolV2 {
+		e.v2 = nil
+		return e
+	}
+	if e.v2 != nil {
+		return *e.v2
+	}
+	e.V = ProtocolV2
+	if e.Kind != KindEvent {
+		return e
+	}
+	var scope struct {
+		ConversationID string `json:"conversation_id"`
+	}
+	_ = json.Unmarshal(e.Payload, &scope)
+	e.ConversationID = scope.ConversationID
+	switch e.Event {
+	case EventSystemReady:
+		e.Stream = "system"
+	case EventConversationStatus, "user.presence.updated":
+		e.Stream = "ephemeral"
+	case "user.profile.updated", EventTopicCreated, EventTopicArchived, EventTopicClosed:
+		e.Stream = "entity"
+	default:
+		e.Stream = "personal_state"
+	}
+	return e
 }
 
 type ErrorPayload struct {

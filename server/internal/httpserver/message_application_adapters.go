@@ -32,11 +32,28 @@ func (s *Server) PublishSharedMessageCreated(ctx context.Context, userIDs []stri
 	}
 }
 
+func withConversationChange(legacy realtime.Envelope, change store.ConversationEvent) realtime.Envelope {
+	if change.Seq == 0 {
+		return legacy
+	}
+	payload := struct {
+		MessageID  string `json:"message_id"`
+		MessageSeq int64  `json:"message_seq"`
+		Revision   *int64 `json:"revision,omitempty"`
+		RevokedBy  string `json:"revoked_by,omitempty"`
+		RevokedAt  string `json:"revoked_at,omitempty"`
+	}{MessageID: change.MessageID, MessageSeq: change.MessageSeq, Revision: change.Revision}
+	if change.EventType == store.EventMessageRevoked {
+		_ = json.Unmarshal(change.Payload, &payload)
+	}
+	return legacy.WithV2("conversation_event", change.EventType, change.ConversationID, change.Seq, payload)
+}
+
 func (s *Server) PublishMessageUpdated(_ context.Context, deliveries []messageapp.Delivery) {
 	for _, delivery := range deliveries {
 		s.realtime.SendToUsers(
 			[]string{delivery.UserID},
-			realtimeMessageUpdatedEvent(legacyMessageResponse(delivery.Message)),
+			withConversationChange(realtimeMessageUpdatedEvent(legacyMessageResponse(delivery.Message)), delivery.Change),
 		)
 	}
 }
@@ -59,14 +76,14 @@ func (s *Server) PublishMessageChoiceUpdated(_ context.Context, userIDs []string
 	if len(userIDs) == 0 {
 		return
 	}
-	s.realtime.SendToUsers(userIDs, realtimeMessageChoiceUpdatedEvent(event))
+	s.realtime.SendToUsers(userIDs, withConversationChange(realtimeMessageChoiceUpdatedEvent(event), event.Change))
 }
 
 func (s *Server) PublishMessageReactionsUpdated(_ context.Context, userIDs []string, event messageapp.ReactionEvent) {
 	if len(userIDs) == 0 {
 		return
 	}
-	queuedConnections := s.realtime.SendToUsers(userIDs, realtimeMessageReactionsUpdatedEvent(event))
+	queuedConnections := s.realtime.SendToUsers(userIDs, withConversationChange(realtimeMessageReactionsUpdatedEvent(event), event.Change))
 	if event.ActorAppID != "" {
 		slog.Info("app reaction update queued",
 			"conversation_id", event.ConversationID, "message_id", event.MessageID,
@@ -80,11 +97,12 @@ func (s *Server) DeliverAppEvents(ctx context.Context, events []messageapp.AppEv
 	if s.appConnections == nil {
 		return
 	}
+	heads := make(map[string]int64)
 	for _, event := range events {
-		_ = s.withAppEventPayload(ctx, event.Payload, func(payload json.RawMessage) error {
-			s.appConnections.SendToApp(event.AppID, realtime.NewCursorEvent(event.Cursor, event.Event, payload))
-			return nil
-		})
+		heads[event.AppID] = max(heads[event.AppID], event.Cursor)
+	}
+	for id, cursor := range heads {
+		s.deliverThrough(ctx, id, cursor)
 	}
 }
 

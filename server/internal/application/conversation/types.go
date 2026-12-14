@@ -232,6 +232,8 @@ type TopicEvent struct {
 	ConversationID       string
 	ParentConversationID string
 	SourceMessageID      string
+	SourceMessageSeq     int64
+	EventSeq             int64
 	Type                 string
 }
 

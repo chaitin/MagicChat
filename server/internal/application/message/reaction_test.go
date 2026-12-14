@@ -75,6 +75,13 @@ func TestSetReactionAddRemoveIdempotencyAndHistory(t *testing.T) {
 	if err != nil || removedAgain.Changed || removedAgain.ReactionVersion != 2 || len(notifications.events) != 2 {
 		t.Fatalf("removed again = %#v, err = %v, events = %d", removedAgain, err, len(notifications.events))
 	}
+	var events []store.ConversationEvent
+	if err := db.Order("seq").Find(&events).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 || events[1].Seq != 2 || events[1].MessageSeq != message.Seq || events[1].Revision == nil || *events[1].Revision != 2 || notifications.events[1].Change.Seq != events[1].Seq {
+		t.Fatalf("event sequence mismatch: %+v", events)
+	}
 }
 
 func TestSetReactionValidatesTextAndLimits(t *testing.T) {

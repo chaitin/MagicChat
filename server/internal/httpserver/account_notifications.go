@@ -27,7 +27,8 @@ func (s *Server) PublishUserProfileUpdated(_ context.Context, userID string, upd
 	if s.accounts != nil {
 		s.accounts.InvalidateProfile(userID)
 	}
-	s.realtime.Broadcast(realtime.NewEvent(userProfileUpdatedEvent, userProfileUpdatedEventResponse{
+	// V2 receives the committed revision from dispatchEntityChanges instead.
+	s.realtime.BroadcastV1(realtime.NewEvent(userProfileUpdatedEvent, userProfileUpdatedEventResponse{
 		UserID: userID, UpdatedAt: updatedAt,
 	}))
 }

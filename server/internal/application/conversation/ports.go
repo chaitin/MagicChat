@@ -3,7 +3,6 @@ package conversation
 import (
 	"context"
 	"encoding/json"
-	"sync"
 
 	projectapp "app/internal/application/project"
 )
@@ -31,8 +30,4 @@ type AppEvent struct {
 
 type AppEventPort interface {
 	DeliverConversationAppEvents(context.Context, []AppEvent)
-}
-
-type AppEventLocker interface {
-	sync.Locker
 }

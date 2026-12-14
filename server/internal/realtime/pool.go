@@ -43,8 +43,9 @@ type ConnectionPool struct {
 }
 
 type Connection struct {
-	ID     string
-	UserID string
+	ProtocolVersion int
+	ID              string
+	UserID          string
 
 	closeOnce sync.Once
 	closeFunc func()
@@ -108,11 +109,12 @@ func NewConnection(id string, userID string, sendBuffer int, closeFunc func()) *
 	}
 
 	return &Connection{
-		ID:        id,
-		UserID:    userID,
-		closeFunc: closeFunc,
-		done:      make(chan struct{}),
-		send:      make(chan Envelope, sendBuffer),
+		ProtocolVersion: ProtocolVersion,
+		ID:              id,
+		UserID:          userID,
+		closeFunc:       closeFunc,
+		done:            make(chan struct{}),
+		send:            make(chan Envelope, sendBuffer),
 	}
 }
 
@@ -124,7 +126,7 @@ func (c *Connection) Enqueue(message Envelope) bool {
 	select {
 	case <-c.done:
 		return false
-	case c.send <- message:
+	case c.send <- message.forVersion(c.ProtocolVersion):
 		return true
 	default:
 		return false
@@ -240,10 +242,18 @@ func (p *ConnectionPool) SendToUsers(userIDs []string, message Envelope) int {
 }
 
 func (p *ConnectionPool) Broadcast(message Envelope) int {
-	return p.BroadcastExceptUser("", message)
+	return p.broadcast("", false, message)
+}
+
+func (p *ConnectionPool) BroadcastV1(message Envelope) int {
+	return p.broadcast("", true, message)
 }
 
 func (p *ConnectionPool) BroadcastExceptUser(excludedUserID string, message Envelope) int {
+	return p.broadcast(excludedUserID, false, message)
+}
+
+func (p *ConnectionPool) broadcast(excludedUserID string, v1Only bool, message Envelope) int {
 	p.mu.RLock()
 	connections := make([]*Connection, 0)
 	for userID, userConns := range p.connsByUser {
@@ -251,6 +261,9 @@ func (p *ConnectionPool) BroadcastExceptUser(excludedUserID string, message Enve
 			continue
 		}
 		for conn := range userConns {
+			if v1Only && conn.ProtocolVersion != ProtocolVersion {
+				continue
+			}
 			connections = append(connections, conn)
 		}
 	}

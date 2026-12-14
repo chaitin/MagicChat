@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -530,7 +529,7 @@ func TestAppTopicLifecycleIsIdempotentParticipantScopedAndSequenceSafe(t *testin
 
 	appEvents := &topicAppEventRecorder{}
 	service := NewService(Dependencies{
-		AppEvents: appEvents, AppEventLocker: &sync.Mutex{}, DB: db, Now: func() time.Time { return now },
+		AppEvents: appEvents, DB: db, Now: func() time.Time { return now },
 	})
 	created, err := service.CreateTopicAsApp(context.Background(), AppCreateTopicCommand{
 		AppID: app.ID, ParentConversationID: parent.ID, SourceMessageID: source.ID,
@@ -664,6 +663,19 @@ func TestAppTopicLifecycleIsIdempotentParticipantScopedAndSequenceSafe(t *testin
 	if len(appEvents.events) != 1 {
 		t.Fatalf("repeat close delivered %d app events, want 1 total", len(appEvents.events))
 	}
+	var changes []store.ConversationEvent
+	if err := db.Where("conversation_id = ?", parent.ID).Order("seq").Find(&changes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 2 || changes[0].EventType != "topic.created" || changes[1].EventType != "topic.archived" {
+		t.Fatalf("expected one create and one archive: %+v", changes)
+	}
+	for i, change := range changes {
+		var payload map[string]string
+		if err := json.Unmarshal(change.Payload, &payload); err != nil || change.Seq != int64(i+1) || change.MessageID != source.ID || change.MessageSeq != source.Seq || payload["topic_id"] != created.ConversationID {
+			t.Fatalf("bad topic change: %+v", change)
+		}
+	}
 	var outboxCount int64
 	if err := db.Model(&store.AppEventOutbox{}).Where("app_id = ?", app.ID).Count(&outboxCount).Error; err != nil || outboxCount != 1 {
 		t.Fatalf("topic close outbox count = %d, err = %v", outboxCount, err)
@@ -779,7 +791,7 @@ func TestClosingTopicRollsBackWhenAppEventOutboxInsertFails(t *testing.T) {
 		t.Fatalf("create app parent member: %v", err)
 	}
 	service := NewService(Dependencies{
-		AppEvents: &topicAppEventRecorder{}, AppEventLocker: &sync.Mutex{}, DB: db, Now: func() time.Time { return now },
+		AppEvents: &topicAppEventRecorder{}, DB: db, Now: func() time.Time { return now },
 	})
 	created, err := service.CreateTopicAsApp(context.Background(), AppCreateTopicCommand{
 		AppID: app.ID, ParentConversationID: parent.ID, SourceMessageID: source.ID,
@@ -824,6 +836,17 @@ func TestClosingTopicRollsBackWhenAppEventOutboxInsertFails(t *testing.T) {
 	}
 	if topic.ArchivedAt != nil || conversation.PostingPolicy != store.ConversationPostingPolicyOpen || messageCount != 0 || outboxCount != 0 {
 		t.Fatalf("close transaction was not rolled back: topic=%#v conversation=%#v messages=%d outbox=%d", topic, conversation, messageCount, outboxCount)
+	}
+	var parentHead store.Conversation
+	var changeCount int64
+	if err := db.First(&parentHead, "id = ?", parent.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&store.ConversationEvent{}).Where("conversation_id = ?", parent.ID).Count(&changeCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if parentHead.LastEventSeq != 1 || changeCount != 1 {
+		t.Fatalf("archive event escaped rollback: head=%d rows=%d", parentHead.LastEventSeq, changeCount)
 	}
 }
 

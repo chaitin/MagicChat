@@ -36,6 +36,7 @@ type reactionMessageReference struct {
 	ConversationID string
 	ID             string
 	RevokedAt      *time.Time
+	SenderID       *string
 	SenderType     string
 	Seq            int64
 }
@@ -84,6 +85,7 @@ func (s *Service) setReaction(ctx context.Context, cmd SetReactionCommand, asApp
 		currentUserID = ""
 	}
 	result := SetReactionResult{ConversationID: conversationID, MessageID: messageID}
+	change := store.ConversationEvent{ConversationID: conversationID, MessageID: messageID, EventType: store.EventReactionsUpdated}
 	recipients := []string{}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if asApp {
@@ -107,7 +109,7 @@ func (s *Service) setReaction(ctx context.Context, cmd SetReactionCommand, asApp
 		if err != nil {
 			return err
 		}
-		access, _, err = validateAccess(tx, conversationID, messageID, accountID, cmd.Reacted)
+		access, target, err := validateAccess(tx, conversationID, messageID, accountID, cmd.Reacted)
 		if err != nil {
 			return err
 		}
@@ -170,7 +172,11 @@ func (s *Service) setReaction(ctx context.Context, cmd SetReactionCommand, asApp
 			if err := incrementMessageReactionVersion(tx, &state, now); err != nil {
 				return err
 			}
-			recipients, err = loadConversationDeliveryUserIDs(tx, access.Context)
+			change.MessageSeq, change.Revision = target.Seq, &state.Version
+			if err := store.AppendConversationEventTx(tx, &change); err != nil {
+				return err
+			}
+			recipients, err = changeRecipients(tx, access.Context, target.Seq)
 			if err != nil {
 				return err
 			}
@@ -205,6 +211,7 @@ func (s *Service) setReaction(ctx context.Context, cmd SetReactionCommand, asApp
 			}
 		}
 		event := ReactionEvent{
+			Change:       change,
 			ActorReacted: cmd.Reacted, ActorText: reactionText, ActorUserID: currentUserID,
 			ConversationID: conversationID, MessageID: messageID,
 			ReactionVersion: result.ReactionVersion, Reactions: counts,
@@ -229,7 +236,9 @@ func lockReactionAccessRows(db *gorm.DB, access userConversationAccess) error {
 		}
 	}
 	var conversation store.Conversation
-	if err := db.Clauses(lock).First(&conversation, "id = ?", access.Context.Conversation.ID).Error; err != nil {
+	// The event counter will update this row. Acquiring SHARE here would
+	// deadlock two concurrent reactions when both try to upgrade their locks.
+	if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&conversation, "id = ?", access.Context.Conversation.ID).Error; err != nil {
 		return err
 	}
 	if access.Context.Topic != nil {
@@ -601,7 +610,7 @@ func loadReactionMessageReference(db *gorm.DB, conversationID, messageID string)
 		}
 		return reactionMessageReference{
 			ConversationID: value.ConversationID, ID: value.ID, RevokedAt: value.RevokedAt,
-			SenderType: value.SenderType, Seq: value.Seq,
+			SenderID: value.SenderID, SenderType: value.SenderType, Seq: value.Seq,
 		}, nil
 	}
 	var value store.Message
@@ -612,7 +621,7 @@ func loadReactionMessageReference(db *gorm.DB, conversationID, messageID string)
 	}
 	return reactionMessageReference{
 		ConversationID: value.ConversationID, ID: value.ID, RevokedAt: value.RevokedAt,
-		SenderType: value.SenderType, Seq: value.Seq,
+		SenderID: value.SenderID, SenderType: value.SenderType, Seq: value.Seq,
 	}, nil
 }
 

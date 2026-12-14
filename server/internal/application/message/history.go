@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"app/internal/store"
@@ -138,12 +139,17 @@ func attachMessageTopics(db *gorm.DB, messages []Message) error {
 	for _, topic := range topics {
 		byMessageID[topic.SourceMessageID] = topic
 	}
+	topicIDs := make([]string, 0, len(topics))
+	for _, topic := range topics {
+		topicIDs = append(topicIDs, topic.ConversationID)
+	}
+	previews, err := batchTopicPreviews(db, topicIDs)
+	if err != nil {
+		return err
+	}
 	for index := range messages {
 		if topic, ok := byMessageID[messages[index].ID]; ok {
-			recentReplies, err := loadRecentTopicReplies(db, topic.ConversationID)
-			if err != nil {
-				return err
-			}
+			recentReplies := previews[topic.ConversationID]
 			messages[index].Topic = &MessageTopic{
 				Archived: topic.ArchivedAt != nil, ConversationID: topic.ConversationID,
 				RecentReplies: recentReplies,
@@ -154,41 +160,59 @@ func attachMessageTopics(db *gorm.DB, messages []Message) error {
 }
 
 type recentTopicReplyRecord struct {
-	CreatedAt  time.Time
-	ID         string
-	SenderID   *string
-	SenderType string
-	Summary    string
+	ConversationID string
+	CreatedAt      time.Time
+	ID             string
+	SenderID       *string
+	SenderType     string
+	Summary        string
 }
 
-func loadRecentTopicReplies(db *gorm.DB, conversationID string) ([]MessageTopicReply, error) {
+func batchTopicPreviews(db *gorm.DB, ids []string) (map[string][]MessageTopicReply, error) {
+	result := make(map[string][]MessageTopicReply, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
 	model := any(&store.Message{})
 	if store.MessagePartitioningEnabled(db) {
 		model = &store.MessageRegistry{}
 	}
 	var records []recentTopicReplyRecord
-	if err := applyOnlineStoredMessageWindow(db.Model(model)).
-		Select("created_at", "id", "sender_id", "sender_type", "summary").
-		Where("conversation_id = ? AND deleted_at IS NULL AND revoked_at IS NULL", conversationID).
-		Where("sender_type IN ?", []string{store.MessageSenderTypeUser, store.MessageSenderTypeApp}).
-		Order("seq DESC").Limit(3).Scan(&records).Error; err != nil {
-		return nil, err
+	// Limit each topic before merging, rather than ranking its entire history.
+	for start := 0; start < len(ids); start += 64 {
+		var queries []string
+		var args []any
+		for _, id := range ids[start:min(start+64, len(ids))] {
+			q := applyOnlineStoredMessageWindow(db.Model(model)).Select("conversation_id,created_at,id,sender_id,sender_type,summary,seq").
+				Where("conversation_id = ? AND deleted_at IS NULL AND revoked_at IS NULL", id).
+				Where("sender_type IN ?", []string{store.MessageSenderTypeUser, store.MessageSenderTypeApp}).Order("seq DESC").Limit(3)
+			queries = append(queries, "SELECT * FROM (?) AS part")
+			args = append(args, q)
+		}
+		var batch []recentTopicReplyRecord
+		if err := db.Raw(strings.Join(queries, " UNION ALL ")+" ORDER BY seq ASC", args...).Scan(&batch).Error; err != nil {
+			return nil, err
+		}
+		records = append(records, batch...)
 	}
-	replies := make([]MessageTopicReply, len(records))
-	for index, record := range records {
+	for _, record := range records {
 		senderID := ""
 		if record.SenderID != nil {
 			senderID = *record.SenderID
 		}
-		replies[len(records)-1-index] = MessageTopicReply{
+		result[record.ConversationID] = append(result[record.ConversationID], MessageTopicReply{
 			CreatedAt: record.CreatedAt, ID: record.ID,
 			Sender: Identity{ID: senderID, Type: record.SenderType}, Summary: record.Summary,
-		}
+		})
 	}
-	return replies, nil
+	return result, nil
 }
 
 func newMessagesForUser(db *gorm.DB, values []store.Message, visibleFromSeq int64, userID string) ([]Message, error) {
+	return messagesForScopes(db, values, func(string) int64 { return max(1, visibleFromSeq) }, userID)
+}
+
+func messagesForScopes(db *gorm.DB, values []store.Message, visibleFrom func(string) int64, userID string) ([]Message, error) {
 	result := make([]Message, len(values))
 	replyIDs := make([]string, 0, len(values))
 	for index, value := range values {
@@ -201,20 +225,24 @@ func newMessagesForUser(db *gorm.DB, values []store.Message, visibleFromSeq int6
 	if len(replyIDs) == 0 || len(values) == 0 {
 		return result, nil
 	}
-	if visibleFromSeq < 1 {
-		visibleFromSeq = 1
+	allowed := make(map[string]string, len(replyIDs))
+	for _, v := range values {
+		if v.ReplyToMessageID != nil {
+			allowed[*v.ReplyToMessageID] = v.ConversationID
+		}
 	}
-	conversationID := values[0].ConversationID
 	quotedByID := make(map[string]store.Message, len(replyIDs))
 	if store.MessagePartitioningEnabled(db) {
 		var registries []store.MessageRegistry
 		if err := applyOnlineStoredMessageWindow(db).Where(
-			"conversation_id = ? AND id IN ? AND deleted_at IS NULL AND seq >= ?",
-			conversationID, replyIDs, visibleFromSeq,
+			"id IN ? AND deleted_at IS NULL", replyIDs,
 		).Find(&registries).Error; err != nil {
 			return nil, err
 		}
 		for _, registry := range registries {
+			if allowed[registry.ID] != registry.ConversationID || registry.Seq < visibleFrom(registry.ConversationID) {
+				continue
+			}
 			quotedByID[registry.ID] = store.Message{
 				ID: registry.ID, ConversationID: registry.ConversationID, Seq: registry.Seq,
 				SenderType: registry.SenderType, SenderID: registry.SenderID,
@@ -224,12 +252,14 @@ func newMessagesForUser(db *gorm.DB, values []store.Message, visibleFromSeq int6
 	} else {
 		var quoted []store.Message
 		if err := applyOnlineStoredMessageWindow(db).Where(
-			"conversation_id = ? AND id IN ? AND deleted_at IS NULL AND seq >= ?",
-			conversationID, replyIDs, visibleFromSeq,
+			"id IN ? AND deleted_at IS NULL", replyIDs,
 		).Find(&quoted).Error; err != nil {
 			return nil, err
 		}
 		for _, message := range quoted {
+			if allowed[message.ID] != message.ConversationID || message.Seq < visibleFrom(message.ConversationID) {
+				continue
+			}
 			quotedByID[message.ID] = message
 		}
 	}
@@ -288,7 +318,7 @@ func newMessagesForUser(db *gorm.DB, values []store.Message, visibleFromSeq int6
 			continue
 		}
 		quoted, ok := quotedByID[*value.ReplyToMessageID]
-		if !ok {
+		if !ok || quoted.ConversationID != value.ConversationID {
 			continue
 		}
 		senderID := ""

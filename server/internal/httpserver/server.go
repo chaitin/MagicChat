@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync"
 
 	adminapi "app/internal/api/http/admin"
 	clientapi "app/internal/api/http/client"
@@ -14,6 +13,7 @@ import (
 	"app/internal/application/accountdeactivation"
 	"app/internal/application/adminauth"
 	appapp "app/internal/application/app"
+	"app/internal/application/clientsync"
 	contactapp "app/internal/application/contact"
 	conversationapp "app/internal/application/conversation"
 	"app/internal/application/dashboard"
@@ -100,10 +100,8 @@ type Server struct {
 	clientTasks         *clientapi.TaskAPI
 	appConnections      *appconnection.Manager
 	realtime            *realtime.ConnectionPool
-	appEventMu          sync.Mutex
 	asrRealtimeURL      string
 
-	beforeAppEventLock     func(store.Message)
 	afterUserMessageCommit func(store.Message)
 }
 
@@ -210,7 +208,6 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	directMessaging := directmessagepolicy.New(server.settings)
 	server.conversations = conversationapp.NewService(conversationapp.Dependencies{
 		AppEvents:       server,
-		AppEventLocker:  &server.appEventMu,
 		DB:              db,
 		Apps:            cfg.Apps,
 		Files:           server.files,
@@ -265,12 +262,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 		TaskNotificationBodies: server.messageContents, Apps: cfg.Apps,
 		TaskReminderBodies: server.messageContents,
 		Notifications:      server, ReactionNotifications: server,
-		AppEvents: server, AppEventLocker: &server.appEventMu,
-		BeforeAppEventLock: func(message messageapp.Message) {
-			if server.beforeAppEventLock != nil {
-				server.beforeAppEventLock(legacyStoredMessage(message))
-			}
-		},
+		AppEvents: server,
 		AfterUserMessageCommit: func(message messageapp.Message) {
 			if server.afterUserMessageCommit != nil {
 				server.afterUserMessageCommit(legacyStoredMessage(message))
@@ -340,6 +332,8 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.clientPush.RegisterRoutes(client)
 	server.clientSearch.RegisterRoutes(client)
 	client.GET("/ws", server.clientWebSocket)
+	client.GET("/v2/ws", server.clientWebSocketV2)
+	clientapi.RegisterSyncRoutes(client.Group("/v2"), &clientsync.Service{DB: db, Conversations: server.conversations, RetentionWeeks: cfg.ConversationEvents.RetentionWeeks}, server.entitySync, cfg.Apps.AIAssistantSecret)
 	client.GET("/asr/realtime", server.clientASRWebSocket)
 
 	admin := router.Group("/api/admin", server.adminAuthAPI.RequireSession)

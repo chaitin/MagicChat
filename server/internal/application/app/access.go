@@ -86,6 +86,16 @@ func LockUsableApps(db *gorm.DB, appIDs []string) ([]store.App, error) {
 	return findLockedApps(ApplyUsableScope(appLockQuery(db, appIDs)))
 }
 
+// LockOutboxApps serializes cursor allocation through commit for each recipient.
+// Take these locks in ID order before locking conversations, including topics.
+func LockOutboxApps(db *gorm.DB, ids []string) ([]store.App, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	query := db.Model(&store.App{}).Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).Where("apps.id IN ?", ids)
+	return findLockedApps(ApplyUsableScope(query))
+}
+
 // LockPublicApps acquires shared row locks in stable ID order and returns all
 // currently usable public applications from appIDs.
 func LockPublicApps(db *gorm.DB, appIDs []string) ([]store.App, error) {

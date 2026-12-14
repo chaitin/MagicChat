@@ -14,7 +14,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -113,6 +112,7 @@ func migrateTestSchema(db *gorm.DB) error {
 		&store.MessageReaction{},
 		&store.MessageAppReaction{},
 		&store.MessageReactionState{},
+		&store.ConversationEvent{},
 		&store.MessageChoiceResponse{},
 		&store.DirectConversation{},
 		&store.Project{},
@@ -1349,10 +1349,9 @@ func TestUserMessageRollsBackWhenAppEventOutboxInsertFails(t *testing.T) {
 		}
 	})
 
-	locker := &sync.Mutex{}
 	callbackCalled := false
 	subject := messageapp.NewService(messageapp.Dependencies{
-		DB: db, Bodies: fixedApplicationMessageBodyProcessor{}, AppEventLocker: locker,
+		DB: db, Bodies: fixedApplicationMessageBodyProcessor{},
 		AfterUserMessageCommit: func(messageapp.Message) { callbackCalled = true },
 	})
 	_, err := subject.Create(context.Background(), messageapp.CreateCommand{
@@ -1404,9 +1403,8 @@ func TestUserRealtimeCallbackRunsBeforeAppDeliveryBoundary(t *testing.T) {
 	insertTestAppConversationLink(t, db, app.ID, alice.ID, conversation.ID, now)
 
 	deliveryOrder := []string{}
-	locker := &sync.Mutex{}
 	subject := messageapp.NewService(messageapp.Dependencies{
-		DB: db, Bodies: fixedApplicationMessageBodyProcessor{}, AppEventLocker: locker,
+		DB: db, Bodies: fixedApplicationMessageBodyProcessor{},
 		Notifications: applicationMessageNotificationRecorder{created: func(deliveries []messageapp.Delivery) {
 			deliveryOrder = append(deliveryOrder, "user-realtime")
 			if len(deliveries) != 1 || deliveries[0].Message.Seq != 1 || deliveries[0].UserID != alice.ID {
@@ -1471,8 +1469,7 @@ func TestConcurrentAppMessagesPersistOutboxInSequenceOrder(t *testing.T) {
 
 	firstCommitted := make(chan struct{})
 	releaseFirst := make(chan struct{})
-	secondReachedEventLock := make(chan struct{})
-	appEventLockErrors := make(chan error, 1)
+	secondCommitted := make(chan struct{})
 	defer func() {
 		select {
 		case <-releaseFirst:
@@ -1481,24 +1478,15 @@ func TestConcurrentAppMessagesPersistOutboxInSequenceOrder(t *testing.T) {
 		}
 	}()
 
-	locker := &sync.Mutex{}
 	subject := messageapp.NewService(messageapp.Dependencies{
-		DB: db, Bodies: fixedApplicationMessageBodyProcessor{}, AppEventLocker: locker,
+		DB: db, Bodies: fixedApplicationMessageBodyProcessor{},
 		AfterUserMessageCommit: func(message messageapp.Message) {
 			if message.Seq == 1 {
-				if locker.TryLock() {
-					locker.Unlock()
-					appEventLockErrors <- errors.New("appEventMu was not held after message commit")
-				} else {
-					appEventLockErrors <- nil
-				}
 				close(firstCommitted)
 				<-releaseFirst
 			}
-		},
-		BeforeAppEventLock: func(message messageapp.Message) {
 			if message.Seq == 2 {
-				close(secondReachedEventLock)
+				close(secondCommitted)
 			}
 		},
 	})
@@ -1518,15 +1506,11 @@ func TestConcurrentAppMessagesPersistOutboxInSequenceOrder(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for first message commit")
 	}
-	if err := <-appEventLockErrors; err != nil {
-		t.Fatal(err)
-	}
-
 	go func() { errs <- createMessage("message-2") }()
 	select {
-	case <-secondReachedEventLock:
+	case <-secondCommitted:
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for second message to reach app event lock")
+		t.Fatal("timed out waiting for second message to commit independently")
 	}
 	close(releaseFirst)
 
@@ -5728,7 +5712,7 @@ func TestCreateUserMessageTimestampsNewMessageAfterTransactionReads(t *testing.T
 	}
 
 	result, err := messageapp.NewService(messageapp.Dependencies{
-		DB: db, Bodies: fixedApplicationMessageBodyProcessor{}, AppEventLocker: &sync.Mutex{},
+		DB: db, Bodies: fixedApplicationMessageBodyProcessor{},
 	}).Create(context.Background(), messageapp.CreateCommand{
 		AccountID: alice.ID, ConversationID: conversation.ID,
 		ClientMessageID: "client-message-1", Body: json.RawMessage(`{"type":"text","content":"hello"}`),

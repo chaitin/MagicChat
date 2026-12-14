@@ -59,7 +59,62 @@ type appMessageSenderPayload struct {
 	Type     string `json:"type"`
 }
 
-func createAppMessageEventOutbox(db *gorm.DB, access conversationaccess.Context, sender store.User, message store.Message) ([]AppEvent, error) {
+// Plan recipients without locking the conversation. Membership and actual
+// recipients are checked again under the conversation lock before insertion.
+func lockSendApps(tx *gorm.DB, conversationID, userID string, bodies ...json.RawMessage) (sendApps, error) {
+	access, err := loadUserConversationAccess(tx, conversationID, userID, false)
+	if err != nil {
+		return sendApps{}, err
+	}
+	ids := make(map[string]bool)
+	for _, body := range bodies {
+		for _, target := range parseMessageMentionTargets(body) {
+			if target.MemberType == store.ConversationMemberTypeApp && !target.All {
+				ids[target.MemberID] = true
+			}
+		}
+	}
+	if access.Context.IsTopic() {
+		participants, err := conversationaccess.ActiveTopicParticipantIDs(tx, access.Context, store.ConversationMemberTypeApp)
+		if err != nil {
+			return sendApps{}, err
+		}
+		for _, id := range participants {
+			if !appregistry.IsAIAssistantAppID(id) {
+				ids[id] = true
+			}
+		}
+	}
+	if appConv, ok := conversationaccess.DirectAppConversationID(access.Context); ok {
+		owner, found, err := findMessageConversationAppID(tx, appConv)
+		if err != nil {
+			return sendApps{}, err
+		}
+		if found {
+			ids[owner] = true
+		}
+	}
+	if len(ids) == 0 {
+		return sendApps{}, nil
+	}
+	candidates := make([]string, 0, len(ids))
+	for id := range ids {
+		candidates = append(candidates, id)
+	}
+	var members []string
+	if err := tx.Model(&store.ConversationMember{}).Where("conversation_id=? AND member_type=? AND member_id IN ? AND left_at IS NULL", access.Context.MembershipConversationID, store.ConversationMemberTypeApp, candidates).Pluck("member_id", &members).Error; err != nil {
+		return sendApps{}, err
+	}
+	apps, err := appapp.LockOutboxApps(tx, members)
+	return sendApps{candidates: members, locked: apps}, err
+}
+
+type sendApps struct {
+	candidates []string
+	locked     []store.App
+}
+
+func createAppMessageEventOutbox(db *gorm.DB, access conversationaccess.Context, sender store.User, message store.Message, plan sendApps) ([]AppEvent, error) {
 	conversation := access.Conversation
 	var appIDs []string
 	var ownerAppID string
@@ -121,7 +176,15 @@ func createAppMessageEventOutbox(db *gorm.DB, access conversationaccess.Context,
 	default:
 		return nil, nil
 	}
-	appIDs, err := lockAndFilterActiveConversationApps(db, access.MembershipConversationID, appIDs)
+	if len(appIDs) == 0 {
+		return nil, nil
+	}
+	for _, id := range appIDs {
+		if !containsAppID(plan.candidates, id) {
+			return nil, errors.New("应用接收者已变化，请重试")
+		}
+	}
+	appIDs, err := filterActiveConversationApps(db, access.MembershipConversationID, appIDs, plan.locked)
 	if err != nil {
 		return nil, err
 	}
@@ -177,6 +240,10 @@ func lockAndFilterActiveConversationApps(db *gorm.DB, conversationID string, can
 	if err != nil {
 		return nil, err
 	}
+	return filterActiveConversationApps(db, conversationID, candidateIDs, lockedApps)
+}
+
+func filterActiveConversationApps(db *gorm.DB, conversationID string, candidateIDs []string, lockedApps []store.App) ([]string, error) {
 	locked := make(map[string]struct{}, len(lockedApps))
 	for _, app := range lockedApps {
 		locked[app.ID] = struct{}{}

@@ -22,6 +22,9 @@ func Run(ctx context.Context, db *gorm.DB, cfg config.Config) error {
 	if err := store.EnsureMessagePartitionWindow(ctx, db, time.Now().UTC()); err != nil {
 		return fmt.Errorf("ensure message partitions: %w", err)
 	}
+	if err := store.MaintainEventPartitions(ctx, db, cfg.ConversationEvents, time.Now().UTC()); err != nil {
+		return fmt.Errorf("maintain conversation event partitions: %w", err)
+	}
 	if err := bootstrapApps(db, cfg); err != nil {
 		return err
 	}

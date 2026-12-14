@@ -128,7 +128,7 @@ func (m *Manager) IsOnline(appID string) bool {
 }
 
 func (m *Manager) SendToApp(appID string, message realtime.Envelope) int {
-	connections := m.appConnections(appID)
+	connections := m.AppConnections(appID)
 
 	sent := 0
 	for _, conn := range connections {
@@ -176,7 +176,7 @@ func (m *Manager) CloseAll() int {
 	return len(connections)
 }
 
-func (m *Manager) appConnections(appID string) []*Connection {
+func (m *Manager) AppConnections(appID string) []*Connection {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

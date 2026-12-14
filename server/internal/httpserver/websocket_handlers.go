@@ -18,6 +18,14 @@ var clientWebSocketUpgrader = websocket.Upgrader{
 }
 
 func (s *Server) clientWebSocket(c echo.Context) error {
+	return s.serveClientSocket(c, realtime.ProtocolVersion)
+}
+
+func (s *Server) clientWebSocketV2(c echo.Context) error {
+	return s.serveClientSocket(c, realtime.ProtocolV2)
+}
+
+func (s *Server) serveClientSocket(c echo.Context, version int) error {
 	user, ok := currentUser(c)
 	if !ok {
 		return failure(c, http.StatusUnauthorized, "unauthorized", "未登录")
@@ -29,8 +37,10 @@ func (s *Server) clientWebSocket(c echo.Context) error {
 	}
 
 	conn := realtime.NewWebSocketConnection(user.ID, socket, s.realtime, s.handleRealtimeRequest)
-	becameOnline := s.realtime.Register(conn)
+	conn.ProtocolVersion = version
+	// Do not expose the connection to publishers before its first frame is queued.
 	conn.Enqueue(realtime.NewEvent(realtime.EventSystemReady, map[string]any{}))
+	becameOnline := s.realtime.Register(conn)
 	if becameOnline {
 		s.publishUserPresenceUpdated(user.ID, true, nil)
 	}

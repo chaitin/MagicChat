@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -25,7 +24,6 @@ func TestServiceCreateAndListPreserveIdempotencyOutboxAndReply(t *testing.T) {
 	appEvents := &messageAppEventRecorder{db: db, order: &order}
 	service := NewService(Dependencies{
 		DB: db, Bodies: processor, Notifications: notifications, AppEvents: appEvents,
-		AppEventLocker:         &sync.Mutex{},
 		AfterUserMessageCommit: func(Message) { order = append(order, "commit-hook") },
 	})
 
@@ -264,12 +262,58 @@ func TestDirectAppMessagesRequireCurrentAccessWhileGroupMessagesUseMembership(t 
 	}
 }
 
+func seedOwnedGroupChoice(t *testing.T, db *gorm.DB) (SubmitChoiceResponseCommand, string) {
+	t.Helper()
+	f := insertMessageTestFixture(t, db)
+	now := time.Now().UTC()
+	group := store.Conversation{ID: uuid.NewString(), Kind: store.ConversationKindGroup, Name: "Poll", CreatedByUserID: f.user.ID, CreatedByAppID: &f.app.ID, Status: store.ConversationStatusActive, PostingPolicy: store.ConversationPostingPolicyOpen, Visibility: store.ConversationVisibilityPrivate}
+	if err := db.Create(&group).Error; err != nil {
+		t.Fatal(err)
+	}
+	members := []store.ConversationMember{
+		{ConversationID: group.ID, MemberType: store.ConversationMemberTypeApp, MemberID: f.app.ID, Role: store.ConversationMemberRoleOwner, JoinedAt: now, HistoryVisibleFromSeq: 1},
+		{ConversationID: group.ID, MemberType: store.ConversationMemberTypeUser, MemberID: f.user.ID, Role: store.ConversationMemberRoleMember, JoinedAt: now, HistoryVisibleFromSeq: 1},
+	}
+	if err := db.Create(&members).Error; err != nil {
+		t.Fatal(err)
+	}
+	msg := store.Message{SenderType: store.MessageSenderTypeApp, SenderID: &f.app.ID, Body: json.RawMessage(`{"type":"choice","content_type":"text","content":"请选择","selection":"single","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`), CreatedAt: now, UpdatedAt: now}
+	if err := db.Transaction(func(tx *gorm.DB) error { return store.AppendMessagesTx(tx, &group, &msg) }); err != nil {
+		t.Fatal(err)
+	}
+	return SubmitChoiceResponseCommand{AccountID: f.user.ID, ConversationID: group.ID, MessageID: msg.ID, OptionIDs: []string{"a"}}, f.app.ID
+}
+
+func TestGroupVoteLocksAppBeforeConversation(t *testing.T) {
+	db := openMessageTestDB(t)
+	cmd, _ := seedOwnedGroupChoice(t, db)
+	var locks []string
+	if err := db.Callback().Query().Before("gorm:query").Register("test:record_vote_locks", func(tx *gorm.DB) {
+		if tx.Statement.Clauses["FOR"].Expression != nil {
+			locks = append(locks, tx.Statement.Table)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewService(Dependencies{DB: db}).SubmitChoiceResponse(t.Context(), cmd); err != nil {
+		t.Fatal(err)
+	}
+	if len(locks) < 2 || locks[0] != "apps" || locks[1] != "conversations" {
+		t.Fatalf("unexpected lock order: %v", locks)
+	}
+	for _, table := range locks[2:] {
+		if table == "apps" {
+			t.Fatalf("app locked again after group: %v", locks)
+		}
+	}
+}
+
 func TestServiceChoiceResponsesAggregateAndRemainIdempotent(t *testing.T) {
 	db := openMessageTestDB(t)
 	fixture := insertMessageTestFixture(t, db)
 	order := []string{}
 	appEvents := &messageAppEventRecorder{db: db, order: &order}
-	service := NewService(Dependencies{DB: db, AppEvents: appEvents, AppEventLocker: &sync.Mutex{}})
+	service := NewService(Dependencies{DB: db, AppEvents: appEvents})
 	now := time.Now().UTC()
 	appID := fixture.app.ID
 	clientMessageID := "choice-1"
@@ -334,6 +378,13 @@ func TestServiceChoiceResponsesAggregateAndRemainIdempotent(t *testing.T) {
 	if len(appEvents.events) != 1 {
 		t.Fatalf("duplicate delivered %d app events, want 1", len(appEvents.events))
 	}
+	var changes []store.ConversationEvent
+	if err := db.Where("message_id = ?", message.ID).Find(&changes).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 1 || changes[0].EventType != store.EventChoiceUpdated || changes[0].MessageSeq != message.Seq || string(changes[0].Payload) != "{}" {
+		t.Fatalf("expected one choice change without personal selections: %+v", changes)
+	}
 	_, err = service.SubmitChoiceResponse(context.Background(), SubmitChoiceResponseCommand{
 		AccountID: fixture.user.ID, ConversationID: fixture.conversation.ID,
 		MessageID: message.ID, OptionIDs: []string{"b"},
@@ -371,7 +422,7 @@ func TestServiceChoiceResponsesAggregateAndRemainIdempotent(t *testing.T) {
 	if err := db.Create(&concurrentMessage).Error; err != nil {
 		t.Fatalf("create concurrent choice message: %v", err)
 	}
-	concurrentService := NewService(Dependencies{DB: db, AppEventLocker: &sync.Mutex{}})
+	concurrentService := NewService(Dependencies{DB: db})
 	results := make(chan SubmitChoiceResponseResult, 2)
 	errors := make(chan error, 2)
 	for range 2 {
@@ -502,7 +553,7 @@ func TestServiceChoiceResponseRejectsInvalidUnavailableAndSingleSelection(t *tes
 func TestServiceRevokeChoiceRewindsUnreadChoiceSequence(t *testing.T) {
 	db := openMessageTestDB(t)
 	fixture := insertMessageTestFixture(t, db)
-	service := NewService(Dependencies{DB: db, AppEventLocker: &sync.Mutex{}})
+	service := NewService(Dependencies{DB: db})
 	body := json.RawMessage(`{"type":"choice","content_type":"text","content":"请选择","selection":"single","options":[{"id":"a","label":"A"},{"id":"b","label":"B"}]}`)
 	createChoice := func(clientMessageID string) CreateResult {
 		t.Helper()
@@ -662,7 +713,7 @@ func TestServiceCreateRollsBackWhenOutboxInsertFails(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Callback().Create().Remove(callbackName) })
 
-	service := NewService(Dependencies{DB: db, Bodies: &messageBodyProcessorRecorder{}, AppEventLocker: &sync.Mutex{}})
+	service := NewService(Dependencies{DB: db, Bodies: &messageBodyProcessorRecorder{}})
 	_, err := service.Create(context.Background(), CreateCommand{
 		AccountID: fixture.user.ID, ConversationID: fixture.conversation.ID,
 		ClientMessageID: "message-1", Body: json.RawMessage(`{"type":"text","content":"hello"}`),
@@ -767,7 +818,7 @@ func TestServiceTimestampsMessageAfterTransactionReads(t *testing.T) {
 	t.Cleanup(func() { _ = db.Callback().Query().Remove(callbackName) })
 
 	service := NewService(Dependencies{
-		DB: db, Bodies: fixedMessageBodyProcessor{}, AppEventLocker: &sync.Mutex{},
+		DB: db, Bodies: fixedMessageBodyProcessor{},
 	})
 	result, err := service.Create(context.Background(), CreateCommand{
 		AccountID: fixture.user.ID, ConversationID: fixture.conversation.ID,
@@ -784,11 +835,14 @@ func TestServiceTimestampsMessageAfterTransactionReads(t *testing.T) {
 func TestServiceConcurrentMessagesPersistOutboxInSequenceOrder(t *testing.T) {
 	db := openMessageTestDB(t)
 	fixture := insertMessageTestFixture(t, db)
-	locker := &sync.Mutex{}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
 	firstCommitted := make(chan struct{})
 	releaseFirst := make(chan struct{})
-	secondReachedEventLock := make(chan struct{})
-	lockErrors := make(chan error, 1)
+	secondCommitted := make(chan struct{})
 	defer func() {
 		select {
 		case <-releaseFirst:
@@ -798,21 +852,11 @@ func TestServiceConcurrentMessagesPersistOutboxInSequenceOrder(t *testing.T) {
 	}()
 
 	service := NewService(Dependencies{
-		DB: db, Bodies: fixedMessageBodyProcessor{}, AppEventLocker: locker,
-		BeforeAppEventLock: func(message Message) {
-			if message.Seq == 2 {
-				close(secondReachedEventLock)
-			}
-		},
+		DB: db, Bodies: fixedMessageBodyProcessor{},
 		AfterUserMessageCommit: func(message Message) {
 			if message.Seq != 1 {
+				close(secondCommitted)
 				return
-			}
-			if locker.TryLock() {
-				locker.Unlock()
-				lockErrors <- errors.New("app event lock was not held after commit")
-			} else {
-				lockErrors <- nil
 			}
 			close(firstCommitted)
 			<-releaseFirst
@@ -833,14 +877,11 @@ func TestServiceConcurrentMessagesPersistOutboxInSequenceOrder(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for first message commit")
 	}
-	if err := <-lockErrors; err != nil {
-		t.Fatal(err)
-	}
 	go func() { errs <- create("concurrent-message-2") }()
 	select {
-	case <-secondReachedEventLock:
+	case <-secondCommitted:
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for second message to reach app event lock")
+		t.Fatal("blocked post-commit delivery prevented the next transaction from committing")
 	}
 	close(releaseFirst)
 	for range 2 {
@@ -1080,6 +1121,7 @@ func openMessageTestDB(t *testing.T) *gorm.DB {
 		&store.Message{}, &store.AppEventOutbox{}, &store.AppConversation{}, &store.AppMessageSendState{}, &store.AppMessageSend{}, &store.AppUserGrant{},
 		&store.ConversationTopic{}, &store.ConversationTopicParticipant{},
 		&store.MessageReaction{}, &store.MessageAppReaction{}, &store.MessageReactionState{},
+		&store.ConversationEvent{},
 		&store.MessageChoiceResponse{},
 		&store.Project{}, &store.ProjectGroup{},
 	); err != nil {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"app/internal/store"
 )
 
 const (
@@ -95,6 +97,7 @@ type ChoiceResponse struct {
 }
 
 type ChoiceUpdatedEvent struct {
+	Change         store.ConversationEvent
 	ActorOptionIDs []string
 	ActorUserID    string
 	Choice         ChoiceState
@@ -163,6 +166,7 @@ type SetAppReactionCommand struct {
 }
 
 type ReactionEvent struct {
+	Change          store.ConversationEvent
 	ActorReacted    bool
 	ActorText       string
 	ActorUserID     string

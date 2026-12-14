@@ -2,7 +2,6 @@ package httpserver
 
 import (
 	"context"
-	"encoding/json"
 
 	conversationapp "app/internal/application/conversation"
 	"app/internal/realtime"
@@ -57,10 +56,16 @@ func (s *Server) PublishTopicEvent(_ context.Context, userIDs []string, event co
 	case "archived":
 		eventName = realtime.EventTopicArchived
 	}
-	s.realtime.SendToUsers(userIDs, realtime.NewEvent(eventName, topicEventResponse{
+	frame := realtime.NewEvent(eventName, topicEventResponse{
 		Archived: event.Archived, ConversationID: event.ConversationID,
 		ParentConversationID: event.ParentConversationID, SourceMessageID: event.SourceMessageID,
-	}))
+	})
+	if event.EventSeq > 0 {
+		frame = frame.WithV2("conversation_event", eventName, event.ParentConversationID, event.EventSeq, map[string]any{
+			"topic_id": event.ConversationID, "message_id": event.SourceMessageID, "message_seq": event.SourceMessageSeq,
+		})
+	}
+	s.realtime.SendToUsers(userIDs, frame)
 }
 
 func (s *Server) DeliverConversationAppEvents(ctx context.Context, events []conversationapp.AppEvent) {
@@ -68,10 +73,7 @@ func (s *Server) DeliverConversationAppEvents(ctx context.Context, events []conv
 		return
 	}
 	for _, event := range events {
-		_ = s.withAppEventPayload(ctx, event.Payload, func(payload json.RawMessage) error {
-			s.appConnections.SendToApp(event.AppID, realtime.NewCursorEvent(event.Cursor, event.Event, payload))
-			return nil
-		})
+		s.deliverThrough(ctx, event.AppID, event.Cursor)
 	}
 }
 

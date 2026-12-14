@@ -248,6 +248,7 @@ func migrateTestSchema(db *gorm.DB) error {
 		&MessageReaction{},
 		&MessageAppReaction{},
 		&MessageReactionState{},
+		&ConversationEvent{},
 		&DirectConversation{},
 		&TemporaryFile{},
 		&App{},

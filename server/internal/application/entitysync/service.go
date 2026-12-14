@@ -91,16 +91,10 @@ func (s *Service) resolve(ctx context.Context, accountID string, entities []Enti
 
 	// Read revisions BEFORE materializing data. A racing write may make the
 	// snapshot newer, never label an older snapshot with a newer revision.
-	var changes []store.ClientEntityChange
 	allIDs := append(append(append([]string{}, ids["user"]...), ids["app"]...), ids["group"]...)
-	if len(allIDs) > 0 {
-		if err := s.db.WithContext(ctx).Where("entity_id IN ? AND recipient_id = ''", allIDs).Find(&changes).Error; err != nil {
-			return Snapshot{}, err
-		}
-	}
-	versions := make(map[string]int64, len(changes))
-	for _, change := range changes {
-		versions[change.Type+":"+change.EntityID] = change.Revision
+	versions, err := Revisions(s.db.WithContext(ctx), allIDs)
+	if err != nil {
+		return Snapshot{}, err
 	}
 	users, err := s.contacts.ResolveUsers(ctx, contactapp.ResolveUsersCommand{UserIDs: ids["user"]})
 	if err != nil {
@@ -133,6 +127,20 @@ func (s *Service) resolve(ctx context.Context, accountID string, entities []Enti
 		}
 	}
 	return result, nil
+}
+
+func Revisions(tx *gorm.DB, ids []string) (map[string]int64, error) {
+	var changes []store.ClientEntityChange
+	if len(ids) > 0 {
+		if err := tx.Select("type,entity_id,revision").Where("entity_id IN ? AND recipient_id = ''", ids).Find(&changes).Error; err != nil {
+			return nil, err
+		}
+	}
+	versions := make(map[string]int64, len(changes))
+	for _, change := range changes {
+		versions[change.Type+":"+change.EntityID] = change.Revision
+	}
+	return versions, nil
 }
 
 func (s *Service) Pending(ctx context.Context) ([]store.ClientEntityChange, error) {

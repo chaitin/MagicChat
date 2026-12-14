@@ -21,8 +21,24 @@ type Connection struct {
 	send     chan realtime.Envelope
 	socket   *websocket.Conn
 
-	closeOnce sync.Once
-	writeMu   sync.Mutex
+	closeOnce    sync.Once
+	writeMu      sync.Mutex
+	outboxMu     sync.Mutex
+	queuedCursor int64
+}
+
+// Replay and live notifications must enqueue in cursor order on each socket.
+// Only connection setup and post-commit delivery may enter this section.
+func (c *Connection) SyncOutbox(deliver func(after int64) (int64, error)) error {
+	c.outboxMu.Lock()
+	defer c.outboxMu.Unlock()
+	next, err := deliver(c.queuedCursor)
+	if err != nil {
+		c.Close()
+		return err
+	}
+	c.queuedCursor = max(c.queuedCursor, next)
+	return nil
 }
 
 func (c *Connection) Serve() {

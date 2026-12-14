@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	appapp "app/internal/application/app"
 	"app/internal/appregistry"
 	"app/internal/store"
 
@@ -67,6 +68,9 @@ func (s *Service) addMembers(db *gorm.DB, actor store.User, conversationID strin
 	var message *store.Message
 	userIDs := []string{}
 	err := db.Transaction(func(tx *gorm.DB) error {
+		if _, err := appapp.LockUsableApps(tx, appIDs); err != nil {
+			return err
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&conversation, "id = ?", conversationID).Error; err != nil {
 			return err
 		}

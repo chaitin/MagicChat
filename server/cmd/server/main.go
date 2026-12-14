@@ -57,6 +57,7 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go store.RunEventPartitionMaintenance(ctx, db, cfg.ConversationEvents)
 	router, flushActivity := httpserver.NewRouterWithTaskReminderWorker(ctx, db, cfg)
 	shutdownDone := make(chan struct{})
 	go func() {

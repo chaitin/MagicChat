@@ -59,27 +59,20 @@ func (s *Server) appWebSocket(c echo.Context) error {
 		return err
 	}
 
-	s.appEventMu.Lock()
 	conn := s.appConnections.NewConnection(app.ID, socket)
-	s.appConnections.Register(conn)
-
-	// Register before rechecking credentials so a concurrent disable, delete,
-	// owner disable, or secret rotation can find and close this connection.
-	// Do not start serving or replay events until the recheck succeeds.
-	if _, err := s.authenticateAppConnection(c.Request().Context(), app.ID, authorization); err != nil {
-		s.appConnections.Unregister(conn)
-		conn.Close()
-		s.appEventMu.Unlock()
-		return nil
-	}
-
 	serveDone := make(chan struct{})
-	go func() {
-		conn.Serve()
-		close(serveDone)
-	}()
-	replayErr := s.replayAppEvents(c.Request().Context(), app.ID, conn)
-	s.appEventMu.Unlock()
+	ctx := c.Request().Context()
+	replayErr := conn.SyncOutbox(func(_ int64) (int64, error) {
+		// Register before rechecking credentials so a concurrent disable, delete,
+		// owner disable, or secret rotation can find and close this connection.
+		s.appConnections.Register(conn)
+		if _, err := s.authenticateAppConnection(ctx, app.ID, authorization); err != nil {
+			close(serveDone)
+			return 0, err
+		}
+		go func() { conn.Serve(); close(serveDone) }()
+		return s.replayAppEvents(ctx, app.ID, conn)
+	})
 	if replayErr != nil {
 		s.appConnections.Unregister(conn)
 		conn.Close()

@@ -47,41 +47,62 @@ type appMessageSenderPayload struct {
 	Type     string `json:"type"`
 }
 
-func (s *Server) replayAppEvents(ctx context.Context, appID string, conn *appconnection.Connection) error {
+func (s *Server) replayAppEvents(ctx context.Context, appID string, conn *appconnection.Connection) (int64, error) {
 	var ack store.AppEventAck
 	lastAckedCursor := int64(0)
-	err := s.db.First(&ack, "app_id = ?", appID).Error
+	err := s.db.WithContext(ctx).First(&ack, "app_id = ?", appID).Error
 	if err == nil {
 		lastAckedCursor = ack.LastAckedCursor
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return err
+		return 0, err
 	}
+	var through int64
+	if err := s.db.WithContext(ctx).Model(&store.AppEventOutbox{}).Where("app_id=?", appID).Select("COALESCE(MAX(id),0)").Scan(&through).Error; err != nil {
+		return 0, err
+	}
+	return s.enqueueAppOutbox(ctx, appID, conn, lastAckedCursor, through, true)
+}
 
-	nextCursor := lastAckedCursor
-	for {
+// Post-commit callbacks can arrive out of order. Read the durable interval
+// instead of sending the callback's payload and skipping earlier transactions.
+func (s *Server) deliverThrough(ctx context.Context, appID string, through int64) {
+	for _, conn := range s.appConnections.AppConnections(appID) {
+		err := conn.SyncOutbox(func(after int64) (int64, error) {
+			return s.enqueueAppOutbox(ctx, appID, conn, after, through, false)
+		})
+		if err != nil {
+			s.db.Logger.Warn(ctx, "deliver application outbox: %v", err)
+		}
+	}
+}
+
+func (s *Server) enqueueAppOutbox(ctx context.Context, appID string, conn *appconnection.Connection, nextCursor, through int64, replay bool) (int64, error) {
+	for nextCursor < through {
 		var events []store.AppEventOutbox
-		if err := s.db.
-			Where("app_id = ? AND id > ?", appID, nextCursor).
+		if err := s.db.WithContext(ctx).
+			Where("app_id = ? AND id > ? AND id <= ?", appID, nextCursor, through).
 			Order("id ASC").
 			Limit(appEventReplayPageSize).
 			Find(&events).Error; err != nil {
-			return err
+			return nextCursor, err
 		}
 		for _, event := range events {
 			if err := s.withAppEventPayload(ctx, event.Payload, func(payload json.RawMessage) error {
-				if !conn.EnqueueReliable(realtime.NewCursorEvent(event.ID, event.Event, payload)) {
-					return errors.New("app connection closed during event replay")
+				frame := realtime.NewCursorEvent(event.ID, event.Event, payload)
+				if replay && !conn.EnqueueReliable(frame) || !replay && !conn.Enqueue(frame) {
+					return errors.New("app outbox enqueue failed")
 				}
 				return nil
 			}); err != nil {
-				return err
+				return nextCursor, err
 			}
 		}
 		if len(events) < appEventReplayPageSize {
-			return nil
+			return through, nil
 		}
 		nextCursor = events[len(events)-1].ID
 	}
+	return nextCursor, nil
 }
 
 func (s *Server) withAppEventPayload(ctx context.Context, payload json.RawMessage, operation func(json.RawMessage) error) error {

@@ -2,12 +2,14 @@ package conversation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	appapp "app/internal/application/app"
 	"app/internal/application/conversationaccess"
 	"app/internal/appregistry"
 	"app/internal/store"
@@ -37,7 +39,7 @@ func (s *Service) CreateTopic(ctx context.Context, cmd CreateTopicCommand) (Crea
 		return CreateTopicResult{}, invalidRequest(err.Error(), err)
 	}
 	actor := actorUser(cmd.Actor)
-	conversation, created, userIDs, err := s.createTopic(s.db.WithContext(ctx), topicCreator{
+	conversation, event, userIDs, err := s.createTopic(s.db.WithContext(ctx), topicCreator{
 		id: actor.ID, memberType: store.ConversationMemberTypeUser, user: actor,
 	}, parentID, sourceMessageID)
 	if err != nil {
@@ -54,17 +56,14 @@ func (s *Service) CreateTopic(ctx context.Context, cmd CreateTopicCommand) (Crea
 			return CreateTopicResult{}, internalError(err)
 		}
 	}
+	if event != nil && s.notifications != nil {
+		s.notifications.PublishTopicEvent(ctx, userIDs, *event)
+	}
 	item, err := s.loadItem(s.db.WithContext(ctx), conversation, actor.ID)
 	if err != nil {
 		return CreateTopicResult{}, internalError(err)
 	}
-	if created && s.notifications != nil {
-		s.notifications.PublishTopicEvent(ctx, userIDs, TopicEvent{
-			ConversationID: conversation.ID, ParentConversationID: parentID,
-			SourceMessageID: sourceMessageID, Type: "created",
-		})
-	}
-	return CreateTopicResult{Conversation: item, Created: created}, nil
+	return CreateTopicResult{Conversation: item, Created: event != nil}, nil
 }
 
 func (s *Service) CreateTopicAsApp(ctx context.Context, cmd AppCreateTopicCommand) (AppTopicResult, error) {
@@ -80,7 +79,7 @@ func (s *Service) CreateTopicAsApp(ctx context.Context, cmd AppCreateTopicComman
 	if err != nil {
 		return AppTopicResult{}, invalidRequest(err.Error(), err)
 	}
-	conversation, created, userIDs, err := s.createTopic(s.db.WithContext(ctx), topicCreator{
+	conversation, event, userIDs, err := s.createTopic(s.db.WithContext(ctx), topicCreator{
 		id: appID, memberType: store.ConversationMemberTypeApp,
 	}, parentID, sourceMessageID)
 	if err != nil {
@@ -97,24 +96,63 @@ func (s *Service) CreateTopicAsApp(ctx context.Context, cmd AppCreateTopicComman
 			return AppTopicResult{}, internalError(err)
 		}
 	}
+	if event != nil && s.notifications != nil {
+		s.notifications.PublishTopicEvent(ctx, userIDs, *event)
+	}
 	var topic store.ConversationTopic
 	if err := s.db.WithContext(ctx).First(&topic, "conversation_id = ?", conversation.ID).Error; err != nil {
 		return AppTopicResult{}, internalError(err)
 	}
-	if created && s.notifications != nil {
-		s.notifications.PublishTopicEvent(ctx, userIDs, TopicEvent{
-			ConversationID: conversation.ID, ParentConversationID: parentID,
-			SourceMessageID: sourceMessageID, Type: "created",
-		})
-	}
-	return newAppTopicResult(conversation, topic, created), nil
+	return newAppTopicResult(conversation, topic, event != nil), nil
 }
 
-func (s *Service) createTopic(db *gorm.DB, creator topicCreator, parentID, sourceMessageID string) (store.Conversation, bool, []string, error) {
+// The source belongs to the parent. Use its sequence for history visibility,
+// not the independent sequence of the topic's replies or closing message.
+func appendTopicEvent(tx *gorm.DB, topic store.ConversationTopic, kind string) (*TopicEvent, error) {
+	payload, err := json.Marshal(map[string]string{"topic_id": topic.ConversationID})
+	if err != nil {
+		return nil, err
+	}
+	change := store.ConversationEvent{
+		ConversationID: topic.ParentConversationID, EventType: "topic." + kind,
+		MessageID: topic.SourceMessageID, MessageSeq: topic.SourceMessageSeq, Payload: payload,
+	}
+	if err := store.AppendConversationEventTx(tx, &change); err != nil {
+		return nil, err
+	}
+	return &TopicEvent{
+		ConversationID: topic.ConversationID, ParentConversationID: change.ConversationID,
+		SourceMessageID: change.MessageID, SourceMessageSeq: change.MessageSeq,
+		EventSeq: change.Seq, Type: kind, Archived: kind == "archived",
+	}, nil
+}
+
+func (s *Service) createTopic(db *gorm.DB, creator topicCreator, parentID, sourceMessageID string) (store.Conversation, *TopicEvent, []string, error) {
 	var conversation store.Conversation
-	created := false
+	var event *TopicEvent
 	userIDs := []string{}
 	err := db.Transaction(func(tx *gorm.DB) error {
+		// All creators serialize on the parent before checking for an existing
+		// source. A concurrent creator therefore takes the same locked path as
+		// an ordinary retry, without joining participants outside a transaction.
+		var apps []string
+		if err := tx.Model(&store.AppConversation{}).Where("conversation_id = ?", parentID).Pluck("app_id", &apps).Error; err != nil {
+			return err
+		}
+		if creator.memberType == store.ConversationMemberTypeApp {
+			apps = append(apps, creator.id)
+		}
+		if _, err := appapp.LockUsableApps(tx, apps); err != nil {
+			return err
+		}
+		parentAccess, err := conversationaccess.Load(tx, parentID, true)
+		if err != nil {
+			return err
+		}
+		parent := parentAccess.Conversation
+		if parent.Kind == store.ConversationKindTopic {
+			return ErrTopicNested
+		}
 		var existing store.ConversationTopic
 		existingResult := tx.Where("source_message_id = ?", sourceMessageID).Limit(1).Find(&existing)
 		if existingResult.Error != nil {
@@ -124,7 +162,7 @@ func (s *Service) createTopic(db *gorm.DB, creator topicCreator, parentID, sourc
 			if existing.ParentConversationID != parentID {
 				return ErrTopicInvalidSource
 			}
-			topicAccess, err := conversationaccess.Load(tx, existing.ConversationID, false)
+			topicAccess, err := conversationaccess.Load(tx, existing.ConversationID, true)
 			if err != nil {
 				return err
 			}
@@ -143,17 +181,10 @@ func (s *Service) createTopic(db *gorm.DB, creator topicCreator, parentID, sourc
 					return err
 				}
 			}
-			return tx.First(&conversation, "id = ?", existing.ConversationID).Error
+			conversation = topicAccess.Conversation
+			return nil
 		}
 
-		parentAccess, err := conversationaccess.Load(tx, parentID, true)
-		if err != nil {
-			return err
-		}
-		parent := parentAccess.Conversation
-		if parent.Kind == store.ConversationKindTopic {
-			return ErrTopicNested
-		}
 		if parent.Status != store.ConversationStatusActive || parent.PostingPolicy != store.ConversationPostingPolicyOpen {
 			return ErrAccessDenied
 		}
@@ -232,37 +263,10 @@ func (s *Service) createTopic(db *gorm.DB, creator topicCreator, parentID, sourc
 				return err
 			}
 		}
-		created = true
-		return nil
+		event, err = appendTopicEvent(tx, topic, "created")
+		return err
 	})
-	if err != nil && isUniqueConstraintError(err) {
-		var topic store.ConversationTopic
-		if findErr := db.First(&topic, "source_message_id = ?", sourceMessageID).Error; findErr == nil {
-			if topic.ParentConversationID != parentID {
-				return store.Conversation{}, false, nil, ErrTopicInvalidSource
-			}
-			access, loadErr := conversationaccess.Load(db, topic.ConversationID, false)
-			if loadErr == nil {
-				if _, accessErr := requireActiveTopicActorMember(db, access, creator.memberType, creator.id); accessErr != nil {
-					return store.Conversation{}, false, nil, accessErr
-				}
-				if accessErr := requireTopicCreatorDirectAppAccess(db, access, creator); accessErr != nil {
-					return store.Conversation{}, false, nil, accessErr
-				}
-				if !access.IsArchived() {
-					now := s.now().UTC()
-					if participantErr := conversationaccess.EnsureTopicParticipant(
-						db, access, creator.memberType, creator.id,
-						store.TopicParticipantReasonCreator, 0, 0, now,
-					); participantErr != nil {
-						return store.Conversation{}, false, nil, participantErr
-					}
-				}
-				return access.Conversation, false, userIDs, nil
-			}
-		}
-	}
-	return conversation, created, userIDs, err
+	return conversation, event, userIDs, err
 }
 
 func (s *Service) GetTopic(ctx context.Context, cmd GetTopicCommand) (TopicDetail, error) {
@@ -410,12 +414,12 @@ func (s *Service) ArchiveTopic(ctx context.Context, cmd ArchiveTopicCommand) (It
 	actor := actorUser(cmd.Actor)
 	var conversation store.Conversation
 	var closedMessage *store.Message
+	var archived *TopicEvent
 	var appEvents []AppEvent
-	appEventLockHeld := false
 	topicEventUserIDs := []string{}
 	messageUserIDs := []string{}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		access, err := conversationaccess.Load(tx, topicID, true)
+		access, apps, err := loadTopicForArchive(tx, topicID)
 		if err != nil {
 			return err
 		}
@@ -464,6 +468,10 @@ func (s *Service) ArchiveTopic(ctx context.Context, cmd ArchiveTopicCommand) (It
 			return err
 		}
 		closedMessage = &created
+		archived, err = appendTopicEvent(tx, *access.Topic, "archived")
+		if err != nil {
+			return err
+		}
 		if err := conversationaccess.AdvanceTopicParticipantReadSeq(
 			tx, topicID, store.ConversationMemberTypeUser, actor.ID,
 			created.Seq, &created.ID, now,
@@ -485,47 +493,37 @@ func (s *Service) ArchiveTopic(ctx context.Context, cmd ArchiveTopicCommand) (It
 			}
 		}
 		if s.appEvents != nil {
-			if s.appEventLocker != nil {
-				s.appEventLocker.Lock()
-				appEventLockHeld = true
-			}
-			appEvents, err = createTopicClosedAppEventOutbox(tx, access, now)
+			appEvents, err = createTopicClosedAppEventOutbox(tx, access, apps, now)
 			if err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if appEventLockHeld {
-		defer s.appEventLocker.Unlock()
-	}
 	if err != nil {
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			return Item{}, notFound("话题不存在", err)
 		case errors.Is(err, ErrAccessDenied):
 			return Item{}, forbidden("无权关闭话题", err)
+		case errors.Is(err, ErrTopicChanged):
+			return Item{}, conflict("话题参与者已变化，请重试", err)
 		case errors.Is(err, ErrTopicInvalidSource):
 			return Item{}, invalidRequest("会话不是话题", err)
 		default:
 			return Item{}, internalError(err)
 		}
 	}
-	item, err := s.loadItem(s.db.WithContext(ctx), conversation, actor.ID)
-	if err != nil {
-		return Item{}, internalError(err)
-	}
-	if s.notifications != nil {
-		if closedMessage != nil {
-			s.notifications.PublishConversationMessage(ctx, messageUserIDs, newMessage(*closedMessage))
-		}
-		s.notifications.PublishTopicEvent(ctx, topicEventUserIDs, TopicEvent{
-			Archived: true, ConversationID: topicID, ParentConversationID: item.Topic.ParentConversationID,
-			SourceMessageID: item.Topic.SourceMessageID, Type: "archived",
-		})
+	if closedMessage != nil && s.notifications != nil {
+		s.notifications.PublishConversationMessage(ctx, messageUserIDs, newMessage(*closedMessage))
+		s.notifications.PublishTopicEvent(ctx, topicEventUserIDs, *archived)
 	}
 	if closedMessage != nil && s.appEvents != nil {
 		s.appEvents.DeliverConversationAppEvents(ctx, appEvents)
+	}
+	item, err := s.loadItem(s.db.WithContext(ctx), conversation, actor.ID)
+	if err != nil {
+		return Item{}, internalError(err)
 	}
 	return item, nil
 }
@@ -546,16 +544,16 @@ func (s *Service) CloseTopicAsApp(ctx context.Context, cmd AppCloseTopicCommand)
 	var conversation store.Conversation
 	var topic store.ConversationTopic
 	var closedMessage *store.Message
+	var archived *TopicEvent
 	var appEvents []AppEvent
-	appEventLockHeld := false
 	messageUserIDs := []string{}
 	topicEventUserIDs := []string{}
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.First(&actor, "id = ? AND enabled = ?", appID, true).Error; err != nil {
+		access, apps, err := loadTopicForArchive(tx, topicID)
+		if err != nil {
 			return err
 		}
-		access, err := conversationaccess.Load(tx, topicID, true)
-		if err != nil {
+		if err := tx.First(&actor, "id = ? AND enabled = ?", appID, true).Error; err != nil {
 			return err
 		}
 		if !access.IsTopic() {
@@ -598,6 +596,10 @@ func (s *Service) CloseTopicAsApp(ctx context.Context, cmd AppCloseTopicCommand)
 			return err
 		}
 		closedMessage = &created
+		archived, err = appendTopicEvent(tx, topic, "archived")
+		if err != nil {
+			return err
+		}
 		topic.ArchivedAt = &now
 		topic.ArchivedByAppID = &appID
 		messageUserIDs, err = conversationaccess.ActiveTopicParticipantIDs(tx, access, store.ConversationMemberTypeUser)
@@ -614,20 +616,13 @@ func (s *Service) CloseTopicAsApp(ctx context.Context, cmd AppCloseTopicCommand)
 			}
 		}
 		if s.appEvents != nil {
-			if s.appEventLocker != nil {
-				s.appEventLocker.Lock()
-				appEventLockHeld = true
-			}
-			appEvents, err = createTopicClosedAppEventOutbox(tx, access, now)
+			appEvents, err = createTopicClosedAppEventOutbox(tx, access, apps, now)
 			if err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if appEventLockHeld {
-		defer s.appEventLocker.Unlock()
-	}
 	if err != nil {
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -642,14 +637,9 @@ func (s *Service) CloseTopicAsApp(ctx context.Context, cmd AppCloseTopicCommand)
 			return AppTopicResult{}, internalError(err)
 		}
 	}
-	if s.notifications != nil {
-		if closedMessage != nil {
-			s.notifications.PublishConversationMessage(ctx, messageUserIDs, newMessage(*closedMessage))
-		}
-		s.notifications.PublishTopicEvent(ctx, topicEventUserIDs, TopicEvent{
-			Archived: true, ConversationID: topicID, ParentConversationID: topic.ParentConversationID,
-			SourceMessageID: topic.SourceMessageID, Type: "archived",
-		})
+	if closedMessage != nil && s.notifications != nil {
+		s.notifications.PublishConversationMessage(ctx, messageUserIDs, newMessage(*closedMessage))
+		s.notifications.PublishTopicEvent(ctx, topicEventUserIDs, *archived)
 	}
 	if closedMessage != nil && s.appEvents != nil {
 		s.appEvents.DeliverConversationAppEvents(ctx, appEvents)

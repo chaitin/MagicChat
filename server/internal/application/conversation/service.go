@@ -14,7 +14,6 @@ import (
 
 type Dependencies struct {
 	AppEvents       AppEventPort
-	AppEventLocker  AppEventLocker
 	DB              *gorm.DB
 	Apps            config.AppsConfig
 	Files           fileapp.PublicUploader
@@ -27,7 +26,6 @@ type Dependencies struct {
 
 type Service struct {
 	appEvents       AppEventPort
-	appEventLocker  AppEventLocker
 	db              *gorm.DB
 	apps            config.AppsConfig
 	files           fileapp.PublicUploader
@@ -44,8 +42,8 @@ func NewService(deps Dependencies) *Service {
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	return &Service{
-		appEvents: deps.AppEvents, appEventLocker: deps.AppEventLocker,
-		db: deps.DB, apps: deps.Apps, files: deps.Files, projects: deps.Projects,
+		appEvents: deps.AppEvents,
+		db:        deps.DB, apps: deps.Apps, files: deps.Files, projects: deps.Projects,
 		notifications: deps.Notifications, directMessaging: deps.DirectMessaging, nicknamePolicy: deps.NicknamePolicy, now: now,
 	}
 }

@@ -175,7 +175,7 @@ func (s *Service) sanitizeForwardBundle(
 			return nil, "", messageapp.ForwardBodyMetrics{}, err
 		}
 		item.Body = body
-		item.Summary = summary
+		item.Summary = truncateSummary(summary, maxForwardSummaryPreviewRunes)
 		items = append(items, item)
 		metrics.LeafCount += child.LeafCount
 		metrics.BundleDepth = max(metrics.BundleDepth, child.BundleDepth+1)

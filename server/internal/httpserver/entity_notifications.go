@@ -55,7 +55,16 @@ func (s *Server) dispatchEntityChanges(ctx context.Context) error {
 		default:
 			payload["conversation_id"] = change.EntityID
 		}
-		s.realtime.SendToUsers(recipients, realtime.NewEvent(change.Event, payload))
+		event := realtime.NewEvent(change.Event, payload)
+		switch change.Type {
+		case "user", "app", "group":
+			name := change.Event
+			if change.Type == "group" {
+				name = "group.updated"
+			}
+			event = event.WithV2("entity", name, "", 0, map[string]any{"id": change.EntityID, "type": change.Type, "version": change.Revision})
+		}
+		s.realtime.SendToUsers(recipients, event)
 		if err := s.entitySync.Acknowledge(ctx, change); err != nil {
 			return err
 		}

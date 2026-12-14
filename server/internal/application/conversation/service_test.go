@@ -573,6 +573,7 @@ func openConversationTestDB(t *testing.T) *gorm.DB {
 		&store.ConversationUserPreference{},
 		&store.DirectConversation{}, &store.AppConversation{}, &store.Message{}, &store.MessageRegistry{},
 		&store.ConversationTopic{}, &store.ConversationTopicParticipant{},
+		&store.ConversationEvent{},
 		&store.AppEventOutbox{},
 		&store.Project{}, &store.ProjectGroup{},
 	); err != nil {

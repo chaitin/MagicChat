@@ -290,6 +290,7 @@ type Conversation struct {
 	DissolvedAt        *time.Time
 	LastMessageID      *string    `gorm:"type:uuid"`
 	LastMessageSeq     int64      `gorm:"not null;default:0"`
+	LastEventSeq       int64      `gorm:"->;not null;default:0"`
 	LastMessageSummary string     `gorm:"not null;default:''"`
 	LastMessageAt      *time.Time `gorm:"index"`
 	Members            []ConversationMember

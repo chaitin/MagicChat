@@ -69,7 +69,7 @@ func (c *Connection) writeLoop() {
 }
 
 func (c *Connection) handleClientMessage(message Envelope) {
-	if message.V != ProtocolVersion {
+	if message.V != c.ProtocolVersion {
 		c.Enqueue(NewErrorResponse(message.ID, "unsupported_version", "不支持的实时协议版本"))
 		return
 	}
