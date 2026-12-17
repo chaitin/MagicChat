@@ -18,7 +18,11 @@ export function ConversationSelectionAvatar({
       <GroupAvatar
         avatar={conversation.avatar}
         className="size-6"
-        members={conversation.members}
+        groupId={
+          conversation.type === "group"
+            ? conversation.id
+            : conversation.topic?.parentConversationId
+        }
         name={avatarName}
       />
     )

@@ -2,36 +2,8 @@ import type {
   ClientConversation,
   ClientMessage,
   ContactApp,
-  ContactGroup,
   ContactUser,
 } from "@/lib/client-data-api"
-export function hydrateContactGroupUsers(
-  groups: ContactGroup[],
-  apps: ContactApp[],
-  usersById: Readonly<Record<string, ContactUser>>
-) {
-  const appsById = Object.fromEntries(apps.map((app) => [app.id, app]))
-  return groups.map((group) => ({
-    ...group,
-    avatarMembers: group.avatarMembers.map((member) => {
-      const profile = conversationIdentityProfile(
-        member.type,
-        member.id,
-        usersById,
-        appsById
-      )
-      return profile
-        ? {
-            ...member,
-            avatar: profile.avatar,
-            name: profile.name,
-            nickname: profile.nickname,
-          }
-        : member
-    }),
-  }))
-}
-
 export function messageUserIDs(message: ClientMessage) {
   const ids = new Set<string>()
   if (message.sender.type === "user") ids.add(message.sender.id)

@@ -15,6 +15,34 @@ function session(id: string, get: ReturnType<typeof vi.fn>) {
   } as unknown as Session
 }
 
+it("群列表无需成员资料，换图期间保留同群旧图，清空后立即隐藏", async () => {
+  let finish!: (value: { localUri: string }) => void
+  const get = vi
+    .fn()
+    .mockResolvedValueOnce({ localUri: "blob:first" })
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+  const sdk = session("a", get)
+  const view = (src: string) => (
+    <SdkContext.Provider value={sdk}>
+      <ProfileAvatarImage ownerKind="group" ownerId="g" alt="群" src={src} />
+    </SdkContext.Provider>
+  )
+  const { rerender } = render(view("/first"))
+  await act(async () => {})
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:first")
+  rerender(view("/second"))
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:first")
+  await act(async () => finish({ localUri: "blob:second" }))
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:second")
+  rerender(view(""))
+  expect(screen.getByRole("img")).not.toHaveAttribute("src", "blob:second")
+})
+
 it("切换账号后忽略旧账号迟到的群头像", async () => {
   let resolve!: (value: { localUri: string }) => void
   const old = vi.fn(

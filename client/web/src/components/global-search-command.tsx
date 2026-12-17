@@ -511,7 +511,7 @@ function DirectorySearchResultAvatar({ item }: { item: DirectorySearchItem }) {
       <GroupAvatar
         avatar={item.avatar}
         className="size-8"
-        members={item.avatarMembers}
+        groupId={item.id}
         name={item.name}
       />
     )

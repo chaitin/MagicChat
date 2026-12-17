@@ -16,7 +16,6 @@ import {
 } from "@/lib/client-data-api"
 import { sdkDirectory } from "@/sdk/contacts"
 import { useSdk } from "@/sdk/context"
-import { hydrateContactGroupUsers } from "@/features/profile/projections"
 import type { useUserProfiles } from "@/features/profile/use-user-profiles"
 
 type Options = {
@@ -52,10 +51,6 @@ export function useDirectory({
         return user ? [user] : []
       }),
     [contactUserIds, usersById]
-  )
-  const visibleContactGroups = useMemo(
-    () => hydrateContactGroupUsers(contactGroups, contactApps, usersById),
-    [contactApps, contactGroups, usersById]
   )
   const resetDirectory = useCallback(() => {
     contactSnapshotSequenceRef.current++
@@ -171,7 +166,7 @@ export function useDirectory({
   return {
     contacts,
     contactApps,
-    visibleContactGroups,
+    visibleContactGroups: contactGroups,
     contactsError,
     contactsLoading,
     contactsRefreshing,

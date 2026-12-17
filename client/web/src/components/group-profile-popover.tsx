@@ -64,7 +64,7 @@ export function GroupProfilePopover({
                 <GroupAvatar
                   avatar={conversation.avatar}
                   className="size-14"
-                  members={conversation.members}
+                  groupId={conversation.id}
                   name={conversation.name}
                 />
               </button>
@@ -105,7 +105,7 @@ export function GroupProfilePopover({
         <GroupAvatar
           avatar={conversation.avatar}
           className="size-full"
-          members={conversation.members}
+          groupId={conversation.id}
           name={conversation.name}
         />
       </AvatarPreviewDialog>

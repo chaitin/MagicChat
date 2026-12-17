@@ -261,7 +261,7 @@ export function GroupDetailPanel({
           <GroupAvatar
             avatar={group.avatar}
             className="size-20"
-            members={group.avatarMembers}
+            groupId={group.id}
             name={group.name}
           />
           <div className="max-w-full min-w-0">

@@ -85,7 +85,6 @@ export function GroupListItem({
           groupId={group.id}
           avatar={group.avatar}
           className="size-8"
-          members={group.avatarMembers}
           name={group.name}
         />
       }

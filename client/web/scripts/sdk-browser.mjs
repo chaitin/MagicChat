@@ -57,6 +57,9 @@ const contact = {
   version: 1,
 }
 const roles = { owner: [], admin: [], member: [] }
+const groupImage = "/avatars/conversations/" + id + "/generated/" + "a".repeat(64) + ".webp"
+let imageDownloads = 0
+let rosterReads = 0
 const profiles = new Map([
   [peer, contact],
   [user.id, { ...user, version: 1 }],
@@ -75,6 +78,7 @@ const profiles = new Map([
     {
       id,
       name: "集成验收群",
+      avatar: groupImage,
       visibility: "private",
       version: 1,
       members: {
@@ -104,6 +108,12 @@ const root = resolve("dist-sdk"),
   posts = []
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname
+  if (path === groupImage) {
+    imageDownloads++
+    res.setHeader("content-type", "image/webp")
+    res.end(await readFile(new URL("../../admin/public/assets/avatars/builtin/01.webp", import.meta.url)))
+    return
+  }
   if (!path.startsWith("/api/client/")) {
     const file = resolve(root, "." + path)
     if (!file.startsWith(root + sep)) {
@@ -204,12 +214,14 @@ const server = createServer(async (req, res) => {
     }
   if (p.startsWith("/v2/resolve/")) {
     const kind = p.split("/").at(-1)
+    const basic = kind === "groups" && req.url.includes("include_members=false")
+    if (kind === "groups" && !basic) rosterReads++
     data = { [kind]: [], unchanged: [], removed: [], deferred: [] }
     for (const item of body.items) {
       const row = profiles.get(item.id)
       if (!row) data.removed.push(item.id)
       else if (row.version === item.version) data.unchanged.push(item.id)
-      else data[kind].push(row)
+      else data[kind].push(basic ? { ...row, members: undefined, basic: true, member_count: 2 } : row)
     }
   }
   if (p === "/conversations/" + id + "/messages/files") {
@@ -271,7 +283,13 @@ const server = createServer(async (req, res) => {
   if (p === "/v2/sync/state")
     data = {
       conversations: [
-        { ...state, last_message_seq: rows.length, last_message: rows.at(-1) },
+        {
+          ...state,
+          entity: { type: "group", id },
+          version: profiles.get(id).version,
+          last_message_seq: rows.length,
+          last_message: rows.at(-1),
+        },
       ],
     }
   if (p === "/v2/sync/messages") {
@@ -385,9 +403,16 @@ try {
   await page.getByPlaceholder("请输入密码").fill("本地测试")
   await page.getByRole("button", { name: "登录", exact: true }).click()
   const card = page.getByRole("button", { name: /集成验收群/ }).first()
+  const thumbnail = card.locator('img[alt="集成验收群"]')
+  await thumbnail.waitFor()
+  assert.ok(await thumbnail.evaluate(img => img.naturalWidth > 0 && img.src.startsWith("blob:")))
+  assert.equal(rosterReads, 0)
+  assert.equal(imageDownloads, 1)
   await card.click()
   const input = page.getByPlaceholder("输入消息", { exact: true })
   await input.waitFor()
+  assert.equal(imageDownloads, 1)
+  console.log("通过：选中群聊前已展示 SDK 缓存头像，未读取成员，进入群聊不重复下载")
   assert.equal(workers.length, 1)
   const afterLogin = await resources()
   for (const path of ["/api/client/info", "/api/client/auth/login", "/api/client/me"]) {

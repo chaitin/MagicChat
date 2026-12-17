@@ -177,7 +177,7 @@ export function ProjectCreateDialog({
                     />
                     <GroupAvatar
                       avatar={group.avatar}
-                      members={group.members}
+                      groupId={group.id}
                       name={group.name}
                     />
                     <span className="min-w-0 flex-1 truncate">

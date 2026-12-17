@@ -106,10 +106,6 @@ export function ProjectGroupAssociationsDialog({
     () => new Set(linkedGroups.map((group) => group.id)),
     [linkedGroups]
   )
-  const conversationsById = React.useMemo(
-    () => new Map(groups.map((group) => [group.id, group])),
-    [groups]
-  )
   const candidates = React.useMemo(() => {
     const normalizedKeyword = keyword.trim().toLocaleLowerCase()
     return groups
@@ -236,8 +232,6 @@ export function ProjectGroupAssociationsDialog({
             {!loading &&
               !loadError &&
               linkedGroups.map((group) => {
-                const conversation = conversationsById.get(group.id)
-
                 return (
                   <Item
                     className="px-2 py-1.5 hover:bg-muted"
@@ -247,7 +241,7 @@ export function ProjectGroupAssociationsDialog({
                     <ItemMedia>
                       <GroupAvatar
                         avatar={group.avatar}
-                        members={conversation?.members}
+                        groupId={group.id}
                         name={group.name}
                       />
                     </ItemMedia>
@@ -333,7 +327,7 @@ export function ProjectGroupAssociationsDialog({
                             <ItemMedia>
                               <GroupAvatar
                                 avatar={group.avatar}
-                                members={group.members}
+                                groupId={group.id}
                                 name={group.name}
                               />
                             </ItemMedia>

@@ -103,7 +103,6 @@ function BaseConversationAvatar({
         groupId={conversation.type === "group" ? conversation.id : undefined}
         avatar={conversation.avatar}
         className={className}
-        members={conversation.members}
         name={avatarName}
       />
     )

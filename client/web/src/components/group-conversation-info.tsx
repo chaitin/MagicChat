@@ -227,7 +227,11 @@ export function GroupConversationInfo({
             <GroupConversationAvatarControl
               avatar={draftAvatar}
               canChangeAvatar={canManageGroup}
-              members={members}
+              groupId={
+                draftAvatar === conversationAvatar
+                  ? activeConversation.id
+                  : undefined
+              }
               name={conversationName}
               onClick={() => setAvatarPickerOpen(true)}
             />

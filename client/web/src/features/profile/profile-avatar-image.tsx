@@ -15,9 +15,10 @@ export function ProfileAvatarImage({
   const sdk = useSdk()
   const key =
     sdk && ownerId && src
-      ? JSON.stringify([sdk.identity.user.id, ownerKind, ownerId, src])
+      ? JSON.stringify([sdk.identity.user.id, ownerKind, ownerId])
       : null
   const [resolved, setResolved] = React.useState<{
+    sdk: typeof sdk
     key: string
     url?: string
   }>()
@@ -26,10 +27,18 @@ export function ProfileAvatarImage({
     let active = true
     void sdk.client.avatars.get(ownerKind, ownerId).then(
       (avatar) => {
-        if (active) setResolved({ key, url: avatar?.localUri ?? src })
+        if (active) setResolved({ sdk, key, url: avatar?.localUri })
       },
-      () => {
-        if (active) setResolved({ key, url: src })
+      (error) => {
+        if (active)
+          setResolved({
+            sdk,
+            key,
+            url:
+              ownerKind === "group" && error?.code !== "network"
+                ? undefined
+                : src,
+          })
       }
     )
     return () => {
@@ -38,7 +47,13 @@ export function ProfileAvatarImage({
   }, [sdk, key, src, ownerKind, ownerId])
   return (
     <AvatarImage
-      src={key ? (resolved?.key === key ? resolved.url : undefined) : src}
+      src={
+        key
+          ? resolved?.key === key && resolved.sdk === sdk
+            ? resolved.url
+            : undefined
+          : src || undefined
+      }
       {...props}
     />
   )

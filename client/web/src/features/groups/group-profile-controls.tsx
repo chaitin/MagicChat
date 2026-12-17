@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { Camera, Check, Pencil, X } from "lucide-react"
-import type { ClientConversationMember } from "@/lib/client-data-api"
 import { GroupAvatar } from "@/components/group-avatar"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
@@ -159,13 +158,13 @@ export function GroupConversationAnnouncementControl({
 export function GroupConversationAvatarControl({
   avatar,
   canChangeAvatar,
-  members,
+  groupId,
   name,
   onClick,
 }: {
   avatar: string
   canChangeAvatar: boolean
-  members: ClientConversationMember[]
+  groupId?: string
   name: string
   onClick: () => void
 }) {
@@ -173,7 +172,7 @@ export function GroupConversationAvatarControl({
     <GroupAvatar
       avatar={avatar}
       className="size-20"
-      members={members}
+      groupId={groupId}
       name={name}
     />
   )
