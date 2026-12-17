@@ -5,6 +5,8 @@ export type LocalAvatar = {
   kind: AvatarKind
   id: string
   localUri: string
+  /** 当前资料指向的新图暂不可用，返回的是同一实体的上一张缓存。 */
+  stale?: boolean
   sizeBytes: number
   contentType: string
 }

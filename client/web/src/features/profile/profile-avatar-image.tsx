@@ -25,24 +25,45 @@ export function ProfileAvatarImage({
   React.useEffect(() => {
     if (!sdk || !ownerId || !key) return
     let active = true
-    void sdk.client.avatars.get(ownerKind, ownerId).then(
-      (avatar) => {
-        if (active) setResolved({ sdk, key, url: avatar?.localUri })
-      },
-      (error) => {
-        if (active)
-          setResolved({
-            sdk,
-            key,
-            url:
-              ownerKind === "group" && error?.code !== "network"
-                ? undefined
-                : src,
-          })
+    let loading = false
+    let retry = false
+    const load = async () => {
+      loading = true
+      retry = false
+      try {
+        const avatar = await sdk.client.avatars.get(ownerKind, ownerId)
+        if (!active) return
+        setResolved({ sdk, key, url: avatar?.localUri })
+        if (!avatar?.stale) {
+          unsubscribe()
+          return
+        }
+      } catch (error) {
+        if (!active) return
+        const network =
+          error &&
+          typeof error === "object" &&
+          "code" in error &&
+          error.code === "network"
+        setResolved({
+          sdk,
+          key,
+          url: ownerKind === "group" && !network ? undefined : src,
+        })
       }
-    )
+      loading = false
+      if (retry) void load()
+    }
+    // 读取期间恢复连接也不能漏掉；拿到当前图或确认无图后停止监听。
+    const unsubscribe = sdk.client.subscribe((event) => {
+      if (event.name !== "connection.changed" || event.data !== "ready") return
+      if (loading) retry = true
+      else void load()
+    })
+    void load()
     return () => {
       active = false
+      unsubscribe()
     }
   }, [sdk, key, src, ownerKind, ownerId])
   return (

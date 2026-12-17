@@ -11,7 +11,7 @@ vi.mock("@/components/ui/avatar", () => ({
 function session(id: string, get: ReturnType<typeof vi.fn>) {
   return {
     identity: { user: { id } },
-    client: { avatars: { get } },
+    client: { avatars: { get }, subscribe: () => () => {} },
   } as unknown as Session
 }
 
@@ -41,6 +41,33 @@ it("群列表无需成员资料，换图期间保留同群旧图，清空后立�
   expect(screen.getByRole("img")).toHaveAttribute("src", "blob:second")
   rerender(view(""))
   expect(screen.getByRole("img")).not.toHaveAttribute("src", "blob:second")
+})
+
+it("重连后重试失败和旧图，拿到新图后停止监听", async () => {
+  const get = vi
+    .fn()
+    .mockRejectedValueOnce({ code: "offline" })
+    .mockResolvedValueOnce({ localUri: "blob:old", stale: true })
+    .mockResolvedValueOnce({ localUri: "blob:new" })
+  const sdk = session("a", get)
+  let ready!: () => void
+  const stop = vi.fn()
+  sdk.client.subscribe = (listener) => {
+    ready = () => listener({ name: "connection.changed", data: "ready" })
+    return stop
+  }
+  render(
+    <SdkContext.Provider value={sdk}>
+      <ProfileAvatarImage ownerKind="group" ownerId="g" alt="群" src="/group" />
+    </SdkContext.Provider>
+  )
+  await act(async () => {})
+  await act(async () => ready())
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:old")
+  expect(stop).not.toHaveBeenCalled()
+  await act(async () => ready())
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:new")
+  expect(stop).toHaveBeenCalledOnce()
 })
 
 it("切换账号后忽略旧账号迟到的群头像", async () => {

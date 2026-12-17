@@ -198,7 +198,11 @@ impl Client {
             return Err("stale_avatar".into());
         }
         if info[0]["sizeBytes"] == e.size {
-            return e.result(key, &info[0]).map(Some);
+            let mut value = e.result(key, &info[0])?;
+            if &e.source != source {
+                value["stale"] = json!(true);
+            }
+            return Ok(Some(value));
         }
         Ok(None)
     }
