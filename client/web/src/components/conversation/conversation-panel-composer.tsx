@@ -8,26 +8,20 @@ import {
   Smile,
   X,
 } from "lucide-react"
-import { toast } from "sonner"
+import {
+  useAttachments,
+  type AttachmentActions,
+} from "@/features/chat/composer/use-attachments"
+import { useComposerDraft } from "@/features/chat/composer/use-composer-draft"
 import {
   type ClientConversation,
   type ClientMessage,
-  type ImageCaptionType,
 } from "@/lib/client-data-api"
-import {
-  compressImageForMessage,
-  imageMessageMaxBytes,
-  isAcceptedImageMessageFile,
-} from "@/lib/image-message"
-import { getFileMessageUploadError } from "@/lib/file-message"
 import type { ConversationDraftMention } from "@/lib/conversation-drafts"
 import type { VoiceMessageRecording } from "@/lib/voice-message"
-import { getVideoMessageUploadError } from "@/lib/video-message"
 import {
-  createDraftMentionTemplate,
   createMentionCandidates,
   filterMentionCandidates,
-  getClipboardImageFile,
   getMentionTrigger,
   getVisibleMentionIndex,
   insertDraftMention,
@@ -59,18 +53,9 @@ import type {
   ConversationPanelReplyTarget,
 } from "@/lib/conversation-panel-types"
 
-const draftSyncDelayMs = 400
-
-function areDraftMentionsEqual(
-  left: ConversationDraftMention[],
-  right: ConversationDraftMention[]
-) {
-  return JSON.stringify(left) === JSON.stringify(right)
-}
-
 export const ConversationPanelComposer = React.forwardRef<
   ConversationPanelComposerHandle,
-  {
+  AttachmentActions & {
     conversation: ClientConversation
     draft: string
     draftMentions: ConversationDraftMention[]
@@ -80,17 +65,6 @@ export const ConversationPanelComposer = React.forwardRef<
     onDraftFocus?: () => void
     onDraftPresenceChange?: (draft: string) => void
     onDraftChange: (draft: string, mentions: ConversationDraftMention[]) => void
-    onSendFile: (file: File) => Promise<ClientMessage | null>
-    onSendImage: (
-      image: File,
-      caption: string,
-      captionType: ImageCaptionType
-    ) => Promise<ClientMessage | null>
-    onSendVideo?: (
-      video: File,
-      caption: string,
-      captionType: ImageCaptionType
-    ) => Promise<ClientMessage | null>
     onSendVoice: (voice: VoiceMessageRecording) => Promise<ClientMessage | null>
     onRichTextModeChange: (richTextMode: boolean) => void
     onSendMessage: (content?: string) => Promise<boolean>
@@ -119,61 +93,56 @@ export const ConversationPanelComposer = React.forwardRef<
   },
   ref
 ) {
-  const fileInputRef = React.useRef<HTMLInputElement | null>(null)
-  const imageInputRef = React.useRef<HTMLInputElement | null>(null)
-  const videoInputRef = React.useRef<HTMLInputElement | null>(null)
+  const attachments = useAttachments({
+    onSendFile,
+    onSendImage,
+    onSendVideo,
+    sending,
+  })
+  const {
+    localDraft,
+    localDraftMentions,
+    localDraftRef,
+    setLocalDraftContent,
+    flushLocalDraft,
+    submitDraft,
+  } = useComposerDraft({
+    conversationId: conversation.id,
+    draft,
+    draftMentions,
+    onDraftChange,
+    onDraftPresenceChange,
+    onDraftBlur,
+    onSendMessage,
+  })
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null)
   const previousSendingRef = React.useRef(sending)
   const shouldFocusAfterSendingRef = React.useRef(false)
-  const [localDraft, setLocalDraft] = React.useState(draft)
-  const [localDraftMentions, setLocalDraftMentions] =
-    React.useState(draftMentions)
-  const localDraftRef = React.useRef({ mentions: draftMentions, text: draft })
-  const draftSyncTimerRef = React.useRef<number | null>(null)
-  const onDraftChangeRef = React.useRef(onDraftChange)
-  const lastEmittedDraftRef = React.useRef<{
-    mentions: ConversationDraftMention[]
-    text: string
-  } | null>(null)
-  const externalDraftRef = React.useRef({
-    mentions: draftMentions,
-    text: draft,
-  })
-  const previousConversationIdRef = React.useRef(conversation.id)
-  const sendInFlightRef = React.useRef(false)
-  const videoSendInFlightRef = React.useRef(false)
-  onDraftChangeRef.current = onDraftChange
   const [expressionPickerOpen, setExpressionPickerOpen] = React.useState(false)
-  const [fileDialogOpen, setFileDialogOpen] = React.useState(false)
-  const [imageDialogOpen, setImageDialogOpen] = React.useState(false)
-  const [videoDialogOpen, setVideoDialogOpen] = React.useState(false)
-  const [videoSending, setVideoSending] = React.useState(false)
-  const [imagePreparing, setImagePreparing] = React.useState(false)
   const [voiceInputDialogOpen, setVoiceInputDialogOpen] = React.useState(false)
   const [mentionTrigger, setMentionTrigger] =
     React.useState<MentionTrigger | null>(null)
   const [selectedMentionIndex, setSelectedMentionIndex] = React.useState(0)
-  const [selectedFile, setSelectedFile] = React.useState<File | null>(null)
-  const [selectedImage, setSelectedImage] = React.useState<File | null>(null)
-  const [imageCaption, setImageCaption] = React.useState("")
-  const [selectedVideo, setSelectedVideo] = React.useState<File | null>(null)
-  const [videoCaption, setVideoCaption] = React.useState("")
   const mentionCandidates = React.useMemo(() => {
-    const group = conversation.type === "group" || conversation.topic?.parentConversationType === "group"
+    const group =
+      conversation.type === "group" ||
+      conversation.topic?.parentConversationType === "group"
     const members = conversation.members ?? []
     return createMentionCandidates(
       group
         ? members
-        : members.filter((member) => member.type === "app" && member.id === "00000000-0000-0000-0000-000000000001"),
+        : members.filter(
+            (member) =>
+              member.type === "app" &&
+              member.id === "00000000-0000-0000-0000-000000000001"
+          ),
       group
     )
-  },
-    [
-      conversation.members,
-      conversation.topic?.parentConversationType,
-      conversation.type,
-    ]
-  )
+  }, [
+    conversation.members,
+    conversation.topic?.parentConversationType,
+    conversation.type,
+  ])
   const filteredMentionCandidates = React.useMemo(
     () =>
       filterMentionCandidates(mentionCandidates, mentionTrigger?.query ?? ""),
@@ -200,101 +169,11 @@ export const ConversationPanelComposer = React.forwardRef<
     insertMention(target) {
       insertMentionTarget(target)
     },
-    openDroppedFile(file) {
-      if (sending || imagePreparing) {
-        return
-      }
-
-      if (isAcceptedImageMessageFile(file)) {
-        void prepareSelectedImage(file)
-        return
-      }
-
-      prepareSelectedFile(file)
-    },
+    openDroppedFile: attachments.openDroppedFile,
   }))
-
-  const cancelScheduledDraftSync = React.useCallback(() => {
-    if (draftSyncTimerRef.current !== null) {
-      window.clearTimeout(draftSyncTimerRef.current)
-      draftSyncTimerRef.current = null
-    }
-  }, [])
-
-  const flushLocalDraft = React.useCallback(() => {
-    cancelScheduledDraftSync()
-    const current = localDraftRef.current
-    lastEmittedDraftRef.current = current
-    onDraftChangeRef.current(current.text, current.mentions)
-  }, [cancelScheduledDraftSync])
-
-  const setLocalDraftContent = React.useCallback(
-    (text: string, mentions: ConversationDraftMention[]) => {
-      localDraftRef.current = { mentions, text }
-      setLocalDraft(text)
-      setLocalDraftMentions(mentions)
-      onDraftPresenceChange?.(text)
-      cancelScheduledDraftSync()
-      draftSyncTimerRef.current = window.setTimeout(
-        flushLocalDraft,
-        draftSyncDelayMs
-      )
-    },
-    [cancelScheduledDraftSync, flushLocalDraft, onDraftPresenceChange]
-  )
-
   React.useEffect(() => {
     textareaRef.current?.focus()
   }, [])
-
-  React.useEffect(() => {
-    // Flush the old conversation before adopting the next conversation's draft.
-    return flushLocalDraft
-  }, [conversation.id, flushLocalDraft])
-
-  React.useEffect(() => {
-    if (previousConversationIdRef.current === conversation.id) return
-    previousConversationIdRef.current = conversation.id
-    cancelScheduledDraftSync()
-    const incoming = { mentions: draftMentions, text: draft }
-    externalDraftRef.current = incoming
-    lastEmittedDraftRef.current = null
-    localDraftRef.current = incoming
-    setLocalDraft(draft)
-    setLocalDraftMentions(draftMentions)
-  }, [cancelScheduledDraftSync, conversation.id, draft, draftMentions])
-
-  React.useEffect(() => {
-    const previous = externalDraftRef.current
-    const externallyChanged =
-      previous.text !== draft ||
-      !areDraftMentionsEqual(previous.mentions, draftMentions)
-    if (!externallyChanged) return
-
-    const incoming = { mentions: draftMentions, text: draft }
-    externalDraftRef.current = incoming
-    const emitted = lastEmittedDraftRef.current
-    if (
-      emitted &&
-      emitted.text === draft &&
-      areDraftMentionsEqual(emitted.mentions, draftMentions)
-    ) {
-      return
-    }
-    cancelScheduledDraftSync()
-    localDraftRef.current = incoming
-    setLocalDraft(draft)
-    setLocalDraftMentions(draftMentions)
-  }, [cancelScheduledDraftSync, draft, draftMentions])
-
-  React.useEffect(() => {
-    function handlePageHide() {
-      flushLocalDraft()
-      onDraftBlur?.()
-    }
-    window.addEventListener("pagehide", handlePageHide)
-    return () => window.removeEventListener("pagehide", handlePageHide)
-  }, [flushLocalDraft, onDraftBlur])
 
   React.useEffect(() => {
     if (!replyTarget) {
@@ -351,48 +230,13 @@ export const ConversationPanelComposer = React.forwardRef<
     setSelectedMentionIndex(0)
   }
 
-  async function handleSendMessage() {
-    if (!localDraft.trim() || sendInFlightRef.current) return
-
-    const submitted = localDraftRef.current
-    const empty = { mentions: [] as ConversationDraftMention[], text: "" }
-    sendInFlightRef.current = true
-    shouldFocusAfterSendingRef.current = true
-    flushLocalDraft()
-    localDraftRef.current = empty
-    lastEmittedDraftRef.current = empty
-    setLocalDraft("")
-    setLocalDraftMentions([])
-    onDraftChangeRef.current("", [])
-    setMentionTrigger(null)
-    setSelectedMentionIndex(0)
-    try {
-      let accepted = false
-      try {
-        accepted = await onSendMessage(
-          createDraftMentionTemplate(submitted.text, submitted.mentions)
-        )
-      } catch {
-        // The page owns error presentation.
-      }
-      if (accepted) {
-        if (localDraftRef.current !== empty) flushLocalDraft()
-        return
-      }
-      if (localDraftRef.current !== empty) {
-        flushLocalDraft()
-        return
-      }
-      localDraftRef.current = submitted
-      lastEmittedDraftRef.current = submitted
-      setLocalDraft(submitted.text)
-      setLocalDraftMentions(submitted.mentions)
-      onDraftChangeRef.current(submitted.text, submitted.mentions)
-    } finally {
-      sendInFlightRef.current = false
-    }
+  function handleSendMessage() {
+    return submitDraft(() => {
+      shouldFocusAfterSendingRef.current = true
+      setMentionTrigger(null)
+      setSelectedMentionIndex(0)
+    })
   }
-
   function handleComposerKeyDown(
     event: React.KeyboardEvent<HTMLTextAreaElement>
   ) {
@@ -528,212 +372,30 @@ export const ConversationPanelComposer = React.forwardRef<
     })
   }
 
-  function handleFileButtonClick() {
-    fileInputRef.current?.click()
-  }
-
-  function handleImageButtonClick() {
-    imageInputRef.current?.click()
-  }
-
-  function handleVideoButtonClick() {
-    videoInputRef.current?.click()
-  }
-
-  function handleVideoInputChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const video = event.target.files?.[0] ?? null
-    event.target.value = ""
-    if (!video) return
-    const validationError = getVideoMessageUploadError(video)
-    if (validationError) {
-      toast.error(validationError)
-      return
-    }
-    setSelectedVideo(video)
-    setVideoCaption("")
-    setVideoDialogOpen(true)
-  }
-
-  function handleFileInputChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null
-
-    event.target.value = ""
-
-    if (!file) {
-      return
-    }
-
-    prepareSelectedFile(file)
-  }
-
-  function prepareSelectedFile(file: File) {
-    const validationError = getFileMessageUploadError(file)
-
-    if (validationError) {
-      setSelectedFile(null)
-      setFileDialogOpen(false)
-      toast.error(validationError)
-      return
-    }
-
-    setSelectedFile(file)
-    setFileDialogOpen(true)
-  }
-
-  function handleImageInputChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const image = event.target.files?.[0] ?? null
-
-    event.target.value = ""
-
-    if (!image) {
-      return
-    }
-
-    void prepareSelectedImage(image)
-  }
-
-  function handleComposerPaste(
-    event: React.ClipboardEvent<HTMLTextAreaElement>
-  ) {
-    const image = getClipboardImageFile(event.clipboardData)
-
-    if (!image) {
-      return
-    }
-
-    event.preventDefault()
-    void prepareSelectedImage(image)
-  }
-
-  async function prepareSelectedImage(image: File) {
-    if (sending || imagePreparing) {
-      return
-    }
-
-    setImagePreparing(true)
-    setSelectedImage(null)
-    setImageCaption("")
-    setImageDialogOpen(false)
-
-    try {
-      const compressedImage = await compressImageForMessage(image)
-
-      if (compressedImage.size > imageMessageMaxBytes) {
-        toast.error("图片大于 2MB，无法上传")
-        return
-      }
-
-      setSelectedImage(compressedImage)
-      setImageDialogOpen(true)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "读取图片失败")
-    } finally {
-      setImagePreparing(false)
-    }
-  }
-
-  function handleFileDialogOpenChange(open: boolean) {
-    if (sending) {
-      return
-    }
-
-    setFileDialogOpen(open)
-
-    if (!open) {
-      setSelectedFile(null)
-    }
-  }
-
-  async function handleFileSendConfirm() {
-    if (!selectedFile || sending) {
-      return
-    }
-
-    const message = await onSendFile(selectedFile)
-
-    if (message) {
-      setFileDialogOpen(false)
-      setSelectedFile(null)
-    }
-  }
-
-  function handleImageDialogOpenChange(open: boolean) {
-    if (sending) {
-      return
-    }
-
-    setImageDialogOpen(open)
-
-    if (!open) {
-      setSelectedImage(null)
-      setImageCaption("")
-    }
-  }
-
-  async function handleImageSendConfirm(caption: string) {
-    if (!selectedImage || sending) {
-      return
-    }
-
-    const message = await onSendImage(selectedImage, caption, "text")
-
-    if (message) {
-      setImageDialogOpen(false)
-      setSelectedImage(null)
-      setImageCaption("")
-    }
-  }
-
-  function handleVideoDialogOpenChange(open: boolean) {
-    if (videoSending) return
-    setVideoDialogOpen(open)
-    if (!open) {
-      setSelectedVideo(null)
-      setVideoCaption("")
-    }
-  }
-
-  async function handleVideoSendConfirm(caption: string) {
-    if (!onSendVideo || !selectedVideo || videoSendInFlightRef.current) return
-    videoSendInFlightRef.current = true
-    setVideoSending(true)
-    try {
-      const message = await onSendVideo(selectedVideo, caption, "text")
-      if (message) {
-        setVideoDialogOpen(false)
-        setSelectedVideo(null)
-        setVideoCaption("")
-      }
-    } finally {
-      videoSendInFlightRef.current = false
-      setVideoSending(false)
-    }
-  }
-
   return (
     <footer
       className="shrink-0 border-t p-4"
       data-testid="conversation-panel-composer"
     >
       <input
-        ref={fileInputRef}
+        ref={attachments.fileInputRef}
         className="hidden"
-        onChange={handleFileInputChange}
+        onChange={attachments.handleFileInputChange}
         type="file"
       />
       <input
-        ref={imageInputRef}
+        ref={attachments.imageInputRef}
         accept="image/png,image/jpeg,image/webp"
         className="hidden"
-        onChange={handleImageInputChange}
+        onChange={attachments.handleImageInputChange}
         type="file"
       />
       {onSendVideo && (
         <input
-          ref={videoInputRef}
+          ref={attachments.videoInputRef}
           accept="video/mp4,video/webm"
           className="hidden"
-          onChange={handleVideoInputChange}
+          onChange={attachments.handleVideoInputChange}
           type="file"
         />
       )}
@@ -788,7 +450,7 @@ export const ConversationPanelComposer = React.forwardRef<
                   event.currentTarget.selectionStart
                 )
               }
-              onPaste={handleComposerPaste}
+              onPaste={attachments.handleComposerPaste}
               placeholder={richTextMode ? "输入 Markdown 消息" : "输入消息"}
               className="max-h-48 min-h-24"
             />
@@ -816,7 +478,7 @@ export const ConversationPanelComposer = React.forwardRef<
                 <InputGroupButton
                   aria-label="上传文件"
                   disabled={sending}
-                  onClick={handleFileButtonClick}
+                  onClick={attachments.handleFileButtonClick}
                   size="icon-sm"
                   title="上传文件"
                 >
@@ -824,12 +486,12 @@ export const ConversationPanelComposer = React.forwardRef<
                 </InputGroupButton>
                 <InputGroupButton
                   aria-label="插入图片"
-                  disabled={sending || imagePreparing}
-                  onClick={handleImageButtonClick}
+                  disabled={sending || attachments.imagePreparing}
+                  onClick={attachments.handleImageButtonClick}
                   size="icon-sm"
                   title="插入图片"
                 >
-                  {imagePreparing ? (
+                  {attachments.imagePreparing ? (
                     <LoaderCircle className="size-4 animate-spin" />
                   ) : (
                     <ImageIcon className="size-4" />
@@ -839,7 +501,7 @@ export const ConversationPanelComposer = React.forwardRef<
                   <InputGroupButton
                     aria-label="插入视频"
                     disabled={sending}
-                    onClick={handleVideoButtonClick}
+                    onClick={attachments.handleVideoButtonClick}
                     size="icon-sm"
                     title="插入视频"
                   >
@@ -893,34 +555,38 @@ export const ConversationPanelComposer = React.forwardRef<
       </div>
       <SendFileMessageDialog
         conversationName={conversation.name}
-        file={selectedFile}
-        onConfirm={() => void handleFileSendConfirm()}
-        onOpenChange={handleFileDialogOpenChange}
-        open={fileDialogOpen}
+        file={attachments.selectedFile}
+        onConfirm={() => void attachments.handleFileSendConfirm()}
+        onOpenChange={attachments.handleFileDialogOpenChange}
+        open={attachments.fileDialogOpen}
         sending={sending}
       />
       <SendImageMessageDialog
-        caption={imageCaption}
+        caption={attachments.imageCaption}
         conversationName={conversation.name}
-        image={selectedImage}
+        image={attachments.selectedImage}
         mentionCandidates={mentionCandidates}
-        onCaptionChange={setImageCaption}
-        onConfirm={(caption) => void handleImageSendConfirm(caption)}
-        onOpenChange={handleImageDialogOpenChange}
-        open={imageDialogOpen}
+        onCaptionChange={attachments.setImageCaption}
+        onConfirm={(caption) =>
+          void attachments.handleImageSendConfirm(caption)
+        }
+        onOpenChange={attachments.handleImageDialogOpenChange}
+        open={attachments.imageDialogOpen}
         sending={sending}
       />
       {onSendVideo && (
         <SendVideoMessageDialog
-          caption={videoCaption}
+          caption={attachments.videoCaption}
           conversationName={conversation.name}
           mentionCandidates={mentionCandidates}
-          onCaptionChange={setVideoCaption}
-          onConfirm={(caption) => void handleVideoSendConfirm(caption)}
-          onOpenChange={handleVideoDialogOpenChange}
-          open={videoDialogOpen}
-          sending={videoSending}
-          video={selectedVideo}
+          onCaptionChange={attachments.setVideoCaption}
+          onConfirm={(caption) =>
+            void attachments.handleVideoSendConfirm(caption)
+          }
+          onOpenChange={attachments.handleVideoDialogOpenChange}
+          open={attachments.videoDialogOpen}
+          sending={attachments.videoSending}
+          video={attachments.selectedVideo}
         />
       )}
       <VoiceInputDialog
