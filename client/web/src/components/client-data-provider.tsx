@@ -12,19 +12,10 @@ import { matchPath, useLocation, useNavigate } from "react-router"
 
 import {
   ClientDataRequestError,
-  dismissConversation as dismissConversationRequest,
   getCurrentClientUser,
-  isClientMessageInitiatedByUser,
   listClientContacts,
   listClientConversations,
-  listConversationMessageChoiceSnapshots,
-  listConversationMessageReactionSnapshots,
-  markConversationRead as markConversationReadRequest,
   resolveClientUsers,
-  setConversationMessageReaction as setConversationMessageReactionRequest,
-  submitConversationMessageChoiceResponse,
-  setConversationMuted as setConversationMutedRequest,
-  setConversationPinned as setConversationPinnedRequest,
   type ClientConversation,
   type ClientMessage,
   type ClientMessageTopic,
@@ -33,10 +24,6 @@ import {
   type ContactGroup,
   type ContactUser,
   type MarkConversationReadOptions,
-  type MessageReactionsUpdatedEvent,
-  type MessageChoiceSnapshot,
-  type MessageChoiceUpdatedEvent,
-  type MessageReactionSnapshot,
 } from "@/lib/client-data-api"
 import {
   ClientDataContext,
@@ -48,12 +35,7 @@ import {
   clearConversationRemovalState,
   compactConversationMessageState,
   createConversationMessageState,
-  applyMessageChoiceSnapshot,
-  applyMessageReactionSnapshot,
-  applyMessageChoiceState,
-  applyMessageReactionsUpdate,
   getMessageSummary,
-  getNewestMessageSeq,
   mergeBootstrapConversationMessageStates,
   mergeConversationMessages,
   mergeConversationSnapshot,
@@ -72,19 +54,16 @@ import { Button } from "@/components/ui/button"
 import { ClientLoadingPage } from "@/components/client-loading-page"
 import { entityKey, preserveEntityMetadata, type EntityReference } from "../../../shared/entity-sync"
 import { USER_PROFILE_BATCH_SIZE } from "../../../shared/directory-sync"
-import { AUTO_MESSAGE_PAGE_SIZE, createMessageSyncBudget, runAutomaticMessageJobs, selectAutomaticConversations } from "../../../shared/message-sync-budget"
 import type { resolveClientEntities } from "@/lib/client-api/entity-sync"
 import { useConversationActions } from "@/hooks/use-conversation-actions"
 import { useConversationMessageRetention } from "@/hooks/use-conversation-message-retention"
-import { useConversationMessageWindow } from "@/hooks/use-conversation-message-window"
-import { useConversationSenders } from "@/hooks/use-conversation-senders"
 import {useSdk} from '@/sdk/context'
 import { webAuth } from '@/sdk/runtime'
 import { useGroupDetails } from '@/sdk/groups'
 import { normalizeChoiceResponse, normalizeReactionResponse } from '@/lib/client-api/messages'
 import { sdkDirectory, sdkUsers } from '@/sdk/contacts'
 import {cards} from '@/sdk/models'
-import {useSdkChat} from '@/sdk/use-chat'
+import {useSdkChat, workspaceMessageActions} from '@/sdk/use-chat'
 import {toast} from 'sonner'
 import { useAppInfo } from "@/lib/app-info-context"
 
@@ -102,9 +81,6 @@ async function restoreWorkspaceUser(): Promise<ClientUser> {
   }
 }
 
-const reactionSnapshotBatchSize = 100
-const choiceSnapshotBatchSize = 100
-const maxReactionSnapshotCatchUpAttempts = 3
 const userProfileCacheTtlMs = 5 * 60 * 1_000
 const unavailableUserCacheTtlMs = 30 * 1_000
 
@@ -206,7 +182,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   )
   const userDeferredsRef = useRef<Map<string, UserProfileDeferred>>(new Map())
   const userFlushScheduledRef = useRef(false)
-  const automaticMessageSyncRef = useRef<Promise<void> | null>(null)
   const [me, setMe] = useState<ClientUser | null>(null)
   const [meError, setMeError] = useState<ClientDataRequestError | null>(null)
   const [meLoading, setMeLoading] = useState(true)
@@ -235,10 +210,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   const conversationAccountGenerationRef = useRef(0)
   const mountedRef = useRef(true)
   const bootstrapGenerationRef = useRef(0)
-  const refreshingReactionSnapshotKeysRef = useRef<Set<string>>(new Set())
-  const reactionSnapshotMinimumVersionsRef = useRef<Map<string, number>>(
-    new Map()
-  )
   const { applyConversationMessageRetention, registerConversationMessageView } =
     useConversationMessageRetention()
 
@@ -966,22 +937,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
       )?.lastMessageSeq ?? 0,
     []
   )
-  const {
-    ensureConversationMessages,
-    focusConversationMessage,
-    invalidateConversationMessageRequests,
-    loadAfterConversationMessages,
-    loadBeforeConversationMessages,
-    returnToLatestConversationMessages,
-    syncAfterConversationMessages,
-  } = useConversationMessageWindow({
-    conversationMessageStates,
-    conversationMessageStatesRef,
-    getConversationLatestSeq,
-    rememberConversationMessage,
-    updateConversationMessageState,
-  })
-
   const updateTopicSourcePreview = useCallback((message: ClientMessage) => {
     const topicConversation = conversationsRef.current.find(
       (conversation) =>
@@ -1042,6 +997,7 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
       options: { markLoaded?: boolean; updateList?: boolean } = {}
     ) => {
       updateConversationMessageState(message.conversationId, (state) => {
+        if (!state.loaded && !options.markLoaded && !state.messages.length) return state
         if (
           state.viewMode === "history" &&
           message.seq > (state.page?.newestSeq ?? 0)
@@ -1081,370 +1037,20 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     ]
   )
 
-  const currentUserId = me?.id ?? ""
-  const refreshMessageReactions = useCallback(
-    async (conversationId: string, rawMessageIds: string[]) => {
-      const messageIds = [...new Set(rawMessageIds)].filter((messageId) => {
-        const key = `${conversationId}:${messageId}`
-        return !refreshingReactionSnapshotKeysRef.current.has(key)
-      })
-      const batches: string[][] = []
-      for (
-        let index = 0;
-        index < messageIds.length;
-        index += reactionSnapshotBatchSize
-      ) {
-        batches.push(messageIds.slice(index, index + reactionSnapshotBatchSize))
-      }
+  const respondToChoice = useCallback<ClientDataContextValue["respondToChoice"]>(async (conversationId, messageId, optionIds) => {
+    if (!sdk) throw new Error("请在聊天主窗口操作")
+    try {
+      const response = await sdk.client.messages.vote({ conversationId, messageId, optionIds })
+      normalizeChoiceResponse(response, conversationId, messageId)
+    } catch (error) {
+      throw handleError(error, "提交选择失败")
+    }
+  }, [sdk, handleError])
 
-      await Promise.all(
-        batches.map(async (initialBatch) => {
-          let batch = initialBatch
-          let attempts = 0
-          while (
-            batch.length > 0 &&
-            attempts < maxReactionSnapshotCatchUpAttempts
-          ) {
-            attempts += 1
-            for (const messageId of batch) {
-              refreshingReactionSnapshotKeysRef.current.add(
-                `${conversationId}:${messageId}`
-              )
-            }
-            let snapshots: MessageReactionSnapshot[]
-            try {
-              snapshots = await listConversationMessageReactionSnapshots(
-                conversationId,
-                batch
-              )
-              setConversationMessageStates((currentStates) => {
-                const state = currentStates[conversationId]
-                if (!state) return currentStates
-                const snapshotsByMessageId = new Map(
-                  snapshots.map((snapshot) => [snapshot.messageId, snapshot])
-                )
-                let changed = false
-                const messages = state.messages.map((message) => {
-                  const snapshot = snapshotsByMessageId.get(message.id)
-                  if (!snapshot) return message
-                  const nextMessage = applyMessageReactionSnapshot(
-                    message,
-                    snapshot
-                  )
-                  if (nextMessage !== message) changed = true
-                  return nextMessage
-                })
-                return changed
-                  ? {
-                      ...currentStates,
-                      [conversationId]: { ...state, messages },
-                    }
-                  : currentStates
-              })
-            } catch (error) {
-              for (const messageId of batch) {
-                reactionSnapshotMinimumVersionsRef.current.delete(
-                  `${conversationId}:${messageId}`
-                )
-              }
-              throw error
-            } finally {
-              for (const messageId of batch) {
-                refreshingReactionSnapshotKeysRef.current.delete(
-                  `${conversationId}:${messageId}`
-                )
-              }
-            }
-
-            const versionsByMessageId = new Map(
-              snapshots.map((snapshot) => [
-                snapshot.messageId,
-                snapshot.reactionVersion,
-              ])
-            )
-            batch = batch.filter((messageId) => {
-              const key = `${conversationId}:${messageId}`
-              const minimumVersion =
-                reactionSnapshotMinimumVersionsRef.current.get(key) ?? 0
-              if ((versionsByMessageId.get(messageId) ?? -1) < minimumVersion) {
-                return true
-              }
-              reactionSnapshotMinimumVersionsRef.current.delete(key)
-              return false
-            })
-          }
-          for (const messageId of batch) {
-            reactionSnapshotMinimumVersionsRef.current.delete(
-              `${conversationId}:${messageId}`
-            )
-          }
-        })
-      )
-    },
-    []
-  )
-
-  const handleIncomingConversationMessage = useCallback(
-    (
-      message: ClientMessage,
-      options: { activeConversationId?: string; visible?: boolean } = {}
-    ) => {
-      const fromCurrentUser =
-        currentUserId !== "" &&
-        isClientMessageInitiatedByUser(message, currentUserId)
-      const messageState =
-        conversationMessageStatesRef.current[message.conversationId]
-      const visibleInActiveConversation =
-        messageState?.viewMode !== "history" &&
-        Boolean(options.visible) &&
-        options.activeConversationId === message.conversationId
-      const activeConversation =
-        options.activeConversationId === message.conversationId
-      const shouldCacheMessage =
-        activeConversation || messageState?.loaded || messageState?.loading
-
-      if (shouldCacheMessage) {
-        mergeIncomingConversationMessage(message, { updateList: false })
-      } else {
-        updateTopicSourcePreview(message)
-      }
-      saveLatestCachedMessage(message)
-      applyConversationMessageToList(message, {
-        countUnread: !fromCurrentUser && !visibleInActiveConversation,
-        markRead: fromCurrentUser,
-      })
-    },
-    [
-      applyConversationMessageToList,
-      currentUserId,
-      mergeIncomingConversationMessage,
-      saveLatestCachedMessage,
-      updateTopicSourcePreview,
-    ]
-  )
-
-  const handleIncomingConversationMessageUpdate = useCallback(
-    (message: ClientMessage) => {
-      setConversationMessageStates((currentStates) => {
-        const state = currentStates[message.conversationId]
-        if (!state?.messages.some((existing) => existing.id === message.id)) {
-          return currentStates
-        }
-
-        const messages = mergeConversationMessages(state.messages, [message])
-
-        return {
-          ...currentStates,
-          [message.conversationId]: {
-            ...state,
-            error: null,
-            messages,
-            page: updatePageWithMessage(state.page, messages),
-          },
-        }
-      })
-      updateTopicSourcePreview(message)
-    },
-    [updateTopicSourcePreview]
-  )
-
-  const handleIncomingMessageReactionsUpdate = useCallback(
-    (event: MessageReactionsUpdatedEvent) => {
-      const state = conversationMessageStatesRef.current[event.conversationId]
-      const message = state?.messages.find(
-        (candidate) => candidate.id === event.messageId
-      )
-      if (!message || message.reactionVersion >= event.reactionVersion) {
-        return
-      }
-      if (event.reactionVersion > message.reactionVersion + 1) {
-        const key = `${event.conversationId}:${event.messageId}`
-        const previousMinimum =
-          reactionSnapshotMinimumVersionsRef.current.get(key) ?? 0
-        reactionSnapshotMinimumVersionsRef.current.set(
-          key,
-          Math.max(previousMinimum, event.reactionVersion)
-        )
-        void refreshMessageReactions(event.conversationId, [
-          event.messageId,
-        ]).catch(() => undefined)
-        return
-      }
-      setConversationMessageStates((currentStates) => {
-        const state = currentStates[event.conversationId]
-        if (!state) {
-          return currentStates
-        }
-        const messageIndex = state.messages.findIndex(
-          (message) => message.id === event.messageId
-        )
-        if (
-          messageIndex < 0 ||
-          (state.messages[messageIndex].reactionVersion ?? 0) >=
-            event.reactionVersion
-        ) {
-          return currentStates
-        }
-        const messages = [...state.messages]
-        messages[messageIndex] = applyMessageReactionsUpdate(
-          messages[messageIndex],
-          event,
-          currentUserId
-        )
-        return {
-          ...currentStates,
-          [event.conversationId]: { ...state, messages },
-        }
-      })
-    },
-    [currentUserId, refreshMessageReactions]
-  )
-
-  const applyChoiceSnapshots = useCallback(
-    (snapshots: MessageChoiceSnapshot[]) => {
-      if (snapshots.length === 0) {
-        return
-      }
-      const snapshotsByMessageId = new Map(
-        snapshots.map((snapshot) => [snapshot.messageId, snapshot])
-      )
-      setConversationMessageStates((currentStates) => {
-        let statesChanged = false
-        const nextStates = { ...currentStates }
-        for (const [conversationId, state] of Object.entries(currentStates)) {
-          let messagesChanged = false
-          const messages = state.messages
-            .map((message) => {
-              const snapshot = snapshotsByMessageId.get(message.id)
-              if (!snapshot || snapshot.conversationId !== conversationId) {
-                return message
-              }
-              const nextMessage = applyMessageChoiceSnapshot(message, snapshot)
-              if (nextMessage !== message) {
-                messagesChanged = true
-              }
-              return nextMessage
-            })
-            .filter((message): message is ClientMessage => message !== null)
-          if (messagesChanged) {
-            statesChanged = true
-            nextStates[conversationId] = { ...state, messages }
-          }
-        }
-        return statesChanged ? nextStates : currentStates
-      })
-    },
-    []
-  )
-
-  const handleIncomingMessageChoiceUpdate = useCallback(
-    (event: MessageChoiceUpdatedEvent) => {
-      setConversationMessageStates((currentStates) => {
-        const state = currentStates[event.conversationId]
-        if (!state) {
-          return currentStates
-        }
-        const messageIndex = state.messages.findIndex(
-          (message) => message.id === event.messageId
-        )
-        if (messageIndex < 0) {
-          return currentStates
-        }
-        const previousMessage = state.messages[messageIndex]
-        const choice = {
-          ...event.choice,
-          myOptionIds:
-            event.actorUserId === currentUserId
-              ? event.actorOptionIds
-              : (previousMessage.choice?.myOptionIds ?? []),
-        }
-        const nextMessage = applyMessageChoiceState(previousMessage, choice)
-        if (nextMessage === previousMessage) {
-          return currentStates
-        }
-        const messages = [...state.messages]
-        messages[messageIndex] = nextMessage
-        return {
-          ...currentStates,
-          [event.conversationId]: { ...state, messages },
-        }
-      })
-    },
-    [currentUserId]
-  )
-
-  const respondToChoice = useCallback(
-    async (conversationId: string, messageId: string, optionIds: string[]) => {
-      try {
-        if (sdk) {
-          const response = await sdk.client.messages.vote({ conversationId, messageId, optionIds })
-          normalizeChoiceResponse(response, conversationId, messageId)
-          return
-        }
-        const result = await submitConversationMessageChoiceResponse(
-          conversationId,
-          messageId,
-          optionIds
-        )
-        applyChoiceSnapshots([
-          {
-            choice: result.choice,
-            conversationId: result.conversationId,
-            messageId: result.messageId,
-            status: "active",
-          },
-        ])
-      } catch (error) {
-        throw handleError(error, "提交选择失败")
-      }
-    },
-    [applyChoiceSnapshots, handleError, sdk]
-  )
-
-  const setMessageReaction = useCallback(
-    async (
-      conversationId: string,
-      messageId: string,
-      text: string,
-      reacted: boolean
-    ) => {
-      if (sdk) {
-        const response = await sdk.client.messages.react({ conversationId, messageId, text, reacted })
-        return normalizeReactionResponse(response)
-      }
-      const result = await setConversationMessageReactionRequest(
-        conversationId,
-        messageId,
-        { reacted, text }
-      )
-      setConversationMessageStates((currentStates) => {
-        const state = currentStates[result.conversationId]
-        if (!state) {
-          return currentStates
-        }
-        const messageIndex = state.messages.findIndex(
-          (message) => message.id === result.messageId
-        )
-        if (messageIndex < 0) {
-          return currentStates
-        }
-        const messages = [...state.messages]
-        messages[messageIndex] = applyMessageReactionSnapshot(
-          messages[messageIndex],
-          result
-        )
-        if (messages[messageIndex] === state.messages[messageIndex]) {
-          return currentStates
-        }
-        return {
-          ...currentStates,
-          [result.conversationId]: { ...state, messages },
-        }
-      })
-      return result
-    },
-    [sdk]
-  )
+  const setMessageReaction = useCallback<ClientDataContextValue["setMessageReaction"]>(async (conversationId, messageId, text, reacted) => {
+    if (!sdk) throw new Error("请在聊天主窗口操作")
+    return normalizeReactionResponse(await sdk.client.messages.react({ conversationId, messageId, text, reacted }))
+  }, [sdk])
 
   const updateConversationLastMentionedSeq = useCallback(
     (conversationId: string, lastMentionedSeq: number) => {
@@ -1528,17 +1134,13 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   const setConversationPinned = useCallback(
     async (conversationId: string, pinned: boolean) => {
       try {
-        if(sdk){await sdk.client.conversations.pin(conversationId,pinned);return}
-        const result = await setConversationPinnedRequest(
-          conversationId,
-          pinned
-        )
-        updateConversationPinned(result.conversationId, result.pinned)
+        if (!sdk) throw new Error("请在聊天主窗口操作")
+        await sdk.client.conversations.pin(conversationId, pinned)
       } catch (error) {
         throw handleError(error, pinned ? "置顶会话失败" : "取消置顶失败")
       }
     },
-    [handleError, updateConversationPinned,sdk]
+    [handleError, sdk]
   )
 
   const updateConversationMuted = useCallback(
@@ -1560,9 +1162,8 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   const setConversationMuted = useCallback(
     async (conversationId: string, muted: boolean) => {
       try {
-        if(sdk){await sdk.client.conversations.mute(conversationId,muted);return}
-        const result = await setConversationMutedRequest(conversationId, muted)
-        updateConversationMuted(result.conversationId, result.muted)
+        if (!sdk) throw new Error("请在聊天主窗口操作")
+        await sdk.client.conversations.mute(conversationId, muted)
       } catch (error) {
         throw handleError(
           error,
@@ -1570,7 +1171,7 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
         )
       }
     },
-    [handleError, updateConversationMuted,sdk]
+    [handleError, sdk]
   )
 
   const updateMessageTopic = useCallback(
@@ -1634,28 +1235,10 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
       }
 
       try {
-        if(sdk){
-          const state=conversationMessageStatesRef.current[conversationId]
-          if (!state?.page || state.viewMode === "history" || state.page.hasMoreAfter) return
-          const seq=Math.min(options.upToSeq??state.page.newestSeq,state.page.newestSeq)
-          if(seq)await sdk.client.conversations.markRead(conversationId,Math.min(seq,getConversationLatestSeq(conversationId)))
-          return
-        }
-        const result = await markConversationReadRequest(
-          conversationId,
-          options
-        )
-        setConversations((currentConversations) =>
-          currentConversations.map((conversation) =>
-            conversation.id === result.conversationId
-              ? {
-                  ...conversation,
-                  lastReadSeq: Math.max(conversation.lastReadSeq, result.lastReadSeq),
-                  unreadCount: Math.max(0, conversation.lastMessageSeq - Math.max(conversation.lastReadSeq, result.lastReadSeq)),
-                }
-              : conversation
-          )
-        )
+        const state = conversationMessageStatesRef.current[conversationId]
+        if (!sdk || !state?.page || state.viewMode === "history" || state.page.hasMoreAfter) return
+        const seq = Math.min(options.upToSeq ?? state.page.newestSeq, state.page.newestSeq, getConversationLatestSeq(conversationId))
+        if (seq > 0) await sdk.client.conversations.markRead(conversationId, seq)
       } catch (error) {
         throw handleError(error, "标记会话已读失败")
       }
@@ -1663,93 +1246,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     [handleError,sdk,getConversationLatestSeq]
   )
 
-  const syncLoadedConversationMessages = useCallback(
-    (snapshot?: ClientConversation[]) => {
-      const accountGeneration = conversationAccountGenerationRef.current
-      const isCurrent = () => mountedRef.current && conversationAccountGenerationRef.current === accountGeneration
-      const previous = automaticMessageSyncRef.current
-      const work = (previous?.catch(() => undefined) ?? Promise.resolve()).then(async () => {
-        if (!isCurrent()) return
-        const budget = createMessageSyncBudget()
-        const jobs: (() => Promise<void>)[] = []
-        const conversations = Array.isArray(snapshot) ? snapshot : conversationsRef.current
-        for (const conversation of selectAutomaticConversations(conversations, includedConversationIdRef.current)) {
-          const conversationId = conversation.id
-          const state = conversationMessageStatesRef.current[conversationId]
-          const newestSeq = state ? getNewestMessageSeq(state) : 0
-          const missing = conversation.lastMessageSeq - newestSeq
-          const decision = state?.viewMode === "history"
-            ? { type: "skip" as const }
-            : budget.decide(conversation, { httpSyncedThroughSeq: newestSeq })
-          const refreshLatest = decision.type === "skip" && missing === 0 &&
-            conversationId === includedConversationIdRef.current && state?.viewMode === "latest"
-            ? budget.decide({ lastMessageSeq: Math.min(conversation.lastMessageSeq, AUTO_MESSAGE_PAGE_SIZE) }, undefined)
-            : { type: "skip" as const }
-          if (missing > 0 && state?.page) {
-            updateConversationMessageState(conversationId, (current) => ({
-              ...current, latestKnownSeq: Math.max(current.latestKnownSeq, conversation.lastMessageSeq),
-              page: current.page ? { ...current.page, hasMoreAfter: true } : null,
-            }))
-          }
-          jobs.push(async () => {
-            if (!isCurrent()) return
-            if (decision.type === "after") {
-              await syncAfterConversationMessages(conversationId, decision.afterSeq, decision.targetSeq, { quiet: true })
-            } else if (decision.type === "latest") {
-              if (state?.loaded) await returnToLatestConversationMessages(conversationId, { quiet: true, limit: decision.limit })
-              else await ensureConversationMessages(conversationId, { quiet: true, limit: decision.limit })
-            } else if (refreshLatest.type === "latest") {
-              await returnToLatestConversationMessages(conversationId, { quiet: true, limit: refreshLatest.limit })
-            }
-            if (!isCurrent() || !state?.loaded) return
-            const metadata: Promise<unknown>[] = [refreshMessageReactions(conversationId, state.messages.map((message) => message.id))]
-            const choices = state.messages.filter((message) => message.body.type === "choice").map((message) => message.id)
-            for (let index = 0; index < choices.length; index += choiceSnapshotBatchSize) {
-              metadata.push(listConversationMessageChoiceSnapshots(conversationId, choices.slice(index, index + choiceSnapshotBatchSize))
-                .then((result) => { if (isCurrent()) applyChoiceSnapshots(result) }))
-            }
-            await Promise.allSettled(metadata)
-          })
-        }
-        await runAutomaticMessageJobs(jobs, (run) => run())
-      })
-      automaticMessageSyncRef.current = work
-      void work.finally(() => {
-        if (automaticMessageSyncRef.current === work) automaticMessageSyncRef.current = null
-      }).catch(() => undefined)
-      return work
-    },
-    [
-      applyChoiceSnapshots,
-      ensureConversationMessages,
-      refreshMessageReactions,
-      returnToLatestConversationMessages,
-      syncAfterConversationMessages,
-      updateConversationMessageState,
-    ]
-  )
-
-  const getConversationAccountGeneration = useCallback(
-    () => conversationAccountGenerationRef.current,
-    []
-  )
-
-  const {
-    sendConversationFile,
-    sendConversationImage,
-    sendConversationLink,
-    sendConversationMarkdown,
-    sendConversationCard,
-    sendConversationText,
-    sendConversationVideo,
-    sendConversationVoice,
-  } = useConversationSenders({
-    currentUserId: me?.id ?? "",
-    conversationMessageStatesRef,
-    getConversationAccountGeneration,
-    mergeIncomingConversationMessage,
-    updateConversationMessageState,
-  })
 
   const {
     addGroupConversationMembers,
@@ -1795,14 +1291,13 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   const dismissConversation = useCallback(
     async (conversationId: string) => {
       try {
-        if(sdk){await sdk.client.conversations.dismiss(conversationId);return}
-        const result = await dismissConversationRequest(conversationId)
-        removeConversation(result.conversationId)
+        if (!sdk) throw new Error("请在聊天主窗口操作")
+        await sdk.client.conversations.dismiss(conversationId)
       } catch (error) {
         throw handleError(error, "删除对话失败")
       }
     },
-    [handleError, removeConversation,sdk]
+    [handleError, sdk]
   )
 
   const bootstrap = useCallback(async () => {
@@ -1845,7 +1340,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
       if (accountChanged) {
         conversationAccountIdRef.current = nextMe.id
         conversationAccountGenerationRef.current += 1
-        invalidateConversationMessageRequests()
         clearConversationRemovalState(
           removedConversationIdsRef.current,
           removedConversationsRef.current
@@ -1890,7 +1384,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   }, [
     cacheUserProfiles,
     handleError,
-    invalidateConversationMessageRequests,
     shouldLoadConversations,
     workspace,
     sdk,
@@ -2070,9 +1563,7 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     createProject,
     dissolveGroupConversation,
     dismissConversation,
-    ensureConversationMessages,
     ensureUsers,
-    focusConversationMessage,
     foregroundConversationId,
     getConversation: getVisibleConversation,
     getConversationMessageState: getVisibleConversationMessageState,
@@ -2081,15 +1572,9 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     invalidateUsers,
     joinGroupConversation,
     leaveGroupConversation,
-    loadAfterConversationMessages,
-    loadBeforeConversationMessages,
     markConversationRead,
     setConversationPinned,
     setConversationMuted,
-    handleIncomingConversationMessage,
-    handleIncomingConversationMessageUpdate,
-    handleIncomingMessageChoiceUpdate,
-    handleIncomingMessageReactionsUpdate,
     me,
     meError,
     meLoading,
@@ -2104,7 +1589,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     projectsLoadingMore,
     projectsNextCursor,
     projectsRefreshing,
-    registerConversationMessageView,
     respondToChoice,
     refreshConversations,
     refreshRestoredConversation,
@@ -2115,21 +1599,11 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     removeConversation,
     restoreConversation,
     removeGroupConversationMember,
-    returnToLatestConversationMessages,
     revokeConversationMessage,
     setMessageReaction,
-    sendConversationFile,
-    sendConversationImage,
-    sendConversationLink,
-    sendConversationMarkdown,
-    sendConversationCard,
-    sendConversationText,
-    sendConversationVideo,
-    sendConversationVoice,
     setForegroundConversationId,
     setGroupConversationPrivate,
     setGroupConversationPublic,
-    syncLoadedConversationMessages,
     updateConversationLastMessage,
     updateConversationLastMentionedSeq,
     updateConversationLastChoiceSeq,
@@ -2142,7 +1616,7 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     updateGroupConversationName,
     updateUserPresence,
     usersById,
-    ...sdkChat?.actions,
+    ...(sdkChat?.actions ?? workspaceMessageActions(registerConversationMessageView)),
   }
 
   return (

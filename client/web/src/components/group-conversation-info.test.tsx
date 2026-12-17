@@ -415,10 +415,6 @@ function createClientDataContextValue(
       conversationId === conversation.id ? conversation : null
     ),
     getConversationMessageState: vi.fn(),
-    handleIncomingConversationMessage: vi.fn(),
-    handleIncomingConversationMessageUpdate: vi.fn(),
-    handleIncomingMessageChoiceUpdate: vi.fn(),
-    handleIncomingMessageReactionsUpdate: vi.fn(),
     joinGroupConversation: vi.fn(),
     leaveGroupConversation: vi.fn(),
     loadAfterConversationMessages: vi.fn(),
@@ -452,7 +448,6 @@ function createClientDataContextValue(
     sendConversationText: vi.fn(),
     setGroupConversationPrivate: vi.fn(),
     setGroupConversationPublic: vi.fn(),
-    syncLoadedConversationMessages: vi.fn(),
     updateConversationLastChoiceSeq: vi.fn(),
     updateConversationLastReadSeq: vi.fn(),
     updateConversationLastMentionedSeq: vi.fn(),

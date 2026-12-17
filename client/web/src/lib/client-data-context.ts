@@ -8,8 +8,6 @@ import {
   type ImageCaptionType,
   type MarkConversationReadOptions,
   type ClientMessage,
-  type MessageReactionsUpdatedEvent,
-  type MessageChoiceUpdatedEvent,
   type MessageReactionSnapshot,
   type ClientMessageTopic,
   type ClientCardSendInput,
@@ -137,15 +135,6 @@ export type ClientDataContextValue = {
     conversationId: string,
     muted: boolean
   ) => Promise<void>
-  handleIncomingConversationMessage: (
-    message: ClientMessage,
-    options?: { activeConversationId?: string; visible?: boolean }
-  ) => void
-  handleIncomingConversationMessageUpdate: (message: ClientMessage) => void
-  handleIncomingMessageReactionsUpdate: (
-    event: MessageReactionsUpdatedEvent
-  ) => void
-  handleIncomingMessageChoiceUpdate: (event: MessageChoiceUpdatedEvent) => void
   respondToChoice: (
     conversationId: string,
     messageId: string,
@@ -254,7 +243,6 @@ export type ClientDataContextValue = {
     options?: SendConversationMessageOptions
   ) => Promise<ClientMessage | null>
   setForegroundConversationId?: (conversationId: string) => void
-  syncLoadedConversationMessages: (snapshot?: ClientConversation[]) => void
   updateConversationLastMessage: (message: ClientMessage) => void
   updateConversationPinned: (conversationId: string, pinned: boolean) => void
   updateConversationMuted: (conversationId: string, muted: boolean) => void

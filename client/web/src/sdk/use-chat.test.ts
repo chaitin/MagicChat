@@ -6,10 +6,59 @@ import { mergeWindow, restrictWindow, useSdkChat } from "./use-chat"
 
 const client = {} as Client
 
+it("同一窗口的重复翻页只查询一次，关闭后不应用迟到页面", async () => {
+  let resolve!: (value: Page) => void
+  const list = vi.fn(
+    () =>
+      new Promise<Page>((done) => {
+        resolve = done
+      })
+  )
+  const stop = vi.fn()
+  const sdk = {
+    subscribe: () => vi.fn(),
+    messages: { watch: () => stop, list },
+  } as unknown as Client
+  const views = {
+    current: {
+      c: mergeWindow(
+        client,
+        createConversationMessageState(),
+        page(21, 40),
+        "latest"
+      ),
+    },
+  }
+  const { result } = renderHook(() =>
+    useSdkChat(
+      sdk,
+      (_, fn) => {
+        views.current.c = fn(views.current.c)
+      },
+      () => vi.fn(),
+      views
+    )
+  )
+  const actions = result.current!.actions
+  const release = actions.registerConversationMessageView("c")
+  actions.loadBeforeConversationMessages("c")
+  actions.loadBeforeConversationMessages("c")
+  expect(list).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ conversationId: "c", beforeSeq: 21 })
+  )
+  release()
+  resolve(page(1, 20))
+  await list.mock.results[0].value
+  expect(stop).toHaveBeenCalledOnce()
+  expect(views.current.c.messages).toEqual([])
+})
+
 it("权限收缩后忽略旧订阅和迟到的定位结果，自动恢复可见尾页", async () => {
   const callbacks: Array<(p: Page) => void> = []
   let resolve!: (value: Page) => void
-  const request = new Promise<Page>((done) => { resolve = done })
+  const request = new Promise<Page>((done) => {
+    resolve = done
+  })
   const sdk = {
     subscribe: () => () => {},
     messages: {

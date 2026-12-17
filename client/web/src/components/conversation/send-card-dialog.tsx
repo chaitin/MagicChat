@@ -33,7 +33,7 @@ import type {
   ClientCardSendInput,
 } from "@/lib/client-data-api"
 import { useClientData } from "@/lib/client-data-context"
-import { isValidCardSendInput } from "@/hooks/use-conversation-senders"
+import { isValidCardSendInput } from "@/lib/card-input"
 import { cn } from "@/lib/utils"
 
 type SendCard = (

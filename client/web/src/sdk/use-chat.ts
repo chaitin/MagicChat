@@ -12,7 +12,7 @@ import {
   messagePageLimit as limit,
 } from "@/lib/client-data-state"
 import { sdkError } from "./runtime"
-import { isValidCardSendInput } from "@/hooks/use-conversation-senders"
+import { isValidCardSendInput } from "@/lib/card-input"
 import { toMessage, windowPage } from "./models"
 
 type Update = (id: string, fn: (s: State) => State) => void
@@ -143,6 +143,31 @@ export function restrictWindow(state: State, floor: number): State {
       newestSeq,
       hasMoreBefore: oldestSeq > floor && state.page.hasMoreBefore,
     },
+  }
+}
+
+// 独立工作区只能向主窗口交接分享内容，不能自行发送或创建消息窗口。
+export function workspaceMessageActions(
+  registerConversationMessageView: WindowActions["registerConversationMessageView"]
+): WindowActions {
+  function unavailable(): never {
+    throw new Error("请在聊天主窗口操作")
+  }
+  return {
+    registerConversationMessageView,
+    ensureConversationMessages: unavailable,
+    loadBeforeConversationMessages: unavailable,
+    loadAfterConversationMessages: unavailable,
+    returnToLatestConversationMessages: unavailable,
+    focusConversationMessage: unavailable,
+    sendConversationText: unavailable,
+    sendConversationMarkdown: unavailable,
+    sendConversationLink: unavailable,
+    sendConversationCard: unavailable,
+    sendConversationFile: unavailable,
+    sendConversationImage: unavailable,
+    sendConversationVideo: unavailable,
+    sendConversationVoice: unavailable,
   }
 }
 
