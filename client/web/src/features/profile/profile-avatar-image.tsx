@@ -26,17 +26,29 @@ export function ProfileAvatarImage({
     if (!sdk || !ownerId || !key) return
     let active = true
     let loading = false
-    let retry = false
-    const load = async () => {
+    let pending: "cache" | "online" | undefined
+    const load = async (mode: "cache" | "online") => {
+      if (loading) {
+        if (pending !== "online") pending = mode
+        return
+      }
       loading = true
-      retry = false
+      pending = undefined
       try {
-        const avatar = await sdk.client.avatars.get(ownerKind, ownerId)
+        const avatar =
+          mode === "cache"
+            ? await sdk.client.avatars.get(ownerKind, ownerId, {
+                cacheOnly: true,
+              })
+            : await sdk.client.avatars.get(ownerKind, ownerId)
         if (!active) return
-        setResolved({ sdk, key, url: avatar?.localUri })
-        if (!avatar?.stale) {
-          unsubscribe()
-          return
+        // 资料失效也会发出变更事件，缓存未命中时不要覆盖仍可用的旧图。
+        if (avatar || mode === "online") {
+          setResolved({ sdk, key, url: avatar?.localUri })
+          if (!avatar?.stale) {
+            unsubscribe()
+            return
+          }
         }
       } catch (error) {
         if (!active) return
@@ -45,22 +57,29 @@ export function ProfileAvatarImage({
           typeof error === "object" &&
           "code" in error &&
           error.code === "network"
-        setResolved({
-          sdk,
-          key,
-          url: ownerKind === "group" && !network ? undefined : src,
-        })
+        if (mode === "online")
+          setResolved({
+            sdk,
+            key,
+            url: ownerKind === "group" && !network ? undefined : src,
+          })
       }
       loading = false
-      if (retry) void load()
+      if (pending) void load(pending)
     }
-    // 读取期间恢复连接也不能漏掉；拿到当前图或确认无图后停止监听。
+    // 读取期间的事件合并处理，拿到当前图后不再监听。
     const unsubscribe = sdk.client.subscribe((event) => {
-      if (event.name !== "connection.changed" || event.data !== "ready") return
-      if (loading) retry = true
-      else void load()
+      if (event.name === "connection.changed" && event.data === "ready") {
+        void load("online")
+      } else if (
+        event.name === "avatar.changed" &&
+        event.data.kind === ownerKind &&
+        event.data.id === ownerId
+      ) {
+        void load("cache")
+      }
     })
-    void load()
+    void load("online")
     return () => {
       active = false
       unsubscribe()

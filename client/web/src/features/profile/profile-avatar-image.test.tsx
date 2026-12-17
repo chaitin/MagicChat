@@ -70,6 +70,41 @@ it("重连后重试失败和旧图，拿到新图后停止监听", async () => {
   expect(stop).toHaveBeenCalledOnce()
 })
 
+it("只响应同一群的缓存更新，未命中保留旧图，命中后不再下载", async () => {
+  const get = vi
+    .fn()
+    .mockResolvedValueOnce({ localUri: "blob:old", stale: true })
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ localUri: "blob:new" })
+  const sdk = session("a", get)
+  let changed!: (kind: "group" | "user", id: string) => void
+  const stop = vi.fn()
+  sdk.client.subscribe = (listener) => {
+    changed = (kind, id) =>
+      listener({ name: "avatar.changed", data: { kind, id } })
+    return stop
+  }
+  render(
+    <SdkContext.Provider value={sdk}>
+      <ProfileAvatarImage ownerKind="group" ownerId="g" alt="群" src="/group" />
+    </SdkContext.Provider>
+  )
+  await act(async () => {
+    changed("user", "g")
+    changed("group", "other")
+  })
+  expect(get).toHaveBeenCalledOnce()
+  await act(async () => changed("group", "g"))
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:old")
+  await act(async () => changed("group", "g"))
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:new")
+  expect(get.mock.calls.slice(1)).toEqual([
+    ["group", "g", { cacheOnly: true }],
+    ["group", "g", { cacheOnly: true }],
+  ])
+  expect(stop).toHaveBeenCalledOnce()
+})
+
 it("切换账号后忽略旧账号迟到的群头像", async () => {
   let resolve!: (value: { localUri: string }) => void
   const old = vi.fn(
