@@ -1,0 +1,240 @@
+import Foundation
+import CryptoKit
+import DianbaoCore
+
+/// 所有 WASM 调用和 SQLite 操作都在账号的串行后台队列中运行。
+public final class Engine: @unchecked Sendable {
+    private let queue = DispatchQueue(label:"im.dianbao.engine",qos:.userInitiated)
+    private let output: (String)->Void
+    private let user: String
+    private let serverBase: URL
+    private var handle: Int64 = 0
+    private var transport: Transport?
+    private var closed = false
+    private var socket: URLSessionWebSocketTask?
+    private var generation = 0
+    private var folder: URL?
+    private var transfers: [String:Task<Void,Never>] = [:]
+    private typealias Object = [String:Any]
+
+    public init(serverID:String,serverURL:String,userID:String,sessionJSON:String?=nil,receive:@escaping(String)->Void) throws {
+        guard let url = URL(string:serverURL),url.scheme=="https",url.host != nil,url.user==nil,url.password==nil,
+              url.query==nil,url.fragment==nil,let id=UUID(uuidString:userID) else { throw TransportError("invalid_target") }
+        let server = serverURL.hasSuffix("/") ? String(serverURL.dropLast()) : serverURL
+        guard let origin = URL(string:server+"/") else {throw TransportError("invalid_target")}
+        serverBase=origin
+        output = receive
+        user = id.uuidString.lowercased()
+        queue.async { [self] in
+            do {
+                let identity = serverID + "\n" + server + "/api/client\n" + user
+                let key = SHA256.hash(data:Data(identity.utf8)).map{String(format:"%02x",$0)}.joined()
+                let fm = FileManager.default
+                var dir = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
+                    .appendingPathComponent("Dianbao").appendingPathComponent(key)
+                try fm.createDirectory(at:dir,withIntermediateDirectories:true)
+                var values = URLResourceValues(); values.isExcludedFromBackup = true
+                try dir.setResourceValues(values)
+                folder=dir.appendingPathComponent("attachments",isDirectory:true)
+                transport = try Transport(key:key,server:server,user:user,sessionJSON:sessionJSON)
+                handle = dir.appendingPathComponent("client.db").path.withCString { dbsdk_open($0) }
+                guard handle != 0 else { throw TransportError("storage") }
+                output(#"{"t":"ready","value":{"closeAck":true}}"#)
+            } catch { fail() }
+        }
+    }
+    public func post(_ raw:String) {
+        queue.async { [self] in
+            guard !closed else {return}
+            guard let f = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Object,
+                  let type=f["t"] as? String,["call","cancel"].contains(type) else { fail(); return }
+            if f["op"] as? String == "start", (f["args"] as? Object)?["userId"] as? String != user {fail();return}
+            pump(f)
+        }
+    }
+    public func setForeground(_ active:Bool){
+        enqueue(["t":"call","id":0,"op":"device.lifecycle","args":["foreground":active]])
+    }
+    public func close(){queue.async{[self] in shutdown()}}
+    private func shutdown(){
+        guard !closed else{return};closed=true;stopSocket()
+        transfers.values.forEach{$0.cancel()};transfers.removeAll()
+        let current=handle, net=transport, send=output
+        handle=0
+        Task {
+            await net?.close()
+            if current != 0 { dbsdk_close(current) }
+            send(#"{"t":"closed"}"#)
+        }
+    }
+    deinit { if !closed { shutdown() } }
+    private func fail(){output(#"{"t":"fatal","error":"mobile_failure"}"#);shutdown()}
+    private func enqueue(_ f:Object){queue.async{[weak self] in self?.pump(f)}}
+    private func pump(_ f:Object){
+        guard !closed,handle != 0 else{return}
+        do{
+            let input = String(decoding:try JSONSerialization.data(withJSONObject:f),as:UTF8.self)
+            guard let buffer=input.withCString({dbsdk_dispatch(handle,$0)}) else {fail();return}
+            defer {dbsdk_free(buffer)}
+            guard let frames=try JSONSerialization.jsonObject(with:Data(String(cString:buffer).utf8)) as? [Object] else {fail();return}
+            for frame in frames{
+                if frame["t"] as? String == "io" {try perform(frame)}
+                else {
+                    output(String(decoding:try JSONSerialization.data(withJSONObject:frame),as:UTF8.self))
+                    if frame["t"] as? String == "fatal" {shutdown();return}
+                }
+            }
+        }catch{fail()}
+    }
+    private func progress(_ key:String,_ direction:String,_ total:Int64)->FileProgress {
+        FileProgress(total:total){[weak self] count,size in
+            self?.enqueue(["t":"transfer","value":["transferId":key,"direction":direction,"bytes":count,"totalBytes":size]])
+        }
+    }
+    private func transfer(_ key:String,_ id:Int,operation:@escaping @Sendable ()async throws -> Any){
+        transfers[key]=Task.detached(priority:.utility){[weak self] in
+            let frame:Object
+            do {
+                let value=try await operation()
+                frame=["t":"done","id":id,"value":value]
+            }catch{
+                frame=["t":"done","id":id,"error":Task.isCancelled ? "cancelled" : (error as? TransportError)?.code ?? "network"]
+            }
+            self?.queue.async{[weak self] in
+                self?.transfers.removeValue(forKey:key); self?.pump(frame)
+            }
+        }
+    }
+
+    private func perform(_ frame: Object) throws {
+        guard let id = frame["id"] as? Int, let net = transport else {
+            throw TransportError("invalid_frame")
+        }
+        let done: Object = ["t": "done", "id": id]
+        switch frame["op"] as? String {
+        case "uuid":
+            enqueue(["t": "done", "id": id, "value": UUID().uuidString.lowercased()])
+        case "delay":
+            guard let ms = frame["args"] as? Int else { throw TransportError("delay") }
+            queue.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in self?.pump(done) }
+        case "files":
+            try performFile(frame, id: id)
+        case "http":
+            try performHTTP(frame, id: id, net: net)
+        case "connect":
+            connect(net)
+            enqueue(done)
+        case "socket_send":
+            guard let ws = socket, let raw = frame["args"] as? String else {
+                enqueue(["t": "done", "id": id, "error": "realtime_unavailable"])
+                return
+            }
+            ws.send(.string(raw)) { [weak self] error in
+                self?.enqueue(error == nil ? done : ["t": "done", "id": id, "error": "realtime_unavailable"])
+            }
+        case "disconnect":
+            stopSocket()
+            enqueue(done)
+        case "forget_session":
+            Task { [weak self] in
+                await net.clearCredentials()
+                self?.enqueue(done)
+            }
+        default:
+            throw TransportError("unsupported_io")
+        }
+    }
+
+    private func performFile(_ frame: Object, id: Int) throws {
+        guard let args = frame["args"] as? Object, let folder else { throw TransportError("files") }
+        let data = try JSONSerialization.data(withJSONObject: args)
+        let file = try JSONDecoder().decode(AttachmentOperation.self, from: data)
+        guard UUID(uuidString: file.fileId) != nil else { throw TransportError("invalid_file_id") }
+        if file.action == "cancel" {
+            transfers[file.fileId]?.cancel()
+            enqueue(["t": "done", "id": id])
+            return
+        }
+        let observer = file.action == "avatar"
+            ? FileProgress(total: file.limit ?? 0, report: { _, _ in })
+            : progress(file.fileId, "download", file.sizeBytes ?? 0)
+        let base = serverBase
+        transfer(file.fileId, id) {
+            if file.action == "stage" { return try file.stage(in: folder) }
+            return try await file.download(in: folder, progress: observer, base: base)
+        }
+    }
+
+    private func performHTTP(_ frame: Object, id: Int, net: Transport) throws {
+        guard let args = frame["args"] as? Object, let path = args["path"] as? String,
+              let method = args["method"] as? String else { throw TransportError("request") }
+        if let raw = args["upload"] as? Object, let folder {
+            let data = try JSONSerialization.data(withJSONObject: raw)
+            let upload = try JSONDecoder().decode(AttachmentUpload.self, from: data)
+            let observer = progress(upload.key, "upload", upload.sizeBytes)
+            transfer(upload.key, id) {
+                let boundary = "sdk-" + UUID().uuidString
+                let form = try upload.prepare(in: folder, boundary: boundary)
+                defer { try? FileManager.default.removeItem(at: form) }
+                return try await net.upload(path: path, file: form, boundary: boundary, progress: observer)
+            }
+            return
+        }
+        let payload: Data?
+        if let body = args["body"], !(body is NSNull) {
+            payload = try JSONSerialization.data(withJSONObject: body)
+        } else {
+            payload = nil
+        }
+        Task { [weak self] in
+            do {
+                let raw = try await net.request(path: path, method: method, body: payload)
+                self?.enqueue(["t": "done", "id": id, "value": raw])
+            } catch {
+                let code = (error as? TransportError)?.code ?? "network"
+                self?.enqueue(["t": "done", "id": id, "error": code])
+            }
+        }
+    }
+
+    private func connect(_ net: Transport) {
+        stopSocket()
+        let epoch = generation
+        Task { [weak self] in
+            do {
+                let ws = try await net.openSocket()
+                self?.queue.async { [weak self] in
+                    guard let owner = self, owner.generation == epoch else {
+                        ws.cancel()
+                        return
+                    }
+                    owner.socket = ws
+                    ws.resume()
+                    owner.read(ws, epoch)
+                }
+            } catch {
+                self?.lost(epoch, error)
+            }
+        }
+    }
+
+    private func read(_ ws:URLSessionWebSocketTask,_ epoch:Int){
+        ws.receive{[weak self] result in
+            self?.queue.async{[weak self] in
+                guard let owner=self,epoch==owner.generation else{return}
+                switch result{
+                case .success(.string(let raw)):owner.pump(["t":"socket","value":raw]);owner.read(ws,epoch)
+                case .failure(let error):owner.lost(epoch,error)
+                default:owner.lost(epoch,TransportError("invalid_frame"))
+                }
+            }
+        }
+    }
+    private func lost(_ epoch:Int,_ error:Error){
+        queue.async{[weak self] in
+            guard let owner=self,owner.generation==epoch else{return}
+            owner.stopSocket();owner.pump(["t":"disconnect","error":(error as? TransportError)?.code ?? "network"])
+        }
+    }
+    private func stopSocket(){generation+=1;socket?.cancel(with:.goingAway,reason:nil);socket=nil}
+}

@@ -1,0 +1,7 @@
+/.build/
+/node_modules/
+/target/
+/native/target/
+/dist/
+/artifacts/
+*.tgz

@@ -1,0 +1,29 @@
+[package]
+name = "dianbao-mobile"
+version = "0.19.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+wasmi = "0.46"
+
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rusqlite = {version="0.37",features=["bundled"]}
+
+[target.'cfg(target_os = "ios")'.dependencies]
+rusqlite = {version="0.37",features=["modern_sqlite"]}
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[profile.release]
+opt-level = "s"
+codegen-units = 1
+lto = "thin"
+panic = "abort"

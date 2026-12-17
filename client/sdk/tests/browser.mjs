@@ -1,0 +1,287 @@
+import { chromium } from 'playwright-core'
+import { createServer } from 'node:http'
+import { readFile } from 'node:fs/promises'
+import { resolve, extname, sep } from 'node:path'
+import { once } from 'node:events'
+import assert from 'node:assert/strict'
+
+const root = resolve('dist')
+const fileId = crypto.randomUUID(),
+  uploadId = crypto.randomUUID()
+let fileRequests = 0,
+  avatarRequests = 0
+let deviceRequests = 0
+let currentUser,
+  switchDuringResponse,
+  requests = 0
+const server = createServer(async (req, res) => {
+  if (req.url === '/api/client/push/presence') {
+    deviceRequests++
+    res.writeHead(400)
+    res.end()
+    return
+  }
+  if (req.url === '/assets/user.webp') {
+    avatarRequests++
+    assert.equal(req.headers.cookie, undefined)
+    assert.equal(req.headers.authorization, undefined)
+    res.setHeader('content-type', 'image/webp')
+    res.end(Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64'))
+    return
+  }
+  if (req.url === '/api/client/auth/email-code/login') {
+    assert.equal(req.headers['x-dianbao-mobile-session'], undefined)
+    let body = ''
+    for await (const chunk of req) body += chunk
+    assert.equal(JSON.parse(body).code, '01234567')
+    res.end(
+      JSON.stringify({
+        success: true,
+        data: { user: { id: currentUser }, mobile_session: { token: 'not-for-browser' } },
+      }),
+    )
+    return
+  }
+  if (req.url === '/api/client/v2/sync/contacts') {
+    res.end(
+      JSON.stringify({
+        success: true,
+        data: {
+          user_ids: [currentUser],
+          joined_group_ids: [],
+          public_group_ids: [],
+          app_ids: [],
+          owned_app_ids: [],
+        },
+      }),
+    )
+    return
+  }
+  if (req.url === '/api/client/temporary-files/read-urls') {
+    res.end(
+      JSON.stringify({
+        success: true,
+        data: {
+          urls: [
+            { file_id: fileId, size_bytes: 5, url: 'http://127.0.0.1:' + server.address().port + '/file' },
+          ],
+        },
+      }),
+    )
+    return
+  }
+  if (req.url === '/file') {
+    fileRequests++
+    res.end('hello')
+    return
+  }
+  if (req.url === '/api/client/temporary-files') {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const form = await new Response(Buffer.concat(chunks), {
+      headers: { 'content-type': req.headers['content-type'] },
+    }).formData()
+    const size_bytes = form.get('file').size
+    res.end(JSON.stringify({ success: true, data: { file: { id: uploadId, size_bytes } } }))
+    return
+  }
+  if (req.url === '/api/client/me') {
+    res.setHeader('cache-control', 'no-store')
+    res.end(JSON.stringify({ success: true, data: { user: { id: currentUser } } }))
+    return
+  }
+  if (req.url === '/api/client/projects') {
+    assert.equal(req.headers.authorization, undefined)
+    const owner = currentUser
+    if (switchDuringResponse) currentUser = switchDuringResponse
+    res.end(JSON.stringify({ success: true, data: { owner } }))
+    return
+  }
+  if (req.url === '/api/client/v2/resolve/users') {
+    requests++
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const id = JSON.parse(raw).items[0].id
+    if (switchDuringResponse) currentUser = switchDuringResponse
+    res.end(
+      JSON.stringify({
+        success: true,
+        data: {
+          users: [{ id, name: '切换后的资料', avatar: '/assets/user.webp', version: 1 }],
+          removed: [],
+          unchanged: [],
+          deferred: [],
+        },
+      }),
+    )
+    return
+  }
+  if (req.url === '/') {
+    res.end('<!doctype html><title>SDK 验证</title>')
+    return
+  }
+  const file = resolve(root, '.' + new URL(req.url, 'http://localhost').pathname)
+  if (!file.startsWith(root + sep)) {
+    res.writeHead(404)
+    res.end()
+    return
+  }
+  try {
+    const data = await readFile(file)
+    res.setHeader('content-type', extname(file) === '.wasm' ? 'application/wasm' : 'text/javascript')
+    res.end(data)
+  } catch {
+    res.writeHead(404)
+    res.end()
+  }
+})
+server.listen(0, '127.0.0.1')
+await once(server, 'listening')
+let browser
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true })
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  page.on('pageerror', (err) => console.error(err.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error') console.error(m.text())
+  })
+  await page.goto('http://127.0.0.1:' + server.address().port)
+  currentUser = crypto.randomUUID()
+  const account = await page.evaluate(async () => {
+    const { createAuth } = await import('/hosts/web.js')
+    const auth = createAuth({ serverId: 'test', serverUrl: location.origin })
+    const user = await auth.login({ email: 'sdk@example.test', code: '01234567' })
+    const restored = await auth.restore()
+    return { id: user.userId, restored: restored.userId, leak: 'session' in user || 'token' in user.user }
+  })
+  assert.deepEqual(account, { id: currentUser, restored: currentUser, leak: false })
+  const result = await page.evaluate(async () => {
+    const { webHost } = await import('/hosts/web.js')
+    const { createClient } = await import('/typescript/index.js')
+    const target = {
+      serverId: 'browser',
+      serverUrl: location.origin,
+      userId: crypto.randomUUID(),
+      online: false,
+      host: webHost(),
+    }
+    const c = await createClient(target)
+    await c.start()
+    const conversation = crypto.randomUUID()
+    await c.drafts.save(conversation, { content: '重启仍可用' })
+    let locked = false
+    try {
+      await createClient(target)
+    } catch (e) {
+      locked = e.message === 'account_busy'
+    }
+    await c.close()
+    const second = await createClient(target)
+    await second.start()
+    const draft = await second.drafts.get(conversation)
+    await second.close()
+    return { locked, draft }
+  })
+  assert.deepEqual(result, { locked: true, draft: { content: '重启仍可用' } })
+  currentUser = crypto.randomUUID()
+  const cached = await page.evaluate(
+    async ({ currentUser, fileId }) => {
+      const { webHost } = await import('/hosts/web.js')
+      const { createClient } = await import('/typescript/index.js')
+      const target = { userId: currentUser, serverId: 'media', serverUrl: location.origin, host: webHost() }
+      const c = await createClient(target)
+      await c.start()
+      await c.device.setForeground(false)
+      await c.device.setForeground(true)
+      const project = await c.request({ method: 'GET', path: '/projects' })
+      if (project.owner !== currentUser) throw new Error('项目请求身份不正确')
+      await c.contacts.refresh()
+      const users = await c.contacts.listUsers()
+      if (users[0]?.id !== currentUser || users[0]?.pending) throw new Error('目录未正确同步')
+      const avatar = await c.avatars.get('user', currentUser)
+      if (!avatar?.localUri.startsWith('blob:') || avatar.contentType !== 'image/webp')
+        throw new Error('头像未正确缓存')
+      const file = await c.attachments.get(fileId)
+      const first = await (await fetch(file.localUri)).text()
+      const upload = await c.attachments.upload({ source: new File(['web'], 'example.txt') })
+      await c.close()
+      const offline = await createClient({ ...target, online: false })
+      await offline.start()
+      if ((await offline.contacts.listUsers())[0]?.id !== currentUser) throw new Error('目录未持久化')
+      const restored = await offline.avatars.get('user', currentUser)
+      if ((await (await fetch(restored.localUri)).arrayBuffer()).byteLength !== avatar.sizeBytes)
+        throw new Error('离线头像内容不一致')
+      await offline.avatars.clearCache()
+      if ((await offline.avatars.get('user', currentUser, { cacheOnly: true })) !== null)
+        throw new Error('头像未清理')
+      const next = await offline.attachments.get(fileId),
+        own = await offline.attachments.get(upload.fileId)
+      const values = [
+        first,
+        await (await fetch(next.localUri)).text(),
+        await (await fetch(own.localUri)).text(),
+      ]
+      await offline.attachments.clearCache()
+      await offline.close()
+      return values
+    },
+    { currentUser, fileId },
+  )
+  assert.deepEqual(cached, ['hello', 'hello', 'web'])
+  assert.equal(fileRequests, 1)
+  assert.equal(avatarRequests, 1)
+  assert.equal(deviceRequests, 0)
+  requests = 0
+  currentUser = crypto.randomUUID()
+  switchDuringResponse = crypto.randomUUID()
+  const other = await browser.contexts()[0].newPage()
+  await other.goto(page.url())
+  await page.evaluate(async (userId) => {
+    const { webHost } = await import('/hosts/web.js')
+    const { createClient } = await import('/typescript/index.js')
+    window.target = { serverId: 'web', serverUrl: location.origin, userId, host: webHost() }
+    window.client = await createClient(window.target)
+    await window.client.start()
+  }, currentUser)
+  const blocked = await other.evaluate(async () => {
+    const { login } = await import('/hosts/web.js')
+    return login({
+      serverId: 'web',
+      serverUrl: location.origin,
+      email: 'second@example.test',
+      password: 'test',
+    }).catch((e) => e.message)
+  })
+  assert.equal(blocked, 'account_busy')
+  const rejected = await page.evaluate(async () => {
+    const id = crypto.randomUUID(),
+      c = window.client
+    const code = await c.contacts.getUser(id).catch((e) => e.code)
+    await c.close()
+    const { createClient } = await import('/typescript/index.js')
+    const offline = await createClient({ ...window.target, online: false })
+    await offline.start()
+    const persisted = await offline.contacts.getUser(id).catch((e) => e.code)
+    await offline.close()
+    return { code, persisted }
+  })
+  assert.equal(requests, 1)
+  assert.deepEqual(rejected, { code: 'account_mismatch', persisted: 'offline' })
+  switchDuringResponse = crypto.randomUUID()
+  const mismatch = await page.evaluate(async (userId) => {
+    const { createClient } = await import('/typescript/index.js')
+    const c = await createClient({ ...window.target, userId })
+    try {
+      await c.start()
+      return await c.request({ method: 'GET', path: '/projects' }).catch((e) => e.code)
+    } finally {
+      await c.close()
+    }
+  }, currentUser)
+  assert.equal(mismatch, 'account_mismatch')
+  console.log('通过：Chromium Worker、WASM、SQLite OPFS 目录离线恢复与账号隔离。')
+} finally {
+  await browser?.close()
+  server.close()
+}

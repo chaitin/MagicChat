@@ -1,0 +1,47 @@
+{
+  "name": "@dianbao/client-sdk",
+  "version": "0.19.0",
+  "description": "独立的跨平台 IM 客户端 SDK",
+  "type": "module",
+  "files": [
+    "dist/hosts",
+    "dist/typescript",
+    "dist/core.wasm",
+    "README.md"
+  ],
+  "exports": {
+    ".": "./dist/typescript/index.js",
+    "./desktop": "./dist/hosts/desktop.js",
+    "./web": "./dist/hosts/web.js",
+    "./mobile": "./dist/hosts/mobile.js",
+    "./runtime": "./dist/hosts/runtime.js",
+    "./core.wasm": "./dist/core.wasm"
+  },
+  "types": "./dist/typescript/index.d.ts",
+  "scripts": {
+    "build:core": "cargo build --locked --target wasm32-unknown-unknown --release && node scripts/copy.mjs",
+    "build": "npm run build:core && tsc",
+    "check:api": "node scripts/check-api.mjs",
+    "check:consumer": "tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --target es2022 tests/api/consumer.mts tests/api/0.19.mts",
+    "test": "node --test tests/*.test.mjs",
+    "test:web": "node tests/browser.mjs",
+    "test:server": "node tests/server/run.mjs",
+    "test:native": "cargo test --locked --release --manifest-path native/Cargo.toml",
+    "build:android": "npm run build:core && sh scripts/build-mobile.sh android && python3 scripts/package-mobile.py android",
+    "build:ios": "npm run build:core && sh scripts/build-mobile.sh ios && python3 scripts/package-mobile.py ios",
+    "bench:history": "node benchmarks/history.mjs",
+    "bench:contacts": "node benchmarks/contacts.mjs",
+    "check": "cargo test --locked && npm run build && npm test"
+  },
+  "dependencies": {
+    "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "ws": "^8.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/ws": "^8.18.0",
+    "playwright-core": "^1.58.0",
+    "prettier": "3.6.2",
+    "typescript": "6.0.3"
+  }
+}

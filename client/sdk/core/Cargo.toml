@@ -1,0 +1,13 @@
+[package]
+name = "dianbao-core"
+version = "0.19.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+futures = { version = "0.3", default-features = false, features = ["std", "async-await", "executor"] }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }

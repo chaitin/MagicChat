@@ -1,0 +1,176 @@
+package im.dianbao.sdk;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import okhttp3.*;
+import org.json.*;
+
+/** 每个账号独立的认证传输。HTTP 和 WebSocket 握手共享身份校验和凭据轮换。 */
+final class Transport {
+    static final class InvalidSession extends Exception {}
+
+    private static final MediaType JSON = MediaType.get("application/json");
+    private final String base;
+    private final String userId;
+    private final SessionVault vault;
+    private final OkHttpClient net;
+    private final AtomicBoolean closed;
+    private volatile boolean verified;
+    private volatile boolean signedOut;
+    private volatile JSONObject session;
+
+    Transport(String base, String userId, SessionVault vault, OkHttpClient net, AtomicBoolean closed) {
+        this.base = base;
+        this.userId = userId;
+        this.vault = vault;
+        this.net = net;
+        this.closed = closed;
+    }
+
+    void restore(String sessionJson) throws Exception {
+        session = sessionJson == null ? vault.read() : new JSONObject(sessionJson);
+        session.getString("token");
+    }
+
+    Request socketRequest() throws Exception {
+        verify();
+        return builder("/v2/ws", session).build();
+    }
+
+    void disconnected() {
+        verified = false;
+    }
+
+    String request(JSONObject args, AttachmentIO files) throws Exception {
+        String path = args.getString("path");
+        if (path.equals("/auth/logout"))
+            return logout();
+        verify();
+        if (args.has("upload")) {
+            return fetch(path, "POST", files.multipart(args.getJSONObject("upload")), true);
+        }
+        String body = args.isNull("body") ? "{}" : args.get("body").toString();
+        return fetch(path, args.getString("method"), body, true);
+    }
+
+    private String logout() throws Exception {
+        synchronized (vault) {
+            try {
+                if (session.has("refresh_token")) {
+                    fetch("/auth/native/revoke", "POST", refreshBody(session), false);
+                } else {
+                    fetch("/auth/logout", "POST", "{}", false);
+                }
+            } catch (InvalidSession ignored) {
+                // 已被远端撤销时仍执行本地清理。
+            } finally {
+                clearCredentials();
+            }
+        }
+        return new JSONObject().put("success", true).put("data", new JSONObject()).toString();
+    }
+
+    private String refreshBody(JSONObject current) throws JSONException {
+        return new JSONObject().put("refresh_token", current.getString("refresh_token")).toString();
+    }
+
+    private Request.Builder builder(String path, JSONObject credential) throws JSONException {
+        return new Request.Builder()
+                .url(base + path)
+                .header("X-Dianbao-Mobile-Session", "2")
+                .header("Authorization", "Bearer " + credential.getString("token"));
+    }
+
+    private String fetch(String path, String method, String body, boolean retry) throws Exception {
+        RequestBody content =
+                (method.equals("GET") || method.equals("DELETE")) ? null : RequestBody.create(body, JSON);
+        return fetch(path, method, content, retry);
+    }
+
+    private String fetch(String path, String method, RequestBody content, boolean retry) throws Exception {
+        if (signedOut)
+            throw new InvalidSession();
+        if (retry)
+            renew(session, false);
+        JSONObject used = session;
+        Call call = net.newCall(builder(path, used).method(method, content).build());
+        if (content instanceof MultipartBody)
+            call.timeout().timeout(30, TimeUnit.MINUTES);
+        try (Response res = call.execute()) {
+            if (res.code() != 401) {
+                if (res.code() >= 500 || res.code() == 429
+                        || (!res.isSuccessful() && path.equals("/auth/native/revoke")))
+                    throw new IOException();
+                if (res.body() == null)
+                    throw new IOException();
+                return res.body().string();
+            }
+        }
+        if (!retry || path.equals("/auth/logout"))
+            throw new InvalidSession();
+        renew(used, true);
+        return fetch(path, method, content, false);
+    }
+
+    private void renew(JSONObject used, boolean force) throws Exception {
+        if (!force
+                && (!used.has("refresh_token") || !used.has("expires_at")
+                        || Instant.parse(used.getString("expires_at"))
+                                   .isAfter(Instant.now().plusSeconds(300))))
+            return;
+        synchronized (vault) {
+            if (closed.get())
+                throw new IOException();
+            if (used != session)
+                return;
+            if (signedOut || !used.has("refresh_token"))
+                throw new InvalidSession();
+            String input = refreshBody(used);
+            JSONObject fresh = new JSONObject(fetch("/auth/native/refresh", "POST", input, false))
+                                       .getJSONObject("data");
+            try (Response res = net.newCall(builder("/me", fresh).get().build()).execute()) {
+                if (!res.isSuccessful() || res.body() == null
+                        || !userId.equals(new JSONObject(res.body().string())
+                                                  .getJSONObject("data")
+                                                  .getJSONObject("user")
+                                                  .getString("id")))
+                    throw new InvalidSession();
+            }
+            // 如果关闭在轮换中开始，仍须保存已经取得的新凭据。
+            if (signedOut)
+                throw new IOException();
+            vault.save(fresh);
+            session = fresh;
+            verified = true;
+        }
+    }
+
+    private synchronized void verify() throws Exception {
+        if (signedOut)
+            throw new InvalidSession();
+        renew(session, false);
+        if (verified)
+            return;
+        JSONObject me = new JSONObject(fetch("/me", "GET", "", true));
+        if (!userId.equals(me.getJSONObject("data").getJSONObject("user").getString("id")))
+            throw new InvalidSession();
+        synchronized (vault) {
+            if (closed.get() || signedOut)
+                throw new IOException();
+            vault.save(session);
+            verified = true;
+        }
+    }
+
+    void clearCredentials() {
+        synchronized (vault) {
+            if (closed.get())
+                return;
+            signedOut = true;
+            vault.clear();
+            verified = false;
+        }
+    }
+}

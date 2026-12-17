@@ -1,0 +1,5 @@
+module DianbaoCore {
+  header "DianbaoCore.h"
+  link "sqlite3"
+  export *
+}

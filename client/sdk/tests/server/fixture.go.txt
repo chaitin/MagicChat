@@ -1,0 +1,66 @@
+package httpserver
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"sync"
+	"testing"
+	"time"
+
+	"app/internal/application/project"
+	"app/internal/store"
+)
+
+// 仅由 go test -overlay 加载。沿用仓库的内存 SQLite 路由，绝不连接用户数据库。
+func TestIndependentSDK(t *testing.T) {
+	s3, _ := newFakeS3Server(t)
+	defer s3.Close()
+	base, db := newTemporaryFileTestRouter(t, s3.URL, "assets.example.test")
+	defer base.Close()
+	// 共享内存 SQLite 没有 WAL，状态校准与转发写事务可能互锁。只在该夹具串行普通
+	// HTTP 请求，保留事务内另读设置的连接和实时长连接，不改生产路由或重试写操作。
+	var requests sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "" {
+			requests.Lock()
+			defer requests.Unlock()
+		}
+		base.Config.Handler.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	// 原生凭据轮换依赖已有 00042 迁移的使用记录表。仅补齐此测试的内存库。
+	if err := db.AutoMigrate(&store.UsedNativeRefreshToken{}); err != nil {
+		t.Fatal(err)
+	}
+	// 单聊发送事务会经策略服务另读目录设置，须为此读取保留连接。
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(4)
+	pool.SetMaxIdleConns(4)
+	now := time.Now().UTC()
+	owner := insertTestUser(t, db, "sdk-owner@example.test", "甲", store.UserStatusActive, now)
+	peer := insertTestUser(t, db, "sdk-peer@example.test", "乙", store.UserStatusActive, now)
+	// 测试用户绕过正式开户流程，补齐项目列表要求的个人工作区。
+	for _, userID := range []string{owner.ID, peer.ID} {
+		if err := project.ProvisionPersonalWorkspace(db, userID, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group := insertTestConversation(t, db, testConversationInput{createdByUserID: owner.ID, kind: store.ConversationKindGroup, memberIDs: []string{owner.ID, peer.ID}, name: "联调群", now: now})
+	app := insertTestApp(t, db, store.App{Name: "应用", Enabled: true})
+	// 在 go test 的整体超时之前收回本次启动的子进程。
+	ctx, cancel := context.WithTimeout(t.Context(), 32*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "tests/server/check.mjs", srv.URL, group.ID, peer.ID, app.ID)
+	cmd.Dir = os.Getenv("SDK_TEST_ROOT")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("SDK 联调失败：%v\n%s", err, out)
+	} else {
+		t.Log(string(out))
+	}
+}

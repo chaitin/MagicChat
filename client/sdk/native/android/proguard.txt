@@ -1,0 +1,1 @@
+-keep class im.dianbao.sdk.Engine { native <methods>; }

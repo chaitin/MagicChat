@@ -1,0 +1,61 @@
+use super::*;
+pub(super) const FIELDS: &str = "local_id,data,status,error,seq";
+pub(super) fn record(row: &Value) -> Result {
+    let mut msg = decode(row)?;
+    msg["localId"] = row["local_id"].clone();
+    msg["conversationId"] = msg["conversation_id"].clone();
+    if msg["client_message_id"].is_string() {
+        msg["clientMessageId"] = msg["client_message_id"].clone();
+    }
+    msg["sendStatus"] = json!(match row["status"].as_i64() {
+        Some(0) => "sent",
+        Some(1) => "pending",
+        Some(2) => "retrying",
+        _ => "failed",
+    });
+    if !row["error"].is_null() {
+        msg["error"] = row["error"].clone()
+    }
+    Ok(msg)
+}
+
+pub(super) fn save_message(cid: &str, msg: &Value, now: i64, refresh: bool) -> Result {
+    if id(msg, "conversation_id")? != cid || seq(&msg["seq"])? == 0 {
+        return Err("bad_message".into());
+    }
+    let key = id(msg, "id")?;
+    let sender = &msg["sender"];
+    let who = sender["id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(uuid)
+        .transpose()?
+        .map(|v| blob(&v));
+    let client_id = msg["client_message_id"].as_str().filter(|v| !v.is_empty());
+    let revoked = !msg["revoked_at"].is_null();
+    let mut data = msg.clone();
+    if revoked {
+        data.as_object_mut().unwrap().retain(|k, _| {
+            !matches!(
+                k.as_str(),
+                "body" | "editable_body" | "reply_to" | "reactions" | "choice"
+            )
+        });
+    }
+    // HTTP 回执、主动同步和 WS 回显都合并到同一 local_id。迟到的发送回执不能恢复已撤回正文。
+    Ok(sql(
+        include_str!("upsert.sql"),
+        json!([
+            blob(&key),
+            blob(cid),
+            msg["seq"],
+            text(sender, "type")?,
+            who,
+            client_id,
+            data.to_string(),
+            revoked as i32,
+            now,
+            refresh as i32
+        ]),
+    ))
+}
