@@ -18,6 +18,19 @@ type StatePage struct {
 	HasMore bool
 }
 
+func (s *Service) Locate(ctx context.Context, userID, cid, mid string) (int64, error) {
+	var seq int64
+	err := s.Read(ctx, func(tx *gorm.DB) error {
+		rows, err := States(tx, userID, Filter{IDs: []string{cid}})
+		if err != nil || len(rows) == 0 {
+			return err
+		}
+		seq, err = message.VisibleSequence(tx, cid, mid, rows[0].HistoryVisibleFromSeq, rows[0].LastMessageSeq)
+		return err
+	})
+	return seq, err
+}
+
 func (s *Service) StatePage(ctx context.Context, userID string, f Filter, includeLast bool) (StatePage, error) {
 	var page StatePage
 	if s.Conversations != nil && f.After == "" && len(f.IDs) == 0 {
@@ -33,6 +46,9 @@ func (s *Service) StatePage(ctx context.Context, userID string, f Filter, includ
 		if len(f.IDs) == 0 && len(rows) > f.Limit {
 			page.HasMore = true
 			rows = rows[:f.Limit]
+		}
+		if err := attachAppPermissions(tx, userID, rows); err != nil {
+			return err
 		}
 		if err := AttachVersions(tx, rows); err != nil {
 			return err

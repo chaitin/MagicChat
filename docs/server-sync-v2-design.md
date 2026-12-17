@@ -12,7 +12,7 @@
 | 范围 | 本期方案 | 保留不变 |
 |---|---|---|
 | 数据库 | 新增 `conversations.last_event_seq` 和一张按周分区的逻辑表 `conversation_events` | 现有消息分区、`message_registry`、成员及偏好表、实体版本表 |
-| HTTP | 新增 6 个 V2 接口：`sync` 下的状态、消息、事件，以及 `resolve` 下的用户、群组、应用资料 | 旧版 HTTP 路径和响应契约，包括 `/api/client/users/resolve`、`/api/client/entities/resolve` |
+| HTTP | 新增 8 个 V2 接口：`sync` 下的通讯录、状态、消息、消息定位、事件，以及 `resolve` 下的用户、群组、应用资料 | 旧版 HTTP 路径和响应契约，包括 `/api/client/users/resolve`、`/api/client/entities/resolve` |
 | 实时通信 | 新增 `/api/client/v2/ws`，按连接版本编码事件 | 旧版 `/api/client/ws`、鉴权、心跳及连接池；`/api/app/ws` 不变 |
 | 写入路径 | 撤回、表情、投票在业务事务内追加事件，提交后通知 | 现有登录、发消息、上传、置顶、免打扰和已读接口 |
 | 运维 | 事件保留当前周及前 19 周，另预建未来 2 周 | 不新增 Redis、Kafka 或独立同步服务 |
@@ -219,12 +219,14 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 
 ## 5. V2 HTTP 契约
 
-新路由复用现有 `/api/client` 会话认证。身份来自认证上下文，不接受请求体代传账号。V2 按功能分组，`sync` 负责同步，`resolve` 按类型查询资料。除下表 6 个 HTTP 接口外，另有 1 个 WS 入口（第 6 节）。**V2 不保留混合资料查询入口；V1 的 `users/resolve` 和 `entities/resolve` 不变。**
+新路由复用现有 `/api/client` 会话认证。身份来自认证上下文，不接受请求体代传账号。V2 按功能分组，`sync` 负责同步和消息定位，`resolve` 按类型查询资料。除下表 8 个 HTTP 接口外，另有 1 个 WS 入口（第 6 节）。**V2 不保留混合资料查询入口；V1 的 `users/resolve` 和 `entities/resolve` 不变。**
 
 | 方法与路径 | 职责 | 默认值与上限（建议初值） |
 |---|---|---|
+| `GET /api/client/v2/sync/contacts` | 当前账号可见的目录 ID | 按需获取完整快照 |
 | `GET /api/client/v2/sync/state` | 轻量状态页或指定会话状态，可选附带每个会话的最后一条消息 | 纯状态默认 500、最多 1,000；附带消息默认 50、最多 100；指定 ID 最多 100 个 |
 | `POST /api/client/v2/sync/messages` | 消息正文、历史、增量及指定序号 | 每会话默认 20、最多 100；整批最多 30 个会话、500 条消息 |
+| `POST /api/client/v2/sync/locate` | 由会话和消息 ID 定位可见序号 | 单项，不返回正文 |
 | `POST /api/client/v2/sync/events` | 已提交的历史变更记录 | 每会话默认 200、最多 500；整批最多 30 个会话、1,000 条事件 |
 | `POST /api/client/v2/resolve/users` | 按 ID 查询启用用户的资料 | 每批 1～500 个用户 |
 | `POST /api/client/v2/resolve/groups` | 查询群资料及当前账号有权读取的紧凑成员名单 | 每批 1～30 个群 |
@@ -238,7 +240,27 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 - `sync/messages` 仅按条数分页；`sync/state`、`sync/events` 和三个 `resolve` 接口还限制响应字节数。达到整批预算时，会话任务只能推进至已返回数据的安全边界；尚未开始的会话任务标记 `deferred=true`，无结果游标。资料查询改用 `deferred` ID 数组（第 5.5 节）。不可拆分的单个对象超过硬上限时返回 `item_too_large`，不截断成员名单。
 - 查询端按会话批量预取访问关系。消息、事件及资料按当前权限过滤，不能只在 `state` 中鉴权。应用、公开群目录可见不等于可读取群名单或聊天记录。
 
+### 5.1.1 通讯录：GET /api/client/v2/sync/contacts
+
+不接收筛选、账号或分页参数。只在完整成功后替换整个目录。响应的 `data` 示例：
+
+```json
+{
+  "user_ids": ["60000000-0000-4000-8000-000000000001"],
+  "joined_group_ids": [],
+  "public_group_ids": [],
+  "app_ids": [],
+  "owned_app_ids": []
+}
+```
+
+- 五个集合来自同一个可重复读事务，不需要目录版本表。用户沿用原有账号目录范围；群限活跃群，已加入和公开可重叠；应用遵循授权过滤，自己创建的可见应用是其子集。空集合返回 `[]`，不展开成员资料。
+- 目录只列启用用户，V2 按 ID 仍能读取停用用户资料，供历史消息解析。V1 的筛选和原有好友接口不变。
+- `system.ready` 不携带目录信息。SDK 仅显式刷新时请求 ID，并在本地原子替换。实体 revision 只用于更新对应资料。V2 应用权限变化提示带 `app_id`；明确失去群访问权时 `conversation.removed` 带 `access_revoked: true`，以便立即清理相关资料。
+
 ### 5.2 状态：GET /api/client/v2/sync/state
+
+SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`can_send`、`can_moderate_messages`，话题可带 `topic_name`。基于当前成员角色、父会话状态及发言策略检查；应用访问范围批量校验。仅供当前客户端展示，写操作仍须在服务端重新授权。无需新增服务端表。
 
 常规查询首轮不传 `cursor`，续页保持 `include_last_message` 不变。省略该参数或传 `false` 时每页默认 500、最多 1,000 个会话；传 `true` 时默认 50、最多 100 个会话。超出对应上限在查库前返回 HTTP 400，避免装配大量完整消息后才按响应字节数截断。
 
@@ -345,6 +367,8 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 固定截止时间只避免话题因翻页耗时滑出 30 分钟窗口，不冻结数据。UUID 不按创建时间递增；翻页期间新增或刚获得权限的会话若排在游标之前，本轮可能看不到，由实时通知、指定查询或下一轮从头扫描校准。`cursor` 只用于续页，不是跨轮增量水位。
 
 ### 5.3 消息：POST /api/client/v2/sync/messages
+
+定位入口 `POST /api/client/v2/sync/locate` 接收 `{conversation_id, message_id}`，返回 `data: {conversation_id, message_id, seq}`。在同一只读事务中核实账号、可见会话、历史起点和在线存储范围；不存在、无权或超出范围均返回 404 `message_unavailable`。不返回正文，不推进设备同步位置。
 
 请求体 `conversations[]` 必填，每项 `id` 必填。每批最多 30 个会话，单会话默认 20 条、最多 100 条，整批最多 500 条。按请求顺序为各会话预留条数；额度不足时缩小分页，指定序号集合不能拆分时或额度耗尽后标记 `deferred=true`。响应超过 8 MiB 不会因此延期或返回 `item_too_large`。同步请求体的 128 KiB 限制和发送时的单条消息校验不变。
 
@@ -465,6 +489,8 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 
 ### 5.5 资料：按类型批量查询
 
+`POST /api/client/v2/resolve/groups?include_members=false` 允许成员仅查基础卡片和用户人数。已加入群的这种快照标记 `basic: true`，提供 `member_count`，不读取完整名单，也不返回公告。缺省仍按原规则返回有权读取的完整快照。客户端不能用基础快照的版本直接确认本地已有完整名单。
+
 三个接口使用相同的请求格式，路径决定类型。`items` 非空，每项只传 UUID `id` 和可选的非负整数 `version`。首次读取省略 `version`；已有缓存时传入该对象上次返回的版本，`0` 也是有效版本。重复 ID、非法 UUID、负版本、额外的 `type` 字段、旧的 `entities` 请求体或超过对应数量上限均返回 HTTP 400。
 
 例如，向 `POST /api/client/v2/resolve/users` 查询两个用户，第一个已有缓存，第二个需要完整资料：
@@ -528,7 +554,7 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 
 - 群资料和成员名单共用一个版本、一次获取。上例按 `成员类型 → 角色 → ID 数组` 分组，避免丢失应用成员角色。约 500 个 UUID 的紧凑数组约 20 KB（未压缩估算），不包含昵称、邮箱、手机号、成员头像等重复字段。
 - 每次 `data` 只含当前类型的一个资料数组（`users`、`groups` 或 `apps`），以及 `unchanged`、`removed`、`deferred` 三个 ID 数组。按 ID 匹配结果，不依赖顺序。拿到群名单后，将缺少的用户和应用资料分批交给对应接口查询。
-- `unchanged` 表示版本相同且当前仍可复用该资料。未传版本或版本不同时返回最新快照。公开群的非成员始终只收到公开资料，省略 `members`、`announcement` 和 `posting_policy`，不能沿用原成员名单。`removed` 不区分不存在、已停用和无权访问。
+- `unchanged` 表示版本相同且当前仍可复用该资料。未传版本或版本不同时返回最新快照。公开群的非成员始终只收到公开资料，省略 `members`、`announcement` 和 `posting_policy`，不能沿用原成员名单。`removed` 表示对象不存在或无权读取，停用本身不会使 V2 用户资料不可读。
 - 三个接口各自限制请求体为 128 KiB，响应预算为 8 MiB，其中为 ID 数组及外层结构预留 32 KiB。整批剩余空间不足时，仅将未返回对象的 ID 放入 `deferred`，调用方按原版本重试这些 ID。单个快照超过可用预算时，返回 HTTP 413 和 `item_too_large`。
 - 每批在同一个只读、可重复读事务中检查版本和访问范围。仅为需要快照的用户、应用装配资料和在线状态，仅为需要完整群资料的成员批量读取名单。三个接口共用 `client_entity_changes`，不新增版本表。
 

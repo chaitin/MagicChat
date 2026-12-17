@@ -13,6 +13,42 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+func TestSyncV2MessageLocationAndGroupCard(t *testing.T) {
+	s, db := newTestRouter(t)
+	defer s.Close()
+	now := time.Now().UTC()
+	owner := insertTestUser(t, db, "card@sync.test", "Owner", store.UserStatusActive, now)
+	other := insertTestUser(t, db, "reader@sync.test", "Reader", store.UserStatusActive, now)
+	cookie := loginAsUser(t, s, owner.Email)
+	g := insertTestConversation(t, db, testConversationInput{createdByUserID: owner.ID, kind: store.ConversationKindGroup, memberIDs: []string{owner.ID}, name: "team", now: now, lastMessageSeq: 1})
+	m := insertTestMessage(t, db, g.ID, owner.ID, 1, "hello", now)
+	input := map[string]any{"message_id": m.ID, "conversation_id": g.ID}
+	const path = "/api/client/v2/sync/locate"
+	resp, data := postJSON(t, s, path, input, cookie)
+	if resp.StatusCode != 200 || data["data"].(map[string]any)["seq"] != float64(1) {
+		t.Fatal(data)
+	}
+	resp, data = postJSON(t, s, path, input, loginAsUser(t, s, other.Email))
+	if resp.StatusCode != 404 {
+		t.Fatal(data)
+	}
+	resp, data = postJSON(t, s, "/api/client/v2/resolve/groups?include_members=false", map[string]any{"items": []any{map[string]any{"id": g.ID}}}, cookie)
+	if resp.StatusCode != 200 {
+		t.Fatal(data)
+	}
+	card := data["data"].(map[string]any)["groups"].([]any)[0].(map[string]any)
+	if card["members"] != nil || card["member_count"] != float64(1) || card["basic"] != true {
+		t.Fatal(card)
+	}
+	if err := db.Model(&store.ConversationMember{}).Where("conversation_id=? AND member_id=?", g.ID, owner.ID).Update("history_visible_from_seq", 2).Error; err != nil {
+		t.Fatal(err)
+	}
+	resp, data = postJSON(t, s, path, input, cookie)
+	if resp.StatusCode != 404 {
+		t.Fatal(data)
+	}
+}
+
 func TestSyncV2LastMessageEventsAndMixedSockets(t *testing.T) {
 	server, db := newTestRouter(t)
 	defer server.Close()
@@ -347,8 +383,18 @@ func TestResolveV2UserAndAppVersions(t *testing.T) {
 	if err := db.Model(&store.User{}).Where("id=?", peer.ID).Update("status", store.UserStatusDisabled).Error; err != nil {
 		t.Fatal(err)
 	}
-	if data := resolve("users", userItem); data["removed"].([]any)[0] != peer.ID || len(data["users"].([]any)) != 0 {
+	if data := resolve("users", userItem); len(data["removed"].([]any)) != 0 || len(data["users"].([]any)) != 1 || data["users"].([]any)[0].(map[string]any)["id"] != peer.ID {
 		t.Fatal(data)
+	}
+	_, body := getJSON(t, server, "/api/client/v2/sync/contacts", cookie)
+	for _, id := range requireSuccess(t, body)["user_ids"].([]any) {
+		if id == peer.ID {
+			t.Fatal("停用用户仍出现在目录中")
+		}
+	}
+	_, legacy := postJSON(t, server, "/api/client/users/resolve", map[string]any{"user_ids": []string{peer.ID}}, cookie)
+	if len(requireSuccess(t, legacy)["users"].([]any)) != 0 {
+		t.Fatal("V1 的用户筛选规则不应更改")
 	}
 }
 

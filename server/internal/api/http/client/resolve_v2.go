@@ -69,7 +69,12 @@ func (a SyncAPI) resolveApps(c echo.Context, accountID string, items []entitysyn
 }
 
 func (a SyncAPI) resolveGroups(c echo.Context, accountID string, items []entitysync.VersionedID) error {
-	groups, result, err := a.entities.ResolveGroups(c.Request().Context(), accountID, items)
+	q := c.QueryParams()
+	include := q.Get("include_members")
+	if q.Has("include_members") && include != "true" && include != "false" {
+		return invalidSync(c)
+	}
+	groups, result, err := a.entities.ResolveGroupProfiles(c.Request().Context(), accountID, items, include != "false")
 	if err != nil {
 		return syncFailure(c, err)
 	}

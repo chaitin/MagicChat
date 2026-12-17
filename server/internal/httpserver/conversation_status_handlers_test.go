@@ -10,6 +10,7 @@ import (
 
 	"app/internal/appconnection"
 	conversationapp "app/internal/application/conversation"
+	"app/internal/appregistry"
 	"app/internal/realtime"
 	"app/internal/store"
 
@@ -111,6 +112,37 @@ func TestConversationStatusUserToAppAndAppToUser(t *testing.T) {
 		assertStatusEvent(t, event, conversation.ID, app.ID, "app")
 	default:
 		t.Fatal("app-to-user SendToUser did not deliver")
+	}
+}
+
+func TestConversationStatusOnlyRoutesToActualPeer(t *testing.T) {
+	s, db := newStatusTestServer(t)
+	now := time.Now().UTC()
+	u := insertTestUser(t, db, "typing-one@example.test", "甲", store.UserStatusActive, now)
+	v := insertTestUser(t, db, "typing-two@example.test", "乙", store.UserStatusActive, now)
+	app := insertTestApp(t, db, store.App{Name: "应用", Visibility: store.AppVisibilityPublic, CreatedAt: now, UpdatedAt: now})
+	direct := insertTestConversation(t, db, testConversationInput{createdByUserID: u.ID, kind: store.ConversationKindDirect, memberIDs: []string{u.ID, v.ID}, now: now})
+	chat := insertTestConversation(t, db, testConversationInput{createdByUserID: u.ID, kind: store.ConversationKindApp, memberIDs: []string{u.ID}, now: now})
+	insertTestAppConversationLink(t, db, app.ID, u.ID, chat.ID, now)
+	for cid, peer := range map[string]string{direct.ID: v.ID, chat.ID: app.ID} {
+		insertTestAppConversationMember(t, db, appregistry.AIAssistantAppID, cid, now)
+		target, err := s.conversations.ResolveStatusTarget(t.Context(), cid, u.ID, "user")
+		if err != nil || target.ID != peer {
+			t.Fatalf("实际对端不正确：%+v %v", target, err)
+		}
+		if _, err := s.conversations.ResolveStatusTarget(t.Context(), cid, appregistry.AIAssistantAppID, "app"); err != conversationapp.ErrStatusAccessDenied {
+			t.Fatalf("辅助助手不能代发状态：%v", err)
+		}
+	}
+	insertTestAppConversationMember(t, db, app.ID, direct.ID, now)
+	if _, err := s.conversations.ResolveStatusTarget(t.Context(), direct.ID, u.ID, "user"); err != conversationapp.ErrStatusInvalidConversation {
+		t.Fatalf("意外的第三方不能被忽略：%v", err)
+	}
+	assistant := insertTestApp(t, db, store.App{ID: appregistry.AIAssistantAppID, Name: "助手", Enabled: true, Visibility: store.AppVisibilityPublic})
+	private := insertTestConversation(t, db, testConversationInput{createdByUserID: u.ID, kind: store.ConversationKindApp, memberIDs: []string{u.ID}, now: now})
+	insertTestAppConversationLink(t, db, assistant.ID, u.ID, private.ID, now)
+	if target, err := s.conversations.ResolveStatusTarget(t.Context(), private.ID, u.ID, "user"); err != nil || target.ID != assistant.ID {
+		t.Fatalf("助手单聊投递失败：%+v %v", target, err)
 	}
 }
 

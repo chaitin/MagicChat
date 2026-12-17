@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	appapp "app/internal/application/app"
 	"app/internal/application/conversation"
 	"app/internal/application/entitysync"
 	"app/internal/store"
@@ -43,6 +44,13 @@ type State struct {
 	Archived              *bool              `json:"archived,omitempty"`
 	Participating         *bool              `json:"participating,omitempty"`
 	EntityID              string             `json:"-"`
+	CreatedAt             time.Time          `json:"created_at"`
+	IsBuiltinAssistant    bool               `json:"is_builtin_assistant"`
+	CanSend               bool               `json:"can_send"`
+	CanModerate           bool               `json:"can_moderate_messages"`
+	TopicName             string             `json:"topic_name,omitempty"`
+	AppScopeID            string             `json:"-"`
+	EffectiveKind         string             `json:"-"`
 }
 
 type Filter struct {
@@ -74,7 +82,12 @@ func States(tx *gorm.DB, userID string, f Filter) ([]State, error) {
 	assistant := conversation.BuiltinAssistantConversationID(userID)
 	q = q.Where("c.id <> ? OR EXISTS (SELECT 1 FROM app_conversations a JOIN apps ap ON ap.id=a.app_id WHERE a.conversation_id=c.id AND ap.enabled AND ap.deleted_at IS NULL)", assistant)
 	var rows []State
-	err := q.Select(`c.id,c.kind AS type,c.last_message_seq,c.last_event_seq,c.last_message_at,
+	err := q.Select(`c.id,c.kind AS type,c.last_message_seq,c.last_event_seq,c.last_message_at,c.created_at,
+        CASE WHEN c.kind='topic' THEN c.name ELSE '' END AS topic_name,
+        COALESCE(p.kind,c.kind) AS effective_kind,
+        (c.posting_policy='open' AND (p.id IS NULL OR p.posting_policy='open') AND t.archived_at IS NULL) AS can_send,
+        (COALESCE(p.kind,c.kind)='group' AND m.role IN ('owner','admin')) AS can_moderate,
+        CASE WHEN COALESCE(p.kind,c.kind)='app' THEN (SELECT a.app_id FROM app_conversations a WHERE a.conversation_id=COALESCE(p.id,c.id) AND a.user_id=m.member_id LIMIT 1) END AS app_scope_id,
         CASE WHEN c.kind='topic' THEN tp.last_read_seq ELSE m.last_read_seq END AS last_read_seq,
         CASE WHEN c.kind='topic' THEN tp.last_mentioned_seq ELSE m.last_mentioned_seq END AS last_mentioned_seq,
         CASE WHEN c.kind='topic' THEN tp.last_choice_seq ELSE m.last_choice_seq END AS last_choice_seq,
@@ -102,6 +115,7 @@ func States(tx *gorm.DB, userID string, f Filter) ([]State, error) {
 		}
 		if r.ID == assistant {
 			r.Pinned = true
+			r.IsBuiltinAssistant = true
 		}
 		kind := r.Type
 		if kind == store.ConversationKindDirect {
@@ -112,6 +126,33 @@ func States(tx *gorm.DB, userID string, f Filter) ([]State, error) {
 		}
 	}
 	return rows, nil
+}
+
+// 只在返回状态页时批量复核应用访问范围；发送事务仍负责最终授权。
+func attachAppPermissions(tx *gorm.DB, userID string, rows []State) error {
+	ids := make([]string, 0)
+	for _, r := range rows {
+		if r.EffectiveKind == store.ConversationKindApp && r.AppScopeID != "" {
+			ids = append(ids, r.AppScopeID)
+		}
+	}
+	allowed := make(map[string]bool)
+	if len(ids) > 0 {
+		var visible []string
+		if err := appapp.ApplyConversationUserAccessScope(tx.Model(&store.App{}), userID).Where("apps.id IN ?", ids).Pluck("apps.id", &visible).Error; err != nil {
+			return err
+		}
+		for _, id := range visible {
+			allowed[id] = true
+		}
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.EffectiveKind == store.ConversationKindApp {
+			r.CanSend = r.CanSend && allowed[r.AppScopeID]
+		}
+	}
+	return nil
 }
 
 func AttachVersions(tx *gorm.DB, rows []State) error {

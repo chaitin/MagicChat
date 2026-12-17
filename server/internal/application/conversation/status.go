@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"app/internal/application/conversationaccess"
+	"app/internal/appregistry"
 	"app/internal/store"
 
 	"gorm.io/gorm"
@@ -39,14 +40,33 @@ func (s *Service) ResolveStatusTarget(ctx context.Context, conversationID, sende
 	if err := s.db.WithContext(ctx).Where("conversation_id = ? AND left_at IS NULL", conversation.ID).Find(&members).Error; err != nil {
 		return StatusTarget{}, err
 	}
+	var link store.AppConversation
+	if conversation.Kind == store.ConversationKindApp {
+		if err := s.db.WithContext(ctx).Select("app_id", "user_id").First(&link, "conversation_id = ?", conversation.ID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return StatusTarget{}, ErrStatusAccessDenied
+			}
+			return StatusTarget{}, err
+		}
+	}
 	users, apps := 0, 0
 	foundSender := false
 	var target StatusTarget
 	for _, member := range members {
 		switch member.MemberType {
 		case store.ConversationMemberTypeUser:
+			if conversation.Kind == store.ConversationKindApp && member.MemberID != link.UserID {
+				return StatusTarget{}, ErrStatusInvalidConversation
+			}
 			users++
 		case store.ConversationMemberTypeApp:
+			// 自动加入的助手不是输入状态的收发方；只有助手自己的单聊例外。
+			if appregistry.IsAIAssistantAppID(member.MemberID) && member.MemberID != link.AppID {
+				continue
+			}
+			if member.MemberID != link.AppID {
+				return StatusTarget{}, ErrStatusInvalidConversation
+			}
 			apps++
 		default:
 			return StatusTarget{}, ErrStatusInvalidConversation
@@ -61,7 +81,7 @@ func (s *Service) ResolveStatusTarget(ctx context.Context, conversationID, sende
 		return StatusTarget{}, ErrStatusAccessDenied
 	}
 	if (conversation.Kind == store.ConversationKindDirect && (users != 2 || apps != 0)) ||
-		(conversation.Kind == store.ConversationKindApp && (users != 1 || apps != 1)) || len(members) != 2 {
+		(conversation.Kind == store.ConversationKindApp && (users != 1 || apps != 1)) {
 		return StatusTarget{}, ErrStatusInvalidConversation
 	}
 	access := conversationaccess.Context{Conversation: conversation, MembershipConversationID: conversation.ID}

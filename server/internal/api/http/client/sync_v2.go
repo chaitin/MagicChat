@@ -32,11 +32,55 @@ func RegisterSyncRoutes(group *echo.Group, service *clientsync.Service, entities
 	derive.Write([]byte("sync/state/v2"))
 	a := SyncAPI{service, entities, derive.Sum(nil)}
 	group.GET("/sync/state", a.state)
+	group.GET("/sync/contacts", a.contacts)
 	group.POST("/sync/messages", a.batch(false))
+	group.POST("/sync/locate", a.locate)
 	group.POST("/sync/events", a.batch(true))
 	group.POST("/resolve/users", resolveHandler(500, a.resolveUsers))
 	group.POST("/resolve/groups", resolveHandler(30, a.resolveGroups))
 	group.POST("/resolve/apps", resolveHandler(100, a.resolveApps))
+}
+
+func (a SyncAPI) contacts(c echo.Context) error {
+	account, ok := CurrentAccount(c)
+	if !ok {
+		return writeFailure(c, 401, "unauthorized", "请先登录")
+	}
+	if len(c.QueryParams()) != 0 {
+		return invalidSync(c)
+	}
+	result, err := a.service.Contacts(c.Request().Context(), account.ID)
+	if err != nil {
+		return syncFailure(c, err)
+	}
+	c.Response().Header().Set("Cache-Control", "private, no-store")
+	return writeSuccess(c, 200, result)
+}
+
+func (a SyncAPI) locate(c echo.Context) error {
+	account, ok := CurrentAccount(c)
+	if !ok {
+		return writeFailure(c, 401, "unauthorized", "请先登录")
+	}
+	var input struct {
+		ConversationID string `json:"conversation_id"`
+		MessageID      string `json:"message_id"`
+	}
+	if !decodeSync(c, &input) {
+		return invalidSync(c)
+	}
+	ids := []string{input.ConversationID, input.MessageID}
+	if !validateIDs(ids[:1]) || !validateIDs(ids[1:]) {
+		return invalidSync(c)
+	}
+	seq, err := a.service.Locate(c.Request().Context(), account.ID, ids[0], ids[1])
+	if err != nil {
+		return syncFailure(c, err)
+	}
+	if seq == 0 {
+		return writeFailure(c, http.StatusNotFound, "message_unavailable", "消息不可用")
+	}
+	return writeSuccess(c, http.StatusOK, map[string]any{"conversation_id": ids[0], "message_id": ids[1], "seq": seq})
 }
 
 func invalidSync(c echo.Context) error {

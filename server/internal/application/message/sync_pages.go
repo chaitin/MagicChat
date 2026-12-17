@@ -23,6 +23,17 @@ type SyncPage struct {
 	Page     Page
 }
 
+// VisibleSequence 只解析已授权会话的在线记录，分区与普通存储使用相同历史边界。
+func VisibleSequence(tx *gorm.DB, cid, mid string, floor, head int64) (int64, error) {
+	model := any(&store.Message{})
+	if store.MessagePartitioningEnabled(tx) {
+		model = &store.MessageRegistry{}
+	}
+	var value int64
+	err := applyOnlineStoredMessageWindow(tx.Model(model)).Select("seq").Where("conversation_id=? AND id=? AND seq BETWEEN ? AND ? AND deleted_at IS NULL", cid, mid, floor, head).Scan(&value).Error
+	return value, err
+}
+
 // VisibleTopicSource is called only for a topic authorized in the same
 // snapshot. Do not expose the saved source body after deletion or revocation.
 func VisibleTopicSource(tx *gorm.DB, id string) (*Message, error) {

@@ -17,6 +17,8 @@ type VersionedID struct {
 }
 
 type CompactGroup struct {
+	Basic         bool                           `json:"basic,omitempty"`
+	MemberCount   *int64                         `json:"member_count,omitempty"`
 	ID            string                         `json:"id"`
 	Name          string                         `json:"name"`
 	Avatar        string                         `json:"avatar"`
@@ -102,12 +104,12 @@ func (b *profileBatch) changedIDs(scope *gorm.DB) ([]string, error) {
 func (s *Service) ResolveUsers(ctx context.Context, items []VersionedID) ([]contact.User, Resolution, error) {
 	var users []contact.User
 	result, err := s.readProfiles(ctx, "user", items, func(tx *gorm.DB, b *profileBatch) error {
-		ids, err := b.changedIDs(tx.Model(&store.User{}).Where("status = ?", store.UserStatusActive))
+		ids, err := b.changedIDs(tx.Model(&store.User{}).Where("status IN ?", []string{store.UserStatusActive, store.UserStatusDisabled}))
 		if err != nil || len(ids) == 0 {
 			return err
 		}
 		reader := contact.NewService(contact.Dependencies{DB: tx, UserPresence: s.userPresence})
-		profiles, err := reader.ResolveUsers(ctx, contact.ResolveUsersCommand{UserIDs: ids})
+		profiles, err := reader.ResolveUsers(ctx, contact.ResolveUsersCommand{UserIDs: ids, IncludeDisabled: true})
 		users = profiles.Users
 		return err
 	})
@@ -129,6 +131,10 @@ func (s *Service) ResolveApps(ctx context.Context, accountID string, items []Ver
 }
 
 func (s *Service) ResolveGroups(ctx context.Context, accountID string, items []VersionedID) ([]*CompactGroup, Resolution, error) {
+	return s.ResolveGroupProfiles(ctx, accountID, items, true)
+}
+
+func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, items []VersionedID, includeMembers bool) ([]*CompactGroup, Resolution, error) {
 	var groups []*CompactGroup
 	result, err := s.readProfiles(ctx, "group", items, func(tx *gorm.DB, b *profileBatch) error {
 		type groupRow struct {
@@ -149,7 +155,12 @@ func (s *Service) ResolveGroups(ctx context.Context, accountID string, items []V
 				continue
 			}
 			group := &CompactGroup{ID: row.ID, Name: row.Name, Avatar: row.Avatar, Visibility: row.Visibility, Version: b.Versions[row.ID]}
-			if row.Joined {
+			if row.Joined && !includeMembers {
+				group.Basic = true
+				group.MemberCount = new(int64)
+				joined = append(joined, row.ID)
+				rosters[row.ID] = group
+			} else if row.Joined {
 				group.Announcement, group.PostingPolicy = row.Announcement, row.PostingPolicy
 				group.Members = map[string]map[string][]string{
 					"user": {"owner": {}, "admin": {}, "member": {}},
@@ -161,6 +172,19 @@ func (s *Service) ResolveGroups(ctx context.Context, accountID string, items []V
 			groups = append(groups, group)
 		}
 		if len(joined) == 0 {
+			return nil
+		}
+		if !includeMembers {
+			var counts []struct {
+				ConversationID string
+				Total          int64
+			}
+			if err := tx.Model(&store.ConversationMember{}).Select("conversation_id, COUNT(*) AS total").Where("conversation_id IN ? AND member_type='user' AND left_at IS NULL", joined).Group("conversation_id").Scan(&counts).Error; err != nil {
+				return err
+			}
+			for _, row := range counts {
+				*rosters[row.ConversationID].MemberCount = row.Total
+			}
 			return nil
 		}
 		var members []store.ConversationMember

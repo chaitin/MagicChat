@@ -92,7 +92,8 @@ type ListUsersResult struct {
 }
 
 type ResolveUsersCommand struct {
-	UserIDs []string
+	UserIDs         []string
+	IncludeDisabled bool // 仅 V2 按 ID 解析历史消息发送者时允许。
 }
 
 type ResolveUsersResult struct {

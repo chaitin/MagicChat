@@ -73,10 +73,14 @@ func (s *Service) ResolveUsers(ctx context.Context, cmd ResolveUsersCommand) (Re
 	if len(ids) == 0 {
 		return ResolveUsersResult{Users: []User{}}, nil
 	}
+	statuses := []string{store.UserStatusActive}
+	if cmd.IncludeDisabled {
+		statuses = append(statuses, store.UserStatusDisabled)
+	}
 	var values []store.User
 	if err := s.db.WithContext(ctx).
 		Select("id", "email", "name", "nickname", "phone", "avatar", "last_online_at", "updated_at").
-		Where("id IN ? AND status = ?", ids, store.UserStatusActive).Find(&values).Error; err != nil {
+		Where("id IN ? AND status IN ?", ids, statuses).Find(&values).Error; err != nil {
 		return ResolveUsersResult{}, internalError(err)
 	}
 	valuesByID := make(map[string]store.User, len(values))

@@ -1,7 +1,7 @@
 # 对话状态功能设计方案
 
 > 状态：已确认方案
-> 范围：server、client/web、assistant
+> 范围：server、client/web、assistant、client/sdk
 
 ## 1. 核心原则
 
@@ -14,7 +14,11 @@
 - 仅支持 `direct` 和 `app`；不支持 `group` 和 `topic`。
 - 状态可以是任意字符串，trim 后为 1～32 个 Unicode code point。
 
+自 SDK 0.14.0 起，平台通过 `client.typing.start(conversationId, status)` 传入状态文案。SDK 负责每 3 秒续发和接收后的 5 秒过期，不读取页面焦点或当前选中会话。离开页面时由平台显式调用 `client.typing.stop(conversationId)`。下文中的“正在输入”是客户端示例，不是 SDK 的默认值。
+
 ## 2. 协议
+
+以下示例为 V1。SDK 使用 `/api/client/v2/ws`，请求版本为 `v: 2`，回复为 `kind: response` 并通过 `reply_to` 关联请求。接收事件携带 `stream: ephemeral` 和顶层 `conversation_id`，不附带历史序号。
 
 ### 请求
 
@@ -87,6 +91,7 @@ appMethodConversationStatus = "conversation.status"
 3. 校验 `conversation_id` 是 UUID。
 4. 校验 `utf8.RuneCountInString(status)` 在 1～32 之间。
 5. 加载原始会话；只接受 `direct` 或 `app`。
+   判断对端时不把自动加入的内置助手算作第三方。应用会话以 `app_conversations` 绑定关系确认真实应用和用户；若助手本身就是绑定的应用，则正常投递。辅助成员不能代发状态，存在其他额外成员仍拒绝路由。
 6. 根据认证连接校验 sender 是有效成员。
 7. 查询唯一的另一方：
    - direct：user → user。

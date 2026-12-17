@@ -57,6 +57,11 @@ func (s *Server) dispatchEntityChanges(ctx context.Context) error {
 		}
 		event := realtime.NewEvent(change.Event, payload)
 		switch change.Type {
+		case store.ClientDirectoryApps:
+			// 仅 V2 给已获通知权限的账号指明受影响的应用，不能使其他应用的在途查询失效。
+			event = event.WithV2("personal_state", change.Event, "", 0, map[string]any{"scope": "apps", "app_id": change.EntityID})
+		case "group.access":
+			event = event.WithV2("personal_state", change.Event, change.EntityID, 0, map[string]any{"conversation_id": change.EntityID, "access_revoked": true})
 		case "user", "app", "group":
 			name := change.Event
 			if change.Type == "group" {
