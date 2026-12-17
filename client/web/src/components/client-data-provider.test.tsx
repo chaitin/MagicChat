@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { ClientDataProvider } from "@/components/client-data-provider"
 import { useClientData } from "@/lib/client-data-context"
+import { useProjects } from "@/features/projects/project-context"
 
 describe("ClientDataProvider", () => {
   afterEach(() => {
@@ -27,7 +28,8 @@ describe("ClientDataProvider", () => {
       throw new Error(`unexpected request: ${url}`)
     }))
     function Probe() {
-      const { me, contactsLoading, projectsLoading } = useClientData()
+      const { me, contactsLoading } = useClientData()
+      const { projectsLoading } = useProjects()
       return <div data-testid="startup">{me?.id}:{String(contactsLoading)}:{String(projectsLoading)}</div>
     }
     render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><Probe /></ClientDataProvider></MemoryRouter>)
@@ -47,7 +49,8 @@ describe("ClientDataProvider", () => {
       throw new Error("secondary offline")
     }))
     function Probe() {
-      const { contactsError, projectsError } = useClientData()
+      const { contactsError } = useClientData()
+      const { projectsError } = useProjects()
       return <div data-testid="startup">ready:{String(Boolean(contactsError))}:{String(Boolean(projectsError))}</div>
     }
     render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><Probe /></ClientDataProvider></MemoryRouter>)

@@ -6,6 +6,7 @@ import { ProjectDetailHeader } from "@/components/projects/project-detail-header
 import { ProjectNavigation } from "@/components/projects/project-navigation"
 import { SidebarInset } from "@/components/ui/sidebar"
 import { useClientData } from "@/lib/client-data-context"
+import { useProjects } from "@/features/projects/project-context"
 import {
   getClientProject,
   listClientProjectMembers,
@@ -28,9 +29,9 @@ function LoadedProjectDetail({ projectId }: { projectId: string }) {
     ensureUsers,
     me,
     refreshConversations,
-    refreshProjects,
     usersById,
   } = useClientData()
+  const { refreshProjects } = useProjects()
   const [error, setError] = React.useState("")
   const [loading, setLoading] = React.useState(true)
   const [storedMembers, setMembers] = React.useState<ClientProjectMember[]>([])

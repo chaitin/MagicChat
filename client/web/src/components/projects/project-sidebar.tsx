@@ -24,7 +24,8 @@ import {
 } from "@/components/ui/sidebar"
 import { formatActivityTime } from "@/lib/activity-time"
 import type { ClientUser } from "@/lib/client-data-api"
-import { useClientData } from "@/lib/client-data-context"
+import { useProjects } from "@/features/projects/project-context"
+import { useCurrentUser } from "@/features/profile/current-user"
 import type { ClientProjectSummary } from "@/lib/project-data-api"
 
 export function ProjectSidebar({ onCreate }: { onCreate: () => void }) {
@@ -32,7 +33,6 @@ export function ProjectSidebar({ onCreate }: { onCreate: () => void }) {
   const { projectId } = useParams<{ projectId?: string }>()
   const {
     loadMoreProjects,
-    me,
     personalProject,
     projects,
     projectsError,
@@ -40,7 +40,8 @@ export function ProjectSidebar({ onCreate }: { onCreate: () => void }) {
     projectsLoadingMore,
     projectsNextCursor,
     refreshProjects,
-  } = useClientData()
+  } = useProjects()
+  const me = useCurrentUser()
   const [keyword, setKeyword] = React.useState("")
   const normalizedKeyword = normalizePinyinSearchQuery(keyword)
   const visiblePersonalWorkspace = personalProject && (normalizedKeyword

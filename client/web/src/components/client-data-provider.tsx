@@ -44,12 +44,9 @@ import {
   shouldReplaceConversationSnapshot,
   updatePageWithMessage,
 } from "@/lib/client-data-state"
-import {
-  createClientProject as createClientProjectRequest,
-  listClientProjects,
-  type ClientProjectDetail,
-  type ClientProjectSummary,
-} from "@/lib/project-data-api"
+import { ProjectProvider } from "@/features/projects/project-provider"
+import { CurrentUserContext } from "@/features/profile/current-user"
+import { hydrateContactGroupUsers,hydrateConversationUsers,hydrateMessageUsers,conversationUserIDs,messageUserIDs } from "@/features/profile/projections"
 import { Button } from "@/components/ui/button"
 import { ClientLoadingPage } from "@/components/client-loading-page"
 import { entityKey, preserveEntityMetadata, type EntityReference } from "../../../shared/entity-sync"
@@ -186,17 +183,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   const [meError, setMeError] = useState<ClientDataRequestError | null>(null)
   const [meLoading, setMeLoading] = useState(true)
   const [meRefreshing, setMeRefreshing] = useState(false)
-  const [personalProject, setPersonalProject] =
-    useState<ClientProjectSummary | null>(null)
-  const [projects, setProjects] = useState<ClientProjectSummary[]>([])
-  const [projectsError, setProjectsError] =
-    useState<ClientDataRequestError | null>(null)
-  const [projectsLoading, setProjectsLoading] = useState(true)
-  const [projectsLoadingMore, setProjectsLoadingMore] = useState(false)
-  const [projectsNextCursor, setProjectsNextCursor] = useState<string | null>(
-    null
-  )
-  const [projectsRefreshing, setProjectsRefreshing] = useState(false)
   const conversationMessageStatesRef = useRef(conversationMessageStates)
   const conversationsRef = useRef(conversations)
   const removedConversationIdsRef = useRef<Set<string>>(new Set())
@@ -258,8 +244,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
         userCacheRef.current.clear()
         unavailableUsersRef.current.clear()
         requiredUserVersionsRef.current.clear()
-        setPersonalProject(null)
-        setProjects([])
         setMe(null)
         navigate("/login", { replace: true })
       }
@@ -709,85 +693,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
       await refreshConversations()
     },
     [refreshConversations]
-  )
-
-  const refreshProjects = useCallback(async () => {
-    const accountGeneration = conversationAccountGenerationRef.current
-    const isCurrent = () => mountedRef.current && conversationAccountGenerationRef.current === accountGeneration
-    const isInitialLoad = personalProject === null && projects.length === 0
-    setProjectsError(null)
-    setProjectsLoading(isInitialLoad)
-    setProjectsRefreshing(!isInitialLoad)
-
-    try {
-      const page = await listClientProjects({ limit: 100 })
-      if (!isCurrent()) return
-      setPersonalProject(page.personalProject)
-      setProjects(page.projects)
-      setProjectsNextCursor(page.nextCursor)
-    } catch (error) {
-      if (!isCurrent()) return
-      const requestError = handleError(error, "加载项目列表失败")
-      setProjectsError(requestError)
-      throw requestError
-    } finally {
-      if (isCurrent()) {
-        setProjectsLoading(false)
-        setProjectsRefreshing(false)
-      }
-    }
-  }, [handleError, personalProject, projects.length])
-
-  const loadMoreProjects = useCallback(async () => {
-    if (!projectsNextCursor || projectsLoadingMore) {
-      return
-    }
-
-    setProjectsLoadingMore(true)
-    try {
-      const page = await listClientProjects({
-        cursor: projectsNextCursor,
-        limit: 100,
-      })
-      setPersonalProject(page.personalProject)
-      setProjects((currentProjects) => {
-        const projectById = new Map(
-          currentProjects.map((project) => [project.id, project])
-        )
-
-        for (const project of page.projects) {
-          projectById.set(project.id, project)
-        }
-
-        return Array.from(projectById.values())
-      })
-      setProjectsNextCursor(page.nextCursor)
-    } catch (error) {
-      throw handleError(error, "加载更多项目失败")
-    } finally {
-      setProjectsLoadingMore(false)
-    }
-  }, [handleError, projectsLoadingMore, projectsNextCursor])
-
-  const createProject = useCallback(
-    async (name: string, groupIds: string[] = []) => {
-      let project: ClientProjectDetail
-
-      try {
-        project = await createClientProjectRequest({ groupIds, name })
-      } catch (error) {
-        throw handleError(error, "创建项目失败")
-      }
-
-      try {
-        await refreshProjects()
-      } catch {
-        throw new ClientDataRequestError("项目已创建，但刷新项目列表失败")
-      }
-
-      return project
-    },
-    [handleError, refreshProjects]
   )
 
   const updateConversationMessageState = useCallback(
@@ -1427,16 +1332,7 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     return () => { stop(); presence.clear() }
   }, [sdk, invalidateUsers, updateUserPresence, cacheUserProfiles])
 
-  const refreshSecondaryData = useEffectEvent(() => {
-    void refreshProjects().catch(() => undefined)
-  })
   const needsProjectList = !location.pathname.startsWith("/tasks/") && (!sdk || location.pathname.startsWith("/projects"))
-  useEffect(() => {
-    if (bootstrapState !== "ready" || !needsProjectList) return
-    let active = true
-    queueMicrotask(() => { if (active) refreshSecondaryData() })
-    return () => { active = false }
-  }, [bootstrapState, me?.id, needsProjectList])
 
   const retryBootstrap = useCallback(async () => {
     setBootstrapError(null)
@@ -1450,13 +1346,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     setContactsError(null)
     setContactsLoading(false)
     setContactsRefreshing(false)
-    setPersonalProject(null)
-    setProjects([])
-    setProjectsError(null)
-    setProjectsLoading(true)
-    setProjectsLoadingMore(false)
-    setProjectsNextCursor(null)
-    setProjectsRefreshing(false)
     setMeError(null)
     setMeLoading(true)
     setMeRefreshing(false)
@@ -1480,23 +1369,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     }
   }, [bootstrap])
 
-  useEffect(() => {
-    if (bootstrapState !== "ready") {
-      return
-    }
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === "visible") {
-        if (needsProjectList) refreshSecondaryData()
-      }
-    }
-
-    document.addEventListener("visibilitychange", handleVisibilityChange)
-
-    return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange)
-    }
-  }, [bootstrapState, needsProjectList])
 
   useEffect(() => {
     if (
@@ -1560,7 +1432,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     contactsLoading,
     contactsRefreshing,
     createGroupConversation,
-    createProject,
     dissolveGroupConversation,
     dismissConversation,
     ensureUsers,
@@ -1582,20 +1453,11 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     mergeIncomingConversationMessage,
     openAppConversation,
     openDirectConversation,
-    personalProject,
-    projects,
-    projectsError,
-    projectsLoading,
-    projectsLoadingMore,
-    projectsNextCursor,
-    projectsRefreshing,
     respondToChoice,
     refreshConversations,
     refreshRestoredConversation,
     refreshContacts,
     refreshMe,
-    refreshProjects,
-    loadMoreProjects,
     removeConversation,
     restoreConversation,
     removeGroupConversationMember,
@@ -1629,214 +1491,14 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
         openDirectConversation={openDirectConversation}
         usersById={usersById}
       >
-        {children}
+        <CurrentUserContext.Provider value={me}>
+          <ProjectProvider key={me.id} active={needsProjectList} handleError={handleError}>
+            {children}
+          </ProjectProvider>
+        </CurrentUserContext.Provider>
       </ClientProfileProvider>
     </ClientDataContext.Provider>
   )
-}
-
-function hydrateContactGroupUsers(
-  groups: ContactGroup[],
-  apps: ContactApp[],
-  usersById: Readonly<Record<string, ContactUser>>
-) {
-  const appsById = Object.fromEntries(apps.map((app) => [app.id, app]))
-  return groups.map((group) => ({
-    ...group,
-    avatarMembers: group.avatarMembers.map((member) => {
-      const profile = conversationIdentityProfile(
-        member.type,
-        member.id,
-        usersById,
-        appsById
-      )
-      return profile
-        ? {
-            ...member,
-            avatar: profile.avatar,
-            name: profile.name,
-            nickname: profile.nickname,
-          }
-        : member
-    }),
-  }))
-}
-
-function messageUserIDs(message: ClientMessage) {
-  const ids = new Set<string>()
-  if (message.sender.type === "user") ids.add(message.sender.id)
-  if (message.replyTo?.sender.type === "user")
-    ids.add(message.replyTo.sender.id)
-  for (const reaction of message.reactions) {
-    for (const user of reaction.users) {
-      if (user.type !== "app") ids.add(user.id)
-    }
-  }
-  for (const reply of message.topic?.recentReplies ?? []) {
-    if (reply.sender.type === "user") ids.add(reply.sender.id)
-  }
-  return Array.from(ids)
-}
-
-function hydrateMessageUsers(
-  message: ClientMessage,
-  usersById: Readonly<Record<string, ContactUser>>
-) {
-  let changed = false
-  const reactions = message.reactions.map((reaction) => {
-    let usersChanged = false
-    const users = reaction.users.map((user) => {
-      if (user.type === "app") return user
-      const profile = usersById[user.id]
-      const name = profile?.nickname || profile?.name
-      if (!name || name === user.name) return user
-      usersChanged = true
-      return { ...user, name }
-    })
-    changed ||= usersChanged
-    return usersChanged ? { ...reaction, users } : reaction
-  })
-  let replyTo = message.replyTo
-  if (replyTo?.sender.type === "user") {
-    const profile = usersById[replyTo.sender.id]
-    const name = profile?.nickname || profile?.name
-    if (name && name !== replyTo.sender.name) {
-      changed = true
-      replyTo = {
-        ...replyTo,
-        sender: { ...replyTo.sender, name },
-      }
-    }
-  }
-  return changed ? { ...message, reactions, replyTo } : message
-}
-
-function conversationUserIDs(conversation: ClientConversation) {
-  const ids = new Set<string>()
-  for (const member of conversation.members ?? []) {
-    if (member.type === "user" && member.id) ids.add(member.id)
-  }
-  if (conversation.lastMessageSender?.type === "user") {
-    ids.add(conversation.lastMessageSender.id)
-  }
-  if (conversation.topic?.sourceSender.type === "user") {
-    ids.add(conversation.topic.sourceSender.id)
-  }
-  return Array.from(ids)
-}
-
-function hydrateConversationUsers(
-  conversation: ClientConversation,
-  usersById: Readonly<Record<string, ContactUser>>,
-  appsById: Readonly<Record<string, ContactApp>>
-) {
-  let changed = false
-  const members = conversation.members?.map((member) => {
-    const profile = conversationIdentityProfile(
-      member.type,
-      member.id,
-      usersById,
-      appsById
-    )
-    if (!profile) return member
-    const next = {
-      ...member,
-      avatar: profile.avatar,
-      email: profile.email,
-      name: profile.name,
-      nickname: profile.nickname,
-      phone: profile.phone,
-    }
-    if (
-      next.avatar === member.avatar &&
-      next.email === member.email &&
-      next.name === member.name &&
-      next.nickname === member.nickname &&
-      next.phone === member.phone
-    ) {
-      return member
-    }
-    changed = true
-    return next
-  })
-  let lastMessageSender = conversation.lastMessageSender
-  if (lastMessageSender) {
-    const profile = conversationIdentityProfile(
-      lastMessageSender.type,
-      lastMessageSender.id,
-      usersById,
-      appsById
-    )
-    const nickname = profile?.nickname ?? ""
-    if (
-      profile &&
-      (lastMessageSender.name !== profile.name ||
-        lastMessageSender.nickname !== nickname)
-    ) {
-      changed = true
-      lastMessageSender = {
-        ...lastMessageSender,
-        name: profile.name,
-        nickname,
-      }
-    }
-  }
-  let topic = conversation.topic
-  if (topic) {
-    const sender = topic.sourceSender
-    const profile =
-      sender.type === "user" ? usersById[sender.id] : appsById[sender.id]
-    if (
-      profile &&
-      (sender.avatar !== profile.avatar || sender.name !== profile.name)
-    ) {
-      changed = true
-      topic = {
-        ...topic,
-        sourceSender: {
-          ...sender,
-          avatar: profile.avatar,
-          name: profile.name,
-        },
-      }
-    }
-  }
-  return changed
-    ? { ...conversation, lastMessageSender, members, topic }
-    : conversation
-}
-
-function conversationIdentityProfile(
-  type: "app" | "system" | "user",
-  id: string,
-  usersById: Readonly<Record<string, ContactUser>>,
-  appsById: Readonly<Record<string, ContactApp>>
-) {
-  if (type === "user") {
-    const user = usersById[id]
-    return user
-      ? {
-          avatar: user.avatar,
-          email: user.email,
-          name: user.name,
-          nickname: user.nickname,
-          phone: user.phone,
-        }
-      : undefined
-  }
-  if (type === "app") {
-    const app = appsById[id]
-    return app
-      ? {
-          avatar: app.avatar,
-          email: "",
-          name: app.name,
-          nickname: "",
-          phone: "",
-        }
-      : undefined
-  }
-  return undefined
 }
 
 function compareUserVersions(left: string, right: string) {

@@ -20,10 +20,10 @@ vi.mock("@/components/projects/project-avatar", () => ({
   ),
 }))
 
-vi.mock("@/lib/client-data-context", () => ({
-  useClientData: () => ({
+vi.mock("@/features/profile/current-user", () => ({ useCurrentUser: () => ({ avatar: "", id: "user-1", name: "用户", nickname: "" }) }))
+vi.mock("@/features/projects/project-context", () => ({
+  useProjects: () => ({
     loadMoreProjects: mocks.loadMoreProjects,
-    me: { avatar: "", id: "user-1", name: "用户", nickname: "" },
     personalProject: null,
     projects: [
       {

@@ -15,6 +15,7 @@ import { toast } from "sonner"
 
 import type { ClientConversationMember } from "@/lib/client-data-api"
 import { useClientData } from "@/lib/client-data-context"
+import { useProjects } from "@/features/projects/project-context"
 import {
   CustomAvatarPicker,
   type CroppedAvatar,
@@ -64,9 +65,7 @@ export function GroupConversationInfo({
     getConversation,
     leaveGroupConversation,
     me,
-    projects,
     refreshConversations,
-    refreshProjects,
     removeGroupConversationMember,
     setGroupConversationPrivate,
     setGroupConversationPublic,
@@ -74,6 +73,7 @@ export function GroupConversationInfo({
     updateGroupConversationAnnouncement,
     updateGroupConversationAvatar,
   } = useClientData()
+  const { projects, refreshProjects } = useProjects()
   const [announcementClearConfirmOpen, setAnnouncementClearConfirmOpen] =
     useState(false)
   const [announcementEditorOpen, setAnnouncementEditorOpen] = useState(false)

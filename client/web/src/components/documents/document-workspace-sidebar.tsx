@@ -21,7 +21,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useClientData } from "@/lib/client-data-context"
+import { useProjects } from "@/features/projects/project-context"
+import { useCurrentUser } from "@/features/profile/current-user"
 import {
   createClientDocument,
   getClientDocumentPath,
@@ -53,12 +54,12 @@ export function DocumentWorkspaceSidebar({
   const navigate = useNavigate()
   const {
     loadMoreProjects,
-    me,
     personalProject,
     projects,
     projectsLoadingMore,
     projectsNextCursor,
-  } = useClientData()
+  } = useProjects()
+  const me = useCurrentUser()
   const [selectedProjectId, setSelectedProjectId] = React.useState(projectId)
   const [creating, setCreating] = React.useState(false)
   const [documents, setDocuments] = React.useState<SidebarDocumentNode[]>([])

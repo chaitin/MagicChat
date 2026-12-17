@@ -14,6 +14,10 @@ import {
   ClientDataContext,
   type ClientDataContextValue,
 } from "@/lib/client-data-context"
+
+vi.mock("@/features/projects/project-context", () => ({
+  useProjects: () => ({ projects: [], refreshProjects: vi.fn() }),
+}))
 import {
   readLastConversationId,
   writeLastConversationId,
@@ -501,17 +505,9 @@ function createClientDataValue(
     meError: null,
     meLoading: false,
     meRefreshing: false,
-    personalProject: createPersonalProject(me),
-    projects: [],
-    projectsError: null,
-    projectsLoading: false,
-    projectsLoadingMore: false,
-    projectsNextCursor: null,
-    projectsRefreshing: false,
     applyEntitySnapshot: vi.fn(),
     addGroupConversationMembers: vi.fn(),
     createGroupConversation: vi.fn(),
-    createProject: vi.fn(),
     compactConversationMessages: vi.fn(),
     consumeConversationMessageFocus: vi.fn(),
     registerConversationMessageView: vi.fn(() => vi.fn()),
@@ -525,7 +521,6 @@ function createClientDataValue(
     leaveGroupConversation: vi.fn(),
     loadAfterConversationMessages: vi.fn(),
     loadBeforeConversationMessages: vi.fn(),
-    loadMoreProjects: vi.fn(),
     markConversationRead: vi.fn(),
     setConversationPinned: vi.fn(),
     setConversationMuted: vi.fn(),
@@ -537,7 +532,6 @@ function createClientDataValue(
     refreshRestoredConversation: vi.fn(),
     restoreConversation: vi.fn(),
     refreshMe: vi.fn(),
-    refreshProjects: vi.fn(),
     removeConversation: vi.fn(),
     removeGroupConversationMember: vi.fn(),
     returnToLatestConversationMessages: vi.fn(),
@@ -564,34 +558,6 @@ function createClientDataValue(
     updateGroupConversationAvatar: vi.fn(),
     updateGroupConversationName: vi.fn(),
     ...overrides,
-  }
-}
-
-function createPersonalProject(me: ClientUser) {
-  return {
-    avatar: "",
-    createdAt: "2026-07-10T00:00:00Z",
-    currentUserRole: "owner" as const,
-    description: "",
-    groupCount: 0,
-    id: "personal-project-1",
-    isPersonal: true,
-    memberCount: 1,
-    name: "个人工作区",
-    owner: {
-      avatar: me.avatar,
-      id: me.id,
-      name: me.name,
-      nickname: me.nickname,
-    },
-    taskCounts: {
-      canceled: 0,
-      done: 0,
-      inProgress: 0,
-      todo: 0,
-      total: 0,
-    },
-    updatedAt: "2026-07-10T00:00:00Z",
   }
 }
 

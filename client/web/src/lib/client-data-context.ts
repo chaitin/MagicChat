@@ -17,10 +17,6 @@ import {
   type ContactGroup,
   type ContactUser,
 } from "@/lib/client-data-api"
-import type {
-  ClientProjectDetail,
-  ClientProjectSummary,
-} from "@/lib/project-data-api"
 import type { VoiceMessageRecording } from "@/lib/voice-message"
 
 export type ClientConversationMessageState = {
@@ -73,13 +69,6 @@ export type ClientDataContextValue = {
   meError: ClientDataRequestError | null
   meLoading: boolean
   meRefreshing: boolean
-  personalProject: ClientProjectSummary | null
-  projects: ClientProjectSummary[]
-  projectsError: ClientDataRequestError | null
-  projectsLoading: boolean
-  projectsLoadingMore: boolean
-  projectsNextCursor: string | null
-  projectsRefreshing: boolean
   addGroupConversationMembers: (
     conversationId: string,
     memberIds: string[],
@@ -90,10 +79,6 @@ export type ClientDataContextValue = {
     memberIds: string[],
     appIds?: string[]
   ) => Promise<ClientConversation>
-  createProject: (
-    name: string,
-    groupIds?: string[]
-  ) => Promise<ClientProjectDetail>
   dissolveGroupConversation: (conversationId: string) => Promise<void>
   dismissConversation: (conversationId: string) => Promise<void>
   compactConversationMessages: (conversationId: string) => void
@@ -200,8 +185,6 @@ export type ClientDataContextValue = {
   refreshRestoredConversation: (conversationId: string) => Promise<void>
   refreshContacts: (options?: { forceUsers?: boolean }) => Promise<ContactGroup[] | void>
   refreshMe: () => Promise<void>
-  refreshProjects: () => Promise<void>
-  loadMoreProjects: () => Promise<void>
   sendConversationText: (
     conversationId: string,
     content: string,
