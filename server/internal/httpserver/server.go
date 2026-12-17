@@ -97,7 +97,6 @@ type Server struct {
 	clientDocuments     *clientapi.DocumentAPI
 	entityCards         entitycardapp.Resolver
 	entitySync          *entitysync.Service
-	groupAvatars        *groupavatar.Worker
 	tasks               *taskapp.Service
 	clientTasks         *clientapi.TaskAPI
 	appConnections      *appconnection.Manager
@@ -151,8 +150,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.realtime = realtime.NewConnectionPool(realtimeOptions)
 	storage := filestorage.New(cfg.Storage)
 	if blobs, ok := storage.(groupavatar.Storage); ok && workerContext != nil {
-		server.groupAvatars = groupavatar.New(db, blobs)
-		go server.groupAvatars.Run(workerContext)
+		go groupavatar.New(db, blobs).Run(workerContext)
 	}
 	server.files = fileapp.NewService(fileapp.Dependencies{
 		DB:                       db,
@@ -255,11 +253,6 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	})
 	server.clientContacts = clientapi.NewContactAPI(server.contacts)
 	server.entitySync = entitysync.NewService(entitysync.Dependencies{
-		MissingGroupAvatar: func(id string) {
-			if server.groupAvatars != nil {
-				server.groupAvatars.Schedule(id, false)
-			}
-		},
 		DB: db, UserPresence: server.realtime, AppPresence: server.appConnections,
 	})
 	server.messageContents = messagecontentapp.NewService(messagecontentapp.Dependencies{

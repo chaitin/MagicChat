@@ -2,6 +2,9 @@ package objectstore
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -9,6 +12,46 @@ import (
 
 	"app/internal/config"
 )
+
+func TestPruneGeneratedOnlyDeletesExpiredSupersededGroupImages(t *testing.T) {
+	const prefix = "avatars/conversations/g/generated/"
+	key := func(s string) string { return prefix + strings.Repeat(s, 64) + ".webp" }
+	deleted := make(chan string, 8)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			if r.Header.Get("If-Match") != "etag" {
+				t.Error("missing conditional delete")
+			}
+			deleted <- r.URL.Path
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.URL.Query().Get("prefix") != prefix {
+			t.Error("wrong listing prefix")
+		}
+		fmt.Fprint(w, "<ListBucketResult>")
+		for _, k := range []string{key("a"), key("b"), key("c"), key("d"), prefix + "custom.webp", strings.Replace(key("c"), "/g/", "/other/", 1)} {
+			year := 2024
+			if k == key("d") {
+				year = 2026
+			}
+			fmt.Fprintf(w, "<Contents><Key>%s</Key><ETag>etag</ETag><LastModified>%d-01-01T00:00:00Z</LastModified></Contents>", k, year)
+		}
+		fmt.Fprint(w, "</ListBucketResult>")
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	client, err := New(ctx, config.StorageConfig{Provider: "s3", Endpoint: srv.URL, ForcePathStyle: true, Region: "test", AccessKeyID: "test", SecretAccessKey: "test", Buckets: config.StorageBucketsConfig{Public: "public"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.PruneGenerated(ctx, "g", "/"+key("a"), "/"+key("b"), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 || <-deleted != "/public/"+key("c") {
+		t.Fatal("unexpected deletion")
+	}
+}
 
 func TestPublicObjectURLUsesPublicBucketHostname(t *testing.T) {
 	client := &Client{cfg: config.StorageConfig{

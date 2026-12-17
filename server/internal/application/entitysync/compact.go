@@ -3,6 +3,7 @@ package entitysync
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	appapp "app/internal/application/app"
 	"app/internal/application/contact"
@@ -136,6 +137,7 @@ func (s *Service) ResolveGroups(ctx context.Context, accountID string, items []V
 
 func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, items []VersionedID, includeMembers bool) ([]*CompactGroup, Resolution, error) {
 	var groups []*CompactGroup
+	var missing []string
 	result, err := s.readProfiles(ctx, "group", items, func(tx *gorm.DB, b *profileBatch) error {
 		type groupRow struct {
 			ID, Name, Avatar, Visibility, Announcement, PostingPolicy string
@@ -151,8 +153,8 @@ func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, it
 		var joined []string
 		rosters := make(map[string]*CompactGroup)
 		for _, row := range rows {
-			if row.Avatar == "" && s.missingGroupAvatar != nil {
-				s.missingGroupAvatar(row.ID)
+			if row.Avatar == "" {
+				missing = append(missing, row.ID)
 			}
 			if !b.needsSnapshot(row.ID, row.Joined) {
 				continue
@@ -200,5 +202,11 @@ func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, it
 		}
 		return nil
 	})
+	// 保持资料快照只读，按需批量补齐旧群，不覆盖重试时间。
+	if err == nil && len(missing) > 0 {
+		if e := s.db.WithContext(ctx).Exec("UPDATE conversations SET avatar_next_generate_at=? WHERE id IN ? AND kind='group' AND status='active' AND avatar='' AND generated_avatar='' AND avatar_next_generate_at IS NULL", time.Now().UTC(), missing).Error; e != nil {
+			s.db.Logger.Error(ctx, "schedule missing group avatars: %v", e)
+		}
+	}
 	return groups, result, err
 }

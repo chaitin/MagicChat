@@ -30,9 +30,6 @@ func (s *Server) dispatchEntityChanges(ctx context.Context) error {
 	}
 	onlineIDs := s.realtime.OnlineUserIDs()
 	for _, change := range changes {
-		if change.Type == "group" && s.groupAvatars != nil {
-			s.groupAvatars.Schedule(change.EntityID, change.Event == "conversation.members.updated")
-		}
 		recipients, err := s.entitySync.Recipients(ctx, change, onlineIDs)
 		if err != nil {
 			return err

@@ -256,29 +256,30 @@ func (c Conversation) EffectiveAvatar() string {
 }
 
 type Conversation struct {
-	GeneratedAvatar    string `gorm:"size:512;not null;default:''"`
-	AvatarGeneratedAt  *time.Time
-	ID                 string    `gorm:"type:uuid;primaryKey"`
-	Kind               string    `gorm:"size:32;not null;index"`
-	Name               string    `gorm:"size:160;not null"`
-	Announcement       string    `gorm:"not null;default:''"`
-	Avatar             string    `gorm:"size:512;not null;default:''"`
-	CreatedByAppID     *string   `gorm:"type:uuid;index"`
-	CreatedByApp       *App      `gorm:"foreignKey:CreatedByAppID;constraint:OnDelete:RESTRICT;"`
-	CreatedByUserID    string    `gorm:"type:uuid;not null;index"`
-	CreatedByUser      User      `gorm:"foreignKey:CreatedByUserID;constraint:OnDelete:RESTRICT;"`
-	Status             string    `gorm:"size:32;not null;index"`
-	PostingPolicy      string    `gorm:"size:32;not null"`
-	Visibility         string    `gorm:"size:32;not null;default:private;index"`
-	CreatedAt          time.Time `gorm:"not null"`
-	UpdatedAt          time.Time `gorm:"not null"`
-	DissolvedAt        *time.Time
-	LastMessageID      *string    `gorm:"type:uuid"`
-	LastMessageSeq     int64      `gorm:"not null;default:0"`
-	LastEventSeq       int64      `gorm:"->;not null;default:0"`
-	LastMessageSummary string     `gorm:"not null;default:''"`
-	LastMessageAt      *time.Time `gorm:"index"`
-	Members            []ConversationMember
+	GeneratedAvatar      string `gorm:"size:512;not null;default:''"`
+	AvatarGeneratedAt    *time.Time
+	AvatarNextGenerateAt *time.Time
+	ID                   string    `gorm:"type:uuid;primaryKey"`
+	Kind                 string    `gorm:"size:32;not null;index"`
+	Name                 string    `gorm:"size:160;not null"`
+	Announcement         string    `gorm:"not null;default:''"`
+	Avatar               string    `gorm:"size:512;not null;default:''"`
+	CreatedByAppID       *string   `gorm:"type:uuid;index"`
+	CreatedByApp         *App      `gorm:"foreignKey:CreatedByAppID;constraint:OnDelete:RESTRICT;"`
+	CreatedByUserID      string    `gorm:"type:uuid;not null;index"`
+	CreatedByUser        User      `gorm:"foreignKey:CreatedByUserID;constraint:OnDelete:RESTRICT;"`
+	Status               string    `gorm:"size:32;not null;index"`
+	PostingPolicy        string    `gorm:"size:32;not null"`
+	Visibility           string    `gorm:"size:32;not null;default:private;index"`
+	CreatedAt            time.Time `gorm:"not null"`
+	UpdatedAt            time.Time `gorm:"not null"`
+	DissolvedAt          *time.Time
+	LastMessageID        *string    `gorm:"type:uuid"`
+	LastMessageSeq       int64      `gorm:"not null;default:0"`
+	LastEventSeq         int64      `gorm:"->;not null;default:0"`
+	LastMessageSummary   string     `gorm:"not null;default:''"`
+	LastMessageAt        *time.Time `gorm:"index"`
+	Members              []ConversationMember
 }
 
 type ConversationMember struct {

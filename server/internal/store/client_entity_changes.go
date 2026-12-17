@@ -239,6 +239,32 @@ func recordEntityDelete(tx *gorm.DB) {
 	}
 }
 
+// 成员写入与排期同事务。若生成任务刚写回，须按新的生成时间重算冷却期。
+func scheduleGroupAvatar(tx *gorm.DB, group *Conversation) error {
+	for attempt := 0; attempt < 2; attempt++ {
+		if group.Kind != ConversationKindGroup || group.Status != ConversationStatusActive || group.Avatar != "" {
+			return nil
+		}
+		due := time.Now().UTC()
+		if group.AvatarGeneratedAt != nil && group.AvatarGeneratedAt.Add(24*time.Hour).After(due) {
+			due = group.AvatarGeneratedAt.Add(24 * time.Hour)
+		}
+		result := entityDB(tx).Model(&Conversation{}).
+			Where("id=? AND status='active' AND avatar=''", group.ID).
+			Where(map[string]any{"avatar_generated_at": group.AvatarGeneratedAt}).
+			UpdateColumn("avatar_next_generate_at", due)
+		if result.Error != nil || result.RowsAffected > 0 {
+			return result.Error
+		}
+		var latest Conversation
+		if err := entityDB(tx).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&latest, "id=?", group.ID).Error; err != nil {
+			return err
+		}
+		*group = latest
+	}
+	return fmt.Errorf("cannot schedule avatar for group %s", group.ID)
+}
+
 func recordEntityRow(tx *gorm.DB, current, previous map[string]interface{}) error {
 	row := current
 	if row == nil {
@@ -291,6 +317,11 @@ func recordEntityRow(tx *gorm.DB, current, previous map[string]interface{}) erro
 			return nil
 		}
 		change.Type, change.Event = "group", "conversation.updated"
+		if current != nil && (row["avatar"] != "" || row["status"] != ConversationStatusActive) {
+			if err := entityDB(tx).Exec("UPDATE conversations SET avatar_next_generate_at=NULL WHERE id=? AND avatar_next_generate_at IS NOT NULL", id).Error; err != nil {
+				return err
+			}
+		}
 		change.Public = row["visibility"] == ConversationVisibilityPublic || previous["visibility"] == ConversationVisibilityPublic
 	case "conversation_members":
 		id, _ = row["conversation_id"].(string)
@@ -298,7 +329,10 @@ func recordEntityRow(tx *gorm.DB, current, previous map[string]interface{}) erro
 		groups := cache.(map[string]Conversation)
 		group, exists := groups[id]
 		if !exists {
-			if err := entityDB(tx).Select("id", "kind", "visibility").Take(&group, "id = ?", id).Error; err != nil {
+			if err := entityDB(tx).Select("id", "kind", "visibility", "avatar", "avatar_generated_at", "status").Take(&group, "id = ?", id).Error; err != nil {
+				return err
+			}
+			if err := scheduleGroupAvatar(tx, &group); err != nil {
 				return err
 			}
 			groups[id] = group

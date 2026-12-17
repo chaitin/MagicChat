@@ -27,25 +27,36 @@ func avatarTile(n, i int) image.Rectangle {
 	return image.Rect(x, y, x+size, y+size)
 }
 
-func GroupAvatar(parts [][]byte) ([]byte, error) {
+func decodeTile(data []byte) (image.Image, error) {
+	cfg, err := decoder.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width > 4096 || cfg.Height > 4096 {
+		return nil, errors.New("invalid member avatar")
+	}
+	return decoder.Decode(bytes.NewReader(data))
+}
+
+func GroupAvatar(parts [][]byte, fallback func() ([]byte, error)) ([]byte, error) {
 	if len(parts) < 1 || len(parts) > 9 {
 		return nil, errors.New("group avatar needs 1-9 images")
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, 256, 256))
 	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.Gray{Y: 237}), image.Point{}, draw.Src)
 	for i, data := range parts {
-		cfg, err := decoder.DecodeConfig(bytes.NewReader(data))
-		if err != nil || cfg.Width > 4096 || cfg.Height > 4096 {
-			return nil, errors.New("invalid member avatar")
+		src, err := decodeTile(data)
+		if err != nil {
+			data, err = fallback()
+			if err == nil {
+				src, err = decodeTile(data)
+			}
 		}
-		src, err := decoder.Decode(bytes.NewReader(data))
 		if err != nil {
 			return nil, err
 		}
 		r := avatarTile(len(parts), i)
 		size := r.Dx()
-		side := min(cfg.Width, cfg.Height)
-		crop := image.Rect(0, 0, side, side).Add(image.Pt((cfg.Width-side)/2, (cfg.Height-side)/2))
+		width, height := src.Bounds().Dx(), src.Bounds().Dy()
+		side := min(width, height)
+		crop := image.Rect(0, 0, side, side).Add(image.Pt((width-side)/2, (height-side)/2))
 		mask := image.NewAlpha(image.Rect(0, 0, size, size))
 		draw.Draw(mask, mask.Bounds(), image.Opaque, image.Point{}, draw.Src)
 		for x := 0; x < 4; x++ {

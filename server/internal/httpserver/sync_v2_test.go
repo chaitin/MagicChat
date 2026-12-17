@@ -32,9 +32,17 @@ func TestSyncV2MessageLocationAndGroupCard(t *testing.T) {
 	if resp.StatusCode != 404 {
 		t.Fatal(data)
 	}
+	// 模拟升级前创建、没有排期的旧群。
+	if err := db.Exec("UPDATE conversations SET avatar_next_generate_at=NULL WHERE id=?", g.ID).Error; err != nil {
+		t.Fatal(err)
+	}
 	resp, data = postJSON(t, s, "/api/client/v2/resolve/groups?include_members=false", map[string]any{"items": []any{map[string]any{"id": g.ID}}}, cookie)
 	if resp.StatusCode != 200 {
 		t.Fatal(data)
+	}
+	var scheduled store.Conversation
+	if err := db.First(&scheduled, "id=?", g.ID).Error; err != nil || scheduled.AvatarNextGenerateAt == nil {
+		t.Fatal("旧群未按需排期", err)
 	}
 	card := data["data"].(map[string]any)["groups"].([]any)[0].(map[string]any)
 	if card["members"] != nil || card["member_count"] != float64(1) || card["basic"] != true {

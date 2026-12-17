@@ -30,25 +30,22 @@ type Snapshot struct {
 }
 
 type Dependencies struct {
-	MissingGroupAvatar func(string)
-	DB                 *gorm.DB
-	UserPresence       contactapp.UserPresencePort
-	AppPresence        contactapp.AppPresencePort
+	DB           *gorm.DB
+	UserPresence contactapp.UserPresencePort
+	AppPresence  contactapp.AppPresencePort
 }
 
 type Service struct {
-	missingGroupAvatar func(string)
-	db                 *gorm.DB
-	userPresence       contactapp.UserPresencePort
-	appPresence        contactapp.AppPresencePort
-	contacts           *contactapp.Service
-	conversations      *conversationapp.Service
+	db            *gorm.DB
+	userPresence  contactapp.UserPresencePort
+	appPresence   contactapp.AppPresencePort
+	contacts      *contactapp.Service
+	conversations *conversationapp.Service
 }
 
 func NewService(deps Dependencies) *Service {
 	return &Service{
-		missingGroupAvatar: deps.MissingGroupAvatar,
-		db:                 deps.DB, userPresence: deps.UserPresence, appPresence: deps.AppPresence,
+		db: deps.DB, userPresence: deps.UserPresence, appPresence: deps.AppPresence,
 		contacts: contactapp.NewService(contactapp.Dependencies{
 			DB: deps.DB, UserPresence: deps.UserPresence, AppPresence: deps.AppPresence,
 		}),
