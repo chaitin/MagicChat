@@ -25,6 +25,25 @@ pub(crate) struct Avatars {
     jobs: RefCell<HashMap<Key, Job>>,
     queue: RefCell<scheduler::Queue>,
 }
+fn immutable_avatar(source: &str) -> bool {
+    let Some((_, path)) = source.rsplit_once("/avatars/") else {
+        return false;
+    };
+    let Some(path) = path.strip_suffix(".webp") else {
+        return false;
+    };
+    let parts: Vec<_> = path.split('/').collect();
+    match parts.as_slice() {
+        ["conversations", id, "generated", hash] => {
+            Id::parse(id).is_ok() && hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        }
+        ["users" | "apps" | "conversations", id, file] => {
+            Id::parse(id).is_ok() && Id::parse(file).is_ok()
+        }
+        _ => false,
+    }
+}
+
 fn kind(key: Key) -> &'static str {
     key.0.trim_end_matches('s')
 }
@@ -93,7 +112,7 @@ impl Client {
                 size: seq(&row["size_bytes"])?,
                 checked: seq(&row["checked_at"])?,
             };
-            if self.avatar_source(key).as_ref() == Some(&entry.source) {
+            if self.avatar_source(key).is_some() {
                 self.avatars.entries.borrow_mut().insert(key, entry);
             } else {
                 obsolete.push(entry.file);
@@ -134,7 +153,7 @@ impl Client {
             .borrow()
             .get(&key)
             .is_some_and(|e| Some(e.source.as_str()) != source);
-        if obsolete {
+        if obsolete && source.is_none_or(str::is_empty) {
             let file = self.avatars.entries.borrow_mut().remove(&key).unwrap().file;
             let c = self.at(LOW);
             self.spawn(async move {
@@ -161,6 +180,29 @@ impl Client {
                 j.request == request && self.avatar_source(key).as_ref() == Some(&j.source)
             })
     }
+    async fn read_avatar(&self, key: Key, source: &String, e: &Entry) -> Result<Option<Value>> {
+        let info = self
+            .io(
+                "files",
+                json!({"action":"stat","items":[{"fileId":e.file,"sizeBytes":e.size}],"open":true}),
+            )
+            .await?;
+        if self
+            .avatars
+            .entries
+            .borrow()
+            .get(&key)
+            .is_none_or(|current| current.file != e.file)
+            || self.avatar_source(key).as_ref() != Some(source)
+        {
+            return Err("stale_avatar".into());
+        }
+        if info[0]["sizeBytes"] == e.size {
+            return e.result(key, &info[0]).map(Some);
+        }
+        Ok(None)
+    }
+
     pub(crate) async fn avatars(&self, op: &str, a: &Value, request: u64) -> Result {
         if op == "avatars.usage" {
             let map = self.avatars.entries.borrow();
@@ -233,24 +275,13 @@ impl Client {
             return Ok(Value::Null);
         };
         let entry = self.avatars.entries.borrow().get(&key).cloned();
-        if let Some(e) = entry.filter(|e| e.source == source) {
-            if cache_only
-                || !self.online.get()
-                || (a["refresh"] != true && (0..TTL).contains(&(self.now.get() - e.checked)))
-            {
-                let info=self.io("files",json!({"action":"stat","items":[{"fileId":e.file,"sizeBytes":e.size}],"open":true})).await?;
-                if self
-                    .avatars
-                    .entries
-                    .borrow()
-                    .get(&key)
-                    .is_none_or(|current| current.file != e.file)
-                    || self.avatar_source(key).as_ref() != Some(&source)
-                {
-                    return Err("stale_avatar".into());
-                }
-                if info[0]["sizeBytes"] == e.size {
-                    return e.result(key, &info[0]);
+        if let Some(e) = &entry {
+            let fresh =
+                immutable_avatar(&e.source) || (0..TTL).contains(&(self.now.get() - e.checked));
+            let hit = e.source == source && (cache_only || !refresh && fresh);
+            if hit || (!cache_only && !self.online.get()) {
+                if let Some(value) = self.read_avatar(key, &source, e).await? {
+                    return Ok(value);
                 }
                 self.avatar_source_changed(key, None);
             }
@@ -281,8 +312,33 @@ impl Client {
                 }
             }
         }
-        rx.await.map_err(|_| "closed".to_owned())?
+        let result = rx.await.map_err(|_| "closed".to_owned())?;
+        // 换图失败只回退到同一实体的有效文件，不把旧图标作新版本。
+        if !refresh && result.as_ref().is_err_and(|code| code != "stale_avatar") && self.ready.get()
+        {
+            if let Some(e) = entry.filter(|e| e.source != source) {
+                if let Some(value) = self.read_avatar(key, &source, &e).await? {
+                    return Ok(value);
+                }
+            }
+        }
+        result
     }
+}
+
+#[test]
+fn immutable_paths() {
+    let id = "00000000-0000-0000-0000-000000000001";
+    let prefix = format!("/bucket/avatars/conversations/{id}");
+    assert!(immutable_avatar(&format!(
+        "{prefix}/generated/{}.webp",
+        "a".repeat(64)
+    )));
+    assert!(immutable_avatar(&format!("{prefix}/{id}.webp")));
+    assert!(!immutable_avatar(&format!(
+        "{prefix}/generated/latest.webp"
+    )));
+    assert!(!immutable_avatar("/assets/avatars/builtin/01.webp"));
 }
 
 #[test]

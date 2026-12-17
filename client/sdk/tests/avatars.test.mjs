@@ -232,6 +232,27 @@ test('手动刷新重新确认资料来源；相同地址重新下载，清理�
   assert.equal(await pending, 'stale_avatar')
   assert.equal((await c.avatars.getUsage()).count, 0)
 })
+test('群换图失败保留旧文件，离线可读，成功后替换，撤权即失效', async (t) => {
+  const { start, group, rows } = await setup(t)
+  const c = await start()
+  const old = await c.avatars.get('group', group)
+  rows.set(group, { ...rows.get(group), avatar: '/assets/bad.webp', version: 2 })
+  await c.contacts.getGroup(group, { refresh: true })
+  assert.equal(await c.avatars.get('group', group, { cacheOnly: true }), null)
+  assert.equal((await c.avatars.get('group', group)).localUri, old.localUri)
+  await c.close()
+  const offline = await start(false)
+  assert.equal((await offline.avatars.get('group', group)).localUri, old.localUri)
+  await offline.close()
+  const next = await start()
+  rows.set(group, { ...rows.get(group), avatar: '/assets/new.webp', version: 3 })
+  await next.contacts.getGroup(group, { refresh: true })
+  assert.notEqual((await next.avatars.get('group', group)).localUri, old.localUri)
+  rows.delete(group)
+  await next.contacts.getGroup(group, { refresh: true })
+  assert.equal((await next.avatars.getUsage()).count, 0)
+})
+
 test('拒绝错误文件内容、重定向和非网络 URL', async (t) => {
   const { start, user, rows, requests } = await setup(t),
     c = await start()
