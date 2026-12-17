@@ -1,7 +1,7 @@
 import * as React from "react"
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 
-import type { ProjectTask } from "@/components/projects/project-types"
+import type { ProjectTask } from "@/features/tasks/task-types"
 import {
   ProjectTaskAssigneeAvatar,
   ProjectTaskStatusIcon,

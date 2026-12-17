@@ -34,7 +34,7 @@ import type {
   ProjectTask,
   ProjectTaskPriority,
   ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,

@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import type {
   ProjectTaskActivity,
   ProjectTaskActivityChange,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { MessageMarkdown } from "@/components/message-markdown"
 import { Button } from "@/components/ui/button"
 import {

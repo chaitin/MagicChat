@@ -7,7 +7,7 @@ import { ProjectTaskReminderField } from "@/components/projects/project-task-rem
 import type {
   ProjectTaskPriority,
   ProjectTaskReminderInput,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,

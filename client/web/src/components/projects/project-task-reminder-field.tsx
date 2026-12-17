@@ -6,7 +6,7 @@ import {
   type ProjectTaskReminderInput,
   type ProjectTaskReminderState,
   type ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"

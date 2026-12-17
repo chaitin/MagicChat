@@ -2,7 +2,7 @@ import type {
   ProjectTask,
   ProjectTaskPriority,
   ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 
 const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000
 

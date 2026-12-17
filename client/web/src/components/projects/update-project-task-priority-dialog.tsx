@@ -2,7 +2,7 @@ import * as React from "react"
 import { ChevronsDown, ChevronsUp, Equal } from "lucide-react"
 import { toast } from "sonner"
 
-import type { ProjectTaskPriority } from "@/components/projects/project-types"
+import type { ProjectTaskPriority } from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,

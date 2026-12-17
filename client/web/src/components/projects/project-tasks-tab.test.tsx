@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ProjectTasksTab } from "@/components/projects/project-tasks-tab"
-import type { ProjectTask } from "@/components/projects/project-types"
+import type { ProjectTask } from "@/features/tasks/task-types"
 
 const projectTaskApiMocks = vi.hoisted(() => ({
   getClientProjectTask: vi.fn(),

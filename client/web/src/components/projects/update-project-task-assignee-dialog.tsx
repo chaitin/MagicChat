@@ -2,7 +2,7 @@ import * as React from "react"
 import { toast } from "sonner"
 
 import { ProjectMemberCombobox } from "@/components/projects/project-member-combobox"
-import type { ProjectTask } from "@/components/projects/project-types"
+import type { ProjectTask } from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,

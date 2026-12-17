@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ProjectTaskDetailsDialog } from "@/components/projects/project-task-details-dialog"
-import type { ProjectTask } from "@/components/projects/project-types"
+import type { ProjectTask } from "@/features/tasks/task-types"
 
 const mocks = vi.hoisted(() => ({
   addClientProjectTaskComment: vi.fn(),

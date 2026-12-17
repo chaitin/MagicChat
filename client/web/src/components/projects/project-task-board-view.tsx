@@ -17,7 +17,7 @@ import { toast } from "sonner"
 import type {
   ProjectTask,
   ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import {
   ProjectTaskAssigneeAvatar,
   ProjectTaskPriorityIcon,
