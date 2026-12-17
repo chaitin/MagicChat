@@ -4,9 +4,7 @@ import test from "node:test"
 import type { ClientContacts, ContactUser } from "@/core/models"
 import { getContactDisplayName } from "@/domain/contacts/contact-display"
 import {
-  buildDirectoryCategorySections,
   buildDirectorySections,
-  DIRECTORY_CATEGORY_TITLES,
   isDirectoryCategory,
 } from "@/features/contacts/contact-directory-model"
 
@@ -62,21 +60,6 @@ test("联系人按英文或中文拼音从 A 到 Z 排列，并将特殊首字�
   assert.deepEqual(new Set(names.slice(5)), new Set(["#客服", "2号联系人"]))
 })
 
-test("新朋友分类使用独立标题并暂时返回空列表", () => {
-  const contacts: ClientContacts = {
-    apps: [],
-    groups: [],
-    users: [createContact("friend", "新朋友")],
-  }
-
-  assert.equal(isDirectoryCategory("new-friends"), true)
-  assert.equal(DIRECTORY_CATEGORY_TITLES["new-friends"], "新朋友")
-  assert.deepEqual(
-    buildDirectoryCategorySections({
-      category: "new-friends",
-      contacts,
-      currentUserId: "current-user",
-    }),
-    []
-  )
+test("旧版分类链接不再被识别", () => {
+  assert.equal(isDirectoryCategory("new-friends"), false)
 })

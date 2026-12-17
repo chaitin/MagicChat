@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { StandaloneCardDialog } from "@/components/conversation/send-card-dialog"
 import { ForwardMessageDialog } from "@/components/conversation/forward-message-dialog"
 import { useClientData } from "@/lib/client-data-context"
 import {
@@ -28,17 +29,21 @@ export function SendNamecardButton({
         )
       }
     >
-      推荐给好友
+      分享名片
     </Button>
   )
 }
 
-export function NamecardDialogHost() {
+export function NamecardDialogHost({
+  workspace = false,
+}: {
+  workspace?: boolean
+}) {
   const { me } = useClientData()
-  return <AccountNamecardDialogHost key={me.id} />
+  return <AccountNamecardDialogHost key={me.id} workspace={workspace} />
 }
 
-function AccountNamecardDialogHost() {
+function AccountNamecardDialogHost({ workspace }: { workspace: boolean }) {
   const [target, setTarget] = useState<ContactLinkTarget | null>(null)
   useEffect(() => {
     const open = (event: Event) => {
@@ -54,6 +59,20 @@ function AccountNamecardDialogHost() {
     window.addEventListener(sendNamecardEvent, open)
     return () => window.removeEventListener(sendNamecardEvent, open)
   }, [])
+  if (target && workspace)
+    return (
+      <StandaloneCardDialog
+        open
+        card={{
+          type: "entity_card",
+          entityType: target.type,
+          entityId: target.id,
+        }}
+        onOpenChange={(open) => {
+          if (!open) setTarget(null)
+        }}
+      />
+    )
   return (
     target && (
       <NamecardDialog

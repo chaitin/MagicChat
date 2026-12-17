@@ -7029,309 +7029,6 @@ const docTemplate = `{
                 }
             }
         },
-        "/api/client/friend-requests": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "列出好友申请",
-                "parameters": [
-                    {
-                        "enum": [
-                            "incoming",
-                            "outgoing"
-                        ],
-                        "type": "string",
-                        "description": "申请方向",
-                        "name": "direction",
-                        "in": "query",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.listFriendRequestsResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            },
-            "post": {
-                "description": "若对方已有一条反向待处理申请，则自动建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "发送好友申请",
-                "parameters": [
-                    {
-                        "description": "目标用户",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/client.createFriendRequestRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friend-requests/{request_id}": {
-            "delete": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "取消好友申请",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "申请 ID",
-                        "name": "request_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friend-requests/{request_id}/accept": {
-            "post": {
-                "description": "建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "接受好友申请",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "申请 ID",
-                        "name": "request_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friend-requests/{request_id}/reject": {
-            "post": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "拒绝好友申请",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "申请 ID",
-                        "name": "request_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friends/{user_id}": {
-            "delete": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "删除好友",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "好友用户 ID",
-                        "name": "user_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.deleteFriendResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
         "/api/client/info": {
             "get": {
                 "description": "返回客户端启动和登录页展示所需的公开信息，不需要登录。",
@@ -10000,64 +9697,6 @@ const docTemplate = `{
                     }
                 }
             }
-        },
-        "/api/client/users/search": {
-            "post": {
-                "description": "使用完整邮箱、手机号或用户 ID 精确查找启用用户。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "精确查找用户",
-                "parameters": [
-                    {
-                        "description": "查找条件",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/client.searchContactUsersRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.searchContactUsersResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
         }
     },
     "definitions": {
@@ -10337,8 +9976,7 @@ const docTemplate = `{
                 "contact_directory_mode": {
                     "type": "string",
                     "enum": [
-                        "organization",
-                        "friends"
+                        "organization"
                     ],
                     "example": "organization"
                 },
@@ -10646,14 +10284,6 @@ const docTemplate = `{
                 "app_name": {
                     "type": "string",
                     "example": "即应"
-                },
-                "contact_directory_mode": {
-                    "type": "string",
-                    "enum": [
-                        "organization",
-                        "friends"
-                    ],
-                    "example": "organization"
                 },
                 "organization_name": {
                     "type": "string",
@@ -11333,14 +10963,6 @@ const docTemplate = `{
                 }
             }
         },
-        "client.createFriendRequestRequest": {
-            "type": "object",
-            "properties": {
-                "user_id": {
-                    "type": "string"
-                }
-            }
-        },
         "client.createGroupConversationRequest": {
             "type": "object",
             "required": [
@@ -11566,14 +11188,6 @@ const docTemplate = `{
                 }
             }
         },
-        "client.deleteFriendResponse": {
-            "type": "object",
-            "properties": {
-                "user_id": {
-                    "type": "string"
-                }
-            }
-        },
         "client.deleteTaskResponse": {
             "type": "object",
             "properties": {
@@ -11775,32 +11389,6 @@ const docTemplate = `{
                 }
             }
         },
-        "client.friendRequestResponse": {
-            "type": "object",
-            "properties": {
-                "addressee_user_id": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "handled_at": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "requester_user_id": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
         "client.groupConversationResponse": {
             "type": "object",
             "properties": {
@@ -11982,8 +11570,7 @@ const docTemplate = `{
                 "directory_mode": {
                     "type": "string",
                     "enum": [
-                        "organization",
-                        "friends"
+                        "organization"
                     ]
                 },
                 "groups": {
@@ -12061,17 +11648,6 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/client.conversationListItemResponse"
-                    }
-                }
-            }
-        },
-        "client.listFriendRequestsResponse": {
-            "type": "object",
-            "properties": {
-                "requests": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/client.friendRequestResponse"
                     }
                 }
             }
@@ -13019,25 +12595,6 @@ const docTemplate = `{
             "properties": {
                 "grant_id": {
                     "type": "string"
-                }
-            }
-        },
-        "client.searchContactUsersRequest": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string"
-                }
-            }
-        },
-        "client.searchContactUsersResponse": {
-            "type": "object",
-            "properties": {
-                "user_ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
                 }
             }
         },

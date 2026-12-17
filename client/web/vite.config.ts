@@ -2,7 +2,7 @@ import path from "path"
 import { existsSync, readFileSync, readdirSync } from "node:fs"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
-import { defineConfig, loadEnv, type Plugin } from "vite"
+import { defineConfig, type Plugin } from "vite"
 
 const clientApiProxyTarget =
   process.env.TARGET?.trim() || "http://localhost:20080"
@@ -38,11 +38,9 @@ function sdkAssets(): Plugin {
     name: "client-sdk-assets",
     config(_, { mode }) {
       const root = path.resolve(__dirname, "../sdk/dist")
-      const flag = loadEnv(mode, __dirname).VITE_USE_CLIENT_SDK
-      if (flag === "false" || mode === "test") return
-      if (!existsSync(root) && flag !== "true") {
-        console.warn("未构建 client/sdk，当前使用旧版 Web。正式构建请显式设置 VITE_USE_CLIENT_SDK=true。")
-        return
+      if (mode === "test" && process.env.VITEST) return
+      if (!existsSync(root)) {
+        throw new Error("缺少客户端 SDK，请先在 client/sdk 执行 npm run build")
       }
       const { version } = JSON.parse(
         readFileSync(path.join(root, "../package.json"), "utf8")
@@ -68,6 +66,8 @@ function sdkAssets(): Plugin {
       }
       for (const name of [
         "core.wasm",
+        "hosts/web.js",
+        "typescript/drafts.js",
         "hosts/web-worker.js",
         "hosts/sqlite/index.mjs",
         "typescript/index.js",
@@ -76,6 +76,11 @@ function sdkAssets(): Plugin {
           throw Error(
             "缺少 SDK 资源，请先在 client/sdk 运行 npm run build：" + name
           )
+      }
+      if (!files.get(base + "hosts/web.js")?.includes("createWebRuntime") ||
+          !files.get(base + "typescript/drafts.js")?.includes("drafts.list") ||
+          !files.get(base + "typescript/attachments.js")?.includes("attachments.playbackUrl")) {
+        throw Error("客户端 SDK 产物过旧，请在 client/sdk 重新执行 npm run build")
       }
       return { define: { "import.meta.env.SDK_BASE": JSON.stringify(base) } }
     },

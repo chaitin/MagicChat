@@ -37,6 +37,7 @@ export type MessageSearchProvider = (
 ) => Promise<ClientMessageSearchResult[]>
 
 export type ClientSearchService = {
+  searchLocal: (request: ClientSearchRequest) => ClientSearchResults
   search: (
     request: ClientSearchRequest,
     options?: ClientSearchOptions
@@ -66,16 +67,23 @@ export function createClientSearchService({
     groups,
   })
 
+  function searchLocal({ keyword, scope }: ClientSearchRequest) {
+    if (!keyword.trim() || scope === "messages")
+      return createEmptyClientSearchResults()
+    return {
+      ...localSearch.search({
+        keyword: keyword.trim(),
+        scope: getLocalScope(scope),
+      }),
+      messages: [],
+    }
+  }
+
   return {
+    searchLocal,
     async search({ keyword, scope }, options = {}) {
       const normalizedKeyword = keyword.trim()
-      if (!normalizedKeyword) {
-        return createEmptyClientSearchResults()
-      }
-      const localResults = localSearch.search({
-        keyword: normalizedKeyword,
-        scope: getLocalScope(scope),
-      })
+      const localResults = searchLocal({ keyword, scope })
       const shouldSearchMessages =
         (scope === "all" || scope === "messages") &&
         Array.from(normalizedKeyword).length >= 2
@@ -86,11 +94,7 @@ export function createClientSearchService({
           })
         : []
 
-      return {
-        conversations: scope === "messages" ? [] : localResults.conversations,
-        directory: scope === "messages" ? [] : localResults.directory,
-        messages,
-      }
+      return { ...localResults, messages }
     },
   }
 }

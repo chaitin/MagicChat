@@ -19,6 +19,7 @@ export type AuthUser = {
 }
 export type Provider = { key: string; name: string }
 export type AppInfo = {
+  authenticated?: boolean
   appName: string
   organizationName: string
   passwordLoginEnabled: boolean

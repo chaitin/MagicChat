@@ -132,7 +132,7 @@ export function AppDetailPanel({
           <ContactDetailRow
             icon={<UserRound className="size-4 text-muted-foreground" />}
             label="状态"
-            value={app.online ? "在线" : "离线"}
+            value={app.online == null ? "未知" : app.online ? "在线" : "离线"}
           />
         </div>
         <div className="grid gap-2">
@@ -304,19 +304,13 @@ export function GroupDetailPanel({
 }
 
 export function ContactDetailPanel({
-  addFriendLabel,
-  addingFriend = false,
   canStartConversation,
   contact,
-  onAddFriend,
   onStartConversation,
   startingConversation,
 }: {
-  addFriendLabel?: string
-  addingFriend?: boolean
   canStartConversation: boolean
   contact: ContactUser
-  onAddFriend?: () => void
   onStartConversation: () => void
   startingConversation: boolean
 }) {
@@ -369,19 +363,7 @@ export function ContactDetailPanel({
           />
         </div>
         <div className="grid w-full gap-2">
-          {addFriendLabel ? (
-            <Button
-              className="w-full"
-              disabled={addingFriend || !onAddFriend}
-              onClick={onAddFriend}
-              type="button"
-            >
-              {addingFriend && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
-              )}
-              {addFriendLabel}
-            </Button>
-          ) : canStartConversation ? (
+          {canStartConversation ? (
             <Button
               className="w-full"
               disabled={startingConversation}

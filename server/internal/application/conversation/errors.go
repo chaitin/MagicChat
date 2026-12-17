@@ -7,7 +7,6 @@ type ErrorCode string
 const (
 	CodeInvalidRequest           ErrorCode = "invalid_request"
 	CodeForbidden                ErrorCode = "forbidden"
-	CodeDirectFriendshipRequired ErrorCode = "direct_friendship_required"
 	CodeDirectMessageUnavailable ErrorCode = "direct_message_unavailable"
 	CodeNotFound                 ErrorCode = "not_found"
 	CodeConflict                 ErrorCode = "conflict"

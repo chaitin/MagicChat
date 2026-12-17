@@ -3,12 +3,15 @@ import { beforeEach, expect, it, vi } from "vitest"
 
 import { MessageVideo } from "@/components/message-video"
 
-const mocks = vi.hoisted(() => ({ readTemporaryFileURLs: vi.fn() }))
-
-vi.mock("@/lib/client-data-api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/client-data-api")>()),
-  readTemporaryFileURLs: mocks.readTemporaryFileURLs,
+const mocks = vi.hoisted(() => ({
+  playbackUrl: vi.fn(),
+  getState: async () => ({ status: "not_downloaded" }),
 }))
+
+vi.mock("@/sdk/context", () => {
+  const client = { attachments: mocks }
+  return { useSdk: () => ({ client }) }
+})
 
 beforeEach(() => vi.clearAllMocks())
 
@@ -32,13 +35,11 @@ it("uses the local preview and removes bottom rounding above a caption", () => {
     "blob:local-video"
   )
   expect(container.querySelector("video")).toHaveClass("rounded-b-none")
-  expect(mocks.readTemporaryFileURLs).not.toHaveBeenCalled()
+  expect(mocks.playbackUrl).not.toHaveBeenCalled()
 })
 
 it("resolves a temporary URL for a confirmed video", async () => {
-  mocks.readTemporaryFileURLs.mockResolvedValue([
-    { fileId: "video-1", url: "https://assets.example.test/video-1" },
-  ])
+  mocks.playbackUrl.mockResolvedValue("https://assets.example.test/video-1")
   const { container } = render(
     <MessageVideo
       video={{

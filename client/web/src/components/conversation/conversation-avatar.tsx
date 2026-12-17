@@ -1,4 +1,5 @@
 import { Bot } from "lucide-react"
+import { useSdk } from "@/sdk/context"
 
 import { GroupAvatar } from "@/components/group-avatar"
 import {
@@ -94,9 +95,11 @@ function BaseConversationAvatar({
   conversation: ClientConversation
   online?: boolean
 }) {
+  const sdk = useSdk()
   if (avatarType === "group") {
     return (
       <GroupAvatar
+        groupId={conversation.type === "group" ? conversation.id : undefined}
         avatar={conversation.avatar}
         className={className}
         members={conversation.members}
@@ -110,6 +113,14 @@ function BaseConversationAvatar({
       {conversation.avatar && (
         <AvatarImage
           alt={avatarName}
+          ownerKind={avatarType === "app" ? "app" : "user"}
+          ownerId={
+            conversation.type === "topic"
+              ? undefined
+              : conversation.members?.find(
+                  (member) => member.id !== sdk?.identity.user.id
+                )?.id
+          }
           className="rounded-sm"
           src={conversation.avatar}
         />

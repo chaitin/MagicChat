@@ -51,7 +51,7 @@ func TestContactSnapshotV2(t *testing.T) {
 		return got
 	}
 	first := read()
-	if first.DirectoryMode != store.ContactDirectoryModeOrganization {
+	if first.DirectoryMode != "organization" {
 		t.Fatalf("初始目录模式错误：%s", first.DirectoryMode)
 	}
 	if len(first.UserIDs) != 2 || len(first.JoinedGroupIDs) != 1 || first.JoinedGroupIDs[0] != mine || len(first.PublicGroupIDs) != 1 || first.PublicGroupIDs[0] != public || len(first.OwnedAppIDs) != 1 || first.OwnedAppIDs[0] != app.ID {
@@ -69,12 +69,5 @@ func TestContactSnapshotV2(t *testing.T) {
 	_ = ws.SetReadDeadline(time.Now().Add(3 * time.Second))
 	if err := ws.ReadJSON(&ready); err != nil || ready.Event != "system.ready" || len(ready.Payload) != 0 {
 		t.Fatalf("就绪帧不应携带通讯录数据 %+v %v", ready, err)
-	}
-	if err := db.Save(&store.AppSettings{ID: store.AppSettingsID, AppName: "测试", OrganizationName: "测试", ContactDirectoryMode: store.ContactDirectoryModeFriends}).Error; err != nil {
-		t.Fatal(err)
-	}
-	restricted := read()
-	if restricted.DirectoryMode != store.ContactDirectoryModeFriends || len(restricted.UserIDs) != 1 || restricted.UserIDs[0] != u.ID {
-		t.Fatalf("未遵循现有通讯录可见性：%+v", restricted)
 	}
 }

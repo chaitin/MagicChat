@@ -1,28 +1,26 @@
 import type { Client } from "@sdk"
 import type { WebIdentity } from "@sdk/web"
 
-export const sdkEnabled = Boolean(import.meta.env.SDK_BASE)
 export type Session = { client: Client; identity: WebIdentity }
 const base = import.meta.env.SDK_BASE
 
 async function loadWeb() {
-  if (
-    !window.isSecureContext ||
-    !navigator.locks ||
-    !navigator.storage?.getDirectory
-  )
+  if (!window.isSecureContext || !window.Worker)
     throw Error("web_storage_unavailable")
   return import(/* @vite-ignore */ base + "hosts/web.js") as Promise<
     typeof import("@sdk/web")
   >
 }
-let auth: ReturnType<typeof import("@sdk/web").createAuth> | undefined
-export async function webAuth() {
+let runtime: ReturnType<typeof import("@sdk/web").createWebRuntime> | undefined
+async function webRuntime() {
   const web = await loadWeb()
-  return (auth ??= web.createAuth({
-    serverId: "web",
-    serverUrl: location.origin,
-  }))
+  return (runtime ??= web.createWebRuntime(
+    { serverId: "web", serverUrl: location.origin },
+    new URL(base + "hosts/web-worker.js", location.origin)
+  ))
+}
+export async function webAuth() {
+  return (await webRuntime()).auth
 }
 export function sdkError(error: unknown) {
   const code = error instanceof Error ? error.message : ""
@@ -50,16 +48,18 @@ export function openSession(onEvent: Parameters<Client["subscribe"]>[0]) {
   const opened = closing.then(async () => {
     const { signal } = cancel
     signal.throwIfAborted()
-    const identity = await (await webAuth()).restore(signal)
+    const worker = await webRuntime()
+    if (!navigator.locks || !navigator.storage?.getDirectory)
+      throw Error("web_storage_unavailable")
+    const identity = await worker.auth.restore(signal)
     const sdk: typeof import("@sdk") = await import(
       /* @vite-ignore */ base + "typescript/index.js"
     )
-    const web = await loadWeb()
     signal.throwIfAborted()
     const client = await sdk.createClient({
       ...identity,
       online: navigator.onLine,
-      host: web.webHost(new URL(base + "hosts/web-worker.js", location.origin)),
+      host: worker.host,
     })
     try {
       signal.throwIfAborted()

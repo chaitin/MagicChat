@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { useSdk } from "@/sdk/context"
+import { useAppPresence } from "@/sdk/use-app-presence"
 import { sdkApp, sdkGroup } from "@/sdk/contacts"
 import { resolveClientEntities } from "@/lib/client-api/entity-sync"
 import {
@@ -13,7 +14,13 @@ import {
   type EntityProfileResult,
 } from "../../../../shared/entity-profile-result"
 
-export function useContactProfile({
+export function useContactProfile(
+  input: Parameters<typeof useContactProfileResult>[0]
+) {
+  return useContactProfileResult(input).profile
+}
+
+export function useContactProfileResult({
   selection,
   cached,
   accountId,
@@ -35,6 +42,10 @@ export function useContactProfile({
     cachedRevisionRef.current = cachedRevision
   }, [cachedRevision])
   const lookupKey = JSON.stringify([accountId, selection])
+  const [failure, setFailure] = useState<string | null>(null)
+  const online = useAppPresence(
+    selection?.type === "app" ? selection.id : undefined
+  )
   const [lookup, setLookup] = useState<{
     key: string
     result: EntityProfileResult<ActiveDirectoryItem>
@@ -42,6 +53,11 @@ export function useContactProfile({
   useEffect(() => {
     if (!selection || selection.type === "user") return
     let active = true
+    const failed = () => {
+      if (!active) return
+      setFailure(lookupKey)
+      toast.error("无法加载资料，请重试")
+    }
     const revisionAtStart = cachedRevisionRef.current
     if (sdk) {
       const publish = (
@@ -57,7 +73,6 @@ export function useContactProfile({
           },
         })
       }
-      const failed = () => toast.error("无法加载资料，请重试")
       const contacts = sdk.client.contacts
       return selection.type === "app"
         ? contacts.watchApp(
@@ -102,17 +117,26 @@ export function useContactProfile({
           toast.error("资料不存在或无权查看")
         }
       })
-      .catch(() => {
-        if (active) toast.error("无法加载资料，请重试")
-      })
+      .catch(failed)
     return () => {
       active = false
     }
   }, [selection, lookupKey, sdk])
 
-  return selectEntityProfile(
+  const profile = selectEntityProfile(
     cached,
     cachedRevision,
     lookup?.key === lookupKey ? lookup.result : null
   )
+  const loading = lookup?.key !== lookupKey && failure !== lookupKey
+  if (sdk && profile?.type === "app") {
+    return {
+      loading,
+      profile: {
+        ...profile,
+        app: { ...profile.app, online },
+      },
+    }
+  }
+  return { loading, profile }
 }

@@ -98,12 +98,6 @@ function ActiveContactProfilePopover({
     targetId: string
     data: DesktopContactDirectory
   } | null>(null)
-  const [friendState, setFriendState] = useState<{
-    key: string
-    kind: "incoming" | "outgoing" | "none" | "unavailable"
-    requestId?: string
-  } | null>(null)
-  const key = `${targetId}:${type}:${id.toLowerCase()}`
   const directory = snapshot?.targetId === targetId ? snapshot.data : null
   const matches = (entry: { id: string }) => entry.id.toLowerCase() === id.toLowerCase()
   const user = type === "user" ? directory?.users.find(matches) : undefined
@@ -136,42 +130,6 @@ function ActiveContactProfilePopover({
     }
   }, [open, targetId, showToast])
 
-  useEffect(() => {
-    if (!open || !directory || directory.mode !== "friends" || type !== "user" || user || isSelf)
-      return
-    let cancelled = false
-    void Promise.all([
-      window.desktop!.accountData.listFriendRequests({ targetId, direction: "incoming" }),
-      window.desktop!.accountData.listFriendRequests({ targetId, direction: "outgoing" }),
-    ])
-      .then(([incoming, outgoing]) => {
-        if (cancelled) return
-        if (!incoming.ok || !outgoing.ok) {
-          setFriendState({ key, kind: "unavailable" })
-          return
-        }
-        const request = incoming.data.find(
-          (item) =>
-            item.status === "pending" && item.requesterUserId.toLowerCase() === id.toLowerCase(),
-        )
-        const sent = outgoing.data.some(
-          (item) =>
-            item.status === "pending" && item.addresseeUserId.toLowerCase() === id.toLowerCase(),
-        )
-        setFriendState({
-          key,
-          kind: request ? "incoming" : sent ? "outgoing" : "none",
-          requestId: request?.id,
-        })
-      })
-      .catch(() => {
-        if (!cancelled) setFriendState({ key, kind: "unavailable" })
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [open, directory, type, user, isSelf, key, id, targetId])
-
   async function openAvatarPreview() {
     if (openingAvatar) return
     setOpeningAvatar(true)
@@ -200,26 +158,6 @@ function ActiveContactProfilePopover({
     if (busy || isSelf || type === "group") return
     setBusy(true)
     try {
-      if (type === "user" && directory?.mode === "friends" && !user) {
-        const state = friendState?.key === key ? friendState : null
-        if (!state || (state.kind !== "incoming" && state.kind !== "none")) return
-        const result =
-          state.kind === "incoming"
-            ? await window.desktop!.accountData.acceptFriendRequest({
-                targetId,
-                id: state.requestId!,
-              })
-            : await window.desktop!.accountData.createFriendRequest({ targetId, id })
-        if (!result.ok) throw new Error(result.error.message)
-        if (state.kind === "incoming") {
-          showToast({ title: "已添加好友", status: "success" })
-          setOpen(false)
-        } else {
-          setFriendState({ key, kind: "outgoing" })
-          showToast({ title: "好友申请已发送", status: "success" })
-        }
-        return
-      }
       await onOpenConversation(type, id)
       navigatedToConversationRef.current = true
       setOpen(false)
@@ -230,22 +168,7 @@ function ActiveContactProfilePopover({
     }
   }
 
-  const state = friendState?.key === key ? friendState : null
-  const canMessage = type === "app" || (type === "user" && !isSelf && Boolean(user))
-  const canRequest = type === "user" && !isSelf && directory?.mode === "friends" && !user
-  const canAct =
-    canMessage || (canRequest && (state?.kind === "incoming" || state?.kind === "none"))
-  const actionLabel = canRequest
-    ? state?.kind === "incoming"
-      ? "接受好友申请"
-      : state?.kind === "outgoing"
-        ? "已发送好友申请"
-        : state?.kind === "unavailable"
-          ? "好友状态不可用"
-          : state?.kind === "none"
-            ? "加好友"
-            : "正在查询好友状态…"
-    : "发消息"
+  const canMessage = type === "app" || (type === "user" && !isSelf)
   const details: Array<{ label: string; value: string | undefined }> =
     type === "user"
       ? [
@@ -367,14 +290,14 @@ function ActiveContactProfilePopover({
             </div>
           )}
           <div className="grid gap-2">
-          {(canMessage || canRequest || isSelf) && (
+          {(canMessage || isSelf) && (
             <BeButton
               type="button"
               className="w-full bg-xgui-brand text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"
-              disabled={busy || !canAct}
+              disabled={busy || !canMessage}
               onClick={() => void handleAction()}
             >
-              {busy ? "处理中…" : actionLabel}
+              {busy ? "处理中…" : "发消息"}
             </BeButton>
           )}
           <SendNamecardButton targetId={targetId} target={{ type, id }} />

@@ -1,18 +1,14 @@
 import { Navigate, Route, Routes } from "react-router"
-import { sdkEnabled } from "@/sdk/runtime"
 import { SdkProvider, WorkspaceOnly } from "@/sdk/provider"
 
 import { NamecardDialogHost } from "@/components/send-namecard-button"
+import { WorkspaceShareHost } from "@/components/conversation/send-card-dialog"
 import { AppLayout } from "@/components/app-layout"
-import { ClientConversationRealtimeSync } from "@/components/client-conversation-realtime-sync"
-import { ClientEntityRealtimeSync } from "@/components/client-entity-realtime-sync"
 import { ClientBrandMetadata } from "@/components/client-brand-metadata"
 import { ClientDataProvider } from "@/components/client-data-provider"
 import { ClientDocumentTitle } from "@/components/client-document-title"
 import { ClientMessageNotificationSync } from "@/components/client-message-notification-sync"
-import { ClientRealtimeProvider } from "@/components/client-realtime-provider"
 import { ClientVersionUpdateDialog } from "@/components/client-version-update-dialog"
-import { ClientUserDirectoryRealtimeSync } from "@/components/client-user-directory-realtime-sync"
 import { GlobalBeforeUnloadGuard } from "@/components/global-before-unload-guard"
 import { AppInfoProvider } from "@/components/app-info-provider"
 import { ChatPage } from "@/pages/chat-page"
@@ -30,8 +26,6 @@ import { ProjectMembersPage } from "@/pages/projects/project-members-page"
 import { ProjectTasksPage } from "@/pages/projects/project-tasks-page"
 import { TaskWorkspacePage } from "@/pages/tasks/task-workspace-page"
 
-const MainConnection = sdkEnabled ? SdkProvider : ClientRealtimeProvider
-const WorkspaceConnection = sdkEnabled ? WorkspaceOnly : ClientRealtimeProvider
 export function App() {
   return (
     <AppInfoProvider>
@@ -69,20 +63,14 @@ export function App() {
           element={
             <>
               <GlobalBeforeUnloadGuard />
-              <MainConnection>
+              <SdkProvider>
                 <ClientDataProvider>
-                  {!sdkEnabled && (
-                    <>
-                      <ClientConversationRealtimeSync />
-                      <ClientUserDirectoryRealtimeSync />
-                      <ClientEntityRealtimeSync />
-                    </>
-                  )}
                   <ClientMessageNotificationSync />
+                  <WorkspaceShareHost />
                   <NamecardDialogHost />
                   <AppLayout />
                 </ClientDataProvider>
-              </MainConnection>
+              </SdkProvider>
             </>
           }
         >
@@ -143,27 +131,23 @@ export default App
 
 function DocumentWorkspaceRoute() {
   return (
-    <ClientDataProvider>
-      <WorkspaceConnection>
-        <ClientUserDirectoryRealtimeSync />
-        <ClientEntityRealtimeSync />
-        <NamecardDialogHost />
+    <ClientDataProvider workspace>
+      <WorkspaceOnly>
+        <NamecardDialogHost workspace />
         <DocumentPage />
-      </WorkspaceConnection>
+      </WorkspaceOnly>
     </ClientDataProvider>
   )
 }
 
 function TaskWorkspaceRoute() {
   return (
-    <ClientDataProvider>
-      <WorkspaceConnection>
-        <ClientUserDirectoryRealtimeSync />
-        <ClientEntityRealtimeSync />
-        <NamecardDialogHost />
+    <ClientDataProvider workspace>
+      <WorkspaceOnly>
+        <NamecardDialogHost workspace />
         <ClientDocumentTitle title="任务" />
         <TaskWorkspacePage />
-      </WorkspaceConnection>
+      </WorkspaceOnly>
     </ClientDataProvider>
   )
 }

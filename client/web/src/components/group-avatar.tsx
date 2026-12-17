@@ -10,6 +10,7 @@ type GroupAvatarMember = Pick<
 >
 
 type GroupAvatarProps = {
+  groupId?: string
   avatar?: string
   className?: string
   members?: GroupAvatarMember[]
@@ -23,6 +24,7 @@ const memberRoleOrder: Record<GroupAvatarMember["role"], number> = {
 }
 
 export function GroupAvatar({
+  groupId,
   avatar = "",
   className,
   members = [],
@@ -34,7 +36,15 @@ export function GroupAvatar({
     <Avatar
       className={cn("size-8 rounded-sm bg-muted after:rounded-sm", className)}
     >
-      {avatar && <AvatarImage alt={name} className="rounded-sm" src={avatar} />}
+      {avatar && (
+        <AvatarImage
+          ownerKind="group"
+          ownerId={groupId}
+          alt={name}
+          className="rounded-sm"
+          src={avatar}
+        />
+      )}
       <AvatarFallback
         aria-label={name}
         className="overflow-hidden rounded-sm bg-muted p-0"

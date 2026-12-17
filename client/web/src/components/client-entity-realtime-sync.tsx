@@ -1,17 +1,15 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react"
 import { GroupProfileSyncCache } from "../../../shared/group-profile-sync-cache"
 import { createWebGroupProfileStore, hasCompleteGroupProfile, type GroupEntitySnapshot } from "@/lib/group-profile-cache"
-import { DirectorySynchronizer, directoryUpdatedEvent } from "../../../shared/directory-sync"
 import { EntitySynchronizer, entityChangeEvents, entityKey, parseEntityChange, type EntityReference } from "../../../shared/entity-sync"
 import { resolveClientEntities } from "@/lib/client-api/entity-sync"
 import { useClientData } from "@/lib/client-data-context"
 import { useRealtime } from "@/lib/realtime-context"
 
 export function ClientEntityRealtimeSync() {
-  const { applyEntitySnapshot, contactGroups, conversations, foregroundConversationId, me, refreshContacts, usersById } = useClientData()
+  const { applyEntitySnapshot, contactGroups, conversations, foregroundConversationId, me, usersById } = useClientData()
   const { ready, subscribeRealtimeEvent } = useRealtime()
   const syncRef = useRef<EntitySynchronizer<Awaited<ReturnType<typeof resolveClientEntities>>> | null>(null)
-  const directoryRef = useRef<DirectorySynchronizer | null>(null)
   const reconciliationRef = useRef<{
     sync: EntitySynchronizer<Awaited<ReturnType<typeof resolveClientEntities>>>
     initialized: boolean
@@ -25,10 +23,9 @@ export function ClientEntityRealtimeSync() {
     currentAccountRef.current = accountId
   }, [accountId])
   const apply = useEffectEvent(applyEntitySnapshot)
-  const refreshDirectory = useEffectEvent(refreshContacts)
   const loaded = useEffectEvent((entity: EntityReference) => entity.type !== "user" || entity.id === me?.id || Boolean(usersById[entity.id]))
-  const knownGroups = useEffectEvent((groups = contactGroups): EntityReference[] => [
-    ...[...new Set([...groups.filter((group) => group.joined).map((group) => group.id), ...conversations.filter((item) => item.type === "group").map((item) => item.id)])].map((id) => ({ type: "group" as const, id })),
+  const knownGroups = useEffectEvent((): EntityReference[] => [
+    ...[...new Set([...contactGroups.filter((group) => group.joined).map((group) => group.id), ...conversations.filter((item) => item.type === "group").map((item) => item.id)])].map((id) => ({ type: "group" as const, id })),
   ])
 
   const reconcile = useEffectEvent(async () => {
@@ -38,9 +35,7 @@ export function ClientEntityRealtimeSync() {
     if (!sync || reconciliation?.sync !== sync) return
     if (reconciliation.work) return reconciliation.work
     const work = (async () => {
-      const groups = await refreshDirectory({ forceUsers: reconciliation.initialized })
-      const entities = knownGroups(groups || undefined)
-      if (syncRef.current !== sync) return
+      const entities = knownGroups()
       if (!reconciliation.initialized) await reconciliation.restore(entities)
       reconciliation.initialized = true
       if (syncRef.current === sync) await sync.refresh(entities, { useCache: true })
@@ -98,13 +93,7 @@ export function ClientEntityRealtimeSync() {
       isCurrent: current,
       onError: (error) => console.warn("同步实体资料失败", error),
     })
-    const directory = new DirectorySynchronizer({
-      refresh: async () => { await refreshDirectory() },
-      isCurrent: () => active && currentAccountRef.current === accountId,
-      onError: (error) => console.warn("同步通讯录失败", error),
-    })
     syncRef.current = sync
-    directoryRef.current = directory
     reconciliationRef.current = {
       sync, initialized: false,
       restore: async (entities) => {
@@ -124,9 +113,6 @@ export function ClientEntityRealtimeSync() {
         sync.notify(event, payload)
       }
     }))
-    unsubscribers.push(subscribeRealtimeEvent(directoryUpdatedEvent, (payload) => {
-      directory.notify(directoryUpdatedEvent, payload)
-    }))
     unsubscribers.push(subscribeRealtimeEvent("conversation.removed", (payload) => {
       if (!payload || typeof payload !== "object" || !("conversation_id" in payload) || typeof payload.conversation_id !== "string") return
       changed.add(payload.conversation_id)
@@ -140,10 +126,8 @@ export function ClientEntityRealtimeSync() {
     return () => {
       active = false
       sync.dispose()
-      directory.dispose()
       void store.close()
       if (syncRef.current === sync) syncRef.current = null
-      if (directoryRef.current === directory) directoryRef.current = null
       if (reconciliationRef.current?.sync === sync) reconciliationRef.current = null
       for (const unsubscribe of unsubscribers) unsubscribe()
       document.removeEventListener("visibilitychange", foreground)

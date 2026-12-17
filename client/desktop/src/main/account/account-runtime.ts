@@ -20,7 +20,6 @@ import type {
   DesktopConversationMember,
   DesktopMessage,
   DesktopMessagePage,
-  FriendRequestListInput,
   ForwardMessagesInput,
   LocalSearchInput,
   ManageGroupInput,
@@ -646,38 +645,6 @@ export class AccountRuntime {
     const directory = await this.contactManager!.refreshAndGetDirectory()
     this.notifyChanged(["contacts"], [])
     return directory
-  }
-
-  searchContactUsers(query: string) {
-    this.assertInitialized()
-    return this.contactManager!.searchUsers(query)
-  }
-
-  listFriendRequests(input: FriendRequestListInput) {
-    this.assertInitialized()
-    return this.contactManager!.listFriendRequests(input.direction)
-  }
-
-  async mutateFriendRequest(action: "create" | "accept" | "reject" | "cancel", id: string) {
-    this.assertInitialized()
-    const manager = this.contactManager!
-    const request =
-      action === "create"
-        ? await manager.createFriendRequest(id)
-        : action === "accept"
-          ? await manager.acceptFriendRequest(id)
-          : action === "reject"
-            ? await manager.rejectFriendRequest(id)
-            : await manager.cancelFriendRequest(id)
-    if (action === "create" || action === "accept") await manager.refresh()
-    this.notifyChanged(["contacts"], [])
-    return request
-  }
-
-  async deleteFriend(userId: string) {
-    this.assertInitialized()
-    await this.contactManager!.deleteFriend(userId)
-    this.notifyChanged(["contacts"], [])
   }
 
   async openContactConversation(input: Omit<OpenContactConversationInput, "targetId">) {

@@ -165,25 +165,3 @@ func (s *contactServiceStub) ResolveUsers(_ context.Context, command contactapp.
 	s.resolveCommand = command
 	return s.resolveResult, s.resolveErr
 }
-
-func (*contactServiceStub) ListFriendRequests(context.Context, contactapp.ListFriendRequestsCommand) (contactapp.ListFriendRequestsResult, error) {
-	return contactapp.ListFriendRequestsResult{}, nil
-}
-func (*contactServiceStub) CreateFriendRequest(context.Context, contactapp.CreateFriendRequestCommand) (contactapp.FriendRequest, error) {
-	return contactapp.FriendRequest{}, nil
-}
-func (*contactServiceStub) AcceptFriendRequest(context.Context, contactapp.UpdateFriendRequestCommand) (contactapp.FriendRequest, error) {
-	return contactapp.FriendRequest{}, nil
-}
-func (*contactServiceStub) RejectFriendRequest(context.Context, contactapp.UpdateFriendRequestCommand) (contactapp.FriendRequest, error) {
-	return contactapp.FriendRequest{}, nil
-}
-func (*contactServiceStub) CancelFriendRequest(context.Context, contactapp.UpdateFriendRequestCommand) (contactapp.FriendRequest, error) {
-	return contactapp.FriendRequest{}, nil
-}
-func (*contactServiceStub) DeleteFriend(context.Context, contactapp.DeleteFriendCommand) error {
-	return nil
-}
-func (*contactServiceStub) SearchUsers(context.Context, contactapp.SearchUsersCommand) (contactapp.SearchUsersResult, error) {
-	return contactapp.SearchUsersResult{}, nil
-}

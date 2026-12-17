@@ -71,7 +71,7 @@ func (s *Service) ensureUserConversationSendable(db *gorm.DB, value userConversa
 	if err := validateUserConversationSendable(db, value); err != nil {
 		return err
 	}
-	if err := s.validateUserDirectFriendship(db, value, userID); err != nil {
+	if err := s.validateDirectMessaging(db, value, userID); err != nil {
 		return err
 	}
 	if !value.Context.IsTopic() {
@@ -105,7 +105,7 @@ func validateUserDirectAppAccess(db *gorm.DB, value userConversationAccess) erro
 	return nil
 }
 
-func (s *Service) validateUserDirectFriendship(db *gorm.DB, value userConversationAccess, userID string) error {
+func (s *Service) validateDirectMessaging(db *gorm.DB, value userConversationAccess, userID string) error {
 	direct := value.Context.Conversation
 	if value.Context.ParentConversation != nil {
 		direct = *value.Context.ParentConversation
@@ -128,9 +128,6 @@ func (s *Service) validateUserDirectFriendship(db *gorm.DB, value userConversati
 	if err := s.directMessaging.Require(db, userID, otherUserID); err != nil {
 		if errors.Is(err, directmessagepolicy.ErrRecipientUnavailable) {
 			return errDirectMessageUnavailable
-		}
-		if errors.Is(err, directmessagepolicy.ErrFriendshipRequired) {
-			return errDirectFriendshipRequired
 		}
 		return err
 	}

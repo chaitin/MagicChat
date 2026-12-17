@@ -20,11 +20,7 @@ func (s *Service) List(ctx context.Context, cmd ListCommand) (ListResult, error)
 		return ListResult{}, internalError(err)
 	}
 	keyword := normalizeKeyword(cmd.Keyword)
-	directoryMode, userIDs, err := s.directoryUserScope(ctx, cmd.AccountID)
-	if err != nil {
-		return ListResult{}, err
-	}
-	users, err := s.listUsers(db, keyword, userIDs)
+	users, err := s.listUsers(db, keyword)
 	if err != nil {
 		return ListResult{}, internalError(err)
 	}
@@ -37,15 +33,11 @@ func (s *Service) List(ctx context.Context, cmd ListCommand) (ListResult, error)
 	if err != nil {
 		return ListResult{}, internalError(err)
 	}
-	return ListResult{Apps: apps, DirectoryMode: directoryMode, Groups: groups, Users: users}, nil
+	return ListResult{Apps: apps, Groups: groups, Users: users}, nil
 }
 
 func (s *Service) ListUsers(ctx context.Context, cmd ListUsersCommand) (ListUsersResult, error) {
-	_, userIDs, err := s.directoryUserScope(ctx, cmd.AccountID)
-	if err != nil {
-		return ListUsersResult{}, err
-	}
-	users, err := s.listUsers(s.db.WithContext(ctx), normalizeKeyword(cmd.Keyword), userIDs)
+	users, err := s.listUsers(s.db.WithContext(ctx), normalizeKeyword(cmd.Keyword))
 	if err != nil {
 		return ListUsersResult{}, internalError(err)
 	}
@@ -118,40 +110,8 @@ func (s *Service) ListGroupsForIdentity(ctx context.Context, cmd ListForIdentity
 	return ListGroupsResult{Groups: groups}, nil
 }
 
-func (s *Service) directoryUserScope(ctx context.Context, accountID string) (string, []string, error) {
-	if accountID == "" || s.settings == nil {
-		return DirectoryModeOrganization, nil, nil
-	}
-	mode, err := s.settings.ContactDirectoryMode(ctx)
-	if err != nil {
-		return "", nil, internalError(err)
-	}
-	if mode != DirectoryModeFriends {
-		return DirectoryModeOrganization, nil, nil
-	}
-	var friendships []store.UserFriendship
-	if err := s.db.WithContext(ctx).
-		Where("user_id_low = ? OR user_id_high = ?", accountID, accountID).
-		Find(&friendships).Error; err != nil {
-		return "", nil, internalError(err)
-	}
-	ids := make([]string, 0, len(friendships)+1)
-	ids = append(ids, accountID)
-	for _, friendship := range friendships {
-		if friendship.UserIDLow == accountID {
-			ids = append(ids, friendship.UserIDHigh)
-		} else {
-			ids = append(ids, friendship.UserIDLow)
-		}
-	}
-	return DirectoryModeFriends, ids, nil
-}
-
-func (s *Service) listUsers(db *gorm.DB, keyword string, userIDs []string) ([]User, error) {
+func (s *Service) listUsers(db *gorm.DB, keyword string) ([]User, error) {
 	query := db.Model(&store.User{}).Where("status = ?", store.UserStatusActive)
-	if userIDs != nil {
-		query = query.Where("id IN ?", userIDs)
-	}
 	if keyword != "" {
 		like := "%" + keyword + "%"
 		allowNicknameSearch, err := s.userNicknameEditingAllowed(db.Statement.Context)

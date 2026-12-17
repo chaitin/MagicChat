@@ -44,11 +44,7 @@ export function ContactDirectoryCategoryScreen() {
   )
   const title = category ? DIRECTORY_CATEGORY_TITLES[category] : "通讯录"
   const footerNoun =
-    category === "new-friends"
-      ? "朋友"
-      : category === "my-apps" || category === "all-apps"
-        ? "应用"
-        : "群组"
+    category === "my-apps" || category === "all-apps" ? "应用" : "群组"
 
   function handleItemPress(item: DirectoryItem) {
     router.push(
@@ -65,9 +61,6 @@ export function ContactDirectoryCategoryScreen() {
       <AppHeader onBackPress={() => router.back()} title={title} />
       <ContactDirectoryList
         emptyLabel={title}
-        emptyMessageColor={
-          category === "new-friends" ? colors.textSecondary : undefined
-        }
         errorMessage={contactsError?.message}
         footerNoun={footerNoun}
         onItemPress={handleItemPress}

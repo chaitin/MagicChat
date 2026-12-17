@@ -60,14 +60,12 @@ try {
   await a.page.keyboard.press("Escape")
   await a.input.fill("刷新后保留的草稿")
   await a.page.evaluate(() => window.dispatchEvent(new Event("pagehide")))
-  // 先完成另一笔 Worker 查询，再删掉测试上下文的列表快照，单独验证 SDK 恢复。
+  // 等待 SDK 确认后，Web 不应再保留草稿正文。
   await a.page.getByRole("button", { name: "历史附件" }).click()
   await a.page.getByText("暂无历史附件").waitFor()
-  await a.page.evaluate(() => {
-    for (const key of Object.keys(localStorage))
-      if (key.startsWith("dianbao:client:conversation-drafts:"))
-        localStorage.removeItem(key)
-  })
+  await a.page.waitForFunction(() => !Object.keys(localStorage).some(key =>
+    key.startsWith("dianbao:client:conversation-drafts:")
+  ))
   await a.page.reload()
   await a.page.getByText("重连后投递", { exact: true }).first().waitFor()
   await a.page.waitForFunction(

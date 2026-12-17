@@ -66,13 +66,6 @@ export const ACCOUNT_DATA_CHANNELS = {
   conversationPresenceChanged: "desktop-next:v1:conversation-presence-changed",
   getContacts: "desktop-next:v1:contacts-get",
   refreshContacts: "desktop-next:v1:contacts-refresh",
-  searchContactUsers: "desktop-next:v1:contacts-users-search",
-  listFriendRequests: "desktop-next:v1:contacts-friend-requests-list",
-  createFriendRequest: "desktop-next:v1:contacts-friend-request-create",
-  acceptFriendRequest: "desktop-next:v1:contacts-friend-request-accept",
-  rejectFriendRequest: "desktop-next:v1:contacts-friend-request-reject",
-  cancelFriendRequest: "desktop-next:v1:contacts-friend-request-cancel",
-  deleteFriend: "desktop-next:v1:contacts-friend-delete",
   openContactConversation: "desktop-next:v1:contacts-conversation-open",
   createClientApp: "desktop-next:v1:contacts-app-create",
   getClientApp: "desktop-next:v1:contacts-app-get",
@@ -480,20 +473,9 @@ export type DesktopContactApp = {
 }
 
 export type DesktopContactDirectory = {
-  mode: "organization" | "friends"
   users: DesktopContactUser[]
   groups: DesktopContactGroup[]
   apps: DesktopContactApp[]
-}
-
-export type DesktopFriendRequest = {
-  id: string
-  requesterUserId: string
-  addresseeUserId: string
-  status: "pending" | "accepted" | "rejected" | "canceled"
-  createdAt: string
-  updatedAt: string
-  handledAt: string | null
 }
 
 export type ClientAppVisibility = "creator" | "public" | "restricted"
@@ -519,11 +501,6 @@ export type DesktopClientAppCredentials = {
 export type ContactTargetInput = {
   targetId: string
   id: string
-}
-
-export type FriendRequestListInput = {
-  targetId: string
-  direction: "incoming" | "outgoing"
 }
 
 export type OpenContactConversationInput = ContactTargetInput & {
@@ -913,16 +890,6 @@ export interface AccountDataBridge {
   resolveUserNames(input: ResolveUserNamesInput): Promise<AuthResult<DesktopMessageReactionUser[]>>
   getContacts(targetId: string): Promise<AuthResult<DesktopContactDirectory>>
   refreshContacts(targetId: string): Promise<AuthResult<DesktopContactDirectory>>
-  searchContactUsers(input: {
-    targetId: string
-    query: string
-  }): Promise<AuthResult<DesktopContactUser[]>>
-  listFriendRequests(input: FriendRequestListInput): Promise<AuthResult<DesktopFriendRequest[]>>
-  createFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  acceptFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  rejectFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  cancelFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  deleteFriend(input: ContactTargetInput): Promise<AuthResult<null>>
   openContactConversation(
     input: OpenContactConversationInput,
   ): Promise<AuthResult<DesktopConversation>>

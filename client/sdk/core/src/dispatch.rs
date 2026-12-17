@@ -55,7 +55,7 @@ impl Client {
             _ if op.starts_with("groups.") => self.group_command(op, &a, p).await,
             _ if op.starts_with("attachments.") => self.attachments(op, &a).await,
             "users" | "groups" | "apps" | "presence.get" => self.profiles_query(op, &a, p).await,
-            "drafts.get" | "drafts.save" | "drafts.clear" => self.draft(op, &a).await,
+            "drafts.list" | "drafts.get" | "drafts.save" | "drafts.clear" => self.draft(op, &a).await,
 
             "conversations.get" | "conversations.list" => self.query_conversations(op, &a, p).await,
             "conversations.unread" => self.unread_summary(),

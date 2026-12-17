@@ -122,6 +122,7 @@ export function GroupConversationProjects({
     }
     setBindDialogOpen(open)
     if (open) {
+      if (client) void onProjectsChanged().catch(() => toast.error("加载项目列表失败"))
       setKeyword("")
       setSelectedProjectId("")
     }

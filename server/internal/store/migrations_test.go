@@ -60,6 +60,7 @@ func TestMigrationDirectoryContainsExpectedMigrations(t *testing.T) {
 		"00045_add_push_presence_and_preferences.sql",
 		"00046_add_client_entity_changes.sql",
 		"00047_add_conversation_events.sql",
+		"00048_remove_friendships.sql",
 	}
 	if len(matches) != len(want) {
 		t.Fatalf("migration file count = %d, want %d: %v", len(matches), len(want), matches)

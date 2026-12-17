@@ -633,6 +633,13 @@ func TestParseMessageMentionTargetsSupportsStructuredMessageContent(t *testing.T
 	}
 }
 
+func TestForwardDirectMessageUnavailable(t *testing.T) {
+	result := newForwardTargetFailure("target", errDirectMessageUnavailable)
+	if result.Error == nil || result.Error.Code != string(CodeDirectMessageUnavailable) || result.Error.Message != "当前无法向该用户发送消息" {
+		t.Fatalf("unexpected forward failure: %+v", result.Error)
+	}
+}
+
 func TestCollectForwardMentionTargetsSupportsImageCaption(t *testing.T) {
 	userID := uuid.NewString()
 	targets := make(map[string]forwardMentionTarget)

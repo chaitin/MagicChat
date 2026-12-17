@@ -14,7 +14,6 @@ import {
 import { AppCredentialsDialog } from "@/components/contacts/app-credentials-dialog"
 import { AppProfileDialog } from "@/components/contacts/app-profile-dialog"
 import { ContactDirectorySidebar } from "@/components/contacts/contact-directory-sidebar"
-import { FriendManagementDialog } from "@/components/contacts/friend-management-dialog"
 import {
   AppDetailPanel,
   ContactDetailPanel,
@@ -44,26 +43,32 @@ import { cn } from "@/lib/utils"
 export function ContactsPage() {
   const { organizationName } = useAppInfo()
   const {
-    acceptFriendRequest,
-    cancelFriendRequest,
     contactApps,
-    contactDirectoryMode,
     contactGroups,
     contacts,
-    createFriendRequest,
-    ensureUsers,
-    incomingFriendRequests,
+    contactsLoading,
+    contactsRefreshing,
     joinGroupConversation,
     me,
     openAppConversation,
     openDirectConversation,
-    outgoingFriendRequests,
     refreshContacts,
     refreshConversations,
-    rejectFriendRequest,
     restoreConversation,
-    usersById,
   } = useClientData()
+  const refreshDirectory = () => {
+    void refreshContacts().catch(() => undefined)
+  }
+  const loadDirectory = React.useEffectEvent(refreshDirectory)
+  React.useEffect(() => {
+    let active = true
+    queueMicrotask(() => {
+      if (active) loadDirectory()
+    })
+    return () => {
+      active = false
+    }
+  }, [me.id])
   const location = useLocation()
   const navigate = useNavigate()
   const { directoryId, directoryType } = useParams<{
@@ -94,8 +99,6 @@ export function ContactsPage() {
   const [openingDirectoryItemKey, setOpeningDirectoryItemKey] =
     React.useState("")
   const apps = useSdk()?.client.apps
-  const [friendManagementOpen, setFriendManagementOpen] = React.useState(false)
-  const [updatingFriendUserId, setUpdatingFriendUserId] = React.useState("")
   const [appCredentials, setAppCredentials] =
     React.useState<ClientAppCredentials | null>(null)
   const [appProfile, setAppProfile] = React.useState<ClientOwnedApp | null>(
@@ -160,28 +163,6 @@ export function ContactsPage() {
       group.name.toLowerCase().includes(normalizedGroupKeyword)
     )
   }, [contactGroups, normalizedGroupKeyword])
-  const activeUserIsFriend =
-    activeItem?.type === "user" &&
-    contacts.some((contact) => contact.id === activeItem.contact.id)
-  const activeUserOutgoingRequest =
-    activeItem?.type === "user"
-      ? outgoingFriendRequests.find(
-          (request) => request.addresseeUserId === activeItem.contact.id
-        )
-      : undefined
-
-  async function addFriend(contact: ContactUser) {
-    setUpdatingFriendUserId(contact.id)
-    try {
-      await createFriendRequest(contact.id)
-      toast.success("好友申请已发送")
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "发送好友申请失败")
-    } finally {
-      setUpdatingFriendUserId("")
-    }
-  }
-
   async function startDirectConversation(contact: ContactUser) {
     if (contact.id === me.id) {
       return
@@ -314,22 +295,11 @@ export function ContactsPage() {
         contacts={filteredContacts}
         currentUserId={me.id}
         groups={filteredGroups}
-        pendingFriendRequestCount={
-          incomingFriendRequests.filter(
-            (request) => request.status === "pending"
-          ).length
-        }
-        organizationName={
-          contactDirectoryMode === "friends" ? "我的好友" : organizationName
-        }
+        organizationName={organizationName}
         onActiveTabChange={updateActiveTab}
         onKeywordChange={updateActiveKeyword}
-        onManageFriends={
-          contactDirectoryMode === "friends"
-            ? () => setFriendManagementOpen(true)
-            : undefined
-        }
-        onRefresh={() => void refreshContacts()}
+        refreshing={contactsLoading || contactsRefreshing}
+        onRefresh={refreshDirectory}
         onSelect={selectDirectoryItem}
         onStartAppConversation={(app) => void startAppConversation(app)}
         onStartContactConversation={(contact) =>
@@ -339,20 +309,6 @@ export function ContactsPage() {
           void openOrJoinGroupConversation(group)
         }
         openingDirectoryItemKey={openingDirectoryItemKey}
-      />
-
-      <FriendManagementDialog
-        acceptRequest={acceptFriendRequest}
-        cancelRequest={cancelFriendRequest}
-        contacts={contacts}
-        createRequest={createFriendRequest}
-        ensureUsers={ensureUsers}
-        incomingRequests={incomingFriendRequests}
-        onOpenChange={setFriendManagementOpen}
-        open={friendManagementOpen}
-        outgoingRequests={outgoingFriendRequests}
-        rejectRequest={rejectFriendRequest}
-        usersById={usersById}
       />
 
       <SidebarInset className="min-w-0 overflow-hidden">
@@ -416,29 +372,8 @@ export function ContactsPage() {
             />
           ) : activeItem?.type === "user" ? (
             <ContactDetailPanel
-              addFriendLabel={
-                contactDirectoryMode === "friends" &&
-                activeItem.contact.id !== me.id &&
-                !activeUserIsFriend
-                  ? activeUserOutgoingRequest
-                    ? "等待对方接受"
-                    : "添加好友"
-                  : undefined
-              }
-              addingFriend={updatingFriendUserId === activeItem.contact.id}
               contact={activeItem.contact}
-              canStartConversation={
-                activeItem.contact.id !== me.id &&
-                (contactDirectoryMode !== "friends" || activeUserIsFriend)
-              }
-              onAddFriend={
-                contactDirectoryMode === "friends" &&
-                activeItem.contact.id !== me.id &&
-                !activeUserIsFriend &&
-                !activeUserOutgoingRequest
-                  ? () => void addFriend(activeItem.contact)
-                  : undefined
-              }
+              canStartConversation={activeItem.contact.id !== me.id}
               onStartConversation={() =>
                 void startDirectConversation(activeItem.contact)
               }

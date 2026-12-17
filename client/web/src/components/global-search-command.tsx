@@ -1,5 +1,6 @@
 import { useSdk } from "@/sdk/context"
 import { normalizeMessageSearchResult } from "@/lib/client-api/search"
+import { useDirectoryFeedback } from "./contacts/directory-feedback"
 import * as React from "react"
 import { Bot, LoaderCircle, Search, SearchX } from "lucide-react"
 
@@ -105,20 +106,6 @@ export function GlobalSearchCommand({
     results: emptySearchResults,
     searching: false,
   })
-  const directoryDataKey = React.useMemo(
-    () =>
-      JSON.stringify({
-        apps: contactApps.map((item) => [item.id, item.name]),
-        groups: contactGroups.map((item) => [item.id, item.name]),
-        users: contacts.map((item) => [
-          item.id,
-          item.name,
-          item.nickname,
-          item.email,
-        ]),
-      }),
-    [contactApps, contactGroups, contacts]
-  )
   const client = useSdk()?.client
   const searchService = React.useMemo(
     () =>
@@ -150,11 +137,11 @@ export function GlobalSearchCommand({
     ]
   )
   const runSearch = React.useEffectEvent(
-    (nextKeyword: string, nextScope: GlobalSearchScope, signal: AbortSignal) =>
+    (nextKeyword: string, signal: AbortSignal) =>
       searchService.search(
         {
           keyword: nextKeyword,
-          scope: getClientSearchScope(nextScope),
+          scope: "messages",
         },
         { signal }
       )
@@ -164,22 +151,43 @@ export function GlobalSearchCommand({
   )!
   const hasKeyword = keyword.trim().length > 0
   const showDirectoryResults = scope === "all" || scope === "directory"
+  const requestedDirectory = React.useRef(false)
+  React.useEffect(() => {
+    if (!open) requestedDirectory.current = false
+    else if (hasKeyword && showDirectoryResults && !requestedDirectory.current) {
+      requestedDirectory.current = true
+      onOpen?.()
+    }
+  }, [open, hasKeyword, showDirectoryResults, onOpen])
+  const directoryFeedback = useDirectoryFeedback()
   const showConversationResults = scope === "all" || scope === "conversation"
   const showMessageResults = scope === "all" || scope === "messages"
   const messageKeywordTooShort =
     scope === "messages" && Array.from(keyword.trim()).length < 2
   const canSearch =
     open && hasKeyword && scopeDefinition.available && !messageKeywordTooShort
-  const searchKey = `${scope}:${keyword.trim()}`
+  const local = React.useMemo(
+    () =>
+      canSearch
+        ? searchService.searchLocal({
+            keyword,
+            scope: getClientSearchScope(scope),
+          })
+        : emptySearchResults,
+    [canSearch, searchService, keyword, scope]
+  )
+  const searchCloud =
+    canSearch && showMessageResults && Array.from(keyword.trim()).length >= 2
+  const searchKey = JSON.stringify([currentUserId, scope, keyword.trim()])
   const searchStateIsCurrent = canSearch && searchState.key === searchKey
   const searchResults = searchStateIsCurrent
     ? searchState.results
     : emptySearchResults
   const searchError = searchStateIsCurrent ? searchState.error : ""
   const searching =
-    canSearch && (!searchStateIsCurrent || searchState.searching)
-  const directoryResults = searchResults.directory
-  const conversationResults = searchResults.conversations
+    searchCloud && (!searchStateIsCurrent || searchState.searching)
+  const directoryResults = local.directory
+  const conversationResults = local.conversations
   const messageResults = searchResults.messages
   const hasSearchResults =
     directoryResults.length > 0 ||
@@ -198,17 +206,16 @@ export function GlobalSearchCommand({
       }
 
       event.preventDefault()
-      onOpen?.()
       setOpen(true)
       window.requestAnimationFrame(() => inputRef.current?.focus())
     }
 
     window.addEventListener("keydown", handleSearchShortcut)
     return () => window.removeEventListener("keydown", handleSearchShortcut)
-  }, [onOpen])
+  }, [])
 
   React.useEffect(() => {
-    if (!canSearch) {
+    if (!searchCloud) {
       return
     }
 
@@ -222,7 +229,7 @@ export function GlobalSearchCommand({
           results: emptySearchResults,
           searching: true,
         })
-        void runSearch(keyword, scope, controller.signal)
+        void runSearch(keyword, controller.signal)
           .then((results) => {
             if (active) {
               setSearchState({
@@ -238,7 +245,7 @@ export function GlobalSearchCommand({
               setSearchState({
                 error: getClientDataErrorMessage(
                   error,
-                  "搜索内容失败，请稍后重试"
+                  "聊天记录搜索失败，请稍后重试"
                 ),
                 key: searchKey,
                 results: emptySearchResults,
@@ -255,10 +262,9 @@ export function GlobalSearchCommand({
       window.clearTimeout(timeout)
       controller.abort()
     }
-  }, [canSearch, directoryDataKey, keyword, scope, searchDebounceMs, searchKey])
+  }, [searchCloud, keyword, searchDebounceMs, searchKey])
 
   function handleOpenChange(nextOpen: boolean) {
-    if (nextOpen && !open) onOpen?.()
     setOpen(nextOpen)
     if (!nextOpen) {
       setKeyword("")
@@ -335,6 +341,7 @@ export function GlobalSearchCommand({
             </TabsList>
           </div>
         </Tabs>
+        {hasKeyword && showDirectoryResults && directoryFeedback}
         <CommandList>
           {!hasKeyword && <GlobalSearchEmptyState state="idle" />}
           {hasKeyword && messageKeywordTooShort && (
@@ -344,13 +351,19 @@ export function GlobalSearchCommand({
             <GlobalSearchLoadingState />
           )}
           {hasKeyword && !searching && searchError && (
-            <GlobalSearchEmptyState description={searchError} />
+            <div
+              role="status"
+              className="p-2 text-center text-sm text-muted-foreground"
+            >
+              {searchError}
+            </div>
           )}
           {hasKeyword &&
             !messageKeywordTooShort &&
             !searching &&
             !searchError &&
             scopeDefinition.available &&
+            !(showDirectoryResults && directoryFeedback) &&
             !hasSearchResults && <GlobalSearchEmptyState state="no-results" />}
           {hasKeyword && !scopeDefinition.available && (
             <div className="py-12 text-center text-sm text-muted-foreground">

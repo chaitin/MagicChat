@@ -4,7 +4,6 @@ import type {
   ContactGroup,
   ResolvedClientUser,
 } from "@/lib/client-api/types"
-import { listClientContacts } from "@/lib/client-api/account"
 
 export function sdkApp(row: App | AppEntry): ContactApp {
   return {
@@ -14,7 +13,6 @@ export function sdkApp(row: App | AppEntry): ContactApp {
     avatar: row.avatar ?? "",
     description: row.description ?? "",
     creatorUserId: row.creator_user_id ?? null,
-    online: false,
     entityRevision: "version" in row ? row.version : undefined,
   }
 }
@@ -34,20 +32,28 @@ export function sdkGroup(row: Group | GroupEntry): ContactGroup {
 }
 
 export async function sdkDirectory(client: Client) {
-  const summary = await client.contacts.refresh()
-  // 旧服务端不返回模式，只借用旧接口的模式，不合并两份不同时间的名单。
-  const directoryMode =
-    summary.directoryMode ?? (await listClientContacts()).directoryMode
+  let stale = false
+  try {
+    await client.contacts.refresh()
+  } catch (error) {
+    // 身份或权限错误不能回退到旧名单。
+    if (
+      !(error instanceof Error) ||
+      !["offline", "network", "timeout"].includes(error.message)
+    )
+      throw error
+    stale = true
+  }
   const [users, groups, apps] = await Promise.all([
     client.contacts.listUsers(),
     client.contacts.listGroups(),
     client.contacts.listApps(),
   ])
   return {
-    directoryMode,
-    userIds: users.map((row) => row.id),
-    groups: groups.map(sdkGroup),
-    apps: apps.map(sdkApp),
+    stale: stale || [...users, ...groups, ...apps].some((row) => row.pending),
+    userIds: users.filter((row) => !row.pending).map((row) => row.id),
+    groups: groups.filter((row) => !row.pending).map(sdkGroup),
+    apps: apps.filter((row) => !row.pending).map(sdkApp),
   }
 }
 

@@ -3,10 +3,7 @@ import { VideoOff } from "lucide-react"
 import { useSdk } from "@/sdk/context"
 import { useAttachmentUrl } from "@/sdk/use-attachment-url"
 
-import {
-  readTemporaryFileURLs,
-  type ClientVideoMessageBody,
-} from "@/lib/client-data-api"
+import type { ClientVideoMessageBody } from "@/lib/client-data-api"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
@@ -30,21 +27,19 @@ export function MessageVideo({
     if (video.localURL) return
     let active = true
     async function resolveVideo() {
-      const state = await client?.attachments.getState(video.fileId)
+      if (!client) throw new Error("attachment_unavailable")
+      const state = await client.attachments.getState(video.fileId)
       if (!active || state?.status === "expired")
         throw new Error("attachment_unavailable")
-      if (state?.status === "downloaded")
-        return [{ fileId: video.fileId, url: await cachedUrl() }]
+      if (state?.status === "downloaded") return cachedUrl()
       // 未缓存的视频交给浏览器按范围读取，不预下载整段视频。
-      return readTemporaryFileURLs([video.fileId])
+      return client.attachments.playbackUrl(video.fileId)
     }
     resolveVideo()
-      .then((urls) => {
+      .then((url) => {
         if (!active) return
-        const value =
-          urls.find((item) => item.fileId === video.fileId) ?? urls[0]
-        if (!value) throw new Error("missing read url")
-        setSource({ error: false, fileId: video.fileId, url: value.url })
+        if (!url) throw new Error("missing read url")
+        setSource({ error: false, fileId: video.fileId, url })
       })
       .catch(() => {
         if (active) {

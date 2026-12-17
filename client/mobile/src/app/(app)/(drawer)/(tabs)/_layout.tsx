@@ -20,7 +20,6 @@ import IconSettings from "@tabler/icons-react-native/IconSettings"
 // eslint-disable-next-line import/no-unresolved
 import IconSettingsFilled from "@tabler/icons-react-native/IconSettingsFilled"
 // eslint-disable-next-line import/no-unresolved
-import IconUserFilled from "@tabler/icons-react-native/IconUserFilled"
 import { Tabs as RouterTabs, type Href, useRouter } from "expo-router"
 import { useRef, useState, type ComponentProps } from "react"
 import type { View } from "react-native"
@@ -163,17 +162,6 @@ function AppTabHeader({
             icon: (props) => <IconMessageCircleFilled {...props} />,
             label: "发起群聊",
             onPress: () => router.push(buildCreateGroupConversationHref()),
-          },
-          {
-            icon: (props) => <IconUserFilled {...props} />,
-            label: "添加朋友",
-            onPress: () => {
-              setMenuOpen(false)
-              router.push({
-                params: { category: "new-friends" },
-                pathname: "/(app)/contacts/[category]",
-              } as unknown as Href)
-            },
           },
           {
             icon: (props) => <IconZoomScanFilled {...props} />,

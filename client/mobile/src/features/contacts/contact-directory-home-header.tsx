@@ -7,7 +7,6 @@ import IconRobotFace from "@tabler/icons-react-native/IconRobotFace"
 // eslint-disable-next-line import/no-unresolved
 import IconUserCircle from "@tabler/icons-react-native/IconUserCircle"
 // eslint-disable-next-line import/no-unresolved
-import IconUserPlus from "@tabler/icons-react-native/IconUserPlus"
 // eslint-disable-next-line import/no-unresolved
 import IconWorldMap from "@tabler/icons-react-native/IconWorldMap"
 import { Pressable, StyleSheet, View } from "react-native"
@@ -102,7 +101,6 @@ export function ContactDirectoryHomeHeader({
 }
 
 function getEntryIcon(category: DirectoryCategory): TablerIcon {
-  if (category === "new-friends") return IconUserPlus
   if (category === "my-apps") return IconRobotFace
   if (category === "all-apps") return IconApps
   if (category === "joined-groups") return IconUserCircle
@@ -110,7 +108,6 @@ function getEntryIcon(category: DirectoryCategory): TablerIcon {
 }
 
 function getEntryColor(category: DirectoryCategory, colors: XGUIColors) {
-  if (category === "new-friends") return colors.orange
   if (category === "my-apps") return colors.brand
   if (category === "all-apps") return colors.indigo
   if (category === "joined-groups") return colors.yellow

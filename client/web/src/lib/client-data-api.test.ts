@@ -3,14 +3,12 @@ import { describe, expect, it, vi } from "vitest"
 import {
   addGroupConversationMembers,
   ClientDataRequestError,
-  createFriendRequest,
   createGroupConversation,
   dismissConversation,
   formatClientMessageBodySummary,
   getCurrentClientUser,
   listClientContacts,
   listClientConversations,
-  listFriendRequests,
   listConversationMessages,
   normalizeMessageCreatedEventPayload,
   normalizeConversationPinUpdatedEventPayload,
@@ -18,7 +16,6 @@ import {
   normalizeConversationMuteUpdatedEventPayload,
   normalizeClientMessageBody,
   resolveClientUsers,
-  searchContactUsers,
   restoreConversation,
   sendConversationFileMessage,
   sendConversationImageMessage,
@@ -186,7 +183,6 @@ describe("client data API", () => {
           type: "app",
         },
       ],
-      directoryMode: "organization",
       groups: [
         {
           avatar: "",
@@ -214,63 +210,6 @@ describe("client data API", () => {
       credentials: "include",
       method: "GET",
     })
-  })
-
-  it("searches users and maps friend request APIs", async () => {
-    const searchFetcher = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify({ success: true, data: { user_ids: ["user-2"] } }),
-          { headers: { "content-type": "application/json" }, status: 200 }
-        )
-      )
-    await expect(
-      searchContactUsers("bob@example.com", searchFetcher)
-    ).resolves.toEqual(["user-2"])
-
-    const requestPayload = {
-      addressee_user_id: "user-2",
-      created_at: "2026-08-11T00:00:00Z",
-      handled_at: null,
-      id: "request-1",
-      requester_user_id: "user-1",
-      status: "pending",
-      updated_at: "2026-08-11T00:00:00Z",
-    }
-    const createFetcher = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ success: true, data: requestPayload }), {
-        headers: { "content-type": "application/json" },
-        status: 201,
-      })
-    )
-    await expect(
-      createFriendRequest("user-2", createFetcher)
-    ).resolves.toMatchObject({
-      id: "request-1",
-      status: "pending",
-    })
-    expect(createFetcher).toHaveBeenCalledWith("/api/client/friend-requests", {
-      body: JSON.stringify({ user_id: "user-2" }),
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    })
-
-    const listFetcher = vi
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            success: true,
-            data: { requests: [requestPayload] },
-          }),
-          { headers: { "content-type": "application/json" }, status: 200 }
-        )
-      )
-    await expect(
-      listFriendRequests("incoming", listFetcher)
-    ).resolves.toHaveLength(1)
   })
 
   it("loads client conversations with credentials", async () => {

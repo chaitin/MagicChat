@@ -702,13 +702,6 @@ void app.whenReady().then(async () => {
     handle: handleIpc,
     operations: {
       refreshContacts: (targetId) => auth.refreshContacts(targetId),
-      searchContactUsers: (input) => auth.searchContactUsers(input),
-      listFriendRequests: (input) => auth.listFriendRequests(input),
-      createFriendRequest: (input) => auth.mutateFriendRequest("create", input),
-      acceptFriendRequest: (input) => auth.mutateFriendRequest("accept", input),
-      rejectFriendRequest: (input) => auth.mutateFriendRequest("reject", input),
-      cancelFriendRequest: (input) => auth.mutateFriendRequest("cancel", input),
-      deleteFriend: (input) => auth.deleteFriend(input),
       openContactConversation: (input) => auth.openContactConversation(input),
       createClientApp: (input) => auth.createClientApp(input),
       getClientApp: (input) => auth.getClientApp(input),

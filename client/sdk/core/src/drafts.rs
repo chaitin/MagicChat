@@ -2,6 +2,16 @@ use super::*;
 use store::{blob, decode, sql};
 impl Client {
     pub(crate) async fn draft(&self, op: &str, a: &Value) -> Result {
+        if op == "drafts.list" {
+            let rows = self
+                .rows("SELECT conversation_id,data FROM drafts", json!([]))
+                .await?;
+            let mut drafts = json!({});
+            for row in rows {
+                drafts[id(&row, "conversation_id")?] = decode(&row)?;
+            }
+            return Ok(drafts);
+        }
         let cid = id(a, "conversationId")?;
         let key = blob(&cid);
         if op == "drafts.get" {

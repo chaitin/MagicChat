@@ -17,7 +17,7 @@ func TestRequireRejectsOnlySenderBlockedByRecipient(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	if err := db.AutoMigrate(&store.User{}, &store.UserBlock{}, &store.UserFriendship{}); err != nil {
+	if err := db.AutoMigrate(&store.User{}, &store.UserBlock{}); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}
 	first := createPolicyTestUser(t, db, "first")
@@ -27,7 +27,7 @@ func TestRequireRejectsOnlySenderBlockedByRecipient(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatalf("create block: %v", err)
 	}
-	policy := New(nil)
+	policy := New()
 
 	if err := policy.Require(db, second.ID, first.ID); !errors.Is(err, ErrRecipientUnavailable) {
 		t.Fatalf("blocked sender error = %v", err)

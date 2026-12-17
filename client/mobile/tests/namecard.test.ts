@@ -63,7 +63,7 @@ test("名片发送请求携带实体引用和稳定请求ID，返回服务端普
   }
 })
 
-test("推荐给好友渲染StudentCardIcon，并与发消息图标的大小、颜色和线宽一致", async () => {
+test("分享名片渲染StudentCardIcon，并与发消息图标的大小、颜色和线宽一致", async () => {
   const { default: StudentCardIcon } = await import("@hugeicons/core-free-icons/dist/esm/StudentCardIcon")
   const code = source("features/entity-details/send-namecard-action.tsx")
   const ast = ts.createSourceFile("action.tsx", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
@@ -82,7 +82,7 @@ test("推荐给好友渲染StudentCardIcon，并与发消息图标的大小、�
     useState: (value: unknown) => [value, () => {}], useRef: (value: unknown) => ({ current: value }), useEffect: () => {},
   })
   const row = exports.SendNamecardAction({ target: { type: "user", id: "user-id" } })
-  assert.equal(row.props.title, "推荐给好友")
+  assert.equal(row.props.title, "分享名片")
   const icon = row.props.leading as Element
   assert.equal(icon.type, "Svg")
   assert.equal(icon.props.width, 26)
@@ -106,7 +106,7 @@ test("三类消息气泡名片进入资料导航，不交给操作系统打开",
   assert.match(body, /parseContactLink\(body.url\)[\s\S]*?if \(target\) onMentionPress\(target\)/)
 })
 
-test("推荐给好友位于主操作上方且使用独立列表，进入发送名片页面",  () => {
+test("分享名片位于主操作上方且使用独立列表，进入发送名片页面",  () => {
   const action = source("features/entity-details/entity-detail-action.tsx")
   const ast = ts.createSourceFile("action.tsx", action, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
   const syntax = ts.transpileModule(action, {
@@ -127,8 +127,8 @@ test("推荐给好友位于主操作上方且使用独立列表，进入发送�
   assert.match(lists[1].getText(ast), /<XGUIListItem/)
   assert.doesNotMatch(lists[1].getText(ast), /<SendNamecardAction/)
   const send = source("features/entity-details/send-namecard-action.tsx")
-  assert.match(send, /accessibilityLabel="推荐给好友"/)
-  assert.match(send, /title="推荐给好友"/)
+  assert.match(send, /accessibilityLabel="分享名片"/)
+  assert.match(send, /title="分享名片"/)
   assert.match(send, /router.push\(buildSendTargetHref\(session, generation, \{ purpose: "namecard", entity: target \}\)\)/)
   assert.doesNotMatch(send, /ForwardMessageSheet|mountedSheet/)
   const sender = source("features/send-to/use-send-to-conversations.ts")

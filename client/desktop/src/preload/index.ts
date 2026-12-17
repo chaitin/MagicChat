@@ -203,19 +203,6 @@ const bridge: DesktopBridge = {
     getContacts: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.getContacts, targetId),
     refreshContacts: (targetId) =>
       ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.refreshContacts, targetId),
-    searchContactUsers: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.searchContactUsers, input),
-    listFriendRequests: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.listFriendRequests, input),
-    createFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.createFriendRequest, input),
-    acceptFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.acceptFriendRequest, input),
-    rejectFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.rejectFriendRequest, input),
-    cancelFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.cancelFriendRequest, input),
-    deleteFriend: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.deleteFriend, input),
     openContactConversation: (input) =>
       ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.openContactConversation, input),
     createClientApp: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.createClientApp, input),

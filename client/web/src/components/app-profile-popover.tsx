@@ -4,13 +4,9 @@ import { useNavigate } from "react-router"
 import { Bot, Loader2Icon, UserRound } from "lucide-react"
 import { toast } from "sonner"
 
-import { useClientData } from "@/lib/client-data-context"
-import {
-  type ClientProfileContextValue,
-  useClientAppProfile,
-  useClientUserProfile,
-  useOptionalClientProfileContext,
-} from "@/lib/client-profile-context"
+import { useOptionalClientData } from "@/lib/client-data-context"
+import { useOptionalClientProfileContext } from "@/lib/client-profile-context"
+import { useContactProfileResult } from "./contacts/use-contact-profile"
 import { cn } from "@/lib/utils"
 import { AvatarPreviewDialog } from "@/components/avatar-preview-dialog"
 import {
@@ -39,110 +35,19 @@ type AppProfile = {
   description: string
   id: string
   name: string
-  online: boolean
+  online?: boolean
 }
 
-export function AppProfilePopover(props: AppProfilePopoverProps) {
-  const profileContext = useOptionalClientProfileContext()
-
-  return profileContext ? (
-    <StoredAppProfilePopover
-      {...props}
-      openAppConversation={profileContext.openAppConversation}
-    />
-  ) : (
-    <LegacyAppProfilePopover {...props} />
-  )
-}
-
-function StoredAppProfilePopover({
+export function AppProfilePopover({
   appId,
-  fallbackProfile = null,
-  openAppConversation,
-  ...props
-}: AppProfilePopoverProps & {
-  openAppConversation: ClientProfileContextValue["openAppConversation"]
-}) {
-  const storedProfile = useClientAppProfile(appId)
-  const profile =
-    storedProfile ?? (fallbackProfile?.id === appId ? fallbackProfile : null)
-  const developer = useClientUserProfile(profile?.creatorUserId)
-
-  return (
-    <AppProfilePopoverContent
-      {...props}
-      developer={developer ?? null}
-      openAppConversation={openAppConversation}
-      profile={profile}
-    />
-  )
-}
-
-function LegacyAppProfilePopover(props: AppProfilePopoverProps) {
-  const { contactApps, contacts, me, openAppConversation } = useClientData()
-  const profile = resolveAppProfile(
-    props.appId,
-    contactApps,
-    props.fallbackProfile ?? null
-  )
-  const developer = resolveDeveloper(profile?.creatorUserId, me, contacts)
-
-  return (
-    <AppProfilePopoverContent
-      {...props}
-      developer={developer}
-      openAppConversation={openAppConversation}
-      profile={profile}
-    />
-  )
-}
-
-function AppProfilePopoverContent({
   children,
-  developer,
-  openAppConversation,
-  profile,
+  fallbackProfile,
   triggerAriaLabel,
   triggerClassName,
-}: Omit<AppProfilePopoverProps, "appId" | "fallbackProfile"> & {
-  developer: UserProfile | null
-  openAppConversation: ClientProfileContextValue["openAppConversation"]
-  profile: AppProfile | null
-}) {
-  const navigate = useNavigate()
+}: AppProfilePopoverProps) {
   const [open, setOpen] = React.useState(false)
-  const [avatarPreviewOpen, setAvatarPreviewOpen] = React.useState(false)
-  const [openingConversation, setOpeningConversation] = React.useState(false)
-
-  if (!profile) {
-    return <>{children}</>
-  }
-
-  const currentProfile = profile
-
-  async function handleStartConversation() {
-    if (openingConversation) {
-      return
-    }
-
-    setOpeningConversation(true)
-
-    try {
-      const conversation = await openAppConversation(currentProfile.id)
-      setOpen(false)
-      navigate(`/chat/${encodeURIComponent(conversation.id)}`)
-    } catch {
-      toast.error("无法发起应用会话")
-    } finally {
-      setOpeningConversation(false)
-    }
-  }
-
-  function handleAvatarPreview() {
-    setOpen(false)
-    setAvatarPreviewOpen(true)
-  }
-
+  const [preview, setPreview] = React.useState<AppProfile | null>(null)
+  if (!appId) return <>{children}</>
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -162,102 +67,200 @@ function AppProfilePopoverContent({
           side="right"
           sideOffset={8}
         >
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-3">
-              <button
-                aria-haspopup="dialog"
-                aria-label={`预览${currentProfile.name}头像`}
-                className="shrink-0 cursor-pointer rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-                onClick={handleAvatarPreview}
-                type="button"
-              >
-                <Avatar className="size-14 rounded-sm bg-muted after:rounded-sm">
-                  {currentProfile.avatar && (
-                    <AvatarImage
-                      alt={currentProfile.name}
-                      className="rounded-sm"
-                      src={currentProfile.avatar}
-                    />
-                  )}
-                  <AvatarFallback className="rounded-sm">
-                    <Bot className="size-5" />
-                  </AvatarFallback>
-                </Avatar>
-              </button>
-              <div className="min-w-0 flex-1">
-                <div
-                  className="truncate text-sm font-medium"
-                  title={currentProfile.name}
-                >
-                  {currentProfile.name}
-                </div>
-                <div
-                  className="truncate text-xs text-muted-foreground"
-                  title={currentProfile.description || "应用资料"}
-                >
-                  {currentProfile.description || "应用资料"}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid gap-1 text-sm">
-              <AppProfileRow
-                icon={<Bot className="size-4 text-muted-foreground" />}
-                label="类型"
-                value="应用"
-              />
-              {developer && (
-                <AppProfileRow
-                  icon={<UserRound className="size-4 text-muted-foreground" />}
-                  label="开发者"
-                  value={<UserProfilePopoverLink profile={developer} />}
-                />
-              )}
-              <AppProfileRow
-                icon={<UserRound className="size-4 text-muted-foreground" />}
-                label="状态"
-                value={currentProfile.online ? "在线" : "离线"}
-              />
-            </div>
-
-            <div className="grid gap-2">
-              <Button
-                className="w-full"
-                disabled={openingConversation}
-                onClick={() => void handleStartConversation()}
-                type="button"
-              >
-                {openingConversation && (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
-                )}
-                发消息
-              </Button>
-              <SendNamecardButton
-                target={{ type: "app", id: currentProfile.id }}
-              />
-            </div>
-          </div>
-        </PopoverContent>
-      </Popover>
-      <AvatarPreviewDialog
-        label={`${currentProfile.name}头像预览`}
-        onOpenChange={setAvatarPreviewOpen}
-        open={avatarPreviewOpen}
-      >
-        <Avatar className="size-full rounded-sm bg-muted after:rounded-sm">
-          {currentProfile.avatar && (
-            <AvatarImage
-              alt={currentProfile.name}
-              className="rounded-sm"
-              src={currentProfile.avatar}
+          {open && (
+            <AppProfileDetails
+              key={appId}
+              appId={appId}
+              fallback={fallbackProfile?.id === appId ? fallbackProfile : null}
+              close={() => setOpen(false)}
+              preview={setPreview}
             />
           )}
-          <AvatarFallback className="rounded-sm">
-            <Bot className="size-20" />
-          </AvatarFallback>
-        </Avatar>
-      </AvatarPreviewDialog>
+        </PopoverContent>
+      </Popover>
+      {preview?.id === appId && (
+        <AvatarPreviewDialog
+          label={preview.name + "头像预览"}
+          onOpenChange={(value) => {
+            if (!value) setPreview(null)
+          }}
+          open
+        >
+          <Avatar className="size-full rounded-sm bg-muted after:rounded-sm">
+            {preview.avatar && (
+              <AvatarImage
+                alt={preview.name}
+                className="rounded-sm"
+                src={preview.avatar}
+              />
+            )}
+            <AvatarFallback className="rounded-sm">
+              <Bot className="size-20" />
+            </AvatarFallback>
+          </Avatar>
+        </AvatarPreviewDialog>
+      )}
     </>
+  )
+}
+
+function AppProfileDetails({
+  appId,
+  fallback,
+  close,
+  preview,
+}: {
+  appId: string
+  fallback: AppProfile | null
+  close: () => void
+  preview: (profile: AppProfile) => void
+}) {
+  const navigate = useNavigate()
+  const data = useOptionalClientData()
+  const context = useOptionalClientProfileContext()
+  const cached =
+    context?.store.getApp(appId) ??
+    data?.contactApps.find((app) => app.id === appId)
+  const selection = React.useMemo(
+    () => ({ type: "app" as const, id: appId }),
+    [appId]
+  )
+  const { profile, loading } = useContactProfileResult({
+    selection,
+    cached: cached ? { type: "app", app: cached } : null,
+    accountId: data?.me.id ?? context?.store.getCurrentUserId() ?? "",
+  })
+  const currentProfile =
+    profile?.type === "app"
+      ? profile.app
+      : loading && fallback
+        ? { ...fallback, online: undefined }
+        : null
+  const creator = currentProfile?.creatorUserId
+  const developer =
+    context?.store.getUser(creator) ??
+    (creator && data
+      ? (data.usersById?.[creator] ??
+        resolveDeveloper(creator, data.me, data.contacts))
+      : null)
+  const ensureUsers = data?.ensureUsers
+  React.useEffect(() => {
+    if (creator && !developer && ensureUsers)
+      void ensureUsers([creator]).catch(() => toast.error("无法加载开发者资料"))
+  }, [creator, developer, ensureUsers])
+  const openAppConversation =
+    context?.openAppConversation ?? data?.openAppConversation
+  const [openingConversation, setOpeningConversation] = React.useState(false)
+  if (!currentProfile || !openAppConversation)
+    return (
+      <div role="status">
+        {loading ? "正在加载应用资料…" : "应用资料不可用"}
+      </div>
+    )
+  async function handleStartConversation() {
+    if (openingConversation || !openAppConversation) {
+      return
+    }
+
+    setOpeningConversation(true)
+
+    try {
+      const conversation = await openAppConversation(appId)
+      close()
+      navigate(`/chat/${encodeURIComponent(conversation.id)}`)
+    } catch {
+      toast.error("无法发起应用会话")
+    } finally {
+      setOpeningConversation(false)
+    }
+  }
+
+  function handleAvatarPreview() {
+    close()
+    if (currentProfile) preview(currentProfile)
+  }
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <button
+          aria-haspopup="dialog"
+          aria-label={`预览${currentProfile.name}头像`}
+          className="shrink-0 cursor-pointer rounded-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          onClick={handleAvatarPreview}
+          type="button"
+        >
+          <Avatar className="size-14 rounded-sm bg-muted after:rounded-sm">
+            {currentProfile.avatar && (
+              <AvatarImage
+                alt={currentProfile.name}
+                ownerKind="app"
+                ownerId={appId}
+                className="rounded-sm"
+                src={currentProfile.avatar}
+              />
+            )}
+            <AvatarFallback className="rounded-sm">
+              <Bot className="size-5" />
+            </AvatarFallback>
+          </Avatar>
+        </button>
+        <div className="min-w-0 flex-1">
+          <div
+            className="truncate text-sm font-medium"
+            title={currentProfile.name}
+          >
+            {currentProfile.name}
+          </div>
+          <div
+            className="truncate text-xs text-muted-foreground"
+            title={currentProfile.description || "应用资料"}
+          >
+            {currentProfile.description || "应用资料"}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-1 text-sm">
+        <AppProfileRow
+          icon={<Bot className="size-4 text-muted-foreground" />}
+          label="类型"
+          value="应用"
+        />
+        {developer && (
+          <AppProfileRow
+            icon={<UserRound className="size-4 text-muted-foreground" />}
+            label="开发者"
+            value={<UserProfilePopoverLink profile={developer} />}
+          />
+        )}
+        <AppProfileRow
+          icon={<UserRound className="size-4 text-muted-foreground" />}
+          label="状态"
+          value={
+            currentProfile.online == null
+              ? "未知"
+              : currentProfile.online
+                ? "在线"
+                : "离线"
+          }
+        />
+      </div>
+
+      <div className="grid gap-2">
+        <Button
+          className="w-full"
+          disabled={openingConversation}
+          onClick={() => void handleStartConversation()}
+          type="button"
+        >
+          {openingConversation && (
+            <Loader2Icon aria-hidden="true" className="animate-spin" />
+          )}
+          发消息
+        </Button>
+        <SendNamecardButton target={{ type: "app", id: currentProfile.id }} />
+      </div>
+    </div>
   )
 }
 
@@ -279,21 +282,6 @@ function resolveDeveloper(
     contacts.find(
       (contact) => contact.id.toLowerCase() === normalizedCreatorId
     ) ?? null
-  )
-}
-
-function resolveAppProfile(
-  appId: string | null,
-  apps: AppProfile[],
-  fallbackProfile: AppProfile | null
-) {
-  if (!appId) {
-    return null
-  }
-
-  return (
-    apps.find((app) => app.id === appId) ??
-    (fallbackProfile?.id === appId ? fallbackProfile : null)
   )
 }
 

@@ -1,4 +1,7 @@
-import { render, screen, within } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
+import { AppProfilePopover } from "./app-profile-popover"
+import { SdkContext } from "@/sdk/context"
+import type { Session } from "@/sdk/runtime"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router"
 import { describe, expect, it, vi } from "vitest"
@@ -14,6 +17,55 @@ import {
 } from "@/lib/client-data-context"
 
 describe("ConversationPanel header profile", () => {
+  it("没有目录和占位资料时，仅点击才订阅单个应用，撤权后清除资料", async () => {
+    const stop = vi.fn()
+    const watchApp = vi.fn((_id, publish) => {
+      publish({
+        id: "app-1",
+        name: "测试应用",
+        version: 1,
+        creator_user_id: "dev",
+      })
+      return stop
+    })
+    const watch = vi.fn<
+      (
+        _kind: string,
+        _id: string,
+        update: (state: { online: boolean | null }) => void
+      ) => () => void
+    >(() => vi.fn())
+    const ensureUsers = vi.fn(async () => {})
+    const sdk = {
+      client: { contacts: { watchApp }, presence: { watch } },
+    } as unknown as Session
+    render(
+      <MemoryRouter>
+        <SdkContext.Provider value={sdk}>
+          <ClientDataContext.Provider
+            value={createClientDataValue({ ensureUsers })}
+          >
+            <AppProfilePopover appId="app-1">查看应用</AppProfilePopover>
+          </ClientDataContext.Provider>
+        </SdkContext.Provider>
+      </MemoryRouter>
+    )
+    expect(watchApp).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByText("查看应用"))
+    expect(await screen.findByText("测试应用")).toBeVisible()
+    expect(screen.getByText("未知")).toBeVisible()
+    expect(watch).toHaveBeenCalledWith("app", "app-1", expect.any(Function))
+    act(() => watch.mock.calls[0][2]({ online: true }))
+    expect(screen.getByText("在线")).toBeVisible()
+    act(() => watch.mock.calls[0][2]({ online: null }))
+    expect(screen.getByText("未知")).toBeVisible()
+    expect(ensureUsers).toHaveBeenCalledWith(["dev"])
+    act(() => watchApp.mock.calls[0][1](null))
+    expect(screen.queryByText("测试应用")).toBeNull()
+    await userEvent.keyboard("{Escape}")
+    expect(stop).toHaveBeenCalled()
+  })
+
   it("opens the direct conversation user profile and previews its avatar", async () => {
     const user = userEvent.setup()
     const longEmail =

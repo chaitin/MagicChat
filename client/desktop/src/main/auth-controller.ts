@@ -568,22 +568,6 @@ export class AuthController {
     return this.accountData.refreshContacts(...args)
   }
 
-  searchContactUsers(...args: Parameters<AccountDataFacade["searchContactUsers"]>) {
-    return this.accountData.searchContactUsers(...args)
-  }
-
-  listFriendRequests(...args: Parameters<AccountDataFacade["listFriendRequests"]>) {
-    return this.accountData.listFriendRequests(...args)
-  }
-
-  mutateFriendRequest(...args: Parameters<AccountDataFacade["mutateFriendRequest"]>) {
-    return this.accountData.mutateFriendRequest(...args)
-  }
-
-  deleteFriend(...args: Parameters<AccountDataFacade["deleteFriend"]>) {
-    return this.accountData.deleteFriend(...args)
-  }
-
   openContactConversation(...args: Parameters<AccountDataFacade["openContactConversation"]>) {
     return this.accountData.openContactConversation(...args)
   }

@@ -15,14 +15,12 @@ export type DirectoryCategory =
   | "all-apps"
   | "joined-groups"
   | "my-apps"
-  | "new-friends"
   | "public-groups"
 
 export const DIRECTORY_CATEGORY_TITLES: Record<DirectoryCategory, string> = {
   "all-apps": "所有应用",
   "joined-groups": "我加入的群组",
   "my-apps": "我的应用",
-  "new-friends": "新朋友",
   "public-groups": "公开群组",
 }
 
@@ -205,7 +203,6 @@ export function buildDirectoryCategorySections({
   contacts: ClientContacts
   currentUserId: string
 }): DirectorySection[] {
-  if (category === "new-friends") return []
 
   if (category === "my-apps" || category === "all-apps") {
     const normalizedCurrentUserId = currentUserId.toLocaleLowerCase()

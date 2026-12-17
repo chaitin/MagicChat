@@ -9,6 +9,7 @@ import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
 import { useClientData } from "@/lib/client-data-context"
+import { useDirectoryFeedback } from "./contacts/directory-feedback"
 import type {
   ClientConversation,
   ClientConversationMember,
@@ -60,7 +61,7 @@ type AddGroupMemberCandidate = AddGroupUserCandidate | AddGroupAppCandidate
 export function AddGroupMembersDialog({
   conversation,
 }: AddGroupMembersDialogProps) {
-  const { addGroupConversationMembers, contactApps, contacts, me } =
+  const { addGroupConversationMembers, contactApps, contacts, me, refreshContacts } =
     useClientData()
   const [keyword, setKeyword] = React.useState("")
   const [open, setOpen] = React.useState(false)
@@ -144,6 +145,7 @@ export function AddGroupMembersDialog({
     [appCandidates, canInviteApps, existingMemberKeys, selectedMemberKeys]
   )
   const newMemberCount = newMemberIds.length + newAppIds.length
+  const directoryFeedback = useDirectoryFeedback()
 
   function handleOpenChange(nextOpen: boolean) {
     if (submitting) {
@@ -151,6 +153,7 @@ export function AddGroupMembersDialog({
     }
 
     if (nextOpen) {
+      void Promise.resolve(refreshContacts()).catch(() => undefined)
       setKeyword("")
       setTab("users")
       setSelectedMemberKeys(new Set(existingMemberKeys))
@@ -270,10 +273,11 @@ export function AddGroupMembersDialog({
                 />
               </div>
             </div>
+            {directoryFeedback}
             <TabsContent className="min-w-0" value="users">
               <CandidateList
                 candidates={filteredUserCandidates}
-                emptyText="没有匹配的联系人"
+                emptyText={directoryFeedback ? "" : "没有匹配的联系人"}
                 existingMemberKeys={existingMemberKeys}
                 onToggle={toggleMember}
                 selectedMemberKeys={selectedMemberKeys}
@@ -283,7 +287,7 @@ export function AddGroupMembersDialog({
             <TabsContent className="min-w-0" value="apps">
               <CandidateList
                 candidates={filteredAppCandidates}
-                emptyText="没有匹配的应用"
+                emptyText={directoryFeedback ? "" : "没有匹配的应用"}
                 existingMemberKeys={existingMemberKeys}
                 onToggle={toggleMember}
                 selectedMemberKeys={selectedMemberKeys}
@@ -346,7 +350,7 @@ function CandidateList({
             />
           )
         })}
-        {candidates.length === 0 && (
+        {emptyText && candidates.length === 0 && (
           <div className="px-3 py-8 text-center text-sm text-muted-foreground">
             {emptyText}
           </div>

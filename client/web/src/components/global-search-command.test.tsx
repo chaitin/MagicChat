@@ -3,6 +3,10 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
 import { GlobalSearchCommand } from "@/components/global-search-command"
+import {
+  ClientDataContext,
+  type ClientDataContextValue,
+} from "@/lib/client-data-context"
 import type {
   ClientConversation,
   ClientConversationMember,
@@ -15,6 +19,60 @@ import type { MessageSearchProvider } from "@/lib/client-search"
 import type { DirectorySearchItem } from "@/lib/local-search"
 
 describe("GlobalSearchCommand", () => {
+  it("通讯录失败时可以重试，仍能搜索已有会话", async () => {
+    const user = userEvent.setup()
+    const refreshContacts = vi.fn(async () => [])
+    const data = {
+      contacts: [],
+      contactApps: [],
+      contactGroups: [],
+      contactsError: new Error("offline"),
+      refreshContacts,
+    } as unknown as ClientDataContextValue
+    render(
+      <ClientDataContext.Provider value={data}>
+        <GlobalSearchCommand
+          contactApps={[]}
+          contactGroups={[]}
+          contacts={[]}
+          conversations={[createConversation({ name: "产品对话" })]}
+          currentUserId="current-user"
+          getConversationDescription={getConversationDescription}
+          messageSearch={async () => []}
+          onSelectDirectoryItem={vi.fn()}
+          onSelectConversation={vi.fn()}
+          searchDebounceMs={0}
+        />
+      </ClientDataContext.Provider>
+    )
+    await openSearch(user)
+    await user.type(screen.getByRole("combobox"), "产品")
+    expect(await screen.findByText("产品对话")).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent("加载通讯录失败")
+    await user.click(screen.getByRole("button", { name: "重试" }))
+    expect(refreshContacts).toHaveBeenCalledOnce()
+  })
+
+  it("云端查询等待和失败期间仍可选择本地会话", async () => {
+    const user = userEvent.setup()
+    let fail!: (error: Error) => void
+    const search = vi.fn(() => new Promise<ClientMessageSearchResult[]>((_, reject) => {
+      fail = reject
+    }))
+    const select = vi.fn()
+    renderSearch([createConversation({ name: "产品对话" })], select, {
+      messageSearch: search,
+    })
+    await openSearch(user)
+    await user.type(screen.getByRole("combobox"), "产品")
+    const option = await screen.findByRole("option", { name: /产品对话/ })
+    expect(search).toHaveBeenCalled()
+    fail(new Error("offline"))
+    expect(await screen.findByText(/聊天记录搜索失败/)).toBeVisible()
+    await user.click(option)
+    expect(select).toHaveBeenCalledWith("conversation-1")
+  })
+
   it("opens and focuses search with Ctrl+F", async () => {
     renderSearch([])
 

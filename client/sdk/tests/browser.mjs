@@ -149,22 +149,23 @@ try {
   await page.goto('http://127.0.0.1:' + server.address().port)
   currentUser = crypto.randomUUID()
   const account = await page.evaluate(async () => {
-    const { createAuth } = await import('/hosts/web.js')
-    const auth = createAuth({ serverId: 'test', serverUrl: location.origin })
+    const { createWebRuntime } = await import('/hosts/web.js')
+    window.runtime = createWebRuntime({ serverId: 'test', serverUrl: location.origin })
+    const { auth } = window.runtime
     const user = await auth.login({ email: 'sdk@example.test', code: '01234567' })
     const restored = await auth.restore()
     return { id: user.userId, restored: restored.userId, leak: 'session' in user || 'token' in user.user }
   })
   assert.deepEqual(account, { id: currentUser, restored: currentUser, leak: false })
   const result = await page.evaluate(async () => {
-    const { webHost } = await import('/hosts/web.js')
     const { createClient } = await import('/typescript/index.js')
+    const { host, auth } = window.runtime
     const target = {
-      serverId: 'browser',
+      serverId: 'test',
       serverUrl: location.origin,
-      userId: crypto.randomUUID(),
+      userId: (await auth.restore()).userId,
       online: false,
-      host: webHost(),
+      host,
     }
     const c = await createClient(target)
     await c.start()
@@ -176,7 +177,9 @@ try {
     } catch (e) {
       locked = e.message === 'account_busy'
     }
+    if ((await auth.workspaceIdentity()).userId !== target.userId) throw Error('工作区身份不一致')
     await c.close()
+    if ((await auth.restore()).userId !== target.userId) throw Error('账号关闭后无法恢复身份')
     const second = await createClient(target)
     await second.start()
     const draft = await second.drafts.get(conversation)

@@ -27,7 +27,7 @@ export function SendNamecardButton({
         window.dispatchEvent(new CustomEvent(sendEvent, { detail: { targetId, target } }))
       }
     >
-      推荐给好友
+      分享名片
     </Button>
   )
 }

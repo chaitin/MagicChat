@@ -390,8 +390,7 @@ describe("ChatPage last conversation", () => {
 })
 
 async function openCreateGroupDialog(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "新建 Agent" }))
-  await user.click(screen.getByRole("menuitem", { name: "发起群聊" }))
+  await user.click(screen.getByRole("button", { name: "发起群聊" }))
 }
 
 function renderChatPage(
@@ -475,10 +474,7 @@ function createClientDataValue(
         type: "app",
       },
     ],
-    contactDirectoryMode: "organization" as const,
     contactGroups: [],
-    incomingFriendRequests: [],
-    outgoingFriendRequests: [],
     contacts: [
       {
         avatar: "",
@@ -513,11 +509,7 @@ function createClientDataValue(
     projectsNextCursor: null,
     projectsRefreshing: false,
     applyEntitySnapshot: vi.fn(),
-    acceptFriendRequest: vi.fn(),
     addGroupConversationMembers: vi.fn(),
-    cancelFriendRequest: vi.fn(),
-    createFriendRequest: vi.fn(),
-    deleteFriend: vi.fn(),
     createGroupConversation: vi.fn(),
     createProject: vi.fn(),
     compactConversationMessages: vi.fn(),
@@ -545,10 +537,8 @@ function createClientDataValue(
     openAppConversation: vi.fn(),
     openDirectConversation: vi.fn(),
     refreshContacts: vi.fn(),
-    refreshFriendRequests: vi.fn(),
     refreshConversations: vi.fn(),
     refreshRestoredConversation: vi.fn(),
-    rejectFriendRequest: vi.fn(),
     restoreConversation: vi.fn(),
     refreshMe: vi.fn(),
     refreshProjects: vi.fn(),

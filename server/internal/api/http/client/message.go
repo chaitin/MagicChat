@@ -792,7 +792,7 @@ func writeMessageError(c echo.Context, err error) error {
 	switch messageapp.ErrorCodeOf(err) {
 	case messageapp.CodeInvalidRequest:
 		status = http.StatusBadRequest
-	case messageapp.CodeForbidden, messageapp.CodeDirectFriendshipRequired, messageapp.CodeDirectMessageUnavailable:
+	case messageapp.CodeForbidden, messageapp.CodeDirectMessageUnavailable:
 		status = http.StatusForbidden
 	case messageapp.CodeNotFound:
 		status = http.StatusNotFound

@@ -13,7 +13,7 @@ export function SendNamecardAction({ target }: { target: EntityReference }) {
   const { colors } = useXGUITheme()
   return (
     <XGUIListItem
-      accessibilityLabel="推荐给好友"
+      accessibilityLabel="分享名片"
       centerContent
       leading={
         <Svg width={26} height={26} viewBox="0 0 24 24" fill="none" accessible={false}>
@@ -32,7 +32,7 @@ export function SendNamecardAction({ target }: { target: EntityReference }) {
       link
       minHeight={60}
       onPress={() => router.push(buildSendTargetHref(session, generation, { purpose: "namecard", entity: target }))}
-      title="推荐给好友"
+      title="分享名片"
       titleFontSize={16}
     />
   )

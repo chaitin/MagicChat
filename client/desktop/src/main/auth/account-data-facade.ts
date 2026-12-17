@@ -10,7 +10,6 @@ import type {
   CreateGroupConversationInput,
   CreateMessageTopicInput,
   DismissConversationInput,
-  FriendRequestListInput,
   ForwardMessagesInput,
   ListConversationsInput,
   ListProjectMembersInput,
@@ -445,30 +444,6 @@ export class AccountDataFacade {
   async refreshContacts(targetId: string) {
     await this.ready(targetId)
     return this.requireRuntime().refreshContacts()
-  }
-
-  async searchContactUsers(input: { targetId: string; query: string }) {
-    await this.ready(input?.targetId)
-    return this.requireRuntime().searchContactUsers(input.query)
-  }
-
-  async listFriendRequests(input: FriendRequestListInput) {
-    await this.ready(input?.targetId)
-    return this.requireRuntime().listFriendRequests(input)
-  }
-
-  async mutateFriendRequest(
-    action: "create" | "accept" | "reject" | "cancel",
-    input: ContactTargetInput,
-  ) {
-    await this.ready(input?.targetId)
-    return this.requireRuntime().mutateFriendRequest(action, input.id)
-  }
-
-  async deleteFriend(input: ContactTargetInput) {
-    await this.ready(input?.targetId)
-    await this.requireRuntime().deleteFriend(input.id)
-    return null
   }
 
   async openContactConversation(input: OpenContactConversationInput) {

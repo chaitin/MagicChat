@@ -1,8 +1,9 @@
-import type { ReactNode } from "react"
+import { useMemo, type ReactNode } from "react"
 
 import { Bot, Circle } from "lucide-react"
 
 import { useClientData } from "@/lib/client-data-context"
+import { useContactProfile } from "@/components/contacts/use-contact-profile"
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
@@ -18,8 +19,21 @@ type AppConversationInfoProps = {
 export function AppConversationInfo({
   conversationId,
 }: AppConversationInfoProps) {
-  const { contactApps, getConversation } = useClientData()
+  const { contactApps, getConversation, me } = useClientData()
   const conversation = getConversation(conversationId)
+  const appId = conversation?.members?.find(
+    (member) => member.type === "app"
+  )?.id
+  const selection = useMemo(
+    () => (appId ? { type: "app" as const, id: appId } : null),
+    [appId]
+  )
+  const cached = contactApps.find((candidate) => candidate.id === appId)
+  const detail = useContactProfile({
+    accountId: me.id,
+    selection,
+    cached: cached ? { type: "app", app: cached } : null,
+  })
 
   if (!conversation) {
     return (
@@ -35,14 +49,11 @@ export function AppConversationInfo({
     )
   }
 
-  const app = contactApps.find(
-    (candidate) =>
-      candidate.id === conversation.id || candidate.name === conversation.name
-  )
+  const app = detail?.type === "app" ? detail.app : undefined
   const appName = app?.name ?? conversation.name
   const appAvatar = app?.avatar || conversation.avatar
   const appDescription = app?.description.trim() ?? ""
-  const appOnline = app?.online ?? false
+  const appOnline = app?.online
 
   return (
     <>
@@ -54,7 +65,11 @@ export function AppConversationInfo({
         <div className="flex flex-col items-center gap-3 text-center">
           <Avatar className="size-20 rounded-sm bg-muted after:rounded-sm">
             {appAvatar && (
-              <AvatarImage alt={appName} className="rounded-sm" src={appAvatar} />
+              <AvatarImage
+                alt={appName}
+                className="rounded-sm"
+                src={appAvatar}
+              />
             )}
             <AvatarFallback className="rounded-sm text-xl">
               <Bot className="size-7" />
@@ -88,7 +103,7 @@ export function AppConversationInfo({
               />
             }
             label="状态"
-            value={appOnline ? "在线" : "离线"}
+            value={appOnline == null ? "未知" : appOnline ? "在线" : "离线"}
           />
         </div>
       </div>

@@ -39,7 +39,6 @@ export function useConversationActions({
   handleError,
   mergeIncomingConversationMessage,
   navigate,
-  refreshContacts,
   setConversationMessageStates,
   setConversations,
   onConversationRemoved,
@@ -53,7 +52,6 @@ export function useConversationActions({
   ) => ClientDataRequestError
   mergeIncomingConversationMessage: ClientDataContextValue["mergeIncomingConversationMessage"]
   navigate: NavigateFunction
-  refreshContacts: ClientDataContextValue["refreshContacts"]
   setConversationMessageStates: Dispatch<
     SetStateAction<Record<string, ClientConversationMessageState>>
   >
@@ -230,8 +228,7 @@ export function useConversationActions({
   const applyGroupConversationAction = useCallback(
     async (
       action: () => Promise<GroupConversationActionResult>,
-      fallbackMessage: string,
-      refreshRelatedContacts = true
+      fallbackMessage: string
     ) => {
       try {
         const result = await action()
@@ -242,9 +239,6 @@ export function useConversationActions({
             updateList: false,
           })
         }
-        if (refreshRelatedContacts) {
-          await refreshContacts()
-        }
         return result.conversation
       } catch (error) {
         throw handleError(error, fallbackMessage)
@@ -253,7 +247,6 @@ export function useConversationActions({
     [
       handleError,
       mergeIncomingConversationMessage,
-      refreshContacts,
       upsertConversation,
     ]
   )
@@ -301,8 +294,7 @@ export function useConversationActions({
           updateGroupConversationAnnouncementRequest(conversationId, {
             announcement,
           }),
-        "修改群公告失败",
-        false
+        "修改群公告失败"
       ),
     [applyGroupConversationAction]
   )
@@ -313,12 +305,11 @@ export function useConversationActions({
         await leaveGroupConversationRequest(conversationId)
         removeConversation(conversationId)
         navigate("/chat", { replace: true })
-        void refreshContacts().catch(() => undefined)
       } catch (error) {
         throw handleError(error, "退出群聊失败")
       }
     },
-    [handleError, navigate, refreshContacts, removeConversation]
+    [handleError, navigate, removeConversation]
   )
 
   const dissolveGroupConversation = useCallback(
@@ -327,12 +318,11 @@ export function useConversationActions({
         await dissolveGroupConversationRequest(conversationId)
         removeConversation(conversationId)
         navigate("/chat", { replace: true })
-        void refreshContacts().catch(() => undefined)
       } catch (error) {
         throw handleError(error, "解散群聊失败")
       }
     },
-    [handleError, navigate, refreshContacts, removeConversation]
+    [handleError, navigate, removeConversation]
   )
 
   const removeGroupConversationMember = useCallback(

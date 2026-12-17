@@ -1059,6 +1059,8 @@ function MessageAvatar({
       {message.avatar && (
         <AvatarImage
           alt={message.author}
+          ownerId={message.senderAppId || message.senderUserId}
+          ownerKind={message.senderAppId ? "app" : "user"}
           className="rounded-sm"
           src={message.avatar}
         />

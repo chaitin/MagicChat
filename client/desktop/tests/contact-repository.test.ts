@@ -7,9 +7,9 @@ import { ContactRepository } from "../src/main/account/database/contact-reposito
 function repository() {
   const database = new DatabaseSync(":memory:")
   initializeAccountSchema(database)
+  database.exec("INSERT INTO metadata(key,value) VALUES ('contact_directory_mode','friends')")
   const contacts = new ContactRepository(database)
   contacts.replace({
-    mode: "organization",
     users: [
       {
         id: "00000000-0000-0000-0000-000000000011",
@@ -55,6 +55,7 @@ function repository() {
       },
     ],
   })
+  assert.equal(database.prepare("SELECT value FROM metadata WHERE key = 'contact_directory_mode'").get(), undefined)
   return { database, contacts }
 }
 

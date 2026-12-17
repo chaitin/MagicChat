@@ -71,6 +71,10 @@ impl Client {
     pub(crate) async fn attachments(&self, op: &str, a: &Value) -> Result {
         match op {
             "attachments.upload" => self.upload(a).await,
+            "attachments.playbackUrl" => {
+                let address = self.resolve_url(&id(a, "fileId")?).await?;
+                Ok(json!(text(&address, "url")?))
+            }
             "attachments.get" => {
                 let key = id(a, "fileId")?;
                 let value = self.get_file(key.clone()).await?;

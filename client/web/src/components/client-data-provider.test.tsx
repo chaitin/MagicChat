@@ -12,7 +12,7 @@ describe("ClientDataProvider", () => {
     vi.useRealTimers()
   })
 
-  it.each(["/api/client/contacts", "/api/client/users/resolve", "/api/client/projects?limit=100"])("首屏不等待后台请求 %s，也没有固定一秒等待", async (blockedUrl) => {
+  it.each(["/api/client/projects?limit=100"])("首屏不等待后台请求 %s，也没有固定一秒等待", async (blockedUrl) => {
     vi.useFakeTimers()
     let finish!: () => void
     const blocked = new Promise<void>((resolve) => { finish = resolve })
@@ -38,7 +38,7 @@ describe("ClientDataProvider", () => {
     expect(screen.getByTestId("startup")).toHaveTextContent("user-1:false:false")
   })
 
-  it("通讯录和项目后台失败不会把主界面退回初始化错误页", async () => {
+  it("项目后台失败不会触发通讯录加载或退回初始化错误页", async () => {
     vi.useFakeTimers()
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
@@ -52,7 +52,7 @@ describe("ClientDataProvider", () => {
     }
     render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><Probe /></ClientDataProvider></MemoryRouter>)
     await act(async () => vi.advanceTimersByTimeAsync(0))
-    await vi.waitFor(() => expect(screen.getByTestId("startup")).toHaveTextContent("ready:true:true"), { timeout: 500 })
+    await vi.waitFor(() => expect(screen.getByTestId("startup")).toHaveTextContent("ready:false:true"), { timeout: 500 })
   })
 
   it("自动消息预取共享100条预算、最多三个请求并发，当前和未读会话优先", async () => {
@@ -97,7 +97,7 @@ describe("ClientDataProvider", () => {
     expect(peak).toBe(3)
   })
 
-  it.each([false, true])("重连只刷新一轮普通资料并保留实体版本，实时新版本优先=%s", async (racing) => {
+  it.each([false, true])("主动刷新普通资料并保留实体版本，实时新版本优先=%s", async (racing) => {
     vi.useFakeTimers()
     let lookups = 0
     let finish!: (value: Response) => void
@@ -279,7 +279,7 @@ describe("ClientDataProvider", () => {
     expect(requestedIds).toEqual([])
   })
 
-  it("refreshes workspace data including the directory", async () => {
+  it("聊天启动、定时刷新和回前台不请求通讯录", async () => {
     vi.useFakeTimers()
 
     let meRequestCount = 0
@@ -340,17 +340,20 @@ describe("ClientDataProvider", () => {
 
     expect(screen.getByTestId("conversation-count")).toHaveTextContent("1")
     expect(meRequestCount).toBe(1)
-    expect(contactsRequestCount).toBe(1)
+    expect(contactsRequestCount).toBe(0)
     expect(conversationRequestCount).toBe(1)
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(15_000)
     })
 
-    expect(screen.getByTestId("conversation-count")).toHaveTextContent("2")
-    expect(meRequestCount).toBe(2)
-    expect(contactsRequestCount).toBe(2)
-    expect(conversationRequestCount).toBe(2)
+    expect(screen.getByTestId("conversation-count")).toHaveTextContent("1")
+    expect(meRequestCount).toBe(1)
+    expect(conversationRequestCount).toBe(1)
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")) })
+    expect(meRequestCount).toBe(1)
+    expect(conversationRequestCount).toBe(1)
+    expect(contactsRequestCount).toBe(0)
   })
 
   it("exposes restore refresh and restores a cached conversation omitted by the limited snapshot", async () => {
@@ -407,174 +410,6 @@ describe("ClientDataProvider", () => {
     expect(screen.getByTestId("conversation-ids")).toHaveTextContent(
       "old-conversation"
     )
-  })
-
-  it("loads friend requests with a friends-only directory", async () => {
-    vi.useFakeTimers()
-    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === "/api/client/me") {
-        return Promise.resolve(jsonResponse(createCurrentUserResponse()))
-      }
-      if (url === "/api/client/projects?limit=100") {
-        return Promise.resolve(jsonResponse(createProjectsResponse()))
-      }
-      if (url === "/api/client/conversations") {
-        return Promise.resolve(jsonResponse(createConversationsResponse([])))
-      }
-      if (url === "/api/client/contacts") {
-        return Promise.resolve(
-          jsonResponse({
-            data: {
-              apps: [],
-              directory_mode: "friends",
-              groups: [],
-              user_ids: ["user-2"],
-            },
-            success: true,
-          })
-        )
-      }
-      if (url === "/api/client/friend-requests?direction=incoming") {
-        return Promise.resolve(
-          jsonResponse({
-            data: {
-              requests: [
-                createFriendRequestResponse("request-1", "user-2", "user-1"),
-              ],
-            },
-            success: true,
-          })
-        )
-      }
-      if (url === "/api/client/friend-requests?direction=outgoing") {
-        return Promise.resolve(
-          jsonResponse({ data: { requests: [] }, success: true })
-        )
-      }
-      if (url === "/api/client/users/resolve") {
-        const body = JSON.parse(String(init?.body)) as { user_ids: string[] }
-        return Promise.resolve(
-          jsonResponse({
-            data: {
-              users: body.user_ids.map((id) => ({
-                avatar: "",
-                email: `${id}@example.com`,
-                id,
-                name: "Bob",
-                nickname: "",
-                online: false,
-                phone: "",
-                type: "user",
-                updated_at: "2026-08-11T00:00:00Z",
-              })),
-            },
-            success: true,
-          })
-        )
-      }
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    })
-    vi.stubGlobal("fetch", fetchMock)
-
-    render(
-      <MemoryRouter initialEntries={["/contacts"]}>
-        <ClientDataProvider>
-          <FriendDirectoryProbe />
-        </ClientDataProvider>
-      </MemoryRouter>
-    )
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000)
-    })
-
-    expect(screen.getByTestId("directory-mode")).toHaveTextContent("friends")
-    expect(screen.getByTestId("incoming-count")).toHaveTextContent("1")
-    expect(screen.getByTestId("friend-name")).toHaveTextContent("Bob")
-  })
-
-  it("does not expose pending request users as contacts", async () => {
-    vi.useFakeTimers()
-    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === "/api/client/me") {
-        return Promise.resolve(jsonResponse(createCurrentUserResponse()))
-      }
-      if (url === "/api/client/projects?limit=100") {
-        return Promise.resolve(jsonResponse(createProjectsResponse()))
-      }
-      if (url === "/api/client/conversations") {
-        return Promise.resolve(jsonResponse(createConversationsResponse([])))
-      }
-      if (url === "/api/client/contacts") {
-        return Promise.resolve(
-          jsonResponse({
-            data: {
-              apps: [],
-              directory_mode: "friends",
-              groups: [],
-              user_ids: [],
-            },
-            success: true,
-          })
-        )
-      }
-      if (url === "/api/client/friend-requests?direction=incoming") {
-        return Promise.resolve(
-          jsonResponse({
-            data: {
-              requests: [
-                createFriendRequestResponse("request-1", "user-2", "user-1"),
-              ],
-            },
-            success: true,
-          })
-        )
-      }
-      if (url === "/api/client/friend-requests?direction=outgoing") {
-        return Promise.resolve(
-          jsonResponse({ data: { requests: [] }, success: true })
-        )
-      }
-      if (url === "/api/client/users/resolve") {
-        const body = JSON.parse(String(init?.body)) as { user_ids: string[] }
-        return Promise.resolve(
-          jsonResponse({
-            data: {
-              users: body.user_ids.map((id) => ({
-                avatar: "",
-                email: `${id}@example.com`,
-                id,
-                name: "Pending Bob",
-                nickname: "",
-                online: false,
-                phone: "",
-                type: "user",
-                updated_at: "2026-08-11T00:00:00Z",
-              })),
-            },
-            success: true,
-          })
-        )
-      }
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    })
-    vi.stubGlobal("fetch", fetchMock)
-
-    render(
-      <MemoryRouter initialEntries={["/chat"]}>
-        <ClientDataProvider>
-          <FriendDirectoryProbe />
-        </ClientDataProvider>
-      </MemoryRouter>
-    )
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_000)
-    })
-
-    expect(screen.getByTestId("directory-mode")).toHaveTextContent("friends")
-    expect(screen.getByTestId("incoming-count")).toHaveTextContent("1")
-    expect(screen.getByTestId("friend-name")).toBeEmptyDOMElement()
   })
 
   it.each([
@@ -1169,36 +1004,6 @@ describe("ClientDataProvider", () => {
   })
 })
 
-function FriendDirectoryProbe() {
-  const { contactDirectoryMode, contacts, incomingFriendRequests } =
-    useClientData()
-  return (
-    <>
-      <output data-testid="directory-mode">{contactDirectoryMode}</output>
-      <output data-testid="incoming-count">
-        {incomingFriendRequests.length}
-      </output>
-      <output data-testid="friend-name">{contacts[0]?.name}</output>
-    </>
-  )
-}
-
-function createFriendRequestResponse(
-  id: string,
-  requesterUserId: string,
-  addresseeUserId: string
-) {
-  return {
-    addressee_user_id: addresseeUserId,
-    created_at: "2026-08-11T00:00:00Z",
-    handled_at: null,
-    id,
-    requester_user_id: requesterUserId,
-    status: "pending",
-    updated_at: "2026-08-11T00:00:00Z",
-  }
-}
-
 function UserDirectoryProbe() {
   const { ensureUsers, invalidateUsers, usersById } = useClientData()
   return (
@@ -1277,6 +1082,8 @@ function createDiscoveryUsersResponse(init?: RequestInit) {
 
 function DirectoryDiscoveryProbe() {
   const { applyEntitySnapshot, contacts, contactApps, ensureUsers, getUser, refreshContacts } = useClientData()
+  const load = React.useEffectEvent(() => { void refreshContacts() })
+  React.useEffect(() => { load() }, [])
   function applyUser(revision: number) {
     const profile = getUser("user-2")
     if (!profile) return

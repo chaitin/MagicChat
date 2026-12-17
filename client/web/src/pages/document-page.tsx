@@ -48,6 +48,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { getCurrentClientUser, type ClientUser } from "@/lib/client-data-api"
+import { useOptionalClientData } from "@/lib/client-data-context"
 import {
   deleteClientDocument,
   getClientDocument,
@@ -84,6 +85,8 @@ type LoadedDocumentState = {
 }
 
 export function DocumentPage() {
+  const account = useOptionalClientData()?.me
+  const readAccount = React.useEffectEvent(() => account ?? getCurrentClientUser())
   const { documentId, documentType } = useParams<{
     documentId: string
     documentType: string
@@ -112,7 +115,7 @@ export function DocumentPage() {
         }
         const [nextProject, currentUser] = await Promise.all([
           getClientProject(nextDocument.projectId),
-          getCurrentClientUser(),
+          readAccount(),
         ])
         if (!cancelled) {
           setLoaded({

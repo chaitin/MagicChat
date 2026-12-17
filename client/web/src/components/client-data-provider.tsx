@@ -12,20 +12,14 @@ import { matchPath, useLocation, useNavigate } from "react-router"
 
 import {
   ClientDataRequestError,
-  acceptFriendRequest as acceptFriendRequestRequest,
-  cancelFriendRequest as cancelFriendRequestRequest,
-  createFriendRequest as createFriendRequestRequest,
-  deleteFriend as deleteFriendRequest,
   dismissConversation as dismissConversationRequest,
   getCurrentClientUser,
   isClientMessageInitiatedByUser,
   listClientContacts,
   listClientConversations,
-  listFriendRequests,
   listConversationMessageChoiceSnapshots,
   listConversationMessageReactionSnapshots,
   markConversationRead as markConversationReadRequest,
-  rejectFriendRequest as rejectFriendRequestRequest,
   resolveClientUsers,
   setConversationMessageReaction as setConversationMessageReactionRequest,
   submitConversationMessageChoiceResponse,
@@ -36,10 +30,8 @@ import {
   type ClientMessageTopic,
   type ClientUser,
   type ContactApp,
-  type ContactDirectoryMode,
   type ContactGroup,
   type ContactUser,
-  type FriendRequest,
   type MarkConversationReadOptions,
   type MessageReactionsUpdatedEvent,
   type MessageChoiceSnapshot,
@@ -87,9 +79,10 @@ import { useConversationMessageRetention } from "@/hooks/use-conversation-messag
 import { useConversationMessageWindow } from "@/hooks/use-conversation-message-window"
 import { useConversationSenders } from "@/hooks/use-conversation-senders"
 import {useSdk} from '@/sdk/context'
+import { webAuth } from '@/sdk/runtime'
 import { useGroupDetails } from '@/sdk/groups'
 import { normalizeChoiceResponse, normalizeReactionResponse } from '@/lib/client-api/messages'
-import { sdkApp, sdkDirectory, sdkGroup, sdkUsers } from '@/sdk/contacts'
+import { sdkDirectory, sdkUsers } from '@/sdk/contacts'
 import {cards} from '@/sdk/models'
 import {useSdkChat} from '@/sdk/use-chat'
 import {toast} from 'sonner'
@@ -97,7 +90,18 @@ import { useAppInfo } from "@/lib/app-info-context"
 
 type BootstrapState = "loading" | "ready" | "error"
 
-const refreshIntervalMs = 15_000
+async function restoreWorkspaceUser(): Promise<ClientUser> {
+  try {
+    const identity = await (await webAuth()).workspaceIdentity()
+    return {...identity.user, createdAt:"", lastOnlineAt:null, status:"active"}
+  } catch (error) {
+    if (error instanceof Error && error.message === "unauthorized") {
+      throw new ClientDataRequestError("请重新登录", {status:401})
+    }
+    throw error
+  }
+}
+
 const reactionSnapshotBatchSize = 100
 const choiceSnapshotBatchSize = 100
 const maxReactionSnapshotCatchUpAttempts = 3
@@ -116,7 +120,7 @@ type UserProfileDeferred = {
   resolve: () => void
 }
 
-export function ClientDataProvider({ children }: { children: ReactNode }) {
+export function ClientDataProvider({ children, workspace = false }: { children: ReactNode; workspace?: boolean }) {
   const sdk=useSdk()
   const location = useLocation()
   const navigate = useNavigate()
@@ -145,21 +149,12 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     includedConversationIdRef.current = includedConversationId
   }, [includedConversationId])
   const [contactApps, setContactApps] = useState<ContactApp[]>([])
-  const [contactDirectoryMode, setContactDirectoryMode] =
-    useState<ContactDirectoryMode>("organization")
   const [contactGroups, setContactGroups] = useState<ContactGroup[]>([])
-  const [incomingFriendRequests, setIncomingFriendRequests] = useState<
-    FriendRequest[]
-  >([])
-  const [outgoingFriendRequests, setOutgoingFriendRequests] = useState<
-    FriendRequest[]
-  >([])
   const [contactUserIds, setContactUserIds] = useState<string[]>([])
   const [contactsError, setContactsError] =
     useState<ClientDataRequestError | null>(null)
-  const [contactsLoading, setContactsLoading] = useState(true)
+  const [contactsLoading, setContactsLoading] = useState(false)
   const [contactsRefreshing, setContactsRefreshing] = useState(false)
-  const [directoryClient, setDirectoryClient] = useState<typeof sdk>(null)
   const sdkPresence = useRef(new Map<string, { online: boolean; lastOnlineAt: string | null }>())
   const [usersById, setUsersById] = useState<Record<string, ContactUser>>({})
   const contacts = useMemo(
@@ -286,10 +281,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         setConversations([])
         setConversationMessageStates({})
         setContactApps([])
-        setContactDirectoryMode("organization")
         setContactGroups([])
-        setIncomingFriendRequests([])
-        setOutgoingFriendRequests([])
         setContactUserIds([])
         setUsersById({})
         userCacheRef.current.clear()
@@ -427,9 +419,9 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       for (const id of new Set(rawUserIds.map((value) => value.trim()))) {
         if (!id) continue
         const cached = userCacheRef.current.get(id)
-        if (cached && now - cached.fetchedAt < userProfileCacheTtlMs) continue
+        if (cached && (sdk ? cached.fetchedAt > 0 : now - cached.fetchedAt < userProfileCacheTtlMs)) continue
         const unavailableUntil = unavailableUsersRef.current.get(id) ?? 0
-        if (unavailableUntil > now) continue
+        if (!sdk && unavailableUntil > now) continue
         let deferred = userDeferredsRef.current.get(id)
         if (!deferred) {
           let resolve!: () => void
@@ -453,7 +445,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       }
       await Promise.all(promises)
     },
-    [flushPendingUsers]
+    [flushPendingUsers, sdk]
   )
   useEffect(() => {
     ensureUsersRef.current = ensureUsers
@@ -629,29 +621,6 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     }
   }, [cacheUserProfiles, handleError, me, sdk])
 
-  const refreshFriendRequests = useCallback(async () => {
-    try {
-      const [incoming, outgoing] = await Promise.all([
-        listFriendRequests("incoming"),
-        listFriendRequests("outgoing"),
-      ])
-      setIncomingFriendRequests(incoming)
-      setOutgoingFriendRequests(outgoing)
-      await ensureUsers([
-        ...incoming.flatMap((request) => [
-          request.requesterUserId,
-          request.addresseeUserId,
-        ]),
-        ...outgoing.flatMap((request) => [
-          request.requesterUserId,
-          request.addresseeUserId,
-        ]),
-      ])
-    } catch (error) {
-      throw handleError(error, "加载好友申请失败")
-    }
-  }, [ensureUsers, handleError])
-
   const refreshContacts = useCallback(async (options?: { forceUsers?: boolean }) => {
     const requestedAt = Date.now()
     let entityGeneration = entitySnapshotGenerationRef.current
@@ -676,9 +645,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         nextContacts = await load()
       }
       if (!isCurrent()) return
-      if (sdk) setDirectoryClient(sdk)
-      setContactApps((current) => sdk ? nextContacts.apps.map(item => ({ ...item, online: sdkPresence.current.get("app:" + item.id)?.online ?? false })) : nextContacts.apps.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
-      setContactDirectoryMode(nextContacts.directoryMode)
+      setContactApps((current) => sdk ? nextContacts.apps.map(item => ({ ...item, online: sdkPresence.current.get("app:" + item.id)?.online })) : nextContacts.apps.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
       setContactGroups((current) => sdk ? nextContacts.groups : nextContacts.groups.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
       setContactUserIds(nextContacts.userIds)
       const userIds = options?.forceUsers
@@ -702,11 +669,8 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         const profile = current ? userCacheRef.current.get(current.id)?.profile : undefined
         return current && profile ? { ...current, avatar: profile.avatar, email: profile.email, name: profile.name, nickname: profile.nickname, phone: profile.phone } : current
       })
-      if (nextContacts.directoryMode === "friends") {
-        await refreshFriendRequests()
-      } else {
-        setIncomingFriendRequests([])
-        setOutgoingFriendRequests([])
+      if ("stale" in nextContacts && nextContacts.stale) {
+        throw new ClientDataRequestError("通讯录未能完整更新")
       }
       return nextContacts.groups
     } catch (error) {
@@ -727,68 +691,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     sdk,
     ensureUsers,
     handleError,
-    refreshFriendRequests,
   ])
-
-  const createFriendRequest = useCallback(
-    async (userId: string) => {
-      try {
-        await createFriendRequestRequest(userId)
-        await refreshContacts()
-      } catch (error) {
-        throw handleError(error, "发送好友申请失败")
-      }
-    },
-    [handleError, refreshContacts]
-  )
-
-  const acceptFriendRequest = useCallback(
-    async (requestId: string) => {
-      try {
-        await acceptFriendRequestRequest(requestId)
-        await refreshContacts()
-      } catch (error) {
-        throw handleError(error, "接受好友申请失败")
-      }
-    },
-    [handleError, refreshContacts]
-  )
-
-  const rejectFriendRequest = useCallback(
-    async (requestId: string) => {
-      try {
-        await rejectFriendRequestRequest(requestId)
-        await refreshFriendRequests()
-      } catch (error) {
-        throw handleError(error, "拒绝好友申请失败")
-      }
-    },
-    [handleError, refreshFriendRequests]
-  )
-
-  const cancelFriendRequest = useCallback(
-    async (requestId: string) => {
-      try {
-        await cancelFriendRequestRequest(requestId)
-        await refreshFriendRequests()
-      } catch (error) {
-        throw handleError(error, "取消好友申请失败")
-      }
-    },
-    [handleError, refreshFriendRequests]
-  )
-
-  const deleteFriend = useCallback(
-    async (userId: string) => {
-      try {
-        await deleteFriendRequest(userId)
-        await refreshContacts()
-      } catch (error) {
-        throw handleError(error, "删除好友失败")
-      }
-    },
-    [handleError, refreshContacts]
-  )
 
   const refreshConversations = useCallback(async () => {
     const sequence = ++conversationSnapshotSequenceRef.current
@@ -1872,7 +1775,6 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     handleError,
     mergeIncomingConversationMessage,
     navigate,
-    refreshContacts,
     setConversationMessageStates,
     setConversations,
     onConversationRemoved: (conversationId) => {
@@ -1914,7 +1816,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     try {
       const [nextMe, nextConversations] =
         await Promise.all([
-          sdk?Promise.resolve({...sdk.identity.user,createdAt:'',lastOnlineAt:null,status:'active' as const}):getCurrentClientUser(),
+          sdk ? Promise.resolve({...sdk.identity.user,createdAt:'',lastOnlineAt:null,status:'active' as const}) : workspace ? restoreWorkspaceUser() : getCurrentClientUser(),
           shouldLoadConversations
             ? sdk?sdk.client.conversations.list().then(cards):listClientConversations(undefined, {
                 includeConversationId: includedConversationIdRef.current,
@@ -1990,6 +1892,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     handleError,
     invalidateConversationMessageRequests,
     shouldLoadConversations,
+    workspace,
     sdk,
   ])
 
@@ -2002,46 +1905,45 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     },()=>toast.error('会话更新失败'))
   },[sdk,bootstrapState,sdkChat])
 
-  useEffect(() => {
-    if (!sdk || sdk !== directoryClient) return
-    const contacts = sdk.client.contacts
-    const groups = contacts.watch({kind:"groups"}, rows => setContactGroups(rows.map(sdkGroup)))
-    const apps = contacts.watch({kind:"apps"}, rows => setContactApps(rows.map(row => ({...sdkApp(row), online:sdkPresence.current.get("app:"+row.id)?.online ?? false}))))
-    const users = contacts.watch({kind:"users"}, rows => setContactUserIds(rows.map(row => row.id)))
-    return () => { groups(); apps(); users() }
-  }, [sdk, directoryClient])
-
+  const refreshOwnProfile = useEffectEvent(() => {
+    void refreshMe().catch(() => undefined)
+  })
   useEffect(() => {
     if (!sdk) return
     const presence = sdkPresence.current
     const stop = sdk.client.subscribe(event => {
       if (event.name === "profiles.changed" && event.data.kind === "users") {
         invalidateUsers([...event.data.ids, ...event.data.removed])
+      } else if (event.name === "profiles.invalidated" &&
+        (event.data.scope === "users" || event.data.type === "user")) {
+        if (event.data.id === sdk.identity.user.id) refreshOwnProfile()
+        else invalidateUsers([event.data.id])
       } else if (event.name === "presence.changed") {
         const {kind,id,online,last_online_at} = event.data
-        presence.set(kind+":"+id, {online:!!online,lastOnlineAt:last_online_at ?? null})
+        if (online == null) presence.delete(kind+":"+id)
+        else presence.set(kind+":"+id, {online,lastOnlineAt:last_online_at ?? null})
         if (kind === "user") updateUserPresence(id,!!online,last_online_at)
-        else setContactApps(rows => rows.map(row => row.id === id ? {...row,online:!!online} : row))
+        else setContactApps(rows => rows.map(row => row.id === id ? {...row,online:online ?? undefined} : row))
       } else if (event.name === "presence.reset") {
         presence.clear()
         const online = Array.from(userCacheRef.current.values()).filter(v=>v.profile.online)
         cacheUserProfiles(online.map(v=>({...v.profile,online:false})))
-        setContactApps(rows => rows.map(row => ({...row,online:false})))
+        setContactApps(rows => rows.map(row => ({...row,online:undefined})))
       }
     })
     return () => { stop(); presence.clear() }
   }, [sdk, invalidateUsers, updateUserPresence, cacheUserProfiles])
 
   const refreshSecondaryData = useEffectEvent(() => {
-    void refreshContacts().catch(() => undefined)
     void refreshProjects().catch(() => undefined)
   })
+  const needsProjectList = !location.pathname.startsWith("/tasks/") && (!sdk || location.pathname.startsWith("/projects"))
   useEffect(() => {
-    if (bootstrapState !== "ready") return
+    if (bootstrapState !== "ready" || !needsProjectList) return
     let active = true
     queueMicrotask(() => { if (active) refreshSecondaryData() })
     return () => { active = false }
-  }, [bootstrapState, me?.id])
+  }, [bootstrapState, me?.id, needsProjectList])
 
   const retryBootstrap = useCallback(async () => {
     setBootstrapError(null)
@@ -2050,13 +1952,10 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     setConversationMessageStates({})
     setLatestCachedMessages({})
     setContactApps([])
-    setContactDirectoryMode("organization")
     setContactGroups([])
-    setIncomingFriendRequests([])
-    setOutgoingFriendRequests([])
     setContactUserIds([])
     setContactsError(null)
-    setContactsLoading(true)
+    setContactsLoading(false)
     setContactsRefreshing(false)
     setPersonalProject(null)
     setProjects([])
@@ -2093,39 +1992,18 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       return
     }
 
-    function refresh() {
-      void refreshMe().catch(() => undefined)
-      void refreshContacts().catch(() => undefined)
-      if (shouldLoadConversations && !sdk) {
-        void refreshConversations().catch(() => undefined)
-      }
-      void refreshProjects().catch(() => undefined)
-    }
-
-    const interval = window.setInterval(refresh, refreshIntervalMs)
-
     function handleVisibilityChange() {
       if (document.visibilityState === "visible") {
-        refresh()
+        if (needsProjectList) refreshSecondaryData()
       }
     }
 
     document.addEventListener("visibilitychange", handleVisibilityChange)
 
     return () => {
-      window.clearInterval(interval)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
-  }, [
-    bootstrapState,
-    refreshContacts,
-    refreshConversations,
-    refreshRestoredConversation,
-    refreshMe,
-    refreshProjects,
-    shouldLoadConversations,
-    sdk,
-  ])
+  }, [bootstrapState, needsProjectList])
 
   useEffect(() => {
     if (
@@ -2178,11 +2056,8 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
 
   const value: ClientDataContextValue = {
     applyEntitySnapshot,
-    acceptFriendRequest,
     addGroupConversationMembers,
-    cancelFriendRequest,
     contactApps,
-    contactDirectoryMode,
     contactGroups: visibleContactGroups,
     compactConversationMessages,
     consumeConversationMessageFocus,
@@ -2191,12 +2066,10 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     contactsError,
     contactsLoading,
     contactsRefreshing,
-    createFriendRequest,
     createGroupConversation,
     createProject,
     dissolveGroupConversation,
     dismissConversation,
-    deleteFriend,
     ensureConversationMessages,
     ensureUsers,
     focusConversationMessage,
@@ -2205,7 +2078,6 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     getConversationMessageState: getVisibleConversationMessageState,
     getLatestCachedMessage,
     getUser,
-    incomingFriendRequests,
     invalidateUsers,
     joinGroupConversation,
     leaveGroupConversation,
@@ -2225,7 +2097,6 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     mergeIncomingConversationMessage,
     openAppConversation,
     openDirectConversation,
-    outgoingFriendRequests,
     personalProject,
     projects,
     projectsError,
@@ -2238,14 +2109,12 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     refreshConversations,
     refreshRestoredConversation,
     refreshContacts,
-    refreshFriendRequests,
     refreshMe,
     refreshProjects,
     loadMoreProjects,
     removeConversation,
     restoreConversation,
     removeGroupConversationMember,
-    rejectFriendRequest,
     returnToLatestConversationMessages,
     revokeConversationMessage,
     setMessageReaction,
@@ -2279,16 +2148,11 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   return (
     <ClientDataContext.Provider value={value}>
       <ClientProfileProvider
-        acceptFriendRequest={acceptFriendRequest}
         contactApps={contactApps}
-        contactDirectoryMode={contactDirectoryMode}
         contacts={contacts}
-        createFriendRequest={createFriendRequest}
-        incomingFriendRequests={incomingFriendRequests}
         me={me}
         openAppConversation={openAppConversation}
         openDirectConversation={openDirectConversation}
-        outgoingFriendRequests={outgoingFriendRequests}
         usersById={usersById}
       >
         {children}

@@ -2,83 +2,57 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MessageMarkdown } from "@/components/message-markdown"
-import { resolveDocumentImageURLs } from "@/lib/document-image-api"
-
-vi.mock("@/lib/document-image-api", () => ({
-  resolveDocumentImageURLs: vi.fn(),
-}))
+const acquire = vi.hoisted(() => vi.fn())
+vi.mock("@/sdk/context", () => {
+  const client = { attachments: { acquire } }
+  return { useSdk: () => ({ client }) }
+})
+function lease(localUri: string) {
+  return { localUri, release: vi.fn() }
+}
 
 describe("MessageMarkdown", () => {
-  beforeEach(() => vi.mocked(resolveDocumentImageURLs).mockReset())
+  beforeEach(() => {
+    acquire.mockReset()
+  })
 
   it("resolves Desktop attachment references by file ID instead of persisting signed URLs", async () => {
-    vi.mocked(resolveDocumentImageURLs).mockResolvedValue({
-      missingFileIds: [],
-      urls: [
-        {
-          fileId: "file-1",
-          url: "https://example.com/image?signature=temporary",
-          expiresAt: "2099-01-01T00:00:00Z",
-        },
-      ],
-    })
+    acquire.mockResolvedValue(lease("blob:cached-image"))
     render(<MessageMarkdown content="![截图](attachment:file-1)" />)
     expect(await screen.findByRole("img", { name: "截图" })).toHaveAttribute(
       "src",
-      "https://example.com/image?signature=temporary"
+      "blob:cached-image"
     )
-    expect(resolveDocumentImageURLs).toHaveBeenCalledWith(["file-1"], false)
+    expect(acquire).toHaveBeenCalledWith("file-1")
   })
 
   it("refreshes the read URL on retry without modifying the Markdown reference", async () => {
-    vi.mocked(resolveDocumentImageURLs)
+    acquire
       .mockRejectedValueOnce(new Error("图片已过期"))
-      .mockResolvedValueOnce({
-        missingFileIds: [],
-        urls: [
-          {
-            fileId: "file-1",
-            url: "https://example.com/refreshed",
-            expiresAt: "2099-01-01T00:00:00Z",
-          },
-        ],
-      })
+      .mockResolvedValueOnce(lease("https://example.com/refreshed"))
     render(<MessageMarkdown content="![截图](attachment:file-1)" />)
     fireEvent.click(await screen.findByRole("button", { name: "重试" }))
     expect(await screen.findByRole("img", { name: "截图" })).toHaveAttribute(
       "src",
       "https://example.com/refreshed"
     )
-    expect(resolveDocumentImageURLs).toHaveBeenLastCalledWith(["file-1"], true)
+    expect(acquire).toHaveBeenCalledTimes(2)
   })
 
   it("clears the image error while a retry is pending", async () => {
-    let resolveRetry!: (
-      result: Awaited<ReturnType<typeof resolveDocumentImageURLs>>
-    ) => void
-    vi.mocked(resolveDocumentImageURLs)
-      .mockRejectedValueOnce(new Error("图片已过期"))
-      .mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveRetry = resolve
-        })
-      )
+    let resolveRetry!: (result: ReturnType<typeof lease>) => void
+    acquire.mockRejectedValueOnce(new Error("图片已过期")).mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRetry = resolve
+      })
+    )
     render(<MessageMarkdown content="![截图](attachment:file-1)" />)
     fireEvent.click(await screen.findByRole("button", { name: "重试" }))
 
     expect(screen.getByText("图片加载中…")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "重试" })).toBeNull()
     await act(async () => {
-      resolveRetry({
-        missingFileIds: [],
-        urls: [
-          {
-            fileId: "file-1",
-            url: "https://example.com/refreshed",
-            expiresAt: "2099-01-01T00:00:00Z",
-          },
-        ],
-      })
+      resolveRetry(lease("https://example.com/refreshed"))
     })
     expect(screen.getByRole("img", { name: "截图" })).toHaveAttribute(
       "src",
@@ -87,19 +61,10 @@ describe("MessageMarkdown", () => {
   })
 
   it("resets retry state when switching to another attachment", async () => {
-    vi.mocked(resolveDocumentImageURLs)
+    acquire
       .mockRejectedValueOnce(new Error("图片已过期"))
       .mockRejectedValueOnce(new Error("仍然无法加载"))
-      .mockResolvedValueOnce({
-        missingFileIds: [],
-        urls: [
-          {
-            fileId: "file-2",
-            url: "https://example.com/second",
-            expiresAt: "2099-01-01T00:00:00Z",
-          },
-        ],
-      })
+      .mockResolvedValueOnce(lease("https://example.com/second"))
     const { rerender } = render(
       <MessageMarkdown content="![截图](attachment:file-1)" />
     )
@@ -113,29 +78,18 @@ describe("MessageMarkdown", () => {
       "src",
       "https://example.com/second"
     )
-    expect(resolveDocumentImageURLs).toHaveBeenLastCalledWith(["file-2"], false)
+    expect(acquire).toHaveBeenLastCalledWith("file-2")
   })
 
   it("ignores an old attachment response after switching images", async () => {
-    let resolveFirst!: (
-      result: Awaited<ReturnType<typeof resolveDocumentImageURLs>>
-    ) => void
-    vi.mocked(resolveDocumentImageURLs)
+    let resolveFirst!: (result: ReturnType<typeof lease>) => void
+    acquire
       .mockReturnValueOnce(
         new Promise((resolve) => {
           resolveFirst = resolve
         })
       )
-      .mockResolvedValueOnce({
-        missingFileIds: [],
-        urls: [
-          {
-            fileId: "file-2",
-            url: "https://example.com/second",
-            expiresAt: "2099-01-01T00:00:00Z",
-          },
-        ],
-      })
+      .mockResolvedValueOnce(lease("https://example.com/second"))
     const { rerender } = render(
       <MessageMarkdown content="![截图](attachment:file-1)" />
     )
@@ -146,16 +100,7 @@ describe("MessageMarkdown", () => {
     )
 
     await act(async () => {
-      resolveFirst({
-        missingFileIds: [],
-        urls: [
-          {
-            fileId: "file-1",
-            url: "https://example.com/first",
-            expiresAt: "2099-01-01T00:00:00Z",
-          },
-        ],
-      })
+      resolveFirst(lease("https://example.com/first"))
     })
     expect(screen.getByRole("img", { name: "截图" })).toHaveAttribute(
       "src",
@@ -169,7 +114,7 @@ describe("MessageMarkdown", () => {
     )
     await waitFor(() => expect(container.querySelector("a")).toBeNull())
     expect(container.querySelector("img")).toBeNull()
-    expect(resolveDocumentImageURLs).not.toHaveBeenCalled()
+    expect(acquire).not.toHaveBeenCalled()
   })
 
   it("preserves rendered DOM nodes when only the mention resolver changes", () => {

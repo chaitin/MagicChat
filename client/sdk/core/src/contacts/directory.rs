@@ -191,14 +191,6 @@ impl Client {
             .http("GET", "/v2/sync/contacts", Value::Null, self.priority)
             .await?;
         let mut next = Directory::parse(&data)?;
-        // 模式由本次服务端读视图决定，不能根据缓存中的人数推断。
-        let refreshed = |directory: &Directory| {
-            let mut summary = directory.summary();
-            if let Some(mode @ ("friends" | "organization")) = data["directory_mode"].as_str() {
-                summary["directoryMode"] = json!(mode);
-            }
-            summary
-        };
         let _guard = self.writer().await;
         if !self.ready.get() || !self.online.get() {
             return Err("offline".into());
@@ -210,7 +202,7 @@ impl Client {
             let empty = Directory::default();
             let old = snap.as_ref().unwrap_or(&empty);
             if !initial && old == &next {
-                return Ok(refreshed(&next));
+                return Ok(next.summary());
             }
             json!({"initial":initial,
                 "users":old.users.symmetric_difference(&next.users).collect::<Vec<_>>(),
@@ -253,7 +245,7 @@ impl Client {
         self.invalidate_history(&revoked);
         // Host 写入期间收到的退群事件也不能让内存短暂复活旧关系。清理事务由该事件排队执行。
         self.directory.protect(&mut next);
-        let summary = refreshed(&next);
+        let summary = next.summary();
         if let Some(previous) = self.directory.snapshot.borrow().as_ref() {
             for id in previous.joined.difference(&next.joined) {
                 self.emit("members.revoked", json!({"groupId":id}));

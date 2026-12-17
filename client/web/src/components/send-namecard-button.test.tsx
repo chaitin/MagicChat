@@ -46,7 +46,7 @@ describe("发送名片入口", () => {
           />
         </>
       )
-      await user.click(screen.getByRole("button", { name: "推荐给好友" }))
+      await user.click(screen.getByRole("button", { name: "分享名片" }))
       await user.click(screen.getByRole("button", { name: "namecard" }))
       await waitFor(() =>
         expect(mocks.data.sendConversationCard).toHaveBeenCalledWith(
@@ -75,7 +75,7 @@ describe("发送名片入口", () => {
         />
       </>
     )
-    await userEvent.click(screen.getByRole("button", { name: "推荐给好友" }))
+    await userEvent.click(screen.getByRole("button", { name: "分享名片" }))
     expect(screen.getByText("namecard")).toBeInTheDocument()
     act(() => {
       mocks.data.me = { id: "other" }

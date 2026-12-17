@@ -19,7 +19,7 @@ afterEach(() => {
 })
 
 describe("useConversationActions", () => {
-  it("does not turn a saved announcement into a failure when contacts cannot refresh", async () => {
+  it("保存群公告只提交群操作，不额外请求通讯录", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
@@ -41,9 +41,6 @@ describe("useConversationActions", () => {
         )
       )
     )
-    const refreshContacts = vi
-      .fn()
-      .mockRejectedValue(new Error("contacts unavailable"))
     const handleError = vi.fn(
       (_error: unknown, fallbackMessage: string) =>
         new ClientDataRequestError(fallbackMessage)
@@ -64,7 +61,6 @@ describe("useConversationActions", () => {
         mergeIncomingConversationMessage:
           mergeIncomingConversationMessage as ClientDataContextValue["mergeIncomingConversationMessage"],
         navigate,
-        refreshContacts,
         setConversationMessageStates,
         setConversations,
       })
@@ -85,7 +81,7 @@ describe("useConversationActions", () => {
       announcement: "新公告",
       id: "conversation-group-1",
     })
-    expect(refreshContacts).not.toHaveBeenCalled()
     expect(handleError).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })

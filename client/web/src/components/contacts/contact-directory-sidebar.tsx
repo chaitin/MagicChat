@@ -1,3 +1,4 @@
+import { useDirectoryFeedback } from "./directory-feedback"
 import {
   useEffect,
   useRef,
@@ -11,8 +12,8 @@ import {
   ChevronRight,
   Loader2Icon,
   MessageCircle,
+  RefreshCw,
   Search,
-  UsersRound,
 } from "lucide-react"
 
 import type {
@@ -63,11 +64,10 @@ export function ContactDirectorySidebar({
   contacts,
   currentUserId,
   groups,
-  pendingFriendRequestCount = 0,
   organizationName,
+  refreshing,
   onActiveTabChange,
   onKeywordChange,
-  onManageFriends,
   onRefresh,
   onSelect,
   onStartAppConversation,
@@ -83,11 +83,10 @@ export function ContactDirectorySidebar({
   contacts: ContactUser[]
   currentUserId: string
   groups: ContactGroup[]
-  pendingFriendRequestCount?: number
   organizationName: string
+  refreshing?: boolean
   onActiveTabChange: (tab: DirectoryTab) => void
   onKeywordChange: (keyword: string) => void
-  onManageFriends?: () => void
   onRefresh: () => void
   onSelect: (selection: DirectorySelection) => void
   onStartAppConversation: (app: ContactApp) => void
@@ -96,6 +95,7 @@ export function ContactDirectorySidebar({
   openingDirectoryItemKey: string
 }) {
   const [createAppDialogOpen, setCreateAppDialogOpen] = useState(false)
+  const directoryFeedback = useDirectoryFeedback()
   const [createdAppCredentials, setCreatedAppCredentials] =
     useState<ClientAppCredentials | null>(null)
   const activeTabLabel = getDirectoryTabLabel(activeTab)
@@ -117,34 +117,16 @@ export function ContactDirectorySidebar({
       <SidebarHeader className="gap-0 p-0">
         <div className="flex h-14 items-center justify-between px-4">
           <h1 className="text-base font-medium">通讯录</h1>
-          <div className="flex items-center gap-1">
-            {onManageFriends && (
-              <Button
-                aria-label="新朋友"
-                className="relative"
-                onClick={onManageFriends}
-                size="icon-sm"
-                title="新朋友"
-                type="button"
-                variant="ghost"
-              >
-                <UsersRound className="size-4" />
-                {pendingFriendRequestCount > 0 && (
-                  <span className="absolute top-0 right-0 z-10 translate-x-1/3 -translate-y-1/3">
-                    <Badge
-                      aria-label={`${pendingFriendRequestCount} 个新的好友申请`}
-                      className="h-4 bg-red-500 px-1 py-0 text-[10px] leading-4 font-normal text-white hover:bg-red-500 dark:bg-red-500"
-                      variant="destructive"
-                    >
-                      {pendingFriendRequestCount > 99
-                        ? "99+"
-                        : pendingFriendRequestCount}
-                    </Badge>
-                  </span>
-                )}
-              </Button>
-            )}
-          </div>
+          <Button
+            aria-label="刷新通讯录"
+            title="刷新通讯录"
+            variant="ghost"
+            size="icon-sm"
+            disabled={refreshing}
+            onClick={onRefresh}
+          >
+            <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+          </Button>
         </div>
       </SidebarHeader>
       <Tabs
@@ -170,6 +152,7 @@ export function ContactDirectorySidebar({
             />
           </div>
         </div>
+        {directoryFeedback}
         <TabsContent
           className="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-3"
           value="user"
@@ -490,6 +473,8 @@ function AppDirectoryList({
 }
 
 function DirectoryEmptyState({ label }: { label: string }) {
+  const feedback = useDirectoryFeedback()
+  if (feedback) return null
   return (
     <SidebarMenuItem>
       <div className="px-3 py-8 text-center text-sm text-muted-foreground">
@@ -522,6 +507,8 @@ function AppListItem({
           {app.avatar && (
             <AvatarImage
               alt={app.name}
+              ownerId={app.id}
+              ownerKind="app"
               className="rounded-sm"
               src={app.avatar}
             />
@@ -560,6 +547,7 @@ function GroupListItem({
       actionLoading={startingConversation}
       media={
         <GroupAvatar
+          groupId={group.id}
           avatar={group.avatar}
           className="size-8"
           members={group.avatarMembers}
@@ -606,6 +594,7 @@ function ContactListItem({
           {contact.avatar && (
             <AvatarImage
               alt={displayName}
+              ownerId={contact.id}
               className="rounded-sm"
               src={contact.avatar}
             />
@@ -694,7 +683,8 @@ function DirectoryListItem({
   )
 }
 
-function ContactAvatarBadge({ online }: { online: boolean }) {
+function ContactAvatarBadge({ online }: { online?: boolean }) {
+  if (online == null) return null
   return (
     <AvatarBadge
       aria-label={online ? "在线" : "离线"}

@@ -246,7 +246,6 @@ for (const [code, expected] of [
   ["invalid_session", "登录状态已失效"],
   ["expired_session", "登录状态已失效"],
   ["forbidden", "没有发送权限"],
-  ["direct_friendship_required", "添加对方为好友"],
   ["direct_message_unavailable", "无法接收"],
   ["not_found", "会话或消息已不可用"],
   ["conflict", "消息状态已变化"],

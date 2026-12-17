@@ -367,7 +367,7 @@ unwatch(); stopUnread()
 
 ### 通讯录
 
-**只有 `contacts.refresh()` 拉取目录**。进入通讯录时调用一次；启动、重连、普通查询、订阅和目录通知都不会自动请求 ID 列表。多个并发刷新共享一次请求及其结果。SDK 校验成功后在 SQLite 中原子替换目录，失败保留上次成功的快照。
+需要列出最新通讯录时，先调用 `contacts.refresh()`，再读取列表。启动、重连、目录通知、普通查询和订阅都不请求 ID 列表。并发刷新共享请求。SDK 校验成功后在 SQLite 中原子替换目录，失败保留上次成功的快照。单项资料查询和撤权清理不依赖刷新目录。
 
 ```typescript
 const book = client.contacts
@@ -383,14 +383,14 @@ const stopPresence = client.presence.watch('user', userId, onPresence, onError)
 // 用完分别调用 stop()、stopPresence()。
 ```
 
-- 2026-12-17：`contacts.refresh()` 的结果可附带 `directoryMode`（`organization` 或 `friends`）。旧服务端可能不提供；模式不写入本地汇总，`getSummary()` 仍只返回数量。
+- 2026-12-17：统一使用组织通讯录。`contacts.refresh()` 不再提供 `directoryMode`，请移除依赖该字段的界面分支。
 - `getSummary()` 返回当前各类数量。未初始化时，目录列表和汇总返回 `directory_not_ready`；成功取得空目录后列表返回 `[]`。离线可用上次目录与已有资料。
 - 用户、群组、应用、群成员列表及搜索直接返回完整轻量数组，不再使用 `offset`、`limit`、`items` 或 `hasMore`。支持 `keyword` 和 `sort: 'name' | 'id'`。应用支持 `owner: 'me' | 'system' | 'others'`，群成员可按类型与角色过滤。资料不足时普通列表可包含 `pending: true`，关键词结果只反映已获资料。
 - `getUser / getUsers`、`getGroup / getGroups`、`getApp / getApps` 支持指定 ID 查询；群列表不复制成员名单。停用用户在下一次目录刷新后不出现在用户列表，但仍可按 ID 读取。明确失权时清理相关受限资料。
 - 批量按 ID 查询等待加载完成后再从内存装配，保留输入顺序和重复项。不存在、明确失权或加载期间访问范围变化的项可返回 `null`；网络、数据库和资料版本错误仍会拒绝调用。单项请求在途失效时仍报告 `stale_profile`。刷新期间失去的群成员关系或已确认撤销的应用授权不会被旧目录恢复；后续显式刷新可重新获得授权关系。
-- `watch` 支持 `users / groups / apps / all / members`，最后一种需带 `groupId`。重连时只自动校准 `watchUser / watchGroup / watchApp` 订阅的单项，旧连接的资料响应不能确认新连接的校准。单个资料变更只补查对应 ID；首次查询和主动 `refresh()` 成功后，列表才会批量校准待更新资料，即使目录 ID 没变。
+- `watch` 支持 `users / groups / apps / all / members`，最后一种需带 `groupId`。重连时只自动校准 `watchUser / watchGroup / watchApp` 订阅的单项，旧连接的资料响应不能确认新连接的校准。单个资料变更只补查对应 ID；首次查询和目录刷新 成功后，列表才会批量校准待更新资料，即使目录 ID 没变。
 - 明确退群或失去群成员权限时，成员订阅会收到 `[]`，重新授权后可以继续使用原订阅。直接查询仍保留 `not_joined` 等错误。用户上下线不触发资料重查；失权时只重置对应的 Presence，断线时全部回到未知。
-- 本版不需要服务端目录版本表。沿用 V2 的 ID 快照及分类型资料查询，不实现好友申请。按未部署的前提，不迁移 0.4.0 试验版的目录表。
+- 本版不需要服务端目录版本表。沿用 V2 的 ID 快照及分类型资料查询。按未部署的前提，不迁移 0.4.0 试验版的目录表。
 
 ## 3. 数据与同步机制
 

@@ -199,7 +199,7 @@ export function ContactsPage({
     return [
       {
         key: "users",
-        label: directory.mode === "friends" ? "我的好友" : organizationName,
+        label: organizationName,
         type: "user" as const,
         entries: users,
       },
@@ -276,9 +276,6 @@ export function ContactsPage({
     ? (directory && entityFor(directory, selection)) ||
       detailEntityFor(detailProfile, targetId, selection)
     : null
-  const activeIsFriend = Boolean(
-    active?.avatarType === "user" && directory?.users.some((item) => item.id === active.id),
-  )
   const isOwnedApp =
     selection?.type === "app" &&
     (active as DesktopContactApp | null)?.creatorUserId?.toLowerCase() === userId.toLowerCase()
@@ -461,51 +458,6 @@ export function ContactsPage({
                 selection!.type === "group" ? (active as DesktopContactGroup).joined : undefined,
               )
             }
-            onDeleteFriend={
-              selection!.type === "user" &&
-              directory?.mode === "friends" &&
-              activeIsFriend &&
-              active.id !== userId
-                ? async () => {
-                    if (!confirm(`确认删除好友“${active.name}”？`)) return
-                    const result = await window.desktop!.accountData.deleteFriend({
-                      targetId,
-                      id: active.id,
-                    })
-                    if (!result.ok) {
-                      showToast({ title: result.error.message, status: "error" })
-                      return
-                    }
-                    setSelection(null)
-                    void load(true)
-                  }
-                : undefined
-            }
-            onAddFriend={
-              selection!.type === "user" &&
-              directory?.mode === "friends" &&
-              !activeIsFriend &&
-              active.id !== userId
-                ? async () => {
-                    setBusyKey(`user:${active.id}`)
-                    try {
-                      const result = await window.desktop!.accountData.createFriendRequest({
-                        targetId,
-                        id: active.id,
-                      })
-                      if (!result.ok) throw new Error(result.error.message)
-                      showToast({ title: "已发送好友申请", status: "success" })
-                    } catch (error) {
-                      showToast({
-                        title: error instanceof Error ? error.message : "发送好友申请失败",
-                        status: "error",
-                      })
-                    } finally {
-                      setBusyKey("")
-                    }
-                  }
-                : undefined
-            }
             onManageApp={
               isOwnedApp
                 ? (mode) => void openOwnedApp(active as DesktopContactApp, mode)
@@ -570,8 +522,6 @@ function ContactDetails({
   onMessage,
   onManageApp,
   onDeleteApp,
-  onDeleteFriend,
-  onAddFriend,
 }: {
   entity: DesktopContactUser | DesktopContactApp | DesktopContactGroup
   targetId: string
@@ -581,8 +531,6 @@ function ContactDetails({
   onMessage: () => void
   onManageApp?: (mode: "edit" | "credentials") => void
   onDeleteApp?: () => Promise<boolean>
-  onDeleteFriend?: () => void
-  onAddFriend?: () => void
 }) {
   const { showToast } = useAnimatedToast()
   const deleteConfirmationId = useId()
@@ -649,12 +597,10 @@ function ContactDetails({
           <BeButton
             className="w-full bg-xgui-brand text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"
             disabled={busy}
-            onClick={onAddFriend ?? onMessage}
+            onClick={onMessage}
           >
             {busy
               ? "处理中…"
-              : onAddFriend
-                ? "加好友"
                 : isGroup && !(entity as DesktopContactGroup).joined
                   ? "加入群聊"
                   : "发消息"}
@@ -664,11 +610,6 @@ function ContactDetails({
           targetId={targetId}
           target={{ type: entity.avatarType, id: entity.id }}
         />
-        {onDeleteFriend && (
-          <BeButton variant="destructive" onClick={onDeleteFriend}>
-            删除好友
-          </BeButton>
-        )}
         {onManageApp && (
           <>
             <BeButton variant="secondary" onClick={() => onManageApp("edit")}>

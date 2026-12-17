@@ -15,7 +15,7 @@ type SettingsAPI struct {
 type infoSettingsResponse struct {
 	AppName                  string                             `json:"app_name" example:"即应"`
 	OrganizationName         string                             `json:"organization_name" example:"长亭科技"`
-	ContactDirectoryMode     string                             `json:"contact_directory_mode" enums:"organization,friends" example:"organization"`
+	ContactDirectoryMode     string                             `json:"contact_directory_mode" enums:"organization" example:"organization"`
 	AllowUserNicknameEditing bool                               `json:"allow_user_nickname_editing" example:"true"`
 	ThirdPartyProviders      []publicThirdPartyProviderResponse `json:"third_party_providers"`
 }
@@ -28,7 +28,6 @@ type publicThirdPartyProviderResponse struct {
 type updateInfoSettingsRequest struct {
 	AppName                  string `json:"app_name" example:"即应"`
 	OrganizationName         string `json:"organization_name" example:"长亭科技"`
-	ContactDirectoryMode     string `json:"contact_directory_mode" enums:"organization,friends" example:"organization"`
 	AllowUserNicknameEditing *bool  `json:"allow_user_nickname_editing" example:"true"`
 }
 
@@ -95,7 +94,6 @@ func (a *SettingsAPI) updateInfoSettings(c echo.Context) error {
 	value, err := a.settings.Update(c.Request().Context(), settingsapp.UpdateCommand{
 		AppName:                  req.AppName,
 		OrganizationName:         req.OrganizationName,
-		ContactDirectoryMode:     req.ContactDirectoryMode,
 		AllowUserNicknameEditing: req.AllowUserNicknameEditing,
 	})
 	if err != nil {
@@ -108,7 +106,7 @@ func newInfoSettingsResponse(value settingsapp.Settings) infoSettingsResponse {
 	return infoSettingsResponse{
 		AppName:                  value.AppName,
 		OrganizationName:         value.OrganizationName,
-		ContactDirectoryMode:     value.ContactDirectoryMode,
+		ContactDirectoryMode:     "organization",
 		AllowUserNicknameEditing: value.AllowUserNicknameEditing,
 		ThirdPartyProviders:      []publicThirdPartyProviderResponse{},
 	}

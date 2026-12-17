@@ -76,6 +76,7 @@ test('草稿和消息的异常参数只拒绝当前调用，不损坏已有数�
     await assert.rejects(c.drafts.save(cid, { payload }), { code: 'invalid_arguments' })
   }
   assert.deepEqual(await c.drafts.get(cid), valid)
+  assert.deepEqual((await c.drafts.list())[cid], valid)
   const shared = { content: '重复引用不是循环引用' }
   await c.drafts.save(cid, { first: shared, second: shared })
   assert.deepEqual(await c.drafts.get(cid), { first: shared, second: shared })

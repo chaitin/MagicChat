@@ -21,16 +21,8 @@ type ContactDirectory struct {
 func (s *Service) Contacts(ctx context.Context, userID string) (ContactDirectory, error) {
 	out := ContactDirectory{UserIDs: []string{}, JoinedGroupIDs: []string{}, PublicGroupIDs: []string{}, AppIDs: []string{}, OwnedAppIDs: []string{}}
 	err := s.Read(ctx, func(tx *gorm.DB) error {
-		var settings store.AppSettings
-		if err := tx.Select("contact_directory_mode").Where("id = ?", store.AppSettingsID).Find(&settings).Error; err != nil {
-			return err
-		}
 		users := tx.Model(&store.User{}).Where("status = ?", store.UserStatusActive)
-		out.DirectoryMode = store.ContactDirectoryModeOrganization
-		if settings.ContactDirectoryMode == store.ContactDirectoryModeFriends {
-			out.DirectoryMode = store.ContactDirectoryModeFriends
-			users = users.Where("id=? OR id IN (SELECT user_id_low FROM user_friendships WHERE user_id_high=?) OR id IN (SELECT user_id_high FROM user_friendships WHERE user_id_low=?)", userID, userID, userID)
-		}
+		out.DirectoryMode = "organization"
 		if err := users.Order("id").Pluck("id", &out.UserIDs).Error; err != nil {
 			return err
 		}

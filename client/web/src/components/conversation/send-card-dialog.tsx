@@ -33,12 +33,7 @@ import type {
   ClientCardSendInput,
 } from "@/lib/client-data-api"
 import { useClientData } from "@/lib/client-data-context"
-import { listClientConversations } from "@/lib/client-api/conversations"
-import {
-  sendConversationCardMessage,
-  sendConversationEntityCardMessage,
-} from "@/lib/client-api/messages"
-import { createClientMessageId } from "@/lib/message-id"
+import { isValidCardSendInput } from "@/hooks/use-conversation-senders"
 import { cn } from "@/lib/utils"
 
 type SendCard = (
@@ -71,69 +66,92 @@ export function StandaloneEntityCardDialog(
   return <StandaloneCardDialog {...props} />
 }
 
+// 只交接待分享内容。会话列表不离开主窗口，必须由用户选择接收方并确认。
+export function WorkspaceShareHost() {
+  const { me } = useClientData()
+  const [pending, setPending] = React.useState<{
+    account: string
+    card: ClientCardSendInput
+  } | null>(null)
+  React.useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return
+    const channel = new BroadcastChannel("dianbao:share:" + me.id)
+    let busy = pending?.account === me.id
+    channel.onmessage = ({ data }) => {
+      if (data?.kind !== "offer" || typeof data.id !== "string") return
+      if (busy) {
+        channel.postMessage({ kind: "busy", id: data.id })
+        return
+      }
+      try {
+        if (
+          !["card", "entity_card"].includes(data.card?.type) ||
+          !isValidCardSendInput(data.card)
+        )
+          return
+      } catch {
+        return
+      }
+      busy = true
+      setPending({ account: me.id, card: data.card })
+      channel.postMessage({ kind: "accepted", id: data.id })
+    }
+    return () => channel.close()
+  }, [me.id, pending])
+  return pending?.account === me.id ? (
+    <SendCardDialog
+      open
+      card={pending.card}
+      onOpenChange={(open) => {
+        if (!open) setPending(null)
+      }}
+    />
+  ) : null
+}
+
 export function StandaloneCardDialog({
   card,
   onOpenChange,
   open,
 }: SendCardDialogProps) {
-  const [conversations, setConversations] = React.useState<
-    ClientConversation[]
-  >([])
-
+  const { me } = useClientData()
+  const offer = React.useEffectEvent(() => card)
+  const finish = React.useEffectEvent((message: string) => {
+    toast.info(message)
+    onOpenChange(false)
+  })
   React.useEffect(() => {
     if (!open) return
+    if (typeof BroadcastChannel === "undefined") {
+      finish("当前浏览器不支持跨窗口分享")
+      return
+    }
+    const channel = new BroadcastChannel("dianbao:share:" + me.id)
+    const id = crypto.randomUUID()
+    const timer = window.setTimeout(
+      () => finish("请先打开同一账号的聊天主窗口，再重试分享"),
+      3000
+    )
+    channel.onmessage = ({ data }) => {
+      if (data?.id !== id) return
+      window.clearTimeout(timer)
+      finish(
+        data.kind === "accepted"
+          ? "请到聊天主窗口选择会话并确认发送"
+          : "请先完成主窗口中的分享"
+      )
+    }
     let active = true
-    void listClientConversations()
-      .then((values) => {
-        if (active) setConversations(values)
-      })
-      .catch((loadError: unknown) => {
-        if (active) {
-          toast.error(
-            loadError instanceof Error ? loadError.message : "加载会话列表失败"
-          )
-        }
-      })
+    queueMicrotask(() => {
+      if (active) channel.postMessage({ kind: "offer", id, card: offer() })
+    })
     return () => {
       active = false
+      window.clearTimeout(timer)
+      channel.close()
     }
-  }, [open])
-
-  const sendCard = React.useCallback<SendCard>(
-    async (conversationId, value) => {
-      try {
-        if (value.type === "entity_card") {
-          return await sendConversationEntityCardMessage(conversationId, {
-            clientMessageId: createClientMessageId(),
-            entityId: value.entityId,
-            entityType: value.entityType,
-          })
-        }
-        return await sendConversationCardMessage(conversationId, {
-          clientMessageId: createClientMessageId(),
-          description: value.description,
-          title: value.title,
-          url: value.url,
-        })
-      } catch (sendError) {
-        toast.error(
-          sendError instanceof Error ? sendError.message : "发送卡片失败"
-        )
-        return null
-      }
-    },
-    []
-  )
-
-  return (
-    <SendCardDialogContent
-      card={card}
-      conversations={conversations}
-      onOpenChange={onOpenChange}
-      open={open}
-      sendConversationCard={sendCard}
-    />
-  )
+  }, [me.id, open])
+  return null
 }
 
 function SendCardDialogContent({

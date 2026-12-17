@@ -19,12 +19,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
   Sidebar,
   SidebarContent,
   SidebarHeader,
@@ -105,7 +99,6 @@ export function ConversationSidebar({
   drafts,
   getLatestCachedMessage = () => undefined,
   onCreateGroup,
-  onManageFriends,
   onDismissConversation,
   onOpenGlobalSearch,
   onSelectDirectoryItem = noopSelectDirectoryItem,
@@ -126,7 +119,6 @@ export function ConversationSidebar({
   drafts: ConversationDrafts
   getLatestCachedMessage?: (conversationId: string) => ClientMessage | undefined
   onCreateGroup: () => void
-  onManageFriends?: () => void
   onDismissConversation?: (conversationId: string) => Promise<void>
   onOpenGlobalSearch?: () => void
   onSelectDirectoryItem?: (item: DirectorySearchItem) => void
@@ -316,29 +308,16 @@ export function ConversationSidebar({
               onSelectConversation={onSelectConversation}
               onSelectMessageResult={onSelectMessageResult}
             />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  aria-label="新建 Agent"
-                  size="icon-sm"
-                  title="新建 Agent"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Plus className="size-4" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-32">
-                <DropdownMenuItem onSelect={onCreateGroup}>
-                  发起群聊
-                </DropdownMenuItem>
-                {onManageFriends && (
-                  <DropdownMenuItem onSelect={onManageFriends}>
-                    添加好友
-                  </DropdownMenuItem>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <Button
+              aria-label="发起群聊"
+              size="icon-sm"
+              onClick={onCreateGroup}
+              title="发起群聊"
+              type="button"
+              variant="ghost"
+            >
+              <Plus className="size-4" />
+            </Button>
           </div>
         </div>
         <div className="px-4 pb-3">

@@ -68,11 +68,8 @@ const themeItems = [
 type ThemeValue = (typeof themeItems)[number]["value"]
 
 export function AppLayout() {
-  const { conversations, incomingFriendRequests, me, refreshMe } =
+  const { conversations, me, refreshMe } =
     useClientData()
-  const hasPendingFriendRequests = incomingFriendRequests.some(
-    (request) => request.status === "pending"
-  )
   const totalUnreadCount = conversations.reduce(
     (total, conversation) =>
       total + (conversation.notificationMuted ? 0 : conversation.unreadCount),
@@ -114,8 +111,7 @@ export function AppLayout() {
               key={item.to}
               item={item}
               showNotification={
-                (item.to === "/chat" && hasUnreadMessages) ||
-                (item.to === "/contacts" && hasPendingFriendRequests)
+                (item.to === "/chat" && hasUnreadMessages)
               }
               notificationAnimationActive={
                 item.to === "/chat" && notificationAnimation.active
@@ -222,6 +218,7 @@ function UserAvatarMenu({
                 <AvatarImage
                   alt={displayName}
                   className="rounded-sm"
+                  ownerId={user.id}
                   src={user.avatar}
                 />
               )}
@@ -310,6 +307,7 @@ function UserMenuProfileSummary({ user }: { user: ClientUser }) {
           <AvatarImage
             alt={displayName}
             className="rounded-full"
+            ownerId={user.id}
             src={user.avatar}
           />
         )}
@@ -353,9 +351,7 @@ function MainNavItem({
   const active = Boolean(useMatch({ path: item.to, end: false }))
   const Icon = item.icon
   const accessibleLabel = showNotification
-    ? item.to === "/contacts"
-      ? `${item.label}，有新的好友申请`
-      : `${item.label}，有未读消息`
+      ? `${item.label}，有未读消息`
     : item.label
 
   return (

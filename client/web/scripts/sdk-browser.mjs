@@ -48,8 +48,8 @@ rows.at(-1).reply_to = {
   sender: { id: peer, type: "user", name: "用户乙" },
 }
 let signed = false
-let legacyDirectory = false
 const appId = uid()
+const directoryUsers = [user.id, peer]
 const contact = {
   id: peer,
   name: "通讯录成员",
@@ -195,22 +195,13 @@ const server = createServer(async (req, res) => {
   }
   if (p === "/v2/sync/contacts")
     data = {
-      directory_mode: legacyDirectory ? undefined : "friends",
-      user_ids: [user.id, peer],
+      directory_mode: "organization",
+      user_ids: directoryUsers,
       joined_group_ids: [id],
       public_group_ids: [],
       app_ids: [appId],
       owned_app_ids: [],
     }
-  if (p === "/contacts" && legacyDirectory) {
-    data = {
-      directory_mode: "organization",
-      user_ids: [],
-      apps: [],
-      groups: [],
-    }
-  }
-  if (p === "/friend-requests") data = { requests: [] }
   if (p.startsWith("/v2/resolve/")) {
     const kind = p.split("/").at(-1)
     data = { [kind]: [], unchanged: [], removed: [], deferred: [] }
@@ -253,6 +244,7 @@ const server = createServer(async (req, res) => {
     data = {
       authenticated: signed,
       app_name: "点报",
+      organization_name: "验收团队",
       password_login_enabled: true,
     }
   if (p === "/auth/login") {
@@ -351,6 +343,21 @@ await once(server, "listening")
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM })
 const context = await browser.newContext()
 const page = await context.newPage()
+// 同时检查主线程发起者和 Worker 自己的资源时间线，不能只靠 URL 推断。
+const directRequests = []
+const workers = []
+page.on("worker", worker => {
+  if (worker.url().endsWith("/hosts/web-worker.js")) workers.push(worker)
+})
+const cdp = await context.newCDPSession(page)
+await cdp.send("Network.enable")
+cdp.on("Network.requestWillBeSent", ({ request, initiator, type }) => {
+  const path = new URL(request.url).pathname
+  if (!path.startsWith("/api/client/") || !["Fetch", "XHR"].includes(type))
+    return
+  const caller = initiator.stack?.callFrames[0]?.url ?? ""
+  directRequests.push({ path, caller })
+})
 await page.addInitScript(() => {
   window.notices = []
   window.Notification = class {
@@ -365,7 +372,15 @@ const errors = []
 page.on("pageerror", (e) => errors.push(e.message))
 try {
   const origin = "http://127.0.0.1:" + server.address().port
-  await page.goto(origin + "/login")
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/api/client/info")),
+    page.goto(origin + "/login"),
+  ])
+  assert.equal(workers.length, 1)
+  const resources = () => workers[0].evaluate(() => performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname))
+  const beforeLogin = await resources()
+  assert.ok(!beforeLogin.some(path => path.includes("/sqlite/") || path.endsWith(".wasm")))
+  assert.equal(sockets.length, 0)
   await page.getByPlaceholder("输入账号").fill(user.email)
   await page.getByPlaceholder("请输入密码").fill("本地测试")
   await page.getByRole("button", { name: "登录", exact: true }).click()
@@ -373,6 +388,13 @@ try {
   await card.click()
   const input = page.getByPlaceholder("输入消息", { exact: true })
   await input.waitFor()
+  assert.equal(workers.length, 1)
+  const afterLogin = await resources()
+  for (const path of ["/api/client/info", "/api/client/auth/login", "/api/client/me"]) {
+    assert.ok(afterLogin.includes(path), "Worker 中未发现请求：" + path)
+  }
+  assert.ok(afterLogin.some(path => path.endsWith("/core.wasm")))
+  console.log("通过：登录前不加载 SQLite/WASM，同一个 Worker 请求信息、登录、恢复身份并启动聊天")
   await page.getByText("浏览器记录94", { exact: true }).first().waitFor()
   await page.getByLabel("添加表情 赞", { exact: true }).click()
   await page.getByLabel("移除表情 赞", { exact: true }).waitFor()
@@ -511,8 +533,10 @@ try {
   console.log(
     "通过：表情回应更新、话题列表、群主权限和改名同步，写操作只提交一次"
   )
+  const directoryRequests = () =>
+    calls.filter((p) => p === "/v2/sync/contacts").length
+  assert.equal(directoryRequests(), 0)
   await page.goto(origin + "/contacts/user/" + peer)
-  await page.getByRole("button", { name: "新朋友" }).waitFor()
   await page.getByText("通讯录成员", { exact: true }).first().waitFor()
   contact.name = "更新后的成员"
   contact.version++
@@ -527,13 +551,41 @@ try {
           payload: { type: "user", id: peer, version: contact.version },
         })
       )
+  const newcomer = uid()
+  profiles.set(newcomer, { id: newcomer, name: "新加入的成员", version: 1 })
+  function notifyDirectory() {
+    for (const ws of wss.clients)
+      if (ws.readyState === 1)
+        ws.send(
+          JSON.stringify({
+            v: 2,
+            kind: "event",
+            stream: "personal_state",
+            event: "contact.directory.updated",
+            payload: { scope: "users" },
+          })
+        )
+  }
+  directoryUsers.push(newcomer)
+  notifyDirectory()
+  await page.getByRole("tab", { name: "应用" }).click()
+  await page.getByText("目录工具", { exact: true }).first().waitFor()
+  assert.equal(directoryRequests(), 1)
+  await page.locator('nav a[href="/chat"]').click()
+  await page.waitForURL("**/chat/" + id)
+  await page.locator('nav a[href="/contacts"]').click()
+  await page.getByText("新加入的成员", { exact: true }).first().waitFor()
   await page.getByText(contact.name, { exact: true }).first().waitFor()
+  assert.equal(directoryRequests(), 2)
+  directoryUsers.pop()
+  notifyDirectory()
   await page.getByRole("tab", { name: "应用" }).click()
   await page.getByText("目录工具", { exact: true }).first().click()
   await page.getByText("应用详情验证").first().waitFor()
   await page.getByRole("tab", { name: "群组" }).click()
   await page.getByText(state.name, { exact: true }).first().click()
   await page.waitForURL("**/contacts/group/" + id)
+  assert.equal(directoryRequests(), 2)
   assert.deepEqual(
     calls.filter((p) =>
       ["/contacts", "/users/resolve", "/entities/resolve"].includes(p)
@@ -542,19 +594,24 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    "通过：好友模式、用户资料推送、应用和群详情，未请求旧目录或旧资料接口"
+    "通过：聊天及目录通知不拉全表，重新进入通讯录按需更新成员与资料，应用和群详情正常"
   )
   state.muted = false
-  legacyDirectory = true
   await Promise.all([
     page.waitForResponse((r) => r.url().includes("/v2/sync/state")),
     page.goto(origin + "/contacts"),
   ])
   await page.getByText(contact.name, { exact: true }).first().waitFor()
-  assert.ok(calls.includes("/contacts"))
+  assert.equal(directoryRequests(), 3)
+  assert.equal(await page.getByText("新加入的成员", { exact: true }).count(), 0)
+  directoryUsers.push(newcomer)
+  await page.getByRole("button", { name: "刷新通讯录" }).click()
+  await page.getByText("新加入的成员", { exact: true }).first().waitFor()
+  assert.equal(directoryRequests(), 4)
+  assert.ok(!calls.includes("/contacts") && !calls.includes("/friend-requests"))
   assert.equal(await page.getByRole("button", { name: "新朋友" }).count(), 0)
   assert.deepEqual(errors, [])
-  console.log("通过：旧服务端回退到组织模式，空的旧目录不覆盖 SDK 名单")
+  console.log("通过：组织目录不依赖旧接口或申请列表")
   const notice = message(rows.length + 1, "跨页面通知验收")
   rows.push(notice)
   for (const ws of wss.clients) {
@@ -585,7 +642,30 @@ try {
   assert.match(notices[0].body, /跨页面通知验收/)
   assert.deepEqual(errors, [])
   console.log("通过：重复实时帧仅提醒一次，点击通知进入对应会话")
+  await page.reload()
+  await page.getByText("跨页面通知验收", { exact: true }).first().waitFor()
+  await page.context().setOffline(true)
+  await page.locator('nav a[href="/contacts"]').click()
+  await page.getByText("新加入的成员", { exact: true }).first().waitFor()
+  const warning = page.getByText(/通讯录未能完整更新/)
+  await warning.waitFor()
+  assert.equal(directoryRequests(), 4)
+  await page.context().setOffline(false)
+  await page.getByRole("button", { name: "重试", exact: true }).click()
+  await warning.waitFor({ state: "hidden" })
+  await page
+    .getByRole("status")
+    .filter({ hasText: "正在加载通讯录" })
+    .waitFor({ state: "hidden" })
+  assert.equal(directoryRequests(), 5)
+  assert.equal(await warning.count(), 0)
+  assert.deepEqual(errors, [])
+  console.log(
+    "通过：重新加载聊天后断网首次进入通讯录可读本机名单，联网手动重试成功"
+  )
   assert.ok(calls.includes("/auth/login") && calls.includes("/v2/sync/locate"))
+  assert.deepEqual(directRequests, [])
+  console.log("通过：主线程没有发起客户端 API 的 Fetch/XHR 请求")
   console.log(
     "通过：登录、置顶、免打扰、双向翻页、定位、回到最新、实时收信、离线发送、原键重试、已读、刷新和多窗口互斥"
   )

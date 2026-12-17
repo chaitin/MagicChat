@@ -13,6 +13,7 @@ import {
 } from "@/lib/message-mentions"
 import { cn } from "@/lib/utils"
 import { resolveDocumentImageURLs } from "@/lib/document-image-api"
+import { useAttachmentUrl } from "@/sdk/use-attachment-url"
 import { markdownAttachmentFileId } from "../../../shared/markdown-attachment"
 import { AppProfilePopover } from "@/components/app-profile-popover"
 import { MarkdownCodeBlock } from "@/components/markdown-code-block"
@@ -429,14 +430,20 @@ function MarkdownAttachmentImage({
   const [url, setURL] = React.useState("")
   const [error, setError] = React.useState("")
   const [attempt, setAttempt] = React.useState(0)
+  const readAttachment = useAttachmentUrl(fileId)
   React.useEffect(() => {
     let active = true
-    void resolveDocumentImageURLs([fileId], attempt > 0)
-      .then((result) => {
+    const request =
+      variant === "message"
+        ? readAttachment()
+        : resolveDocumentImageURLs([fileId], attempt > 0).then((result) =>
+            getMarkdownImageSource(
+              result.urls.find((item) => item.fileId === fileId)?.url
+            )
+          )
+    void request
+      .then((source) => {
         if (!active) return
-        const source = getMarkdownImageSource(
-          result.urls.find((item) => item.fileId === fileId)?.url
-        )
         if (!source) throw new Error("图片不存在或已过期")
         setURL(source)
       })
@@ -447,7 +454,7 @@ function MarkdownAttachmentImage({
     return () => {
       active = false
     }
-  }, [fileId, attempt])
+  }, [fileId, attempt, variant, readAttachment])
   if (error)
     return (
       <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">

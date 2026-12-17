@@ -205,7 +205,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.entityCards = entitycardapp.NewService(entitycardapp.Dependencies{
 		DB: db, Projects: server.projects,
 	})
-	directMessaging := directmessagepolicy.New(server.settings)
+	directMessaging := directmessagepolicy.New()
 	server.conversations = conversationapp.NewService(conversationapp.Dependencies{
 		AppEvents:       server,
 		DB:              db,
@@ -244,7 +244,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.clientExternalAuth = clientapi.NewExternalAuthAPI(server.externalAuth, cfg.Server.ClientOrigin())
 	server.contacts = contactapp.NewService(contactapp.Dependencies{
 		DB: db, Apps: cfg.Apps, UserPresence: server.realtime, AppPresence: server.appConnections,
-		Settings: server.settings, NicknamePolicy: server.settings, Notifications: server, FriendshipMessages: server,
+		NicknamePolicy: server.settings,
 	})
 	server.clientContacts = clientapi.NewContactAPI(server.contacts)
 	server.entitySync = entitysync.NewService(entitysync.Dependencies{

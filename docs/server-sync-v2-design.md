@@ -258,9 +258,11 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 }
 ```
 
-- 2026-12-17：增加 `directory_mode`（`organization` 或 `friends`），与目录同一次读取，供客户端判断是否显示好友管理。不能从目录人数推断模式。
+- 2026-12-17：统一使用服务器级组织通讯录。`directory_mode` 固定返回 `organization`，仅用于兼容旧客户端。好友申请、关系管理及精确查找接口已移除。
 - 五个集合来自同一个可重复读事务，不需要目录版本表。用户沿用原有账号目录范围；群限活跃群，已加入和公开可重叠；应用遵循授权过滤，自己创建的可见应用是其子集。空集合返回 `[]`，不展开成员资料。
-- 目录只列启用用户，V2 按 ID 仍能读取停用用户资料，供历史消息解析。V1 的筛选和原有好友接口不变。
+- 目录只列启用用户，V2 按 ID 仍能读取停用用户资料，供历史消息解析。成员可直接私聊，仍遵守拉黑规则。群、项目和应用权限不变。
+
+**升级注意**：开放注册策略不变。升级前确认允许所有启用账号互相查看资料（含邮箱、手机号）并发起私聊。停止旧版服务，备份 `user_friend_requests`、`user_friendships` 和 `app_settings` 后再应用 `00048_remove_friendships.sql`。该迁移删除两张关系表及目录模式列，回滚只恢复空表和默认模式，旧数据须从备份恢复。
 - `system.ready` 不携带目录信息。SDK 仅显式刷新时请求 ID，并在本地原子替换。实体 revision 只用于更新对应资料。V2 应用权限变化提示带 `app_id`；明确失去群访问权时 `conversation.removed` 带 `access_revoked: true`，以便立即清理相关资料。
 
 ### 5.2 状态：GET /api/client/v2/sync/state

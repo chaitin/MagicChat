@@ -58,30 +58,10 @@ export type ResolveClientUsersResponse = {
   users?: ContactUserResponse[]
 }
 
-export type ContactDirectoryMode = "friends" | "organization"
 
 export type ListClientContactsResponse = {
   apps?: ContactAppResponse[]
-  directory_mode?: ContactDirectoryMode
   groups?: ContactGroupResponse[]
-  user_ids?: string[]
-}
-
-export type FriendRequestResponse = {
-  addressee_user_id?: string
-  created_at?: string
-  handled_at?: string | null
-  id?: string
-  requester_user_id?: string
-  status?: string
-  updated_at?: string
-}
-
-export type ListFriendRequestsResponse = {
-  requests?: FriendRequestResponse[]
-}
-
-export type SearchContactUsersResponse = {
   user_ids?: string[]
 }
 
@@ -767,16 +747,6 @@ export type ClientUser = {
   status: "active" | "disabled"
 }
 
-export type FriendRequest = {
-  addresseeUserId: string
-  createdAt: string
-  handledAt: string | null
-  id: string
-  requesterUserId: string
-  status: "accepted" | "canceled" | "pending" | "rejected"
-  updatedAt: string
-}
-
 export type ContactUser = {
   entityRevision?: number
   avatar: string
@@ -801,7 +771,7 @@ export type ContactApp = {
   description: string
   id: string
   name: string
-  online: boolean
+  online?: boolean
   type: "app"
 }
 

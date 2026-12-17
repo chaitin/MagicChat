@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { createConversationMentionLabelResolver } from "@/lib/conversation-mention-labels"
 import { useClientData } from "@/lib/client-data-context"
 import {useSdk} from '@/sdk/context'
+import { useAppPresence } from "@/sdk/use-app-presence"
 import { useTopics } from '@/sdk/topics'
 import { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import { useConversationStatus } from "@/hooks/use-conversation-status"
@@ -36,7 +37,6 @@ import {
   formatConversationMessageSummary,
   toConversationPanelMessage,
 } from "@/lib/conversation-message-presenter"
-import { FriendManagementDialog } from "@/components/contacts/friend-management-dialog"
 import { CreateGroupConversationDialog } from "@/components/conversation/create-group-conversation-dialog"
 import { ForwardMessageDialog } from "@/components/conversation/forward-message-dialog"
 import { ConversationSidebar } from "@/components/conversation/conversation-sidebar"
@@ -137,8 +137,6 @@ export function ChatPage() {
   const navigate = useNavigate()
   const { conversationId } = useParams<{ conversationId?: string }>()
   const {
-    acceptFriendRequest,
-    cancelFriendRequest,
     contactApps,
     contactGroups,
     contacts,
@@ -146,9 +144,7 @@ export function ChatPage() {
     compactConversationMessages,
     consumeConversationMessageFocus,
     createGroupConversation,
-    createFriendRequest,
     dismissConversation,
-    ensureUsers,
     ensureConversationMessages,
     focusConversationMessage,
     getConversation,
@@ -161,11 +157,8 @@ export function ChatPage() {
     mergeIncomingConversationMessage,
     registerConversationMessageView,
     joinGroupConversation,
-    incomingFriendRequests,
     openAppConversation,
     openDirectConversation,
-    outgoingFriendRequests,
-    rejectFriendRequest,
     respondToChoice,
     refreshContacts,
     refreshConversations,
@@ -189,7 +182,6 @@ export function ChatPage() {
   const [richTextMode, setRichTextMode] = React.useState(false)
   const [createGroupDialogOpen, setCreateGroupDialogOpen] =
     React.useState(false)
-  const [friendManagementOpen, setFriendManagementOpen] = React.useState(false)
   const [forwardOperation, setForwardOperation] =
     React.useState<ForwardOperation | null>(null)
   const [createTopicOperation, setCreateTopicOperation] =
@@ -220,7 +212,7 @@ export function ChatPage() {
 
   const activeConversationId = activeConversation?.id ?? ""
   const { clearConversationDraft, drafts, flushDrafts, updateConversationDraft } =
-    useConversationDrafts(me.id, activeConversationId)
+    useConversationDrafts(me.id)
   const activeConversationType = activeConversation?.type
   const conversationStatus = useConversationStatus({
     conversationId: activeConversationId,
@@ -344,15 +336,14 @@ export function ChatPage() {
     activeClientMessagesByIdRef.current = activeClientMessagesById
   }, [activeClientMessagesById])
   const contactsById = React.useMemo(
-    () => new Map(contacts.map((contact) => [contact.id, contact])),
-    [contacts]
+    () => new Map(Object.entries(usersById)),
+    [usersById]
   )
   const contactAppsByLookup = React.useMemo(() => {
     const appsByLookup = new Map<string, ContactApp>()
 
     for (const app of contactApps) {
       appsByLookup.set(app.id, app)
-      appsByLookup.set(app.name, app)
     }
 
     return appsByLookup
@@ -382,12 +373,16 @@ export function ChatPage() {
   React.useEffect(() => {
     activeMentionLabelResolverRef.current = activeMentionLabelResolver
   }, [activeMentionLabelResolver])
+  const activeAppId = activeConversation?.type === "app"
+    ? activeConversation.members?.find(member => member.type === "app")?.id
+    : undefined
+  const appOnline = useAppPresence(activeAppId, activeAppId ? contactAppsByLookup.get(activeAppId)?.online : undefined)
   const activeConversationOnline = activeConversation
     ? getConversationOnlineStatus(
         activeConversation,
         me.id,
         contactsById,
-        contactAppsByLookup
+        appOnline
       )
     : undefined
   const activeMessages = React.useMemo(
@@ -517,7 +512,6 @@ export function ChatPage() {
     }
 
     markActiveConversationRead()
-    const interval = window.setInterval(markActiveConversationRead, 20_000)
 
     function handleVisibilityChange() {
       markActiveConversationRead()
@@ -526,7 +520,6 @@ export function ChatPage() {
     document.addEventListener("visibilitychange", handleVisibilityChange)
 
     return () => {
-      window.clearInterval(interval)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
   }, [
@@ -954,7 +947,6 @@ export function ChatPage() {
           setCreateGroupDialogOpen(true)
           void Promise.resolve(refreshContacts()).catch(() => undefined)
         }}
-        onManageFriends={() => setFriendManagementOpen(true)}
         onDismissConversation={deleteConversation}
         onOpenGlobalSearch={() =>
           void Promise.resolve(refreshContacts()).catch(() => undefined)
@@ -1036,19 +1028,6 @@ export function ChatPage() {
         }
         readOnlyReason={activeConversationReadOnlyReason}
         sending={Boolean(activeMessageState?.sending)}
-      />
-      <FriendManagementDialog
-        acceptRequest={acceptFriendRequest}
-        cancelRequest={cancelFriendRequest}
-        contacts={contacts}
-        createRequest={createFriendRequest}
-        ensureUsers={ensureUsers}
-        incomingRequests={incomingFriendRequests}
-        onOpenChange={setFriendManagementOpen}
-        open={friendManagementOpen}
-        outgoingRequests={outgoingFriendRequests}
-        rejectRequest={rejectFriendRequest}
-        usersById={usersById}
       />
 
       <CreateGroupConversationDialog
@@ -1138,7 +1117,7 @@ function getConversationOnlineStatus(
   conversation: ClientConversation,
   currentUserId: string,
   contactsById: ReadonlyMap<string, ContactUser>,
-  contactAppsByLookup: ReadonlyMap<string, ContactApp>
+  appOnline: boolean | undefined
 ) {
   if (conversation.type === "direct") {
     const otherMember = conversation.members?.find(
@@ -1151,10 +1130,7 @@ function getConversationOnlineStatus(
   }
 
   if (conversation.type === "app") {
-    return (
-      contactAppsByLookup.get(conversation.id)?.online ??
-      contactAppsByLookup.get(conversation.name)?.online
-    )
+    return appOnline
   }
 
   return undefined

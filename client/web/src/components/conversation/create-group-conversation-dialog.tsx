@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useDirectoryFeedback } from "../contacts/directory-feedback"
 
 import {
   createPinyinSearchText,
@@ -92,6 +93,7 @@ function CreateGroupConversationForm({
   onOpenChange: (open: boolean) => void
 }) {
   const [creating, setCreating] = React.useState(false)
+  const directoryFeedback = useDirectoryFeedback()
   const [keyword, setKeyword] = React.useState("")
   const [name, setName] = React.useState("新建群聊")
   const [tab, setTab] = React.useState<"users" | "apps">("users")
@@ -236,6 +238,7 @@ function CreateGroupConversationForm({
         </div>
       </div>
       <div className="h-64 overflow-y-auto rounded-md border">
+        {directoryFeedback}
         <ItemGroup
           aria-label={tab === "apps" ? "群聊应用" : "群聊成员"}
           className="gap-1 p-2 has-data-[size=sm]:gap-1"
@@ -255,7 +258,7 @@ function CreateGroupConversationForm({
               />
             )
           })}
-          {visibleCandidates.length === 0 && (
+          {!directoryFeedback && visibleCandidates.length === 0 && (
             <div className="px-3 py-8 text-center text-sm text-muted-foreground">
               {tab === "apps" ? "没有匹配的应用" : "没有匹配的联系人"}
             </div>

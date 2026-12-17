@@ -28,7 +28,6 @@ describe("admin settings", () => {
           data: {
             allow_user_nickname_editing: true,
             app_name: "即应",
-            contact_directory_mode: "organization",
             organization_name: "长亭科技",
           },
         }),
@@ -46,7 +45,6 @@ describe("admin settings", () => {
     expect(settings).toEqual({
       allowUserNicknameEditing: true,
       appName: "即应",
-      contactDirectoryMode: "organization",
       organizationName: "长亭科技",
     })
     expect(fetcher).toHaveBeenCalledWith("/api/admin/settings/info", {
@@ -63,7 +61,6 @@ describe("admin settings", () => {
           data: {
             allow_user_nickname_editing: false,
             app_name: "星环协作",
-            contact_directory_mode: "friends",
             organization_name: "长亭科技企业安全",
           },
         }),
@@ -80,7 +77,6 @@ describe("admin settings", () => {
       {
         allowUserNicknameEditing: false,
         appName: " 星环协作 ",
-        contactDirectoryMode: "friends",
         organizationName: " 长亭科技企业安全 ",
       },
       fetcher
@@ -89,14 +85,12 @@ describe("admin settings", () => {
     expect(settings).toEqual({
       allowUserNicknameEditing: false,
       appName: "星环协作",
-      contactDirectoryMode: "friends",
       organizationName: "长亭科技企业安全",
     })
     expect(fetcher).toHaveBeenCalledWith("/api/admin/settings/info", {
       body: JSON.stringify({
         allow_user_nickname_editing: false,
         app_name: "星环协作",
-        contact_directory_mode: "friends",
         organization_name: "长亭科技企业安全",
       }),
       credentials: "include",
@@ -131,7 +125,6 @@ describe("admin settings", () => {
         {
           allowUserNicknameEditing: true,
           appName: "",
-          contactDirectoryMode: "organization",
           organizationName: "长亭科技",
         },
         fetcher

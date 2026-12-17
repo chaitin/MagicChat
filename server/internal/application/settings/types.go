@@ -7,15 +7,9 @@ import (
 	"gorm.io/gorm"
 )
 
-const (
-	ContactDirectoryModeOrganization = "organization"
-	ContactDirectoryModeFriends      = "friends"
-)
-
 type Settings struct {
 	AppName                  string
 	OrganizationName         string
-	ContactDirectoryMode     string
 	AllowUserNicknameEditing bool
 }
 
@@ -34,7 +28,6 @@ type PublicInfo struct {
 type UpdateCommand struct {
 	AppName                  string
 	OrganizationName         string
-	ContactDirectoryMode     string
 	AllowUserNicknameEditing *bool
 }
 
@@ -77,7 +70,6 @@ type UpdateEmailLoginCommand struct {
 }
 
 type Notifications interface {
-	PublishContactDirectoryModeUpdated(context.Context, string)
 	PublishUserNicknamePolicyUpdated(context.Context, bool, time.Time)
 }
 

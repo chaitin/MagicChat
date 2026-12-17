@@ -1,9 +1,8 @@
 import { createContext, useContext } from "react"
 
-import type {
-  RealtimeConnectionStatus,
-  RealtimeEventHandler,
-} from "@/lib/realtime-client"
+type RealtimeConnectionStatus =
+  "connecting" | "connected" | "reconnecting" | "disconnected"
+type RealtimeEventHandler = (payload: unknown) => void
 
 export type RealtimeContextValue = {
   ready: boolean
@@ -21,7 +20,7 @@ export function useRealtime() {
   const context = useContext(RealtimeContext)
 
   if (!context) {
-    throw new Error("useRealtime must be used within ClientRealtimeProvider")
+    throw new Error("缺少实时状态上下文")
   }
 
   return context

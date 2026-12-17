@@ -90,14 +90,14 @@ test("桌面端三类名片派发当前账号的资料导航，不打开浏览�
   assert.equal(external, 0)
 })
 
-test("推荐给好友复用修改资料的secondary动效按钮，并位于主操作下方", () => {
+test("分享名片复用修改资料的secondary动效按钮，并位于主操作下方", () => {
   const button = readFileSync(
     new URL("../src/renderer/components/send-namecard-button.tsx", import.meta.url),
     "utf8",
   )
   assert.match(button, /import { Button } from "@\/components\/motion\/button\/base"/)
   assert.match(button, /variant="secondary"/)
-  assert.match(button, /推荐给好友/)
+  assert.match(button, /分享名片/)
   const page = readFileSync(
     new URL("../src/renderer/features/contacts/contacts-page.tsx", import.meta.url),
     "utf8",

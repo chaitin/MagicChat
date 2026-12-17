@@ -18,8 +18,6 @@ import {
   type ContactApp,
   type ContactGroup,
   type ContactUser,
-  type ContactDirectoryMode,
-  type FriendRequest,
 } from "@/lib/client-data-api"
 import type {
   ClientProjectDetail,
@@ -68,9 +66,6 @@ export type ClientDataContextValue = {
   contactGroups: ContactGroup[]
   conversations: ClientConversation[]
   contacts: ContactUser[]
-  contactDirectoryMode: ContactDirectoryMode
-  incomingFriendRequests: FriendRequest[]
-  outgoingFriendRequests: FriendRequest[]
   usersById: Readonly<Record<string, ContactUser>>
   contactsError: ClientDataRequestError | null
   contactsLoading: boolean
@@ -97,11 +92,6 @@ export type ClientDataContextValue = {
     memberIds: string[],
     appIds?: string[]
   ) => Promise<ClientConversation>
-  createFriendRequest: (userId: string) => Promise<void>
-  acceptFriendRequest: (requestId: string) => Promise<void>
-  rejectFriendRequest: (requestId: string) => Promise<void>
-  cancelFriendRequest: (requestId: string) => Promise<void>
-  deleteFriend: (userId: string) => Promise<void>
   createProject: (
     name: string,
     groupIds?: string[]
@@ -220,7 +210,6 @@ export type ClientDataContextValue = {
   refreshConversations: () => Promise<ClientConversation[] | undefined>
   refreshRestoredConversation: (conversationId: string) => Promise<void>
   refreshContacts: (options?: { forceUsers?: boolean }) => Promise<ContactGroup[] | void>
-  refreshFriendRequests: () => Promise<void>
   refreshMe: () => Promise<void>
   refreshProjects: () => Promise<void>
   loadMoreProjects: () => Promise<void>

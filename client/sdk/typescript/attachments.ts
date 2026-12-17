@@ -110,6 +110,7 @@ export function attachmentAPI(call: Call, subscribe: Subscribe) {
   return {
     getState,
     getStates,
+    playbackUrl: (fileId: string, o?: Options) => call<string>('attachments.playbackUrl', { fileId }, o),
     get,
     acquire,
     watch,

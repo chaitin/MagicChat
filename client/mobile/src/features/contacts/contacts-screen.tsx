@@ -38,11 +38,6 @@ export function ContactsScreen() {
   const entries = useMemo<ContactDirectoryHomeEntry[]>(
     () => [
       {
-        category: "new-friends",
-        count: 0,
-        label: "新朋友",
-      },
-      {
         category: "my-apps",
         count: contacts.apps.filter(
           (app) =>

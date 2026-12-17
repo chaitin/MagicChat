@@ -52,6 +52,14 @@ export function ClientMessageNotificationSync() {
     [location.pathname]
   )
   const visibleConversationId = foregroundConversationId || activeConversationId
+  // 系统通知可能比当前登录会话存活得更久。
+  const activeAccount = React.useRef<string | null>(null)
+  React.useLayoutEffect(() => {
+    activeAccount.current = me.id
+    return () => {
+      activeAccount.current = null
+    }
+  }, [me.id])
 
   React.useEffect(() => {
     prepareMessageNotificationSound()
@@ -74,6 +82,7 @@ export function ClientMessageNotificationSync() {
           tag,
           title: "收到新消息",
           onClick: () => {
+            if (activeAccount.current !== me.id) return
             window.focus()
             navigate(`/chat/${encodeURIComponent(conversationId)}`)
           },

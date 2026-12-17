@@ -1,4 +1,3 @@
-ARG VITE_USE_CLIENT_SDK=true
 FROM rust:1.90-bookworm AS sdk-core
 WORKDIR /sdk
 RUN rustup target add wasm32-unknown-unknown
@@ -6,7 +5,7 @@ COPY client/sdk/Cargo.toml client/sdk/Cargo.lock ./
 COPY client/sdk/core ./core
 RUN cargo build --locked --target wasm32-unknown-unknown --release
 
-FROM node:24-bookworm-slim AS sdk-true
+FROM node:24-bookworm-slim AS sdk-build
 WORKDIR /sdk
 COPY client/sdk/package*.json ./
 RUN npm ci
@@ -17,17 +16,11 @@ COPY client/sdk/scripts/copy.mjs ./scripts/
 COPY --from=sdk-core /sdk/target/wasm32-unknown-unknown/release/dianbao_core.wasm ./target/wasm32-unknown-unknown/release/
 RUN node scripts/copy.mjs && node_modules/.bin/tsc
 
-FROM node:24-bookworm-slim AS sdk-false
-RUN mkdir -p /sdk/dist
-FROM sdk-${VITE_USE_CLIENT_SDK} AS sdk-selected
-
 FROM node:24-bookworm-slim AS client-build
 
 WORKDIR /src/client/web
 
 ARG CLIENT_BUILD_COMMIT=development
-ARG VITE_USE_CLIENT_SDK
-ENV VITE_USE_CLIENT_SDK=${VITE_USE_CLIENT_SDK}
 ENV VITE_CLIENT_BUILD_COMMIT=${CLIENT_BUILD_COMMIT}
 
 RUN corepack enable && corepack prepare pnpm@10.32.1 --activate
@@ -40,7 +33,7 @@ COPY client/shared/ /src/client/shared/
 COPY client/sdk/package.json /src/client/sdk/
 COPY client/sdk/typescript /src/client/sdk/typescript
 COPY client/sdk/hosts /src/client/sdk/hosts
-COPY --from=sdk-selected /sdk/dist /src/client/sdk/dist
+COPY --from=sdk-build /sdk/dist /src/client/sdk/dist
 COPY assets/fonts/ /src/assets/fonts/
 COPY client/admin/public/assets/avatars/builtin /src/client/admin/public/assets/avatars/builtin
 RUN pnpm build

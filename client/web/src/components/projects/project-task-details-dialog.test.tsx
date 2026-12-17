@@ -39,6 +39,7 @@ vi.mock("@/lib/client-data-context", () => ({
   useOptionalClientData: () => null,
   useClientUsers: () => new Map(),
   useClientData: () => ({
+    me: { id: "alice" },
     conversations: [
       {
         avatar: "",

@@ -1,7 +1,6 @@
 package client
 
 import (
-	"context"
 	"net/http"
 	"time"
 
@@ -52,36 +51,6 @@ type resolveUsersResponse struct {
 	Users []contactUserResponse `json:"users"`
 }
 
-type createFriendRequestRequest struct {
-	UserID string `json:"user_id"`
-}
-
-type searchContactUsersRequest struct {
-	Query string `json:"query"`
-}
-
-type friendRequestResponse struct {
-	ID              string     `json:"id"`
-	RequesterUserID string     `json:"requester_user_id"`
-	AddresseeUserID string     `json:"addressee_user_id"`
-	Status          string     `json:"status"`
-	CreatedAt       time.Time  `json:"created_at"`
-	UpdatedAt       time.Time  `json:"updated_at"`
-	HandledAt       *time.Time `json:"handled_at"`
-}
-
-type listFriendRequestsResponse struct {
-	Requests []friendRequestResponse `json:"requests"`
-}
-
-type searchContactUsersResponse struct {
-	UserIDs []string `json:"user_ids"`
-}
-
-type deleteFriendResponse struct {
-	UserID string `json:"user_id"`
-}
-
 type contactUserResponse struct {
 	Avatar       string    `json:"avatar" example:"/assets/avatars/builtin/07.webp"`
 	Email        string    `json:"email" example:"user@example.com"`
@@ -97,7 +66,7 @@ type contactUserResponse struct {
 
 type listClientContactsResponse struct {
 	Apps          []contactAppResponse   `json:"apps"`
-	DirectoryMode string                 `json:"directory_mode" enums:"organization,friends"`
+	DirectoryMode string                 `json:"directory_mode" enums:"organization"`
 	Groups        []contactGroupResponse `json:"groups"`
 	UserIDs       []string               `json:"user_ids"`
 }
@@ -114,13 +83,6 @@ func (a *ContactAPI) RegisterRoutes(group *echo.Group) {
 	group.GET("/contacts", a.list)
 	group.GET("/contacts/users", a.listUsers)
 	group.POST("/users/resolve", a.resolveUsers)
-	group.POST("/users/search", a.searchUsers)
-	group.GET("/friend-requests", a.listFriendRequests)
-	group.POST("/friend-requests", a.createFriendRequest)
-	group.POST("/friend-requests/:request_id/accept", a.acceptFriendRequest)
-	group.POST("/friend-requests/:request_id/reject", a.rejectFriendRequest)
-	group.DELETE("/friend-requests/:request_id", a.cancelFriendRequest)
-	group.DELETE("/friends/:user_id", a.deleteFriend)
 }
 
 // list godoc
@@ -146,7 +108,7 @@ func (a *ContactAPI) list(c echo.Context) error {
 		return writeContactError(c, err)
 	}
 	return writeSuccess(c, http.StatusOK, listClientContactsResponse{
-		Apps: newContactAppsResponse(result.Apps), DirectoryMode: result.DirectoryMode,
+		Apps: newContactAppsResponse(result.Apps), DirectoryMode: "organization",
 		Groups: newContactGroupsResponse(result.Groups), UserIDs: contactUserIDs(result.Users),
 	})
 }
@@ -197,175 +159,6 @@ func (a *ContactAPI) resolveUsers(c echo.Context) error {
 		return writeContactError(c, err)
 	}
 	return writeSuccess(c, http.StatusOK, resolveUsersResponse{Users: newContactUsersResponse(result.Users)})
-}
-
-// searchUsers godoc
-//
-// @Summary 精确查找用户
-// @Description 使用完整邮箱、手机号或用户 ID 精确查找启用用户。
-// @Tags 客户端好友
-// @Accept json
-// @Produce json
-// @Param request body searchContactUsersRequest true "查找条件"
-// @Success 200 {object} successEnvelope{data=searchContactUsersResponse}
-// @Failure 400 {object} errorEnvelope
-// @Failure 401 {object} errorEnvelope
-// @Router /api/client/users/search [post]
-func (a *ContactAPI) searchUsers(c echo.Context) error {
-	current, ok := CurrentAccount(c)
-	if !ok {
-		return writeFailure(c, http.StatusInternalServerError, string(contactapp.CodeInternal), "服务端错误")
-	}
-	var request searchContactUsersRequest
-	if err := c.Bind(&request); err != nil {
-		return writeFailure(c, http.StatusBadRequest, string(contactapp.CodeInvalidRequest), "请求格式错误")
-	}
-	result, err := a.contacts.SearchUsers(c.Request().Context(), contactapp.SearchUsersCommand{AccountID: current.ID, Query: request.Query})
-	if err != nil {
-		return writeContactError(c, err)
-	}
-	return writeSuccess(c, http.StatusOK, searchContactUsersResponse{UserIDs: result.UserIDs})
-}
-
-// listFriendRequests godoc
-//
-// @Summary 列出好友申请
-// @Tags 客户端好友
-// @Produce json
-// @Param direction query string true "申请方向" Enums(incoming,outgoing)
-// @Success 200 {object} successEnvelope{data=listFriendRequestsResponse}
-// @Failure 400 {object} errorEnvelope
-// @Failure 401 {object} errorEnvelope
-// @Router /api/client/friend-requests [get]
-func (a *ContactAPI) listFriendRequests(c echo.Context) error {
-	current, ok := CurrentAccount(c)
-	if !ok {
-		return writeFailure(c, http.StatusInternalServerError, string(contactapp.CodeInternal), "服务端错误")
-	}
-	result, err := a.contacts.ListFriendRequests(c.Request().Context(), contactapp.ListFriendRequestsCommand{
-		AccountID: current.ID, Direction: c.QueryParam("direction"),
-	})
-	if err != nil {
-		return writeContactError(c, err)
-	}
-	return writeSuccess(c, http.StatusOK, listFriendRequestsResponse{Requests: newFriendRequestsResponse(result.Requests)})
-}
-
-// createFriendRequest godoc
-//
-// @Summary 发送好友申请
-// @Description 若对方已有一条反向待处理申请，则自动建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。
-// @Tags 客户端好友
-// @Accept json
-// @Produce json
-// @Param request body createFriendRequestRequest true "目标用户"
-// @Success 201 {object} successEnvelope{data=friendRequestResponse}
-// @Failure 400 {object} errorEnvelope
-// @Failure 401 {object} errorEnvelope
-// @Failure 409 {object} errorEnvelope
-// @Router /api/client/friend-requests [post]
-func (a *ContactAPI) createFriendRequest(c echo.Context) error {
-	current, ok := CurrentAccount(c)
-	if !ok {
-		return writeFailure(c, http.StatusInternalServerError, string(contactapp.CodeInternal), "服务端错误")
-	}
-	var request createFriendRequestRequest
-	if err := c.Bind(&request); err != nil {
-		return writeFailure(c, http.StatusBadRequest, string(contactapp.CodeInvalidRequest), "请求格式错误")
-	}
-	result, err := a.contacts.CreateFriendRequest(c.Request().Context(), contactapp.CreateFriendRequestCommand{AccountID: current.ID, UserID: request.UserID})
-	if err != nil {
-		return writeContactError(c, err)
-	}
-	return writeSuccess(c, http.StatusCreated, newFriendRequestResponse(result))
-}
-
-// acceptFriendRequest godoc
-//
-// @Summary 接受好友申请
-// @Description 建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。
-// @Tags 客户端好友
-// @Produce json
-// @Param request_id path string true "申请 ID"
-// @Success 200 {object} successEnvelope{data=friendRequestResponse}
-// @Failure 404 {object} errorEnvelope
-// @Router /api/client/friend-requests/{request_id}/accept [post]
-func (a *ContactAPI) acceptFriendRequest(c echo.Context) error {
-	return a.updateFriendRequest(c, a.contacts.AcceptFriendRequest)
-}
-
-// rejectFriendRequest godoc
-//
-// @Summary 拒绝好友申请
-// @Tags 客户端好友
-// @Produce json
-// @Param request_id path string true "申请 ID"
-// @Success 200 {object} successEnvelope{data=friendRequestResponse}
-// @Failure 404 {object} errorEnvelope
-// @Router /api/client/friend-requests/{request_id}/reject [post]
-func (a *ContactAPI) rejectFriendRequest(c echo.Context) error {
-	return a.updateFriendRequest(c, a.contacts.RejectFriendRequest)
-}
-
-// cancelFriendRequest godoc
-//
-// @Summary 取消好友申请
-// @Tags 客户端好友
-// @Produce json
-// @Param request_id path string true "申请 ID"
-// @Success 200 {object} successEnvelope{data=friendRequestResponse}
-// @Failure 404 {object} errorEnvelope
-// @Router /api/client/friend-requests/{request_id} [delete]
-func (a *ContactAPI) cancelFriendRequest(c echo.Context) error {
-	return a.updateFriendRequest(c, a.contacts.CancelFriendRequest)
-}
-
-func (a *ContactAPI) updateFriendRequest(c echo.Context, update func(context.Context, contactapp.UpdateFriendRequestCommand) (contactapp.FriendRequest, error)) error {
-	current, ok := CurrentAccount(c)
-	if !ok {
-		return writeFailure(c, http.StatusInternalServerError, string(contactapp.CodeInternal), "服务端错误")
-	}
-	result, err := update(c.Request().Context(), contactapp.UpdateFriendRequestCommand{AccountID: current.ID, RequestID: c.Param("request_id")})
-	if err != nil {
-		return writeContactError(c, err)
-	}
-	return writeSuccess(c, http.StatusOK, newFriendRequestResponse(result))
-}
-
-// deleteFriend godoc
-//
-// @Summary 删除好友
-// @Tags 客户端好友
-// @Produce json
-// @Param user_id path string true "好友用户 ID"
-// @Success 200 {object} successEnvelope{data=deleteFriendResponse}
-// @Failure 404 {object} errorEnvelope
-// @Router /api/client/friends/{user_id} [delete]
-func (a *ContactAPI) deleteFriend(c echo.Context) error {
-	current, ok := CurrentAccount(c)
-	if !ok {
-		return writeFailure(c, http.StatusInternalServerError, string(contactapp.CodeInternal), "服务端错误")
-	}
-	userID := c.Param("user_id")
-	if err := a.contacts.DeleteFriend(c.Request().Context(), contactapp.DeleteFriendCommand{AccountID: current.ID, UserID: userID}); err != nil {
-		return writeContactError(c, err)
-	}
-	return writeSuccess(c, http.StatusOK, deleteFriendResponse{UserID: userID})
-}
-
-func newFriendRequestResponse(value contactapp.FriendRequest) friendRequestResponse {
-	return friendRequestResponse{
-		ID: value.ID, RequesterUserID: value.RequesterUserID, AddresseeUserID: value.AddresseeUserID,
-		Status: value.Status, CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt, HandledAt: value.HandledAt,
-	}
-}
-
-func newFriendRequestsResponse(values []contactapp.FriendRequest) []friendRequestResponse {
-	result := make([]friendRequestResponse, 0, len(values))
-	for _, value := range values {
-		result = append(result, newFriendRequestResponse(value))
-	}
-	return result
 }
 
 func newContactAppsResponse(values []contactapp.App) []contactAppResponse {
