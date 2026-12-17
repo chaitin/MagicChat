@@ -133,6 +133,7 @@ const created = await client.request<{ id: string }>({
 | `/projects/:id`、`/projects/:id/tasks/:taskId`、`/documents/:id` | GET、PATCH、DELETE |
 | `/projects/:id/groups`、`/projects/:id/members`、`/projects/:id/tasks/:taskId/activities` | GET |
 | `/projects/:id/groups/:groupId`、`/conversations/:id/projects/:projectId` | PUT、DELETE |
+| `/v2/sync/groups/:id/projects` | GET，仅群成员，返回 `{ projects: [{ id, name, avatar, description }] }`，不接受查询参数 |
 | `/projects/:id/tasks/:taskId/comments`、`/documents/:id/move` | POST |
 | `/push/preferences`、`/push/status` | 偏好 GET、PUT；状态仅 GET |
 
@@ -382,6 +383,7 @@ const stopPresence = client.presence.watch('user', userId, onPresence, onError)
 // 用完分别调用 stop()、stopPresence()。
 ```
 
+- 2026-12-17：`contacts.refresh()` 的结果可附带 `directoryMode`（`organization` 或 `friends`）。旧服务端可能不提供；模式不写入本地汇总，`getSummary()` 仍只返回数量。
 - `getSummary()` 返回当前各类数量。未初始化时，目录列表和汇总返回 `directory_not_ready`；成功取得空目录后列表返回 `[]`。离线可用上次目录与已有资料。
 - 用户、群组、应用、群成员列表及搜索直接返回完整轻量数组，不再使用 `offset`、`limit`、`items` 或 `hasMore`。支持 `keyword` 和 `sort: 'name' | 'id'`。应用支持 `owner: 'me' | 'system' | 'others'`，群成员可按类型与角色过滤。资料不足时普通列表可包含 `pending: true`，关键词结果只反映已获资料。
 - `getUser / getUsers`、`getGroup / getGroups`、`getApp / getApps` 支持指定 ID 查询；群列表不复制成员名单。停用用户在下一次目录刷新后不出现在用户列表，但仍可按 ID 读取。明确失权时清理相关受限资料。

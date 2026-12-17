@@ -5,13 +5,13 @@ import { toast } from "sonner"
 
 import { createConversationMentionLabelResolver } from "@/lib/conversation-mention-labels"
 import { useClientData } from "@/lib/client-data-context"
+import {useSdk} from '@/sdk/context'
+import { useTopics } from '@/sdk/topics'
 import { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import { useConversationStatus } from "@/hooks/use-conversation-status"
 import { useMessageSelection } from "@/hooks/use-message-selection"
 import {
-  createConversationTopic,
   forwardConversationMessages,
-  getConversationTopic,
   type ClientConversation,
   type ImageCaptionType,
   type ClientMessage,
@@ -186,12 +186,6 @@ export function ChatPage() {
     updateMessageTopic,
     usersById,
   } = useClientData()
-  const {
-    clearConversationDraft,
-    drafts,
-    flushDrafts,
-    updateConversationDraft,
-  } = useConversationDrafts(me.id)
   const [richTextMode, setRichTextMode] = React.useState(false)
   const [createGroupDialogOpen, setCreateGroupDialogOpen] =
     React.useState(false)
@@ -225,6 +219,8 @@ export function ChatPage() {
   )
 
   const activeConversationId = activeConversation?.id ?? ""
+  const { clearConversationDraft, drafts, flushDrafts, updateConversationDraft } =
+    useConversationDrafts(me.id, activeConversationId)
   const activeConversationType = activeConversation?.type
   const conversationStatus = useConversationStatus({
     conversationId: activeConversationId,
@@ -270,6 +266,9 @@ export function ChatPage() {
   const activeMessageState = activeConversationId
     ? getConversationMessageState(activeConversationId)
     : undefined
+  const sdk=useSdk()
+  const { createConversationTopic, getConversationTopic } = useTopics()
+  const visibleSeq=sdk?activeMessageState?.page?.newestSeq:undefined
   const activeConversationHasUnreadProgress = Boolean(
     activeConversation &&
     (activeConversation.unreadCount > 0 ||
@@ -503,7 +502,7 @@ export function ChatPage() {
   React.useEffect(() => {
     if (
       !activeConversationId ||
-      !activeConversationHasUnreadProgress ||
+      !activeConversationHasUnreadProgress || (sdk&&!visibleSeq) ||
       activeMessageState?.viewMode === "history"
     ) {
       return
@@ -514,7 +513,7 @@ export function ChatPage() {
         return
       }
 
-      void markConversationRead(activeConversationId).catch(() => undefined)
+      void markConversationRead(activeConversationId,sdk?{upToSeq:visibleSeq}:undefined).catch(() => undefined)
     }
 
     markActiveConversationRead()
@@ -533,6 +532,7 @@ export function ChatPage() {
   }, [
     activeConversationId,
     activeConversationHasUnreadProgress,
+    sdk,visibleSeq,
     activeMessageState?.viewMode,
     markConversationRead,
   ])
@@ -661,6 +661,9 @@ export function ChatPage() {
     if (!forwardOperation) {
       throw new Error("转发操作不存在")
     }
+    if (sdk) {
+      return sdk.client.messages.forward({ ...forwardOperation, targetConversationIds })
+    }
     const result = await forwardConversationMessages(
       forwardOperation.sourceConversationId,
       {
@@ -732,6 +735,9 @@ export function ChatPage() {
 
     const sendingConversationId = activeConversationId
     const sendingReplyToMessageId = replyTarget?.id
+    if (sdk && activeMessageState?.viewMode === "history") {
+      returnToLatestConversationMessages(sendingConversationId)
+    }
     const message = await sendConversationFile(sendingConversationId, file, {
       replyToMessageId: sendingReplyToMessageId,
     })
@@ -753,6 +759,9 @@ export function ChatPage() {
 
     const sendingConversationId = activeConversationId
     const sendingReplyToMessageId = replyTarget?.id
+    if (sdk && activeMessageState?.viewMode === "history") {
+      returnToLatestConversationMessages(sendingConversationId)
+    }
     const message = await sendConversationImage(sendingConversationId, image, {
       caption,
       captionType,
@@ -797,6 +806,9 @@ export function ChatPage() {
 
     const sendingConversationId = activeConversationId
     const sendingReplyToMessageId = replyTarget?.id
+    if (sdk && activeMessageState?.viewMode === "history") {
+      returnToLatestConversationMessages(sendingConversationId)
+    }
     const message = await sendConversationVoice(sendingConversationId, voice, {
       replyToMessageId: sendingReplyToMessageId,
     })

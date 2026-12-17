@@ -89,6 +89,14 @@ export async function submitConversationMessageChoiceResponse(
     payload as
       ClientDataSuccessEnvelope<SubmitChoiceResponseResponse> | undefined
   )?.data
+  return normalizeChoiceResponse(data, conversationId, messageId)
+}
+
+export function normalizeChoiceResponse(
+  data: SubmitChoiceResponseResponse | undefined,
+  conversationId: string,
+  messageId: string
+): SubmitChoiceResponseResult {
   if (
     data?.conversation_id !== conversationId ||
     data.message_id !== messageId ||
@@ -202,6 +210,12 @@ export async function setConversationMessageReaction(
   const data = (
     payload as ClientDataSuccessEnvelope<SetMessageReactionResponse> | undefined
   )?.data
+  return normalizeReactionResponse(data)
+}
+
+export function normalizeReactionResponse(
+  data: SetMessageReactionResponse | undefined
+): MessageReactionSnapshot {
   if (
     !data?.conversation_id ||
     !data.message_id ||

@@ -12,6 +12,7 @@ import {
   type ClientMessageReactionUser,
 } from "@/lib/client-data-api"
 import { useOptionalClientData } from "@/lib/client-data-context"
+import { useSdk } from "@/sdk/context"
 import { cn } from "@/lib/utils"
 import {
   Popover,
@@ -192,6 +193,7 @@ function MessageReactionUsersPopover({
   reaction: ClientMessageReaction
 }) {
   const clientData = useOptionalClientData()
+  const sdk = useSdk()
   const [open, setOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState("")
@@ -204,7 +206,8 @@ function MessageReactionUsersPopover({
     if (!nextOpen) return
     setLoading(true)
     setError("")
-    void listConversationMessageReactionUsers(
+    const listUsers = sdk?.client.messages.listReactionUsers ?? listConversationMessageReactionUsers
+    void listUsers(
       conversationId,
       messageId,
       reaction.text

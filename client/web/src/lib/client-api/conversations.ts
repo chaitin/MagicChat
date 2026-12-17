@@ -1005,7 +1005,7 @@ function normalizeTopicSourceSenderType(type: string | undefined) {
   throw new ClientDataRequestError("话题来源消息发送者响应格式不正确")
 }
 
-function normalizeTopicDetail(
+export function normalizeTopicDetail(
   detail: TopicDetailResponse | undefined
 ): ClientTopicDetail {
   const parent = detail?.parent_conversation

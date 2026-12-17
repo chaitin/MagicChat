@@ -33,12 +33,37 @@ func RegisterSyncRoutes(group *echo.Group, service *clientsync.Service, entities
 	a := SyncAPI{service, entities, derive.Sum(nil)}
 	group.GET("/sync/state", a.state)
 	group.GET("/sync/contacts", a.contacts)
+	group.GET("/sync/groups/:id/projects", a.groupProjects)
 	group.POST("/sync/messages", a.batch(false))
 	group.POST("/sync/locate", a.locate)
 	group.POST("/sync/events", a.batch(true))
 	group.POST("/resolve/users", resolveHandler(500, a.resolveUsers))
 	group.POST("/resolve/groups", resolveHandler(30, a.resolveGroups))
 	group.POST("/resolve/apps", resolveHandler(100, a.resolveApps))
+}
+
+func (a SyncAPI) groupProjects(c echo.Context) error {
+	account, ok := CurrentAccount(c)
+	if !ok {
+		return writeFailure(c, 401, "unauthorized", "请先登录")
+	}
+	ids := []string{c.Param("id")}
+	if !validateIDs(ids) || len(c.QueryParams()) != 0 {
+		return invalidSync(c)
+	}
+	rows, err := a.service.GroupProjects(c.Request().Context(), account.ID, ids[0])
+	if err != nil {
+		return syncFailure(c, err)
+	}
+	if rows == nil {
+		return writeFailure(c, 404, "conversation_unavailable", "群聊不可用")
+	}
+	items := make([]map[string]string, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, map[string]string{"id": row.ID, "name": row.Name, "avatar": row.Avatar, "description": row.Description})
+	}
+	c.Response().Header().Set("Cache-Control", "private, no-store")
+	return writeSuccess(c, 200, map[string]any{"projects": items})
 }
 
 func (a SyncAPI) contacts(c echo.Context) error {

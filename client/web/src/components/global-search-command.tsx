@@ -1,3 +1,5 @@
+import { useSdk } from "@/sdk/context"
+import { normalizeMessageSearchResult } from "@/lib/client-api/search"
 import * as React from "react"
 import { Bot, LoaderCircle, Search, SearchX } from "lucide-react"
 
@@ -117,6 +119,7 @@ export function GlobalSearchCommand({
       }),
     [contactApps, contactGroups, contacts]
   )
+  const client = useSdk()?.client
   const searchService = React.useMemo(
     () =>
       createClientSearchService({
@@ -125,7 +128,16 @@ export function GlobalSearchCommand({
         conversations,
         currentUserId,
         groups: contactGroups,
-        messageSearch,
+        messageSearch:
+          messageSearch ??
+          (client
+            ? async ({ signal, ...query }) => {
+                const result = await client.messages.searchCloud(query, {
+                  signal,
+                })
+                return result.items.map(normalizeMessageSearchResult)
+              }
+            : undefined),
       }),
     [
       contactApps,
@@ -133,6 +145,7 @@ export function GlobalSearchCommand({
       contacts,
       conversations,
       currentUserId,
+      client,
       messageSearch,
     ]
   )
@@ -242,14 +255,7 @@ export function GlobalSearchCommand({
       window.clearTimeout(timeout)
       controller.abort()
     }
-  }, [
-    canSearch,
-    directoryDataKey,
-    keyword,
-    scope,
-    searchDebounceMs,
-    searchKey,
-  ])
+  }, [canSearch, directoryDataKey, keyword, scope, searchDebounceMs, searchKey])
 
   function handleOpenChange(nextOpen: boolean) {
     if (nextOpen && !open) onOpen?.()

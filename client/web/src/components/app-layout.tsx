@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { clientLogout } from "@/lib/client-auth"
+import {useSdk} from '@/sdk/context'
 import {
   updateCurrentClientUser,
   uploadCurrentClientAvatar,
@@ -147,6 +148,7 @@ function UserAvatarMenu({
   const { setAuthenticated } = useAppInfo()
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
   const [logoutPending, setLogoutPending] = useState(false)
+  const sdk=useSdk()
   const [profileOpen, setProfileOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const displayName = getUserDisplayName(user)
@@ -155,11 +157,13 @@ function UserAvatarMenu({
     setLogoutPending(true)
 
     try {
-      await clientLogout()
+      if(sdk)await sdk.client.logout()
+      else await clientLogout()
       setAuthenticated(false)
       navigate("/login", { replace: true })
     } catch (error) {
       toast.error(getLogoutErrorMessage(error))
+      if(sdk)location.reload()
     } finally {
       setLogoutPending(false)
     }
@@ -167,7 +171,8 @@ function UserAvatarMenu({
 
   async function handleAvatarSave(avatar: string) {
     try {
-      await updateCurrentClientUser({ avatar })
+      if (sdk) await sdk.client.account.updateProfile({ avatar })
+      else await updateCurrentClientUser({ avatar })
       await refreshMe()
       toast.success("头像已保存")
     } catch (error) {
@@ -178,7 +183,7 @@ function UserAvatarMenu({
 
   async function handleCustomAvatarSave(avatar: CroppedAvatar) {
     try {
-      const updatedUser = await uploadCurrentClientAvatar(avatar.file)
+      const updatedUser = sdk ? await sdk.client.account.uploadAvatar({source:avatar.file}) : await uploadCurrentClientAvatar(avatar.file)
       await refreshMe()
       toast.success("头像已保存")
       return updatedUser.avatar
@@ -190,7 +195,8 @@ function UserAvatarMenu({
 
   async function handleNicknameSave(nickname: string) {
     try {
-      await updateCurrentClientUser({ nickname })
+      if (sdk) await sdk.client.account.updateProfile({ nickname })
+      else await updateCurrentClientUser({ nickname })
       await refreshMe()
       toast.success("昵称已保存")
     } catch (error) {

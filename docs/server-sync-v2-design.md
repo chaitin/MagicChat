@@ -224,6 +224,7 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 | 方法与路径 | 职责 | 默认值与上限（建议初值） |
 |---|---|---|
 | `GET /api/client/v2/sync/contacts` | 当前账号可见的目录 ID | 按需获取完整快照 |
+| `GET /api/client/v2/sync/groups/:id/projects` | 当前成员可见的群关联项目 | 打开群详情或关联变更后按需读取，不加入会话状态页 |
 | `GET /api/client/v2/sync/state` | 轻量状态页或指定会话状态，可选附带每个会话的最后一条消息 | 纯状态默认 500、最多 1,000；附带消息默认 50、最多 100；指定 ID 最多 100 个 |
 | `POST /api/client/v2/sync/messages` | 消息正文、历史、增量及指定序号 | 每会话默认 20、最多 100；整批最多 30 个会话、500 条消息 |
 | `POST /api/client/v2/sync/locate` | 由会话和消息 ID 定位可见序号 | 单项，不返回正文 |
@@ -240,12 +241,15 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 - `sync/messages` 仅按条数分页；`sync/state`、`sync/events` 和三个 `resolve` 接口还限制响应字节数。达到整批预算时，会话任务只能推进至已返回数据的安全边界；尚未开始的会话任务标记 `deferred=true`，无结果游标。资料查询改用 `deferred` ID 数组（第 5.5 节）。不可拆分的单个对象超过硬上限时返回 `item_too_large`，不截断成员名单。
 - 查询端按会话批量预取访问关系。消息、事件及资料按当前权限过滤，不能只在 `state` 中鉴权。应用、公开群目录可见不等于可读取群名单或聊天记录。
 
+群项目查询不接受查询参数。服务端在同一只读事务内检查群成员身份并读取关联关系。非群会话、无权访问或不存在时返回 `404 conversation_unavailable`。成功返回 `data.projects` 数组，条目包含 `id`、`name`、`avatar` 和 `description`，没有关联时返回空数组。
+
 ### 5.1.1 通讯录：GET /api/client/v2/sync/contacts
 
 不接收筛选、账号或分页参数。只在完整成功后替换整个目录。响应的 `data` 示例：
 
 ```json
 {
+  "directory_mode": "organization",
   "user_ids": ["60000000-0000-4000-8000-000000000001"],
   "joined_group_ids": [],
   "public_group_ids": [],
@@ -254,6 +258,7 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 }
 ```
 
+- 2026-12-17：增加 `directory_mode`（`organization` 或 `friends`），与目录同一次读取，供客户端判断是否显示好友管理。不能从目录人数推断模式。
 - 五个集合来自同一个可重复读事务，不需要目录版本表。用户沿用原有账号目录范围；群限活跃群，已加入和公开可重叠；应用遵循授权过滤，自己创建的可见应用是其子集。空集合返回 `[]`，不展开成员资料。
 - 目录只列启用用户，V2 按 ID 仍能读取停用用户资料，供历史消息解析。V1 的筛选和原有好友接口不变。
 - `system.ready` 不携带目录信息。SDK 仅显式刷新时请求 ID，并在本地原子替换。实体 revision 只用于更新对应资料。V2 应用权限变化提示带 `app_id`；明确失去群访问权时 `conversation.removed` 带 `access_revoked: true`，以便立即清理相关资料。

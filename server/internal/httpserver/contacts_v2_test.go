@@ -51,6 +51,9 @@ func TestContactSnapshotV2(t *testing.T) {
 		return got
 	}
 	first := read()
+	if first.DirectoryMode != store.ContactDirectoryModeOrganization {
+		t.Fatalf("初始目录模式错误：%s", first.DirectoryMode)
+	}
 	if len(first.UserIDs) != 2 || len(first.JoinedGroupIDs) != 1 || first.JoinedGroupIDs[0] != mine || len(first.PublicGroupIDs) != 1 || first.PublicGroupIDs[0] != public || len(first.OwnedAppIDs) != 1 || first.OwnedAppIDs[0] != app.ID {
 		t.Fatalf("目录范围错误 %+v", first)
 	}
@@ -71,7 +74,7 @@ func TestContactSnapshotV2(t *testing.T) {
 		t.Fatal(err)
 	}
 	restricted := read()
-	if len(restricted.UserIDs) != 1 || restricted.UserIDs[0] != u.ID {
+	if restricted.DirectoryMode != store.ContactDirectoryModeFriends || len(restricted.UserIDs) != 1 || restricted.UserIDs[0] != u.ID {
 		t.Fatalf("未遵循现有通讯录可见性：%+v", restricted)
 	}
 }

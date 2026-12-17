@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -23,7 +25,18 @@ func TestIndependentSDK(t *testing.T) {
 	// 共享内存 SQLite 没有 WAL，状态校准与转发写事务可能互锁。只在该夹具串行普通
 	// HTTP 请求，保留事务内另读设置的连接和实时长连接，不改生产路由或重试写操作。
 	var requests sync.Mutex
+	web := os.Getenv("SDK_WEB_TEST") == "1"
+	dist := filepath.Join(os.Getenv("SDK_TEST_ROOT"), "../web/dist-sdk")
+	static := http.FileServer(http.Dir(dist))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if web && !strings.HasPrefix(r.URL.Path, "/api/") {
+			if r.Header.Get("Sec-Fetch-Mode") == "navigate" {
+				http.ServeFile(w, r, filepath.Join(dist, "index.html"))
+			} else {
+				static.ServeHTTP(w, r)
+			}
+			return
+		}
 		if r.Header.Get("Upgrade") == "" {
 			requests.Lock()
 			defer requests.Unlock()
@@ -56,7 +69,11 @@ func TestIndependentSDK(t *testing.T) {
 	// 在 go test 的整体超时之前收回本次启动的子进程。
 	ctx, cancel := context.WithTimeout(t.Context(), 32*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", "tests/server/check.mjs", srv.URL, group.ID, peer.ID, app.ID)
+	script := "tests/server/check.mjs"
+	if web {
+		script = "../web/scripts/sdk-server.mjs"
+	}
+	cmd := exec.CommandContext(ctx, "node", script, srv.URL, group.ID, peer.ID, app.ID)
 	cmd.Dir = os.Getenv("SDK_TEST_ROOT")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("SDK 联调失败：%v\n%s", err, out)

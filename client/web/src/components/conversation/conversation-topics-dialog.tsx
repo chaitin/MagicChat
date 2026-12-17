@@ -1,10 +1,8 @@
 import * as React from "react"
 import { LoaderCircle, MessagesSquare } from "lucide-react"
 
-import {
-  listConversationTopics,
-  type ClientConversation,
-} from "@/lib/client-data-api"
+import type { ClientConversation } from "@/lib/client-data-api"
+import { useTopics } from "@/sdk/topics"
 import { formatActivityTime } from "@/lib/activity-time"
 import { getAvatarInitial } from "@/lib/avatar"
 import { useOptionalClientData } from "@/lib/client-data-context"
@@ -29,6 +27,7 @@ export function ConversationTopicsDialog({
   onOpenTopic: (conversationId: string) => void
 }) {
   const clientData = useOptionalClientData()
+  const { listConversationTopics } = useTopics()
   const ensureUsers = clientData?.ensureUsers
   const [open, setOpen] = React.useState(false)
   const [topics, setTopics] = React.useState<ClientConversation[]>([])
@@ -53,7 +52,7 @@ export function ConversationTopicsDialog({
       }
       return page
     },
-    [conversation.id, ensureUsers]
+    [conversation.id, ensureUsers, listConversationTopics]
   )
 
   const loadTopics = React.useCallback(

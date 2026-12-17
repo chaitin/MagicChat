@@ -3,6 +3,8 @@ import { act, renderHook } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useConversationStatus } from "@/hooks/use-conversation-status"
+import { SdkContext } from "@/sdk/context"
+import type { Session } from "@/sdk/runtime"
 import {
   RealtimeContext,
   type RealtimeContextValue,
@@ -18,7 +20,7 @@ vi.mock("@/lib/client-data-api", async (importOriginal) => {
 
 type Handler = (payload: unknown) => void
 
-function setup(supported = true) {
+function setup(supported = true, session: Session | null = null) {
   const handlers = new Map<string, Handler>()
   const sendRealtimeRequest = vi.fn().mockResolvedValue(undefined)
   const value: RealtimeContextValue = {
@@ -32,7 +34,7 @@ function setup(supported = true) {
   }
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <RealtimeContext.Provider value={value}>
-      {children}
+      <SdkContext.Provider value={session}>{children}</SdkContext.Provider>
     </RealtimeContext.Provider>
   )
   const hook = renderHook(
@@ -68,6 +70,34 @@ function setVisibility(value: DocumentVisibilityState) {
 }
 
 describe("useConversationStatus", () => {
+  it("SDK 独占续报，切换会话停止发送并清除对方状态", () => {
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true)
+    const off = vi.fn()
+    const typing = {
+      start: vi.fn().mockResolvedValue(undefined),
+      stop: vi.fn().mockResolvedValue(undefined),
+      watch: vi.fn().mockReturnValue(off),
+    }
+    const { result, rerender, sendRealtimeRequest, handlers } = setup(true, {
+      client: { typing },
+    } as unknown as Session)
+    act(() => {
+      result.current.onFocus()
+      result.current.onDraftChange("草稿")
+      typing.watch.mock.calls[0][1]({ status: "正在录音" })
+      vi.advanceTimersByTime(6000)
+    })
+    expect(result.current.status).toBe("正在录音")
+    expect(typing.start).toHaveBeenCalledWith("conversation-1", "正在输入")
+    expect(typing.start).toHaveBeenCalledTimes(1)
+    expect(sendRealtimeRequest).not.toHaveBeenCalled()
+    expect(handlers.size).toBe(0)
+    rerender({ enabled: true, conversationId: "conversation-2" })
+    expect(off).toHaveBeenCalledTimes(1)
+    expect(typing.stop).toHaveBeenCalledWith("conversation-1")
+    expect(result.current.status).toBeUndefined()
+    focus.mockRestore()
+  })
   beforeEach(() => {
     vi.useFakeTimers()
     Object.defineProperty(document, "visibilityState", {

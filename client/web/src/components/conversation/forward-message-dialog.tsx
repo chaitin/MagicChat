@@ -52,7 +52,10 @@ export function ForwardMessageDialog({
   onComplete: () => void
   onForward: (
     targetConversationIds: string[]
-  ) => Promise<ForwardConversationMessagesResult>
+  ) => Promise<Pick<ForwardConversationMessagesResult, "sentCount" | "failedCount"> & {
+    queued?: boolean
+    results: Pick<ForwardConversationMessagesResult["results"][number], "conversationId" | "status" | "error">[]
+  }>
   onOpenChange: (open: boolean) => void
   open: boolean
   purpose?: "forward" | "namecard"
@@ -147,7 +150,7 @@ export function ForwardMessageDialog({
       setSelectedConversationIds(new Set(failed.keys()))
 
       if (result.failedCount === 0) {
-        toast.success(`已${verb}到 ${result.sentCount} 个会话`)
+        toast.success(result.queued ? "名片已加入发送队列" : `已${verb}到 ${result.sentCount} 个会话`)
         onComplete()
         onOpenChange(false)
       } else if (result.sentCount > 0) {

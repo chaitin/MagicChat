@@ -1,4 +1,6 @@
 import { Navigate, Route, Routes } from "react-router"
+import { sdkEnabled } from "@/sdk/runtime"
+import { SdkProvider, WorkspaceOnly } from "@/sdk/provider"
 
 import { NamecardDialogHost } from "@/components/send-namecard-button"
 import { AppLayout } from "@/components/app-layout"
@@ -28,6 +30,8 @@ import { ProjectMembersPage } from "@/pages/projects/project-members-page"
 import { ProjectTasksPage } from "@/pages/projects/project-tasks-page"
 import { TaskWorkspacePage } from "@/pages/tasks/task-workspace-page"
 
+const MainConnection = sdkEnabled ? SdkProvider : ClientRealtimeProvider
+const WorkspaceConnection = sdkEnabled ? WorkspaceOnly : ClientRealtimeProvider
 export function App() {
   return (
     <AppInfoProvider>
@@ -65,16 +69,20 @@ export function App() {
           element={
             <>
               <GlobalBeforeUnloadGuard />
-              <ClientRealtimeProvider>
+              <MainConnection>
                 <ClientDataProvider>
-                  <ClientConversationRealtimeSync />
+                  {!sdkEnabled && (
+                    <>
+                      <ClientConversationRealtimeSync />
+                      <ClientUserDirectoryRealtimeSync />
+                      <ClientEntityRealtimeSync />
+                    </>
+                  )}
                   <ClientMessageNotificationSync />
-                  <ClientUserDirectoryRealtimeSync />
-                  <ClientEntityRealtimeSync />
                   <NamecardDialogHost />
                   <AppLayout />
                 </ClientDataProvider>
-              </ClientRealtimeProvider>
+              </MainConnection>
             </>
           }
         >
@@ -136,12 +144,12 @@ export default App
 function DocumentWorkspaceRoute() {
   return (
     <ClientDataProvider>
-      <ClientRealtimeProvider>
+      <WorkspaceConnection>
         <ClientUserDirectoryRealtimeSync />
-                  <ClientEntityRealtimeSync />
-                  <NamecardDialogHost />
+        <ClientEntityRealtimeSync />
+        <NamecardDialogHost />
         <DocumentPage />
-      </ClientRealtimeProvider>
+      </WorkspaceConnection>
     </ClientDataProvider>
   )
 }
@@ -149,13 +157,13 @@ function DocumentWorkspaceRoute() {
 function TaskWorkspaceRoute() {
   return (
     <ClientDataProvider>
-      <ClientRealtimeProvider>
+      <WorkspaceConnection>
         <ClientUserDirectoryRealtimeSync />
-                  <ClientEntityRealtimeSync />
-                  <NamecardDialogHost />
+        <ClientEntityRealtimeSync />
+        <NamecardDialogHost />
         <ClientDocumentTitle title="任务" />
         <TaskWorkspacePage />
-      </ClientRealtimeProvider>
+      </WorkspaceConnection>
     </ClientDataProvider>
   )
 }

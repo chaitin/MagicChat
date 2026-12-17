@@ -1,10 +1,8 @@
 import * as React from "react"
 import { ImageOff } from "lucide-react"
 
-import {
-  readTemporaryFileURLs,
-  type ClientImageMessageBody,
-} from "@/lib/client-data-api"
+import type { ClientImageMessageBody } from "@/lib/client-data-api"
+import { useAttachmentUrl } from "@/sdk/use-attachment-url"
 import { getImageThumbnailFrame } from "@/lib/image-message-thumbnail"
 import { cn } from "@/lib/utils"
 import {
@@ -104,27 +102,21 @@ export function MessageImage({ image }: MessageImageProps) {
     [previewAreaSize, previewBaseSize, previewZoom]
   )
 
+  const readUrl = useAttachmentUrl(image.fileId)
   React.useEffect(() => {
     let active = true
 
-    readTemporaryFileURLs([image.fileId])
-      .then((urls) => {
+    readUrl()
+      .then((url) => {
         if (!active) {
           return
-        }
-
-        const readURL =
-          urls.find((item) => item.fileId === image.fileId) ?? urls[0]
-
-        if (!readURL) {
-          throw new Error("missing read url")
         }
 
         setSource({
           error: false,
           fileId: image.fileId,
           loaded: false,
-          url: readURL.url,
+          url,
         })
       })
       .catch(() => {
@@ -141,7 +133,7 @@ export function MessageImage({ image }: MessageImageProps) {
     return () => {
       active = false
     }
-  }, [image.fileId])
+  }, [image.fileId, readUrl])
 
   React.useEffect(() => {
     if (!open) {

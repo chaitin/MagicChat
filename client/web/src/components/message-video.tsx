@@ -1,5 +1,7 @@
 import * as React from "react"
 import { VideoOff } from "lucide-react"
+import { useSdk } from "@/sdk/context"
+import { useAttachmentUrl } from "@/sdk/use-attachment-url"
 
 import {
   readTemporaryFileURLs,
@@ -16,6 +18,8 @@ export function MessageVideo({
   video: ClientVideoMessageBody
 }) {
   const [playbackErrorURL, setPlaybackErrorURL] = React.useState("")
+  const client = useSdk()?.client
+  const cachedUrl = useAttachmentUrl(video.fileId)
   const [source, setSource] = React.useState<{
     error: boolean
     fileId: string
@@ -25,7 +29,16 @@ export function MessageVideo({
   React.useEffect(() => {
     if (video.localURL) return
     let active = true
-    readTemporaryFileURLs([video.fileId])
+    async function resolveVideo() {
+      const state = await client?.attachments.getState(video.fileId)
+      if (!active || state?.status === "expired")
+        throw new Error("attachment_unavailable")
+      if (state?.status === "downloaded")
+        return [{ fileId: video.fileId, url: await cachedUrl() }]
+      // 未缓存的视频交给浏览器按范围读取，不预下载整段视频。
+      return readTemporaryFileURLs([video.fileId])
+    }
+    resolveVideo()
       .then((urls) => {
         if (!active) return
         const value =
@@ -41,7 +54,7 @@ export function MessageVideo({
     return () => {
       active = false
     }
-  }, [video.fileId, video.localURL])
+  }, [video.fileId, video.localURL, client, cachedUrl])
 
   const current = video.localURL
     ? { error: false, fileId: video.fileId, url: video.localURL }

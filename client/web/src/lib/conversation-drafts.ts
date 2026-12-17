@@ -149,7 +149,7 @@ function isStoredConversationDrafts(
   )
 }
 
-function normalizeConversationDraft(value: unknown): ConversationDraft | null {
+export function normalizeConversationDraft(value: unknown): ConversationDraft | null {
   if (!isRecord(value)) {
     return null
   }

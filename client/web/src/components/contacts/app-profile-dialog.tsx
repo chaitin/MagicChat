@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useSdk } from "@/sdk/context"
 import { Blocks, Camera, X } from "lucide-react"
 import { toast } from "sonner"
 
@@ -98,6 +99,7 @@ function AppProfileDialogContent({
       ),
     [currentUserId, users]
   )
+  const apps = useSdk()?.client.apps
   const [savedApp, setSavedApp] = React.useState(app)
   const [draftName, setDraftName] = React.useState(app.name)
   const [draftDescription, setDraftDescription] = React.useState(
@@ -175,21 +177,27 @@ function AppProfileDialogContent({
     setSaving(true)
     try {
       if (profileChanged) {
-        const updatedApp = await updateClientApp(savedApp.id, {
+        const input = {
           description: trimmedDescription,
           name: trimmedName,
           userIds: draftAccessUserIds,
           visibility: draftVisibility,
-        })
+        }
+        const updatedApp = apps
+          ? (await apps.update(savedApp.id, input)).app
+          : await updateClientApp(savedApp.id, input)
         applyUpdatedApp(updatedApp)
         syncDraftWithApp(updatedApp)
       }
 
       if (pendingAvatar) {
-        const updatedApp = await uploadClientAppAvatar(
-          savedApp.id,
-          pendingAvatar.file
-        )
+        const updatedApp = apps
+          ? (
+              await apps.uploadAvatar(savedApp.id, {
+                source: pendingAvatar.file,
+              })
+            ).app
+          : await uploadClientAppAvatar(savedApp.id, pendingAvatar.file)
         setPendingAvatar(null)
         applyUpdatedApp(updatedApp)
         syncDraftWithApp(updatedApp)

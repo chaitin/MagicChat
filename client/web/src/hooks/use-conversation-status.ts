@@ -2,6 +2,7 @@ import * as React from "react"
 
 import { normalizeMessageCreatedEventPayload } from "@/lib/client-data-api"
 import { useRealtime } from "@/lib/realtime-context"
+import { useSdk } from "@/sdk/context"
 
 const STATUS_TTL_MS = 5_000
 const STATUS_HEARTBEAT_MS = 3_000
@@ -55,6 +56,8 @@ export function useConversationStatus({
   supported: boolean
 }) {
   const { ready, sendRealtimeRequest, subscribeRealtimeEvent } = useRealtime()
+  const typing = useSdk()?.client.typing
+  const sending = React.useRef(false)
   const [statusStore] = React.useState(createConversationStatusStore)
   const statuses = React.useSyncExternalStore(
     statusStore.subscribe,
@@ -81,6 +84,7 @@ export function useConversationStatus({
   )
 
   React.useEffect(() => {
+    if (typing) return
     const unsubscribeStatus = subscribeRealtimeEvent(
       "conversation.status",
       (payload) => {
@@ -127,13 +131,28 @@ export function useConversationStatus({
       unsubscribeStatus()
       unsubscribeMessage()
     }
-  }, [clearStatus, statusStore, subscribeRealtimeEvent])
+  }, [clearStatus, statusStore, subscribeRealtimeEvent, typing])
+
+  React.useEffect(() => {
+    if (!typing || !supported || !conversationId) return
+    const off = typing.watch(conversationId, (value) => {
+      statusStore.replace(value ? { [conversationId]: value } : {})
+    })
+    return () => {
+      off()
+      clearStatus(conversationId)
+    }
+  }, [clearStatus, conversationId, statusStore, supported, typing])
 
   const stopHeartbeat = React.useCallback(() => {
+    if (typing && sending.current) {
+      sending.current = false
+      void typing.stop(conversationId).catch(() => {})
+    }
     if (heartbeatRef.current !== null)
       window.clearInterval(heartbeatRef.current)
     heartbeatRef.current = null
-  }, [])
+  }, [conversationId, typing])
 
   const sendStatus = React.useCallback(() => {
     if (
@@ -154,7 +173,6 @@ export function useConversationStatus({
   }, [sendStatus])
 
   const startHeartbeat = React.useCallback(() => {
-    stopHeartbeat()
     if (
       !focusedRef.current ||
       !hasDraftRef.current ||
@@ -162,12 +180,19 @@ export function useConversationStatus({
       document.visibilityState !== "visible"
     )
       return
+    if (typing) {
+      if (!conversationId || !document.hasFocus()) return
+      sending.current = true
+      void typing.start(conversationId, "正在输入").catch(() => {})
+      return
+    }
+    stopHeartbeat()
     sendStatusRef.current()
     heartbeatRef.current = window.setInterval(
       () => sendStatusRef.current(),
       STATUS_HEARTBEAT_MS
     )
-  }, [stopHeartbeat, supported])
+  }, [conversationId, stopHeartbeat, supported, typing])
 
   React.useEffect(() => {
     focusedRef.current = false
@@ -181,18 +206,26 @@ export function useConversationStatus({
       else stopHeartbeat()
     }
     document.addEventListener("visibilitychange", onVisibilityChange)
-    return () =>
+    if (typing) {
+      window.addEventListener("focus", startHeartbeat)
+      window.addEventListener("blur", stopHeartbeat)
+    }
+    return () => {
       document.removeEventListener("visibilitychange", onVisibilityChange)
-  }, [startHeartbeat, stopHeartbeat])
+      window.removeEventListener("focus", startHeartbeat)
+      window.removeEventListener("blur", stopHeartbeat)
+    }
+  }, [startHeartbeat, stopHeartbeat, typing])
 
   React.useEffect(() => {
+    if (typing) return
     if (!ready) {
       statusStore.replace({})
       expiryTimersRef.current.forEach((timer) => window.clearTimeout(timer))
       expiryTimersRef.current.clear()
       stopHeartbeat()
     } else if (focusedRef.current) startHeartbeat()
-  }, [ready, startHeartbeat, statusStore, stopHeartbeat])
+  }, [ready, startHeartbeat, statusStore, stopHeartbeat, typing])
 
   React.useEffect(
     () => () => {
@@ -204,7 +237,10 @@ export function useConversationStatus({
   )
 
   return {
-    status: supported && ready ? statuses[conversationId]?.status : undefined,
+    status:
+      supported && (typing || ready)
+        ? statuses[conversationId]?.status
+        : undefined,
     onFocus: React.useCallback(() => {
       focusedRef.current = true
       startHeartbeat()

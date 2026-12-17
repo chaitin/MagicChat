@@ -198,7 +198,8 @@ export function contactsAPI(call: Call, source: EventSource) {
   return {
     getSummary: (o?: Options) => call<DirectorySummary>('contacts.summary', {}, o),
     /** 唯一获取目录快照的入口。并发调用共享结果；失败保留上次提交的目录。 */
-    refresh: (o?: Options) => call<DirectorySummary>('contacts.refresh', {}, o),
+    refresh: (o?: Options) =>
+      call<DirectorySummary & { directoryMode?: 'organization' | 'friends' }>('contacts.refresh', {}, o),
     getUser: users.one,
     getUsers: users.many,
     getGroup: groups.one,

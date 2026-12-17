@@ -190,7 +190,13 @@ function SendCardDialogContent({
         (candidate) => candidate.id === selectedConversationId
       )
       toast.success(
-        conversation ? `已发送到 ${conversation.name}` : "卡片已发送"
+        typeof message === "object" &&
+          "deliveryStatus" in message &&
+          message.deliveryStatus === "sending"
+          ? "卡片已加入发送队列"
+          : conversation
+            ? `已发送到 ${conversation.name}`
+            : "卡片已发送"
       )
       setKeyword("")
       setSelectedConversationId("")

@@ -1,10 +1,8 @@
 import * as React from "react"
 import { toast } from "sonner"
 
-import {
-  readTemporaryFileURLs,
-  type ClientVoiceMessageBody,
-} from "@/lib/client-data-api"
+import type { ClientVoiceMessageBody } from "@/lib/client-data-api"
+import { useAttachmentUrl } from "@/sdk/use-attachment-url"
 import { cn } from "@/lib/utils"
 import { MessageContentIcon } from "@/components/message-content-icon"
 import { Button } from "@/components/ui/button"
@@ -15,6 +13,7 @@ const voicePlaybackStartTimeoutMS = 15_000
 let activeVoiceAudio: HTMLAudioElement | null = null
 
 export function MessageVoice({ voice }: MessageVoiceProps) {
+  const readUrl = useAttachmentUrl(voice.fileId)
   const audioRef = React.useRef<HTMLAudioElement | null>(null)
   const audioURLPromiseRef = React.useRef<Promise<string> | null>(null)
   const requestRef = React.useRef(0)
@@ -32,20 +31,20 @@ export function MessageVoice({ voice }: MessageVoiceProps) {
       requestRef.current += 1
       if (audio && activeVoiceAudio === audio) activeVoiceAudio = null
       audio?.pause()
+      audioURLPromiseRef.current = null
+      pendingRef.current = false
     }
-  }, [])
+  }, [readUrl])
 
   function prepareAudio() {
     const audio = audioRef.current
     if (!audio) return Promise.reject(new Error("audio is unavailable"))
-    audioURLPromiseRef.current ??= readTemporaryFileURLs([voice.fileId])
-      .then((urls) => {
-        const resolved = urls.find((item) => item.fileId === voice.fileId) ?? urls[0]
-        if (!resolved) throw new Error("missing voice read url")
+    audioURLPromiseRef.current ??= readUrl()
+      .then((url) => {
         if (!audio.isConnected) throw new Error("audio is unavailable")
-        audio.src = resolved.url
+        audio.src = url
         audio.load()
-        return resolved.url
+        return url
       })
       .catch((cause) => {
         audioURLPromiseRef.current = null

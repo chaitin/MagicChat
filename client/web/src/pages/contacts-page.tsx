@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useSdk } from "@/sdk/context"
 import { useLocation, useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 
@@ -92,6 +93,7 @@ export function ContactsPage() {
   })
   const [openingDirectoryItemKey, setOpeningDirectoryItemKey] =
     React.useState("")
+  const apps = useSdk()?.client.apps
   const [friendManagementOpen, setFriendManagementOpen] = React.useState(false)
   const [updatingFriendUserId, setUpdatingFriendUserId] = React.useState("")
   const [appCredentials, setAppCredentials] =
@@ -226,7 +228,11 @@ export function ContactsPage() {
 
     setLoadingAccessInfoAppId(app.id)
     try {
-      setAppCredentials(await getClientAppCredentials(app.id))
+      setAppCredentials(
+        apps
+          ? await apps.getCredentials(app.id)
+          : await getClientAppCredentials(app.id)
+      )
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载开发指南失败")
     } finally {
@@ -244,7 +250,9 @@ export function ContactsPage() {
 
     setLoadingProfileAppId(app.id)
     try {
-      setAppProfile(await getClientAppProfile(app.id))
+      setAppProfile(
+        apps ? await apps.get(app.id) : await getClientAppProfile(app.id)
+      )
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "加载应用资料失败")
     } finally {
@@ -364,7 +372,8 @@ export function ContactsPage() {
                 activeItem.app.creatorUserId?.toLowerCase() ===
                 me.id.toLowerCase()
                   ? async () => {
-                      await deleteClientApp(activeItem.app.id)
+                      if (apps) await apps.delete(activeItem.app.id)
+                      else await deleteClientApp(activeItem.app.id)
                       navigate("/contacts", { replace: true })
                       await Promise.allSettled([
                         refreshContacts(),

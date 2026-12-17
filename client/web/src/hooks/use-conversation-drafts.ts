@@ -1,7 +1,10 @@
 import * as React from "react"
+import { useSdk } from "@/sdk/context"
 
 import {
   emptyConversationDraft,
+  conversationDraftMaxAgeMs,
+  normalizeConversationDraft,
   isConversationDraftEmpty,
   readConversationDrafts,
   writeConversationDrafts,
@@ -15,13 +18,81 @@ type ConversationDraftUpdater = (
   draft: ConversationDraftContent
 ) => ConversationDraftContent
 
-export function useConversationDrafts(userId: string) {
+export function useConversationDrafts(userId: string, activeId = "") {
+  const client = useSdk()?.client
   const [drafts, setDrafts] = React.useState<ConversationDrafts>(() =>
     readConversationDrafts(userId)
   )
   const draftsRef = React.useRef(drafts)
   const dirtyRef = React.useRef(false)
   const persistTimerRef = React.useRef<number | null>(null)
+  const changed = React.useRef(new Set<string>())
+  const edits = React.useRef(new Set<string>())
+  // 页面退出时 Worker 未必完成写入。列表快照同步保存，清空操作另记到 SDK 确认。
+  const syncDraft = React.useCallback(
+    (id: string) => {
+      if (!client) return
+      const value = draftsRef.current[id]
+      const key = "dianbao:draft-clear:" + userId + ":" + id
+      try {
+        if (value) localStorage.removeItem(key)
+        else localStorage.setItem(key, "1")
+      } catch {
+        /* 浏览器禁用同步存储时仍使用 SDK。 */
+      }
+      const operation = value
+        ? client.drafts.save(id, value)
+        : client.drafts.clear(id)
+      void operation
+        .then(() => {
+          if (!value && !draftsRef.current[id]) localStorage.removeItem(key)
+        })
+        .catch(() => {
+          changed.current.add(id)
+        })
+    },
+    [client, userId]
+  )
+
+  React.useEffect(() => {
+    if (!client || !activeId || edits.current.has(activeId)) return
+    let active = true
+    const local = draftsRef.current[activeId]
+    void client.drafts
+      .get(activeId)
+      .then((raw) => {
+        if (!active || edits.current.has(activeId)) return
+        let cleared = false
+        try {
+          cleared = !!localStorage.getItem(
+            "dianbao:draft-clear:" + userId + ":" + activeId
+          )
+        } catch {
+          /* 只读 SDK */
+        }
+        const stored = normalizeConversationDraft(raw)
+        if (
+          cleared ||
+          (local && (!stored || local.updatedAt > stored.updatedAt))
+        ) {
+          syncDraft(activeId)
+        } else if (
+          stored &&
+          Date.now() - stored.updatedAt <= conversationDraftMaxAgeMs &&
+          (!local || stored.updatedAt > local.updatedAt)
+        ) {
+          draftsRef.current = { ...draftsRef.current, [activeId]: stored }
+          setDrafts(draftsRef.current)
+          writeConversationDrafts(userId, draftsRef.current)
+        }
+      })
+      .catch(() => {
+        /* 保留现有列表快照。 */
+      })
+    return () => {
+      active = false
+    }
+  }, [activeId, client, syncDraft, userId])
 
   const flushDrafts = React.useCallback(() => {
     if (persistTimerRef.current !== null) {
@@ -29,6 +100,8 @@ export function useConversationDrafts(userId: string) {
       persistTimerRef.current = null
     }
 
+    for (const id of changed.current) syncDraft(id)
+    changed.current.clear()
     if (!dirtyRef.current) {
       return
     }
@@ -36,20 +109,25 @@ export function useConversationDrafts(userId: string) {
     if (writeConversationDrafts(userId, draftsRef.current)) {
       dirtyRef.current = false
     }
-  }, [userId])
+  }, [userId, syncDraft])
 
-  const scheduleDraftPersist = React.useCallback(() => {
-    dirtyRef.current = true
+  const scheduleDraftPersist = React.useCallback(
+    (id: string) => {
+      edits.current.add(id)
+      changed.current.add(id)
+      dirtyRef.current = true
 
-    if (persistTimerRef.current !== null) {
-      window.clearTimeout(persistTimerRef.current)
-    }
+      if (persistTimerRef.current !== null) {
+        window.clearTimeout(persistTimerRef.current)
+      }
 
-    persistTimerRef.current = window.setTimeout(() => {
-      persistTimerRef.current = null
-      flushDrafts()
-    }, conversationDraftPersistDelayMs)
-  }, [flushDrafts])
+      persistTimerRef.current = window.setTimeout(() => {
+        persistTimerRef.current = null
+        flushDrafts()
+      }, conversationDraftPersistDelayMs)
+    },
+    [flushDrafts]
+  )
 
   const updateConversationDraft = React.useCallback(
     (conversationId: string, update: ConversationDraftUpdater) => {
@@ -81,7 +159,7 @@ export function useConversationDrafts(userId: string) {
 
       draftsRef.current = nextDrafts
       setDrafts(nextDrafts)
-      scheduleDraftPersist()
+      scheduleDraftPersist(conversationId)
     },
     [scheduleDraftPersist]
   )
@@ -96,7 +174,7 @@ export function useConversationDrafts(userId: string) {
       delete nextDrafts[conversationId]
       draftsRef.current = nextDrafts
       setDrafts(nextDrafts)
-      scheduleDraftPersist()
+      scheduleDraftPersist(conversationId)
     },
     [scheduleDraftPersist]
   )

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { toast } from "sonner"
+import { useSdk } from "@/sdk/context"
+import { sdkApp, sdkGroup } from "@/sdk/contacts"
 import { resolveClientEntities } from "@/lib/client-api/entity-sync"
 import {
   resolveActiveDirectoryItem,
@@ -20,6 +22,7 @@ export function useContactProfile({
   cached: ActiveDirectoryItem | null
   accountId: string
 }) {
+  const sdk = useSdk()
   const cachedRevision = cached
     ? ((cached.type === "app"
         ? cached.app.entityRevision
@@ -40,6 +43,39 @@ export function useContactProfile({
     if (!selection || selection.type === "user") return
     let active = true
     const revisionAtStart = cachedRevisionRef.current
+    if (sdk) {
+      const publish = (
+        profile: ActiveDirectoryItem | null,
+        version?: number
+      ) => {
+        setLookup({
+          key: lookupKey,
+          result: {
+            profile,
+            revision: version ?? cachedRevisionRef.current ?? 0,
+            cachedRevision: cachedRevisionRef.current,
+          },
+        })
+      }
+      const failed = () => toast.error("无法加载资料，请重试")
+      const contacts = sdk.client.contacts
+      return selection.type === "app"
+        ? contacts.watchApp(
+            selection.id,
+            (row) =>
+              publish(row && { type: "app", app: sdkApp(row) }, row?.version),
+            failed
+          )
+        : contacts.watchGroup(
+            selection.id,
+            (row) =>
+              publish(
+                row && { type: "group", group: sdkGroup(row) },
+                row?.version
+              ),
+            failed
+          )
+    }
     void resolveClientEntities([selection])
       .then((snapshot) => {
         if (!active) return
@@ -72,7 +108,7 @@ export function useContactProfile({
     return () => {
       active = false
     }
-  }, [selection, lookupKey])
+  }, [selection, lookupKey, sdk])
 
   return selectEntityProfile(
     cached,

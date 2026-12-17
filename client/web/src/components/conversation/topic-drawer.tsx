@@ -2,11 +2,10 @@ import * as React from "react"
 import { Ellipsis, LoaderCircle, MessageSquareOff, X } from "lucide-react"
 import { toast } from "sonner"
 
+import { useSdk } from "@/sdk/context"
+import { useTopics } from "@/sdk/topics"
 import {
-  archiveConversationTopic,
-  getConversationTopic,
   normalizeConversationRemovedEventPayload,
-  participateConversationTopic,
   type ClientMessage,
   type ImageCaptionType,
   type ClientTopicDetail,
@@ -103,7 +102,9 @@ function TopicDrawerContent({
     updateMessageTopic,
     usersById,
   } = useClientData()
-  const [detail, setDetail] = React.useState<(ClientTopicDetail & { permissionsRevision?: number }) | null>(null)
+  const [detail, setDetail] = React.useState<
+    (ClientTopicDetail & { permissionsRevision?: number }) | null
+  >(null)
   const [error, setError] = React.useState("")
   const [loading, setLoading] = React.useState(Boolean(open && conversationId))
   const [mutating, setMutating] = React.useState(false)
@@ -115,7 +116,14 @@ function TopicDrawerContent({
   const [replyTarget, setReplyTarget] =
     React.useState<ConversationDraftReplyTarget | null>(null)
   const [richTextMode, setRichTextMode] = React.useState(false)
-  const parentRevision = detail ? getConversation(detail.parentConversation.id)?.entityRevision : undefined
+  const {
+    getConversationTopic,
+    participateConversationTopic,
+    archiveConversationTopic,
+  } = useTopics()
+  const parentRevision = detail
+    ? getConversation(detail.parentConversation.id)?.entityRevision
+    : undefined
   React.useEffect(() => {
     if (!open || !conversationId) {
       return
@@ -138,7 +146,13 @@ function TopicDrawerContent({
     return () => {
       active = false
     }
-  }, [conversationId, ensureConversationMessages, open, parentRevision])
+  }, [
+    conversationId,
+    ensureConversationMessages,
+    open,
+    parentRevision,
+    getConversationTopic,
+  ])
 
   const detailConversation = detail?.conversation ?? null
   const listedConversation = detailConversation
@@ -452,7 +466,8 @@ function TopicDrawerContent({
             draftMentions={draftMentions}
             headerActions={
               <>
-                {detail?.canArchive && detail.permissionsRevision === parentRevision &&
+                {detail?.canArchive &&
+                  detail.permissionsRevision === parentRevision &&
                   conversation.canSend !== false &&
                   !conversation.topic?.archived && (
                     <TopicArchiveMenu
@@ -509,7 +524,8 @@ function TopicDrawerContent({
             onSendVideo={sendVideo}
             onSendVoice={sendVoice}
             readOnlyFooter={
-              detail?.canParticipate && detail.permissionsRevision === parentRevision &&
+              detail?.canParticipate &&
+              detail.permissionsRevision === parentRevision &&
               conversation.canSend !== false &&
               !conversation.topic?.participating &&
               !conversation.topic?.archived ? (
@@ -566,24 +582,41 @@ function TopicRemovalSync({
   parentConversationId?: string
 }) {
   const { subscribeRealtimeEvent } = useRealtime()
+  const sdk = useSdk()
 
-  React.useEffect(
-    () =>
-      subscribeRealtimeEvent("conversation.removed", (payload) => {
-        try {
-          const event = normalizeConversationRemovedEventPayload(payload)
-          if (
-            event.conversationId === conversationId ||
-            event.conversationId === parentConversationId
-          ) {
-            onRemoved()
-          }
-        } catch {
-          // Ignore malformed realtime events. The websocket remains usable.
+  React.useEffect(() => {
+    if (sdk) {
+      return sdk.client.subscribe((event) => {
+        if (
+          event.name === "conversations.changed" &&
+          event.data.removed.some(
+            (id) => id === conversationId || id === parentConversationId
+          )
+        ) {
+          onRemoved()
         }
-      }),
-    [conversationId, onRemoved, parentConversationId, subscribeRealtimeEvent]
-  )
+      })
+    }
+    return subscribeRealtimeEvent("conversation.removed", (payload) => {
+      try {
+        const event = normalizeConversationRemovedEventPayload(payload)
+        if (
+          event.conversationId === conversationId ||
+          event.conversationId === parentConversationId
+        ) {
+          onRemoved()
+        }
+      } catch {
+        // Ignore malformed realtime events. The websocket remains usable.
+      }
+    })
+  }, [
+    conversationId,
+    onRemoved,
+    parentConversationId,
+    sdk,
+    subscribeRealtimeEvent,
+  ])
 
   return null
 }
@@ -595,10 +628,15 @@ export function TopicArchiveAction({
 }) {
   const { getConversation, refreshConversations, updateMessageTopic } =
     useClientData()
-  const [detail, setDetail] = React.useState<(ClientTopicDetail & { permissionsRevision?: number }) | null>(null)
+  const [detail, setDetail] = React.useState<
+    (ClientTopicDetail & { permissionsRevision?: number }) | null
+  >(null)
   const [saving, setSaving] = React.useState(false)
   const [confirmOpen, setConfirmOpen] = React.useState(false)
-  const parentRevision = detail ? getConversation(detail.parentConversation.id)?.entityRevision : undefined
+  const { getConversationTopic, archiveConversationTopic } = useTopics()
+  const parentRevision = detail
+    ? getConversation(detail.parentConversation.id)?.entityRevision
+    : undefined
 
   React.useEffect(() => {
     let active = true
@@ -610,9 +648,13 @@ export function TopicArchiveAction({
     return () => {
       active = false
     }
-  }, [conversationId, parentRevision])
+  }, [conversationId, parentRevision, getConversationTopic])
 
-  if (!detail?.canArchive || detail.permissionsRevision !== parentRevision || getConversation(conversationId)?.topic?.archived) {
+  if (
+    !detail?.canArchive ||
+    detail.permissionsRevision !== parentRevision ||
+    getConversation(conversationId)?.topic?.archived
+  ) {
     return null
   }
 

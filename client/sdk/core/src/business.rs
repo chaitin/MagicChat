@@ -29,6 +29,7 @@ fn permitted(method: &str, path: &str) -> Result<&'static [&'static str]> {
     let valid = |v: &str| uuid(v).is_ok();
     match (method, parts.as_slice()) {
         ("GET", ["projects"]) => Ok(PAGE),
+        ("GET", ["v2", "sync", "groups", id, "projects"]) if valid(id) => Ok(&[]),
         ("GET", ["projects", p, "groups" | "members"]) if valid(p) => Ok(PAGE),
         ("GET", ["projects", p, "tasks"]) if valid(p) => Ok(TASKS),
         ("GET", ["projects", p, "tasks", t, "activities"]) if valid(p) && valid(t) => Ok(PAGE),

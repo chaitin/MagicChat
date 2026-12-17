@@ -9,6 +9,7 @@ import (
 )
 
 type ContactDirectory struct {
+	DirectoryMode  string   `json:"directory_mode"`
 	UserIDs        []string `json:"user_ids"`
 	JoinedGroupIDs []string `json:"joined_group_ids"`
 	PublicGroupIDs []string `json:"public_group_ids"`
@@ -25,7 +26,9 @@ func (s *Service) Contacts(ctx context.Context, userID string) (ContactDirectory
 			return err
 		}
 		users := tx.Model(&store.User{}).Where("status = ?", store.UserStatusActive)
+		out.DirectoryMode = store.ContactDirectoryModeOrganization
 		if settings.ContactDirectoryMode == store.ContactDirectoryModeFriends {
+			out.DirectoryMode = store.ContactDirectoryModeFriends
 			users = users.Where("id=? OR id IN (SELECT user_id_low FROM user_friendships WHERE user_id_high=?) OR id IN (SELECT user_id_high FROM user_friendships WHERE user_id_low=?)", userID, userID, userID)
 		}
 		if err := users.Order("id").Pluck("id", &out.UserIDs).Error; err != nil {

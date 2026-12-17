@@ -1,5 +1,8 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react"
 import type { NavigateFunction } from "react-router"
+import { useSdk } from "@/sdk/context"
+import { cards } from "@/sdk/models"
+import { groupActions } from "@/sdk/groups"
 
 import {
   addGroupConversationMembers as addGroupConversationMembersRequest,
@@ -130,43 +133,55 @@ export function useConversationActions({
     [onConversationRemoved, setConversationMessageStates, setConversations]
   )
 
+  const sdk = useSdk()
+  const readCard = useCallback(async (id: string) => {
+    const row = await sdk?.client.conversations.get(id, { refresh: true })
+    if (!row) throw new ClientDataRequestError("会话暂不可用")
+    return cards([row])[0]
+  }, [sdk])
+
   const openDirectConversation = useCallback(
     async (userId: string) => {
       try {
-        const conversation = await createDirectConversation(userId)
+        const conversation = sdk
+          ? await readCard((await sdk.client.conversations.create({ type: "direct", userId })).id)
+          : await createDirectConversation(userId)
         upsertConversation(conversation)
         return conversation
       } catch (error) {
         throw handleError(error, "创建一对一会话失败")
       }
     },
-    [handleError, upsertConversation]
+    [handleError, upsertConversation, sdk, readCard]
   )
 
   const openAppConversation = useCallback(
     async (appId: string) => {
       try {
-        const conversation = await openAppConversationRequest(appId)
+        const conversation = sdk
+          ? await readCard((await sdk.client.conversations.create({ type: "app", appId })).id)
+          : await openAppConversationRequest(appId)
         upsertConversation(conversation)
         return conversation
       } catch (error) {
         throw handleError(error, "创建应用会话失败")
       }
     },
-    [handleError, upsertConversation]
+    [handleError, upsertConversation, sdk, readCard]
   )
 
   const restoreConversation = useCallback(
     async (conversationId: string) => {
       try {
-        const conversation = await restoreConversationRequest(conversationId)
+        if (sdk) await sdk.client.conversations.restore(conversationId)
+        const conversation = sdk ? await readCard(conversationId) : await restoreConversationRequest(conversationId)
         upsertConversation(conversation)
         return conversation
       } catch (error) {
         throw handleError(error, "恢复对话失败")
       }
     },
-    [handleError, upsertConversation]
+    [handleError, upsertConversation, sdk, readCard]
   )
 
   const createGroupConversation = useCallback(
@@ -358,6 +373,10 @@ export function useConversationActions({
   const revokeConversationMessage = useCallback(
     async (conversationId: string, messageId: string) => {
       try {
+        if (sdk) {
+          await sdk.client.messages.revoke(conversationId, messageId)
+          return
+        }
         const result = await revokeConversationMessageRequest(
           conversationId,
           messageId
@@ -373,7 +392,7 @@ export function useConversationActions({
         throw handleError(error, "撤回消息失败")
       }
     },
-    [handleError, mergeIncomingConversationMessage]
+    [handleError, mergeIncomingConversationMessage, sdk]
   )
 
   return {
@@ -395,5 +414,9 @@ export function useConversationActions({
     updateGroupConversationAvatar,
     updateGroupConversationAnnouncement,
     updateGroupConversationName,
+    ...(sdk ? groupActions(sdk.client, id => {
+      removeConversation(id)
+      navigate("/chat", {replace:true})
+    }) : {}),
   }
 }

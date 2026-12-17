@@ -59,6 +59,15 @@ func TestGroupAdminCanManageConversationProjectsAndMembersCanList(t *testing.T) 
 	requireRowCount(t, db, &store.ProjectGroup{}, 1, "project_id = ? AND conversation_id = ?", project.ID, targetGroup.ID)
 
 	memberCookie := loginAsUser(t, server, groupMember.Email)
+	groupPath := "/api/client/v2/sync/groups/" + targetGroup.ID + "/projects"
+	resp, body := getJSON(t, server, groupPath, memberCookie)
+	linked := requireSuccess(t, body)["projects"].([]any)
+	if resp.StatusCode != 200 || len(linked) != 1 || linked[0].(map[string]any)["id"] != project.ID {
+		t.Fatal(body)
+	}
+	if denied, _ := getJSON(t, server, groupPath, loginAsUser(t, server, projectOwner.Email)); denied.StatusCode != 404 {
+		t.Fatal("项目所有者不是该群成员，不能读取群项目列表")
+	}
 	listResp, listBody := getJSON(t, server, "/api/client/conversations", memberCookie)
 	if listResp.StatusCode != http.StatusOK {
 		t.Fatalf("list status = %d, want 200: %#v", listResp.StatusCode, listBody)

@@ -1,10 +1,8 @@
 import * as React from "react"
 import { toast } from "sonner"
 
-import {
-  readTemporaryFileURLs,
-  type ClientFileMessageBody,
-} from "@/lib/client-data-api"
+import type { ClientFileMessageBody } from "@/lib/client-data-api"
+import { useAttachmentUrl } from "@/sdk/use-attachment-url"
 import { formatFileSize } from "@/lib/file-format"
 import { MessageContentIcon } from "@/components/message-content-icon"
 import { Button } from "@/components/ui/button"
@@ -15,6 +13,7 @@ type MessageAttachmentProps = {
 
 export function MessageAttachment({ file }: MessageAttachmentProps) {
   const [preparing, setPreparing] = React.useState(false)
+  const readUrl = useAttachmentUrl(file.fileId)
 
   async function handleDownload(event: React.MouseEvent<HTMLButtonElement>) {
     event.preventDefault()
@@ -22,10 +21,7 @@ export function MessageAttachment({ file }: MessageAttachmentProps) {
     if (preparing) return
     setPreparing(true)
     try {
-      const urls = await readTemporaryFileURLs([file.fileId])
-      const readURL = urls.find((item) => item.fileId === file.fileId) ?? urls[0]
-      if (!readURL) throw new Error("missing read url")
-      triggerBrowserDownload(readURL.url, file.name)
+      triggerBrowserDownload(await readUrl(), file.name)
     } catch {
       toast.error("下载文件失败")
     } finally {

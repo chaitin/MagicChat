@@ -1,6 +1,7 @@
 import { LogInIcon, MoveRight } from "lucide-react"
 import { useEffect } from "react"
 import { useNavigate } from "react-router"
+import { sdkEnabled, webAuth, sdkError } from "@/sdk/runtime"
 
 import { Button } from "@/components/ui/button"
 import { LoginForm } from "@/components/login-form"
@@ -38,7 +39,12 @@ export function LoginPage() {
     account: string
     password: string
   }) {
-    await clientLogin(credentials)
+    if (sdkEnabled)
+      await sdkLogin({
+        email: credentials.account.trim(),
+        password: credentials.password,
+      })
+    else await clientLogin(credentials)
     setAuthenticated(true)
     navigate("/init", { replace: true })
   }
@@ -47,12 +53,24 @@ export function LoginPage() {
     code: string
     email: string
   }) {
-    await clientEmailCodeLogin(credentials)
+    if (sdkEnabled) await sdkLogin(credentials)
+    else await clientEmailCodeLogin(credentials)
     setAuthenticated(true)
     navigate("/init", { replace: true })
   }
 
+  async function sdkLogin(
+    input: { email: string; password: string } | { email: string; code: string }
+  ) {
+    try {
+      await (await webAuth()).login(input)
+    } catch (error) {
+      throw Error(sdkError(error), { cause: error })
+    }
+  }
+
   async function handleRequestEmailCode(email: string) {
+    if (sdkEnabled) return (await webAuth()).requestEmailCode(email)
     return requestClientEmailCode(email)
   }
 

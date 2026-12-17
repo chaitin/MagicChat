@@ -1,0 +1,605 @@
+// 使用构建后的 Web 页面与真实 SDK Worker；仅 HTTP 和 WS 对端使用隔离数据。
+import { createRequire } from "node:module"
+import { createServer } from "node:http"
+import { once } from "node:events"
+import { readFile } from "node:fs/promises"
+import { extname, resolve, sep } from "node:path"
+import assert from "node:assert/strict"
+const require = createRequire(
+  new URL("../../sdk/package.json", import.meta.url)
+)
+const { chromium } = require("playwright-core"),
+  { WebSocketServer } = require("ws")
+const uid = () => crypto.randomUUID(),
+  id = uid(),
+  user = {
+    id: uid(),
+    email: "test@example.com",
+    name: "测试用户",
+    status: "active",
+    created_at: new Date().toISOString(),
+  },
+  peer = uid()
+const message = (seq, content) => ({
+  id: uid(),
+  seq,
+  conversation_id: id,
+  sender: { id: peer, type: "user" },
+  body: { type: "text", content },
+  created_at: new Date().toISOString(),
+})
+const rows = Array.from({ length: 95 }, (_, i) =>
+  message(i + 1, "浏览器记录" + (i + 1))
+)
+const reactedMessage = rows.at(-2)
+reactedMessage.reaction_version = 1
+reactedMessage.reactions = [
+  {
+    text: "赞",
+    count: 1,
+    reacted_by_me: false,
+    users: [{ id: peer, name: "通讯录成员" }],
+  },
+]
+rows.at(-1).reply_to = {
+  id: rows[2].id,
+  seq: 3,
+  summary: "点击定位",
+  sender: { id: peer, type: "user", name: "用户乙" },
+}
+let signed = false
+let legacyDirectory = false
+const appId = uid()
+const contact = {
+  id: peer,
+  name: "通讯录成员",
+  email: "peer@example.com",
+  version: 1,
+}
+const roles = { owner: [], admin: [], member: [] }
+const profiles = new Map([
+  [peer, contact],
+  [user.id, { ...user, version: 1 }],
+  [
+    appId,
+    {
+      id: appId,
+      name: "目录工具",
+      version: 1,
+      description: "应用详情验证",
+      creator_user_id: null,
+    },
+  ],
+  [
+    id,
+    {
+      id,
+      name: "集成验收群",
+      visibility: "private",
+      version: 1,
+      members: {
+        user: { ...roles, owner: [user.id], member: [peer] },
+        app: roles,
+      },
+    },
+  ],
+])
+const state = {
+  id,
+  type: "group",
+  name: "集成验收群",
+  last_event_seq: 0,
+  last_read_seq: 1,
+  history_visible_from_seq: 1,
+  can_send: true,
+  created_at: rows[0].created_at,
+  pinned: false,
+  muted: false,
+  hidden: false,
+}
+const root = resolve("dist-sdk"),
+  calls = [],
+  sockets = [],
+  uploads = [],
+  posts = []
+const server = createServer(async (req, res) => {
+  const path = new URL(req.url, "http://localhost").pathname
+  if (!path.startsWith("/api/client/")) {
+    const file = resolve(root, "." + path)
+    if (!file.startsWith(root + sep)) {
+      res.writeHead(404).end()
+      return
+    }
+    try {
+      const data = await readFile(
+        extname(file) ? file : resolve(root, "index.html")
+      )
+      res.setHeader(
+        "content-type",
+        {
+          ".js": "text/javascript",
+          ".mjs": "text/javascript",
+          ".wasm": "application/wasm",
+          ".css": "text/css",
+        }[extname(file)] ?? "text/html"
+      )
+      res.end(data)
+    } catch {
+      res.writeHead(404).end()
+    }
+    return
+  }
+  const p = path.slice("/api/client".length)
+  calls.push(p)
+  const chunks = []
+  for await (const chunk of req) chunks.push(chunk)
+  const raw = Buffer.concat(chunks)
+  const contentType = req.headers["content-type"] ?? ""
+  const multipart = contentType.startsWith("multipart/form-data")
+  const body = multipart
+    ? Object.fromEntries(
+        await new Response(raw, {
+          headers: { "Content-Type": contentType },
+        }).formData()
+      )
+    : raw.length
+      ? JSON.parse(raw.toString())
+      : {}
+  let data = {}
+  if (p === "/v2/sync/groups/" + id + "/projects")
+    data = {
+      projects: [
+        { id: uid(), name: "群关联验收项目", description: "", avatar: "" },
+      ],
+    }
+  if (
+    p ===
+    "/conversations/" + id + "/messages/" + reactedMessage.id + "/reactions"
+  ) {
+    reactedMessage.reactions[0].reacted_by_me = body.reacted
+    reactedMessage.reactions[0].count = body.reacted ? 2 : 1
+    data = {
+      conversation_id: id,
+      message_id: reactedMessage.id,
+      reaction_version: ++reactedMessage.reaction_version,
+      reactions: reactedMessage.reactions,
+    }
+  }
+  if (p === "/conversations/" + id + "/topics")
+    data = {
+      topics: [
+        {
+          id: uid(),
+          type: "topic",
+          name: "验收话题",
+          can_send: true,
+          created_at: rows[0].created_at,
+          topic: {
+            parent_conversation_id: id,
+            parent_conversation_name: state.name,
+            parent_conversation_type: "group",
+            source_sender: rows[0].sender,
+            source_message_id: rows[0].id,
+            source_message_seq: 1,
+            participating: false,
+            archived: false,
+          },
+        },
+      ],
+    }
+  if (p === "/conversations/groups/" + id + "/name") {
+    state.name = body.name
+    profiles.get(id).name = body.name
+    profiles.get(id).version++
+    data = { conversation: { ...state } }
+  }
+  if (p === "/v2/sync/contacts")
+    data = {
+      directory_mode: legacyDirectory ? undefined : "friends",
+      user_ids: [user.id, peer],
+      joined_group_ids: [id],
+      public_group_ids: [],
+      app_ids: [appId],
+      owned_app_ids: [],
+    }
+  if (p === "/contacts" && legacyDirectory) {
+    data = {
+      directory_mode: "organization",
+      user_ids: [],
+      apps: [],
+      groups: [],
+    }
+  }
+  if (p === "/friend-requests") data = { requests: [] }
+  if (p.startsWith("/v2/resolve/")) {
+    const kind = p.split("/").at(-1)
+    data = { [kind]: [], unchanged: [], removed: [], deferred: [] }
+    for (const item of body.items) {
+      const row = profiles.get(item.id)
+      if (!row) data.removed.push(item.id)
+      else if (row.version === item.version) data.unchanged.push(item.id)
+      else data[kind].push(row)
+    }
+  }
+  if (p === "/conversations/" + id + "/messages/files") {
+    const file = body.file
+    uploads.push({
+      key: body.client_message_id,
+      name: file.name,
+      text: await file.text(),
+    })
+    if (uploads.length === 1) {
+      res
+        .writeHead(403, { "content-type": "application/json" })
+        .end(JSON.stringify({ success: false, error: { code: "forbidden" } }))
+      return
+    }
+    const m = {
+      ...message(rows.length + 1, ""),
+      sender: { id: user.id, type: "user" },
+      client_message_id: body.client_message_id,
+      body: {
+        type: "file",
+        file_id: uid(),
+        name: file.name,
+        size_bytes: file.size,
+        content_type: file.type,
+      },
+    }
+    rows.push(m)
+    data = { message: m }
+  }
+  if (p === "/info")
+    data = {
+      authenticated: signed,
+      app_name: "点报",
+      password_login_enabled: true,
+    }
+  if (p === "/auth/login") {
+    signed = true
+    data = { user }
+  }
+  if (p === "/me") {
+    if (!signed) {
+      res.writeHead(401).end()
+      return
+    }
+    data = { user }
+  }
+  if (p === "/v2/sync/locate")
+    data = { conversation_id: id, message_id: body.message_id, seq: 3 }
+  if (p.endsWith("/pin")) {
+    state.pinned = req.method === "PUT"
+    data = { conversation_id: id, pinned: state.pinned }
+  }
+  if (p.endsWith("/mute")) {
+    state.muted = req.method === "PUT"
+    data = { conversation_id: id, muted: state.muted }
+  }
+  if (p === "/v2/sync/state")
+    data = {
+      conversations: [
+        { ...state, last_message_seq: rows.length, last_message: rows.at(-1) },
+      ],
+    }
+  if (p === "/v2/sync/messages") {
+    const q = body.conversations[0],
+      through = q.through_seq ?? rows.length
+    const filtered = rows.filter(
+      (m) =>
+        m.seq > (q.after_seq ?? 0) &&
+        m.seq < (q.before_seq ?? Infinity) &&
+        m.seq <= through
+    )
+    const messages =
+      q.after_seq != null
+        ? filtered.slice(0, q.limit)
+        : filtered.slice(-q.limit)
+    data = {
+      conversations: [
+        {
+          id,
+          messages,
+          page: {
+            has_more_before: messages[0]?.seq > 1,
+            has_more_after: messages.at(-1)?.seq < through,
+            through_seq: through,
+            next_seq: messages.at(-1)?.seq ?? through,
+          },
+        },
+      ],
+    }
+  }
+  if (p.endsWith("/read")) {
+    state.last_read_seq = body.up_to_seq
+    data = { conversation_id: id, last_read_seq: state.last_read_seq }
+  }
+  if (p === "/conversations/" + id + "/messages") {
+    posts.push(body.client_message_id)
+    if (body.body.content === "失败后重试" && posts.length === 2) {
+      res
+        .writeHead(403, { "content-type": "application/json" })
+        .end(JSON.stringify({ success: false, error: { code: "forbidden" } }))
+      return
+    }
+    const m = {
+      ...message(rows.length + 1, ""),
+      ...body,
+      sender: { id: user.id, type: "user" },
+    }
+    rows.push(m)
+    data = { message: m }
+  }
+  res.setHeader("Content-Type", "application/json")
+  res.end(JSON.stringify({ success: true, data }))
+})
+const wss = new WebSocketServer({ server })
+wss.on("connection", (ws, req) => {
+  sockets.push(req.url)
+  ws.send(
+    JSON.stringify({
+      v: 2,
+      kind: "event",
+      stream: "system",
+      event: "system.ready",
+      payload: {},
+    })
+  )
+})
+server.listen(0, "127.0.0.1")
+await once(server, "listening")
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM })
+const context = await browser.newContext()
+const page = await context.newPage()
+await page.addInitScript(() => {
+  window.notices = []
+  window.Notification = class {
+    static permission = "granted"
+    constructor(title, options) {
+      window.notices.push({ title, ...options, click: () => this.onclick() })
+    }
+  }
+})
+page.setDefaultTimeout(6000)
+const errors = []
+page.on("pageerror", (e) => errors.push(e.message))
+try {
+  const origin = "http://127.0.0.1:" + server.address().port
+  await page.goto(origin + "/login")
+  await page.getByPlaceholder("输入账号").fill(user.email)
+  await page.getByPlaceholder("请输入密码").fill("本地测试")
+  await page.getByRole("button", { name: "登录", exact: true }).click()
+  const card = page.getByRole("button", { name: /集成验收群/ }).first()
+  await card.click()
+  const input = page.getByPlaceholder("输入消息", { exact: true })
+  await input.waitFor()
+  await page.getByText("浏览器记录94", { exact: true }).first().waitFor()
+  await page.getByLabel("添加表情 赞", { exact: true }).click()
+  await page.getByLabel("移除表情 赞", { exact: true }).waitFor()
+  await page.getByRole("button", { name: "话题列表" }).click()
+  await page.getByText("验收话题", { exact: true }).waitFor()
+  await page.keyboard.press("Escape")
+  for (const label of ["置顶对话", "消息免打扰"]) {
+    await card.click({ button: "right" })
+    await page.getByText(label, { exact: true }).last().click()
+    await page
+      .getByLabel(label === "置顶对话" ? "已置顶" : "消息免打扰")
+      .first()
+      .waitFor()
+  }
+  assert.ok(state.pinned && state.muted)
+  const viewport = page
+    .getByTestId("conversation-panel-history")
+    .locator('[data-slot="scroll-area-viewport"]')
+  await viewport.evaluate((el) => {
+    el.scrollTop = 0
+    el.dispatchEvent(new Event("scroll"))
+  })
+  await page.getByText("浏览器记录65", { exact: true }).first().waitFor()
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+  })
+  await page.getByLabel("定位被引用的原消息").first().click()
+  await page.getByText("浏览器记录3", { exact: true }).first().waitFor()
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.scrollHeight
+    el.dispatchEvent(new Event("scroll"))
+  })
+  await page.getByText("浏览器记录38", { exact: true }).first().waitFor()
+  await page
+    .getByRole("button", { name: /回到最新消息|查看最新消息|条新消息/ })
+    .first()
+    .click()
+  await page.getByText("浏览器记录94", { exact: true }).first().waitFor()
+  const incoming = message(rows.length + 1, "实时收到")
+  rows.push(incoming)
+  for (const ws of wss.clients)
+    ws.send(
+      JSON.stringify({
+        v: 2,
+        kind: "event",
+        stream: "message",
+        event: "message.created",
+        conversation_id: id,
+        seq: incoming.seq,
+        payload: { message: incoming },
+      })
+    )
+  await page.getByText("实时收到", { exact: true }).first().waitFor()
+  assert.equal(await page.evaluate(() => window.notices.length), 0)
+  await page.context().setOffline(true)
+  await input.fill("断网发送")
+  await input.press("Enter")
+  await page.getByText("断网发送", { exact: true }).first().waitFor()
+  assert.equal(posts.length, 0)
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/" + id + "/messages")),
+    page.context().setOffline(false),
+  ])
+  await page.reload()
+  await page.getByText("断网发送", { exact: true }).first().waitFor()
+  assert.equal(posts.length, 1)
+  assert.ok(state.last_read_seq > 1)
+  assert.ok(sockets.length && sockets.every((s) => s === "/api/client/v2/ws"))
+  assert.deepEqual(errors, [])
+  await input.fill("失败后重试")
+  await input.press("Enter")
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().endsWith("/" + id + "/messages") && r.ok()
+    ),
+    page.getByLabel("重试发送消息").click(),
+  ])
+  assert.equal(posts.length, 3)
+  assert.equal(posts[1], posts[2])
+  assert.ok(posts[1])
+  await page.getByLabel("重试发送消息").waitFor({ state: "hidden" })
+  await page.context().setOffline(true)
+  const name = "sdk-cache.txt",
+    content = "离线附件内容"
+  await page
+    .locator("input[type=file]:not([accept])")
+    .first()
+    .setInputFiles({
+      name,
+      mimeType: "text/plain",
+      buffer: Buffer.from(content),
+    })
+  await page
+    .getByRole("dialog", { name: "发送文件" })
+    .getByRole("button", { name: "发送", exact: true })
+    .click()
+  await page
+    .getByText("[文件] " + name, { exact: true })
+    .first()
+    .waitFor()
+  assert.equal(uploads.length, 0)
+  await page.context().setOffline(false)
+  await page.getByLabel("重试发送消息").click()
+  const downloadButton = page.getByLabel("下载 " + name, { exact: true })
+  await downloadButton.waitFor()
+  assert.equal(uploads.length, 2)
+  assert.ok(uploads[0].key)
+  assert.deepEqual(uploads[0], { name, text: content, key: uploads[1].key })
+  assert.deepEqual(uploads[0], uploads[1])
+  await page.context().setOffline(true)
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    downloadButton.click(),
+  ])
+  assert.equal(await readFile(await download.path(), "utf8"), content)
+  await page.context().setOffline(false)
+  assert.deepEqual(errors, [])
+  console.log("通过：文件离线受理、失败后原键重试、离线下载并核对文件内容")
+  const other = await page.context().newPage()
+  await other.goto(origin + "/chat/" + id)
+  await other.getByText(/已有聊天窗口/).waitFor({ timeout: 5000 })
+  await other.close()
+  await page.getByRole("button", { name: "会话设置" }).click()
+  await page.getByText("群关联验收项目", { exact: true }).waitFor()
+  await page.getByRole("button", { name: "修改群聊名称" }).click()
+  await page.getByLabel("群聊名称", { exact: true }).fill("同步后的验收群")
+  await page.getByRole("button", { name: "保存群聊名称" }).click()
+  await page.getByText("群聊名称已保存").waitFor()
+  await page.keyboard.press("Escape")
+  await page
+    .getByRole("button", { name: /同步后的验收群/ })
+    .first()
+    .waitFor()
+  assert.equal(calls.filter((p) => p.endsWith("/name")).length, 1)
+  assert.equal(calls.filter((p) => p.endsWith("/reactions")).length, 1)
+  console.log(
+    "通过：表情回应更新、话题列表、群主权限和改名同步，写操作只提交一次"
+  )
+  await page.goto(origin + "/contacts/user/" + peer)
+  await page.getByRole("button", { name: "新朋友" }).waitFor()
+  await page.getByText("通讯录成员", { exact: true }).first().waitFor()
+  contact.name = "更新后的成员"
+  contact.version++
+  for (const ws of wss.clients)
+    if (ws.readyState === 1)
+      ws.send(
+        JSON.stringify({
+          v: 2,
+          kind: "event",
+          stream: "entity",
+          event: "user.profile.updated",
+          payload: { type: "user", id: peer, version: contact.version },
+        })
+      )
+  await page.getByText(contact.name, { exact: true }).first().waitFor()
+  await page.getByRole("tab", { name: "应用" }).click()
+  await page.getByText("目录工具", { exact: true }).first().click()
+  await page.getByText("应用详情验证").first().waitFor()
+  await page.getByRole("tab", { name: "群组" }).click()
+  await page.getByText(state.name, { exact: true }).first().click()
+  await page.waitForURL("**/contacts/group/" + id)
+  assert.deepEqual(
+    calls.filter((p) =>
+      ["/contacts", "/users/resolve", "/entities/resolve"].includes(p)
+    ),
+    []
+  )
+  assert.deepEqual(errors, [])
+  console.log(
+    "通过：好友模式、用户资料推送、应用和群详情，未请求旧目录或旧资料接口"
+  )
+  state.muted = false
+  legacyDirectory = true
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/v2/sync/state")),
+    page.goto(origin + "/contacts"),
+  ])
+  await page.getByText(contact.name, { exact: true }).first().waitFor()
+  assert.ok(calls.includes("/contacts"))
+  assert.equal(await page.getByRole("button", { name: "新朋友" }).count(), 0)
+  assert.deepEqual(errors, [])
+  console.log("通过：旧服务端回退到组织模式，空的旧目录不覆盖 SDK 名单")
+  const notice = message(rows.length + 1, "跨页面通知验收")
+  rows.push(notice)
+  for (const ws of wss.clients) {
+    if (ws.readyState !== 1) continue
+    const frame = JSON.stringify({
+      v: 2,
+      kind: "event",
+      stream: "message",
+      event: "message.created",
+      conversation_id: id,
+      seq: notice.seq,
+      payload: { message: notice },
+    })
+    ws.send(frame)
+    ws.send(frame)
+  }
+  await page.waitForFunction(() => window.notices.length > 0, null, {
+    timeout: 6000,
+  })
+  await page.evaluate(() => window.notices[0].click())
+  await page.waitForURL("**/chat/" + id)
+  await page.getByText("跨页面通知验收", { exact: true }).first().waitFor()
+  const notices = await page.evaluate(() =>
+    window.notices.map(({ tag, body }) => ({ tag, body }))
+  )
+  assert.equal(notices.length, 1)
+  assert.equal(notices[0].tag, notice.id)
+  assert.match(notices[0].body, /跨页面通知验收/)
+  assert.deepEqual(errors, [])
+  console.log("通过：重复实时帧仅提醒一次，点击通知进入对应会话")
+  assert.ok(calls.includes("/auth/login") && calls.includes("/v2/sync/locate"))
+  console.log(
+    "通过：登录、置顶、免打扰、双向翻页、定位、回到最新、实时收信、离线发送、原键重试、已读、刷新和多窗口互斥"
+  )
+} catch (e) {
+  console.error(
+    errors.slice(0, 3),
+    calls.slice(-15),
+    sockets,
+    (await page.locator("body").innerText()).slice(0, 420)
+  )
+  throw e
+} finally {
+  await browser.close()
+  wss.close()
+  server.closeAllConnections()
+  server.close()
+}

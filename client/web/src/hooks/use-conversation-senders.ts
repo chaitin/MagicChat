@@ -461,7 +461,7 @@ export function useConversationSenders({
   }
 }
 
-function isValidCardSendInput(card: ClientCardSendInput) {
+export function isValidCardSendInput(card: ClientCardSendInput) {
   if (card.type === "entity_card") {
     return Boolean(card.entityId.trim())
   }

@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useSdk } from "@/sdk/context"
 import { Loader2, Plus, Search, Unlink } from "lucide-react"
 import { toast } from "sonner"
 
@@ -60,6 +61,7 @@ export function ProjectGroupAssociationsDialog({
   project: ClientProjectDetail
 }) {
   const [addOpen, setAddOpen] = React.useState(false)
+  const client = useSdk()?.client
   const [adding, setAdding] = React.useState(false)
   const [keyword, setKeyword] = React.useState("")
   const [linkedGroups, setLinkedGroups] = React.useState<ClientProjectGroup[]>(
@@ -147,7 +149,12 @@ export function ProjectGroupAssociationsDialog({
 
     setAdding(true)
     try {
-      await bindClientProjectGroup(project.id, selectedGroup.id)
+      if (client)
+        await client.request({
+          method: "PUT",
+          path: "/projects/" + project.id + "/groups/" + selectedGroup.id,
+        })
+      else await bindClientProjectGroup(project.id, selectedGroup.id)
       setLinkedGroups((current) => [toProjectGroup(selectedGroup), ...current])
       setAddOpen(false)
       toast.success("群组已授权")
@@ -166,7 +173,12 @@ export function ProjectGroupAssociationsDialog({
 
     setUnlinking(true)
     try {
-      await unbindClientProjectGroup(project.id, unlinkTarget.id)
+      if (client)
+        await client.request({
+          method: "DELETE",
+          path: "/projects/" + project.id + "/groups/" + unlinkTarget.id,
+        })
+      else await unbindClientProjectGroup(project.id, unlinkTarget.id)
       setLinkedGroups((current) =>
         current.filter((group) => group.id !== unlinkTarget.id)
       )

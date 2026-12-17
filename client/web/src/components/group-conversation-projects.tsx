@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { useSdk } from "@/sdk/context"
 import { Link } from "react-router"
 import { BriefcaseBusiness, Loader2, Plus, Search, Unlink } from "lucide-react"
 import { toast } from "sonner"
@@ -60,10 +61,37 @@ export function GroupConversationProjects({
   availableProjects,
   canManage,
   conversationId,
-  linkedProjects,
+  linkedProjects: originalProjects,
   onConversationsChanged,
   onProjectsChanged,
 }: GroupConversationProjectsProps) {
+  const client = useSdk()?.client
+  const [revision, refresh] = useState(0)
+  const [snapshot, setSnapshot] = useState<ClientConversationProject[] | null>()
+  useEffect(() => {
+    if (!client) return
+    const controller = new AbortController()
+    void client
+      .request<{ projects: ClientConversationProject[] }>(
+        {
+          method: "GET",
+          path: "/v2/sync/groups/" + conversationId + "/projects",
+        },
+        { signal: controller.signal }
+      )
+      .then(({ projects }) => {
+        if (!controller.signal.aborted)
+          setSnapshot(Array.isArray(projects) ? projects : null)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSnapshot(null)
+      })
+    return () => controller.abort()
+  }, [client, conversationId, revision])
+  const linkedProjects = useMemo(
+    () => (client ? (snapshot ?? []) : originalProjects),
+    [client, snapshot, originalProjects]
+  )
   const [bindDialogOpen, setBindDialogOpen] = useState(false)
   const [binding, setBinding] = useState(false)
   const [keyword, setKeyword] = useState("")
@@ -106,7 +134,18 @@ export function GroupConversationProjects({
 
     setBinding(true)
     try {
-      await bindGroupConversationProject(conversationId, selectedProjectId)
+      if (client) {
+        await client.request({
+          method: "PUT",
+          path:
+            "/conversations/" +
+            conversationId +
+            "/projects/" +
+            selectedProjectId,
+        })
+        refresh((n) => n + 1)
+      } else
+        await bindGroupConversationProject(conversationId, selectedProjectId)
       setBindDialogOpen(false)
       toast.success("项目已关联")
       await Promise.allSettled([onConversationsChanged(), onProjectsChanged()])
@@ -124,7 +163,15 @@ export function GroupConversationProjects({
 
     setUnbinding(true)
     try {
-      await unbindGroupConversationProject(conversationId, unbindTarget.id)
+      if (client) {
+        await client.request({
+          method: "DELETE",
+          path:
+            "/conversations/" + conversationId + "/projects/" + unbindTarget.id,
+        })
+        refresh((n) => n + 1)
+      } else
+        await unbindGroupConversationProject(conversationId, unbindTarget.id)
       setUnbindTarget(null)
       toast.success("已解除项目关联")
       await Promise.allSettled([onConversationsChanged(), onProjectsChanged()])
@@ -140,7 +187,7 @@ export function GroupConversationProjects({
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
           <Label>项目（{linkedProjects.length}）</Label>
-          {canManage && (
+          {canManage && (!client || snapshot) && (
             <Button
               aria-label="关联项目"
               onClick={() => handleBindDialogOpenChange(true)}
@@ -154,7 +201,15 @@ export function GroupConversationProjects({
           )}
         </div>
         <div className="grid gap-1">
-          {linkedProjects.length === 0 ? (
+          {client && !snapshot ? (
+            snapshot === null ? (
+              <Button variant="ghost" onClick={() => refresh((n) => n + 1)}>
+                加载项目失败，点击重试
+              </Button>
+            ) : (
+              <span>正在加载项目…</span>
+            )
+          ) : linkedProjects.length === 0 ? (
             <div className="rounded-md border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">
               暂无项目
             </div>

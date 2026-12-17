@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useSdk } from "@/sdk/context"
 import { BookOpen, Copy, RotateCcw } from "lucide-react"
 import { toast } from "sonner"
 
@@ -41,6 +42,7 @@ export function AppCredentialsDialog({
   onOpenChange: (open: boolean) => void
   open: boolean
 }) {
+  const apps = useSdk()?.client.apps
   const [resetOpen, setResetOpen] = React.useState(false)
   const [resetting, setResetting] = React.useState(false)
 
@@ -58,7 +60,9 @@ export function AppCredentialsDialog({
 
     setResetting(true)
     try {
-      const nextCredentials = await regenerateClientAppSecret(app.id)
+      const nextCredentials = apps
+        ? await apps.regenerateSecret(app.id)
+        : await regenerateClientAppSecret(app.id)
       onCredentialsChange(nextCredentials)
       setResetOpen(false)
       toast.success("连接密钥已重置")

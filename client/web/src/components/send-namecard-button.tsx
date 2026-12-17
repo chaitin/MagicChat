@@ -104,6 +104,7 @@ function NamecardDialog({
         )
         if (!message) throw new Error("发送名片失败，请重试")
         return {
+          queued: message.deliveryStatus === "sending",
           sentCount: 1,
           failedCount: 0,
           results: [{ conversationId, status: "sent", messages: [message] }],

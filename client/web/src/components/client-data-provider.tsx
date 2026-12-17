@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -85,6 +86,13 @@ import { useConversationActions } from "@/hooks/use-conversation-actions"
 import { useConversationMessageRetention } from "@/hooks/use-conversation-message-retention"
 import { useConversationMessageWindow } from "@/hooks/use-conversation-message-window"
 import { useConversationSenders } from "@/hooks/use-conversation-senders"
+import {useSdk} from '@/sdk/context'
+import { useGroupDetails } from '@/sdk/groups'
+import { normalizeChoiceResponse, normalizeReactionResponse } from '@/lib/client-api/messages'
+import { sdkApp, sdkDirectory, sdkGroup, sdkUsers } from '@/sdk/contacts'
+import {cards} from '@/sdk/models'
+import {useSdkChat} from '@/sdk/use-chat'
+import {toast} from 'sonner'
 import { useAppInfo } from "@/lib/app-info-context"
 
 type BootstrapState = "loading" | "ready" | "error"
@@ -109,6 +117,7 @@ type UserProfileDeferred = {
 }
 
 export function ClientDataProvider({ children }: { children: ReactNode }) {
+  const sdk=useSdk()
   const location = useLocation()
   const navigate = useNavigate()
   const { setAuthenticated } = useAppInfo()
@@ -150,6 +159,8 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     useState<ClientDataRequestError | null>(null)
   const [contactsLoading, setContactsLoading] = useState(true)
   const [contactsRefreshing, setContactsRefreshing] = useState(false)
+  const [directoryClient, setDirectoryClient] = useState<typeof sdk>(null)
+  const sdkPresence = useRef(new Map<string, { online: boolean; lastOnlineAt: string | null }>())
   const [usersById, setUsersById] = useState<Record<string, ContactUser>>({})
   const contacts = useMemo(
     () =>
@@ -163,12 +174,17 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     () => hydrateContactGroupUsers(contactGroups, contactApps, usersById),
     [contactApps, contactGroups, usersById]
   )
+  const groupDetail = useGroupDetails(sdk?.client, conversations.find(c => c.id === routeConversationId && c.type === "group")?.id ?? "")
   const visibleConversations = useMemo(() => {
     const appsById = Object.fromEntries(contactApps.map((app) => [app.id, app]))
-    return conversations.map((conversation) =>
-      hydrateConversationUsers(conversation, usersById, appsById)
-    )
-  }, [contactApps, conversations, usersById])
+    return conversations.map((conversation) => {
+      if (groupDetail?.id === conversation.id) {
+        const { members, announcement, visibility, entityRevision } = groupDetail
+        return hydrateConversationUsers({ ...conversation, members, announcement, visibility: visibility ?? conversation.visibility, entityRevision }, usersById, appsById)
+      }
+      return hydrateConversationUsers(conversation, usersById, appsById)
+    })
+  }, [contactApps, conversations, usersById, groupDetail])
   const visibleConversationMessageStates = useMemo(
     () =>
       Object.fromEntries(
@@ -231,7 +247,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   const { applyConversationMessageRetention, registerConversationMessageView } =
     useConversationMessageRetention()
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     conversationMessageStatesRef.current = visibleConversationMessageStates
   }, [visibleConversationMessageStates])
 
@@ -345,10 +361,19 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       // The ordinary profile endpoint has no entity revision; retain the request-start version so a racing event still wins.
       const revisions = new Map(batch.map((id) => [id, userCacheRef.current.get(id)?.profile.entityRevision]))
       try {
-        const users = await resolveClientUsers(batch)
+        const users = sdk ? await sdkUsers(sdk.client, batch) : await resolveClientUsers(batch)
+        if (sdk) {
+          for (const user of users) {
+            const cached = sdkPresence.current.get("user:" + user.id)
+            user.online = cached?.online ?? user.id === sdk.identity.user.id
+            user.lastOnlineAt = cached?.lastOnlineAt ?? null
+          }
+          cacheUserProfiles(users)
+        }
         const returnedIds = new Set(users.map((user) => user.id))
         const staleIds: string[] = []
         for (const user of users) {
+          if (sdk) continue
           const requiredVersion = requiredUserVersionsRef.current.get(user.id)
           cacheUserProfiles([{ ...user, entityRevision: revisions.get(user.id) }], user.updatedAt)
           if (
@@ -393,7 +418,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-  }, [cacheUserProfiles, handleError])
+  }, [cacheUserProfiles, handleError, sdk])
 
   const ensureUsers = useCallback(
     async (rawUserIds: string[]) => {
@@ -578,7 +603,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     setMeRefreshing(!isInitialLoad)
 
     try {
-      const user = await getCurrentClientUser()
+      const user = sdk ? { ...await sdk.client.account.getMe(), createdAt: me?.createdAt ?? "", lastOnlineAt: me?.lastOnlineAt ?? null, status: "active" as const } : await getCurrentClientUser()
       if (entityGeneration !== entitySnapshotGenerationRef.current || accountId !== conversationAccountIdRef.current) return
       setMe(user)
       cacheUserProfiles([
@@ -602,7 +627,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       setMeLoading(false)
       setMeRefreshing(false)
     }
-  }, [cacheUserProfiles, handleError, me])
+  }, [cacheUserProfiles, handleError, me, sdk])
 
   const refreshFriendRequests = useCallback(async () => {
     try {
@@ -644,15 +669,17 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     setContactsRefreshing(!isInitialLoad)
 
     try {
-      let nextContacts = await listClientContacts()
+      const load = sdk ? () => sdkDirectory(sdk.client) : listClientContacts
+      let nextContacts = await load()
       while (isCurrent() && entityGeneration !== entitySnapshotGenerationRef.current) {
         entityGeneration = entitySnapshotGenerationRef.current
-        nextContacts = await listClientContacts()
+        nextContacts = await load()
       }
       if (!isCurrent()) return
-      setContactApps((current) => nextContacts.apps.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
+      if (sdk) setDirectoryClient(sdk)
+      setContactApps((current) => sdk ? nextContacts.apps.map(item => ({ ...item, online: sdkPresence.current.get("app:" + item.id)?.online ?? false })) : nextContacts.apps.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
       setContactDirectoryMode(nextContacts.directoryMode)
-      setContactGroups((current) => nextContacts.groups.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
+      setContactGroups((current) => sdk ? nextContacts.groups : nextContacts.groups.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
       setContactUserIds(nextContacts.userIds)
       const userIds = options?.forceUsers
         ? [...new Set([...nextContacts.userIds, ...userCacheRef.current.keys()])]
@@ -697,6 +724,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     contactApps.length,
     contactGroups.length,
     contacts.length,
+    sdk,
     ensureUsers,
     handleError,
     refreshFriendRequests,
@@ -765,6 +793,11 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   const refreshConversations = useCallback(async () => {
     const sequence = ++conversationSnapshotSequenceRef.current
     try {
+      if(sdk){
+        const snapshot=cards(await sdk.client.conversations.list({refresh:true}))
+        if(sequence===conversationSnapshotSequenceRef.current)setConversations(snapshot)
+        return snapshot
+      }
       const snapshot = await listClientConversations(undefined, {
         includeConversationId: includedConversationIdRef.current,
       })
@@ -786,7 +819,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       throw handleError(error, "加载会话列表失败")
     }
-  }, [handleError])
+  }, [handleError,sdk])
 
   const refreshRestoredConversation = useCallback(
     async (conversationId: string) => {
@@ -908,6 +941,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     [applyConversationMessageRetention]
   )
 
+  const sdkChat=useSdkChat(sdk?.client,updateConversationMessageState,registerConversationMessageView,conversationMessageStatesRef)
   const consumeConversationMessageFocus = useCallback(
     (conversationId: string, requestKey: number) => {
       updateConversationMessageState(conversationId, (currentState) =>
@@ -1010,10 +1044,11 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
 
   const rememberConversationMessage = useCallback(
     (message: ClientMessage) => {
+      if(sdk)return
       saveLatestCachedMessage(message)
       applyConversationMessageToList(message)
     },
-    [applyConversationMessageToList, saveLatestCachedMessage]
+    [applyConversationMessageToList, saveLatestCachedMessage,sdk]
   )
 
   const getLatestCachedMessage = useCallback(
@@ -1438,6 +1473,11 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   const respondToChoice = useCallback(
     async (conversationId: string, messageId: string, optionIds: string[]) => {
       try {
+        if (sdk) {
+          const response = await sdk.client.messages.vote({ conversationId, messageId, optionIds })
+          normalizeChoiceResponse(response, conversationId, messageId)
+          return
+        }
         const result = await submitConversationMessageChoiceResponse(
           conversationId,
           messageId,
@@ -1455,7 +1495,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         throw handleError(error, "提交选择失败")
       }
     },
-    [applyChoiceSnapshots, handleError]
+    [applyChoiceSnapshots, handleError, sdk]
   )
 
   const setMessageReaction = useCallback(
@@ -1465,6 +1505,10 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       text: string,
       reacted: boolean
     ) => {
+      if (sdk) {
+        const response = await sdk.client.messages.react({ conversationId, messageId, text, reacted })
+        return normalizeReactionResponse(response)
+      }
       const result = await setConversationMessageReactionRequest(
         conversationId,
         messageId,
@@ -1496,7 +1540,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       })
       return result
     },
-    []
+    [sdk]
   )
 
   const updateConversationLastMentionedSeq = useCallback(
@@ -1581,6 +1625,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   const setConversationPinned = useCallback(
     async (conversationId: string, pinned: boolean) => {
       try {
+        if(sdk){await sdk.client.conversations.pin(conversationId,pinned);return}
         const result = await setConversationPinnedRequest(
           conversationId,
           pinned
@@ -1590,7 +1635,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         throw handleError(error, pinned ? "置顶会话失败" : "取消置顶失败")
       }
     },
-    [handleError, updateConversationPinned]
+    [handleError, updateConversationPinned,sdk]
   )
 
   const updateConversationMuted = useCallback(
@@ -1612,6 +1657,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   const setConversationMuted = useCallback(
     async (conversationId: string, muted: boolean) => {
       try {
+        if(sdk){await sdk.client.conversations.mute(conversationId,muted);return}
         const result = await setConversationMutedRequest(conversationId, muted)
         updateConversationMuted(result.conversationId, result.muted)
       } catch (error) {
@@ -1621,7 +1667,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         )
       }
     },
-    [handleError, updateConversationMuted]
+    [handleError, updateConversationMuted,sdk]
   )
 
   const updateMessageTopic = useCallback(
@@ -1685,6 +1731,13 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
       }
 
       try {
+        if(sdk){
+          const state=conversationMessageStatesRef.current[conversationId]
+          if (!state?.page || state.viewMode === "history" || state.page.hasMoreAfter) return
+          const seq=Math.min(options.upToSeq??state.page.newestSeq,state.page.newestSeq)
+          if(seq)await sdk.client.conversations.markRead(conversationId,Math.min(seq,getConversationLatestSeq(conversationId)))
+          return
+        }
         const result = await markConversationReadRequest(
           conversationId,
           options
@@ -1704,7 +1757,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         throw handleError(error, "标记会话已读失败")
       }
     },
-    [handleError]
+    [handleError,sdk,getConversationLatestSeq]
   )
 
   const syncLoadedConversationMessages = useCallback(
@@ -1840,13 +1893,14 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   const dismissConversation = useCallback(
     async (conversationId: string) => {
       try {
+        if(sdk){await sdk.client.conversations.dismiss(conversationId);return}
         const result = await dismissConversationRequest(conversationId)
         removeConversation(result.conversationId)
       } catch (error) {
         throw handleError(error, "删除对话失败")
       }
     },
-    [handleError, removeConversation]
+    [handleError, removeConversation,sdk]
   )
 
   const bootstrap = useCallback(async () => {
@@ -1860,9 +1914,9 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     try {
       const [nextMe, nextConversations] =
         await Promise.all([
-          getCurrentClientUser(),
+          sdk?Promise.resolve({...sdk.identity.user,createdAt:'',lastOnlineAt:null,status:'active' as const}):getCurrentClientUser(),
           shouldLoadConversations
-            ? listClientConversations(undefined, {
+            ? sdk?sdk.client.conversations.list().then(cards):listClientConversations(undefined, {
                 includeConversationId: includedConversationIdRef.current,
               })
             : Promise.resolve([]),
@@ -1895,7 +1949,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
           removedConversationsRef.current
         )
         ++conversationSnapshotSequenceRef.current
-        setConversations(orderConversations(nextConversations))
+        setConversations(sdk?nextConversations:orderConversations(nextConversations))
       } else if (
         isLatestConversationSnapshot(
           conversationSnapshotSequence,
@@ -1936,7 +1990,47 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     handleError,
     invalidateConversationMessageRequests,
     shouldLoadConversations,
+    sdk,
   ])
+
+  useEffect(()=>{
+    if(!sdk||bootstrapState!=='ready')return
+    return sdk.client.conversations.watch({},rows=>{
+      conversationSnapshotSequenceRef.current++
+      setConversations(cards(rows))
+      for (const row of rows) sdkChat?.setHistoryFloor(row.id, row.history_visible_from_seq)
+    },()=>toast.error('会话更新失败'))
+  },[sdk,bootstrapState,sdkChat])
+
+  useEffect(() => {
+    if (!sdk || sdk !== directoryClient) return
+    const contacts = sdk.client.contacts
+    const groups = contacts.watch({kind:"groups"}, rows => setContactGroups(rows.map(sdkGroup)))
+    const apps = contacts.watch({kind:"apps"}, rows => setContactApps(rows.map(row => ({...sdkApp(row), online:sdkPresence.current.get("app:"+row.id)?.online ?? false}))))
+    const users = contacts.watch({kind:"users"}, rows => setContactUserIds(rows.map(row => row.id)))
+    return () => { groups(); apps(); users() }
+  }, [sdk, directoryClient])
+
+  useEffect(() => {
+    if (!sdk) return
+    const presence = sdkPresence.current
+    const stop = sdk.client.subscribe(event => {
+      if (event.name === "profiles.changed" && event.data.kind === "users") {
+        invalidateUsers([...event.data.ids, ...event.data.removed])
+      } else if (event.name === "presence.changed") {
+        const {kind,id,online,last_online_at} = event.data
+        presence.set(kind+":"+id, {online:!!online,lastOnlineAt:last_online_at ?? null})
+        if (kind === "user") updateUserPresence(id,!!online,last_online_at)
+        else setContactApps(rows => rows.map(row => row.id === id ? {...row,online:!!online} : row))
+      } else if (event.name === "presence.reset") {
+        presence.clear()
+        const online = Array.from(userCacheRef.current.values()).filter(v=>v.profile.online)
+        cacheUserProfiles(online.map(v=>({...v.profile,online:false})))
+        setContactApps(rows => rows.map(row => ({...row,online:false})))
+      }
+    })
+    return () => { stop(); presence.clear() }
+  }, [sdk, invalidateUsers, updateUserPresence, cacheUserProfiles])
 
   const refreshSecondaryData = useEffectEvent(() => {
     void refreshContacts().catch(() => undefined)
@@ -2002,7 +2096,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     function refresh() {
       void refreshMe().catch(() => undefined)
       void refreshContacts().catch(() => undefined)
-      if (shouldLoadConversations) {
+      if (shouldLoadConversations && !sdk) {
         void refreshConversations().catch(() => undefined)
       }
       void refreshProjects().catch(() => undefined)
@@ -2030,13 +2124,14 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     refreshMe,
     refreshProjects,
     shouldLoadConversations,
+    sdk,
   ])
 
   useEffect(() => {
     if (
       bootstrapState !== "ready" ||
       !shouldLoadConversations ||
-      !includedConversationId
+      !includedConversationId || sdk
     ) {
       return
     }
@@ -2046,6 +2141,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     includedConversationId,
     refreshConversations,
     shouldLoadConversations,
+    sdk,
   ])
 
   const getVisibleConversation = useCallback(
@@ -2177,6 +2273,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     updateGroupConversationName,
     updateUserPresence,
     usersById,
+    ...sdkChat?.actions,
   }
 
   return (

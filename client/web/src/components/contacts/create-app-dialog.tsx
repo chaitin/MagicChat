@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useSdk } from "@/sdk/context"
 import { Blocks, Camera, X } from "lucide-react"
 import { toast } from "sonner"
 
@@ -83,6 +84,7 @@ function CreateAppDialogContent({
   const nameId = React.useId()
   const descriptionId = React.useId()
   const visibilityLabelId = React.useId()
+  const apps = useSdk()?.client.apps
   const [creating, setCreating] = React.useState(false)
   const [description, setDescription] = React.useState("")
   const [name, setName] = React.useState("")
@@ -132,7 +134,8 @@ function CreateAppDialogContent({
     let credentials: ClientAppCredentials
 
     try {
-      credentials = await createClientApp({
+      const create = apps?.create ?? createClientApp
+      credentials = await create({
         description: description.trim(),
         name: name.trim(),
         userIds:
@@ -152,10 +155,16 @@ function CreateAppDialogContent({
       try {
         credentials = {
           ...credentials,
-          app: await uploadClientAppAvatar(
-            credentials.app.id,
-            pendingAvatar.file
-          ),
+          app: apps
+            ? (
+                await apps.uploadAvatar(credentials.app.id, {
+                  source: pendingAvatar.file,
+                })
+              ).app
+            : await uploadClientAppAvatar(
+                credentials.app.id,
+                pendingAvatar.file
+              ),
         }
       } catch (error) {
         avatarUploadError = error
