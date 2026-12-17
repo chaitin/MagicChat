@@ -1,4 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
+import { useComposerDraft } from "@/features/chat/composer/use-composer-draft"
 import { MemoryRouter } from "react-router"
 import { expect, it, vi } from "vitest"
 
@@ -28,7 +36,9 @@ it("shows the assistant mention picker in a direct chat without member metadata"
   const editor = screen.getByPlaceholderText("输入消息")
   fireEvent.change(editor, { target: { value: "@" } })
   expect(screen.getByRole("button", { name: /茉莉/ })).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: /所有人/ })).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole("button", { name: /所有人/ })
+  ).not.toBeInTheDocument()
 })
 
 it("allows Enter text sending while an attachment send is in progress", () => {
@@ -286,6 +296,45 @@ it("retains a rejected send and prevents rapid duplicate sends", async () => {
   expect(editor).toHaveValue("")
   resolve(false)
   await waitFor(() => expect(editor).toHaveValue("不能丢"))
+})
+
+it("受理失败时保留两段正文和提及，不重发也不覆盖新输入", async () => {
+  const first = {
+    start: 0,
+    end: 2,
+    label: "甲",
+    id: "a",
+    targetType: "user" as const,
+  }
+  const second = { ...first, label: "乙", id: "b" }
+  const onDraftChange = vi.fn()
+  let rejectSend!: (value: boolean) => void
+  const onSendMessage = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        rejectSend = resolve
+      })
+  )
+  const { result } = renderHook(() =>
+    useComposerDraft({
+      conversationId: conversation.id,
+      draft: "@甲你好",
+      draftMentions: [first],
+      onDraftChange,
+      onSendMessage,
+    })
+  )
+  act(() => {
+    void result.current.submitDraft(vi.fn())
+  })
+  act(() => result.current.setLocalDraftContent("@乙再见", [second]))
+  await act(async () => rejectSend(false))
+  expect(result.current.localDraft).toBe("@甲你好\n@乙再见")
+  expect(onDraftChange).toHaveBeenLastCalledWith("@甲你好\n@乙再见", [
+    first,
+    { ...second, start: 5, end: 7 },
+  ])
+  expect(onSendMessage).toHaveBeenCalledTimes(1)
 })
 
 const conversation: ClientConversation = {

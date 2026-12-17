@@ -149,15 +149,27 @@ export function useComposerDraft({
         if (localDraftRef.current !== empty) flushLocalDraft()
         return
       }
-      if (localDraftRef.current !== empty) {
-        flushLocalDraft()
-        return
-      }
-      localDraftRef.current = submitted
-      lastEmittedDraftRef.current = submitted
-      setLocalDraft(submitted.text)
-      setLocalDraftMentions(submitted.mentions)
-      onDraftChangeRef.current(submitted.text, submitted.mentions)
+      if (previousConversationIdRef.current !== conversationId) return
+      const current = localDraftRef.current
+      const offset = submitted.text.length + 1
+      // 本地受理失败时 SDK 没有副本；保留等待期间输入的下一条及其提及位置。
+      const restored = current.text
+        ? {
+            text: submitted.text + "\n" + current.text,
+            mentions: [
+              ...submitted.mentions,
+              ...current.mentions.map((mention) => ({
+                ...mention,
+                start: mention.start + offset,
+                end: mention.end + offset,
+              })),
+            ],
+          }
+        : submitted
+      localDraftRef.current = restored
+      setLocalDraft(restored.text)
+      setLocalDraftMentions(restored.mentions)
+      flushLocalDraft()
     } finally {
       sendInFlightRef.current = false
     }

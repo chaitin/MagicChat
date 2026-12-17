@@ -1,5 +1,6 @@
 import { useState } from "react"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { TopicDrawer } from "@/components/conversation/topic-drawer"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -117,6 +118,119 @@ describe("ChatPage create topic confirmation", () => {
     )
   })
 })
+
+it("话题发送受理后保留等待期间新选的回复", async () => {
+  const user = userEvent.setup()
+  const topic = createConversation("topic", "话题")
+  const first = createSourceMessage(topic.id)
+  const second: ClientMessage = {
+    ...first,
+    id: "second",
+    seq: 2,
+    clientMessageId: "c2",
+    body: { type: "text", content: "新的引用" },
+  }
+  mocks.getConversationTopic.mockResolvedValue({
+    conversation: topic,
+    parentConversation: { id: "parent" },
+    sourceMessage: first,
+  })
+  let accept!: (message: ClientMessage) => void
+  const sendConversationText = vi.fn(
+    () =>
+      new Promise<ClientMessage>((resolve) => {
+        accept = resolve
+      })
+  )
+  const data = createClientDataValue({
+    sendConversationText,
+    getConversationMessageState: () => ({
+      ...createConversationMessageState(),
+      loaded: true,
+      messages: [first, second],
+    }),
+  })
+  render(
+    <MemoryRouter>
+      <RealtimeContext.Provider value={createRealtimeValue()}>
+        <ClientDataContext.Provider value={data}>
+          <TopicDrawer conversationId={topic.id} open onOpenChange={vi.fn()} />
+        </ClientDataContext.Provider>
+      </RealtimeContext.Provider>
+    </MemoryRouter>
+  )
+  async function reply(text: string) {
+    fireEvent.contextMenu(await screen.findByText(text))
+    await user.click(await screen.findByRole("menuitem", { name: "回复" }))
+  }
+  await reply("讨论发布计划")
+  const editor = screen.getByPlaceholderText("输入消息")
+  fireEvent.change(editor, { target: { value: "收到" } })
+  fireEvent.keyDown(editor, { key: "Enter" })
+  expect(sendConversationText).toHaveBeenCalledWith(topic.id, "收到", {
+    replyToMessageId: first.id,
+  })
+  await reply("新的引用")
+  await act(async () => accept(first))
+  expect(screen.getAllByText("新的引用")).toHaveLength(2)
+})
+
+it.each(["sending", "failed"] as const)(
+  "本地消息 %s 可复制但不可引用、转发或多选",
+  async (deliveryStatus) => {
+    const user = userEvent.setup()
+    const conversation = createConversation("conversation-1", "产品群")
+    const sent = createSourceMessage(conversation.id)
+    const retry = vi.fn()
+    const local: ClientMessage = {
+      ...sent,
+      id: "local:42",
+      clientMessageId: "pending",
+      seq: 0,
+      sender: { type: "user", id: "user-1" },
+      body: { type: "text", content: "未确认正文" },
+      deliveryStatus,
+      retry,
+    }
+    renderChatPage(
+      {
+        ...createConversationOverrides([conversation]),
+        getConversationMessageState: () => ({
+          ...createConversationMessageState(),
+          loaded: true,
+          messages: [sent, local],
+        }),
+      },
+      "/chat/" + conversation.id
+    )
+    const body = await screen.findByText("未确认正文")
+    if (deliveryStatus === "failed") {
+      await user.click(screen.getByRole("button", { name: "重试发送消息" }))
+      expect(retry).toHaveBeenCalledTimes(1)
+    }
+    fireEvent.contextMenu(body)
+    expect(screen.getByRole("menuitem", { name: "复制" })).not.toHaveAttribute(
+      "data-disabled"
+    )
+    for (const name of ["回复", "转发", "多选"]) {
+      expect(screen.getByRole("menuitem", { name })).toHaveAttribute(
+        "data-disabled"
+      )
+    }
+    expect(screen.queryByRole("menuitem", { name: /创建话题|撤回/ })).toBeNull()
+    await user.keyboard("{Escape}")
+    fireEvent.contextMenu(screen.getByText("讨论发布计划"))
+    await user.click(screen.getByRole("menuitem", { name: "多选" }))
+    const selectionBody = screen.getByText("未确认正文")
+    await user.click(selectionBody)
+    expect(screen.getByText("已选择 1 条")).toBeVisible()
+    expect(
+      selectionBody
+        .closest("[data-message-selection-row]")
+        ?.querySelector('[role="checkbox"]')
+    ).toBeDisabled()
+  }
+)
 
 describe("ChatPage topic source forwarding", () => {
   it("renders the virtual source normally but excludes it from forwarding", async () => {

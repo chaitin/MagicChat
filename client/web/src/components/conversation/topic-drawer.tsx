@@ -190,7 +190,8 @@ function TopicDrawerContent({
     draft,
     richTextMode,
     replyToMessageId: replyTarget?.id,
-    onAccepted: () => setReplyTarget(null),
+    onAccepted: () =>
+      setReplyTarget((current) => (current === replyTarget ? null : current)),
   })
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>

@@ -2,6 +2,7 @@ import * as React from "react"
 import { toast } from "sonner"
 import { useClientData } from "@/lib/client-data-context"
 import { useMessageSelection } from "@/hooks/use-message-selection"
+import { isMessageForwardable } from "./messages/message-actions"
 import { createClientMessageId } from "@/lib/message-id"
 import type { ClientMessage } from "@/lib/client-data-api"
 import type {
@@ -32,11 +33,7 @@ export function useMessageForward(
   const selectedForwardMessageIds = React.useMemo(
     () =>
       activeClientMessages.flatMap((message) =>
-        selectedMessageIds.has(message.id) &&
-        message.virtualType !== "topic_source" &&
-        message.body.type !== "revoked" &&
-        message.body.type !== "unsupported" &&
-        message.body.type !== "system_event"
+        selectedMessageIds.has(message.id) && isMessageForwardable(message)
           ? [message.id]
           : []
       ),
@@ -71,7 +68,7 @@ export function useMessageForward(
   const forwardSingleMessage = React.useCallback(
     (message: ConversationPanelMessage) => {
       const clientMessage = activeClientMessagesByIdRef.current.get(message.id)
-      if (clientMessage) {
+      if (clientMessage && isMessageForwardable(clientMessage)) {
         openForwardOperation([clientMessage.id], "separate")
       }
     },

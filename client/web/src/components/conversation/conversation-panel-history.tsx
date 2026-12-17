@@ -18,6 +18,10 @@ import {
 import { ConversationStatusIndicator } from "@/components/conversation/conversation-status-indicator"
 import { formatConversationMessageTime } from "@/lib/conversation-message-presenter"
 import {
+  hasRemoteMessage,
+  isMessageForwardable,
+} from "@/features/chat/messages/message-actions"
+import {
   useHistoryScroll,
   type ConversationHistoryNavigation,
 } from "@/features/chat/history/use-history-scroll"
@@ -252,28 +256,22 @@ export const ConversationPanelHistory = React.memo(
                           ? highlightedMessage.requestKey
                           : undefined
                       }
-                      canReply={
-                        canReply && message.virtualType !== "topic_source"
-                      }
+                      canReply={canReply && hasRemoteMessage(message)}
                       message={message}
                       conversation={conversation}
                       currentUserId={currentUserId}
                       mentionLabelResolver={mentionLabelResolver}
                       onForward={
-                        message.virtualType !== "topic_source" &&
                         isMessageForwardable(message)
                           ? onForwardMessage
                           : undefined
                       }
                       onCreateTopic={
-                        message.virtualType === "topic_source"
-                          ? undefined
-                          : onCreateTopic
+                        !hasRemoteMessage(message) ? undefined : onCreateTopic
                       }
                       onInsertMention={onInsertMention}
                       onOpenTopic={onOpenTopic}
                       onMultiSelect={
-                        message.virtualType !== "topic_source" &&
                         isMessageForwardable(message)
                           ? onStartMessageSelection
                           : undefined
@@ -285,30 +283,25 @@ export const ConversationPanelHistory = React.memo(
                           : navigation?.onLocateReplyMessage
                       }
                       onReply={
-                        message.virtualType === "topic_source"
+                        !hasRemoteMessage(message)
                           ? undefined
                           : onReplyToMessage
                       }
                       onRevoke={
-                        message.virtualType === "topic_source"
-                          ? undefined
-                          : onRevokeMessage
+                        !hasRemoteMessage(message) ? undefined : onRevokeMessage
                       }
                       onSetReaction={
-                        message.virtualType === "topic_source"
+                        !hasRemoteMessage(message)
                           ? undefined
                           : onSetMessageReaction
                       }
                       onRespondToChoice={
-                        message.virtualType === "topic_source"
+                        !hasRemoteMessage(message)
                           ? undefined
                           : onRespondToChoice
                       }
                       onToggleSelected={onToggleMessageSelection}
-                      selectable={
-                        message.virtualType !== "topic_source" &&
-                        isMessageForwardable(message)
-                      }
+                      selectable={isMessageForwardable(message)}
                       selected={messageSelection?.selectedMessageIds.has(
                         message.id
                       )}
@@ -358,14 +351,6 @@ export const ConversationPanelHistory = React.memo(
     )
   }
 )
-
-function isMessageAvailable(message: ConversationPanelMessage) {
-  return message.body.type !== "revoked" && message.body.type !== "unsupported"
-}
-
-function isMessageForwardable(message: ConversationPanelMessage) {
-  return isMessageAvailable(message) && message.body.type !== "choice"
-}
 
 const messageTimeMarkerThresholdMs = 60 * 60 * 1000
 
