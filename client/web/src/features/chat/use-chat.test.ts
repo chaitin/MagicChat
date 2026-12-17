@@ -2,9 +2,11 @@ import { expect, it, vi } from "vitest"
 import { renderHook } from "@testing-library/react"
 import type { Client, Message, Page } from "@sdk"
 import { createConversationMessageState } from "@/lib/client-data-state"
-import { mergeWindow, restrictWindow, useSdkChat } from "./use-chat"
+import { mergeWindow, restrictWindow } from "./message-window"
+import { messageSenders } from "./message-senders"
+import { useSdkChat } from "./use-chat"
 
-const client = {} as Client
+const retry = vi.fn()
 
 it("同一窗口的重复翻页只查询一次，关闭后不应用迟到页面", async () => {
   let resolve!: (value: Page) => void
@@ -22,7 +24,7 @@ it("同一窗口的重复翻页只查询一次，关闭后不应用迟到页面"
   const views = {
     current: {
       c: mergeWindow(
-        client,
+        retry,
         createConversationMessageState(),
         page(21, 40),
         "latest"
@@ -117,7 +119,7 @@ function page(first: number, last: number, more = false): Page {
   }
 }
 const start = mergeWindow(
-  client,
+  retry,
   createConversationMessageState(),
   page(81, 100),
   "latest"
@@ -165,18 +167,18 @@ it("历史整页失效后重建最新页，待发消息不充当分页锚点", (
     pendingLatestMessageCount: 0,
     messages: [pending],
   })
-  const fresh = mergeWindow(client, state, page(200, 219), "latest")
+  const fresh = mergeWindow(retry, state, page(200, 219), "latest")
   expect(fresh.page).toMatchObject({ oldestSeq: 200, newestSeq: 219 })
   expect(fresh.messages).toHaveLength(20)
 })
 
 it("重连尾页跳过百条消息时沿原窗口补页，补齐前不恢复自动已读", () => {
-  let state = mergeWindow(client, start, page(201, 220), "latest")
+  let state = mergeWindow(retry, start, page(201, 220), "latest")
   expect(state.page).toMatchObject({ newestSeq: 100, hasMoreAfter: true })
   expect(state.messages).toHaveLength(20)
   for (let seq = 101; seq <= 201; seq += 20) {
     expect(state.viewMode).toBe("history")
-    state = mergeWindow(client, state, page(seq, seq + 19, seq < 201), "after")
+    state = mergeWindow(retry, state, page(seq, seq + 19, seq < 201), "after")
   }
   expect(state.viewMode).toBe("latest")
   expect(state.messages.map((m) => m.seq)).toEqual(
@@ -185,14 +187,46 @@ it("重连尾页跳过百条消息时沿原窗口补页，补齐前不恢复自�
 })
 
 it("补页期间收到更新的尾页时，旧请求不能提前结束历史模式", () => {
-  const state = mergeWindow(client, start, page(131, 150), "latest")
-  expect(mergeWindow(client, state, page(101, 120), "after").viewMode).toBe(
+  const state = mergeWindow(retry, start, page(131, 150), "latest")
+  expect(mergeWindow(retry, state, page(101, 120), "after").viewMode).toBe(
     "history"
   )
   expect(
-    mergeWindow(client, state, { ...page(131, 150), gap: true }, "after")
+    mergeWindow(retry, state, { ...page(131, 150), gap: true }, "after")
   ).toBe(state)
-  expect(mergeWindow(client, start, page(101, 120), "latest").viewMode).toBe(
+  expect(mergeWindow(retry, start, page(101, 120), "latest").viewMode).toBe(
     "latest"
   )
+})
+
+it("本地受理不推进序号，失败后复用 SDK 原键重试", async () => {
+  const local = {
+    ...page(1, 1).messages[0],
+    localId: 42,
+    client_message_id: "key",
+    localCreatedAt: 123,
+    sendStatus: "sending",
+  }
+  const send = vi.fn().mockResolvedValue(local)
+  const actions = messageSenders(
+    { messages: { send } } as unknown as Client,
+    retry
+  )
+  expect(await actions.sendConversationText("c", "  ")).toBeNull()
+  expect(
+    await actions.sendConversationText("c", " hello ", {
+      replyToMessageId: "q",
+    })
+  ).toMatchObject({ id: "local:42", seq: 0, deliveryStatus: "sending" })
+  expect(send).toHaveBeenCalledExactlyOnceWith({
+    conversationId: "c",
+    body: { type: "text", content: "hello" },
+    replyToMessageId: "q",
+  })
+  const tail = page(81, 100)
+  tail.messages.push({ ...local, sendStatus: "failed" } as Message)
+  const state = mergeWindow(retry, start, tail, "latest")
+  expect(state.page?.newestSeq).toBe(100)
+  state.messages.at(-1)?.retry?.()
+  expect(retry).toHaveBeenCalledExactlyOnceWith(42)
 })

@@ -1,8 +1,8 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react"
 import type { NavigateFunction } from "react-router"
 import { useSdk } from "@/sdk/context"
-import { cards } from "@/sdk/models"
-import { groupActions } from "@/sdk/groups"
+import { cards } from "@/sdk/conversations"
+import { groupActions } from "@/features/groups/groups"
 
 import {
   addGroupConversationMembers as addGroupConversationMembersRequest,

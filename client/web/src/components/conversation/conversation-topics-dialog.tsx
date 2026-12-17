@@ -2,7 +2,7 @@ import * as React from "react"
 import { LoaderCircle, MessagesSquare } from "lucide-react"
 
 import type { ClientConversation } from "@/lib/client-data-api"
-import { useTopics } from "@/sdk/topics"
+import { useTopics } from "@/features/topics/use-topics"
 import { formatActivityTime } from "@/lib/activity-time"
 import { getAvatarInitial } from "@/lib/avatar"
 import { useOptionalClientData } from "@/lib/client-data-context"

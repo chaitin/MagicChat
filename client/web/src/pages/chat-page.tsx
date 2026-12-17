@@ -7,7 +7,7 @@ import { createConversationMentionLabelResolver } from "@/lib/conversation-menti
 import { useClientData } from "@/lib/client-data-context"
 import {useSdk} from '@/sdk/context'
 import { useAppPresence } from "@/sdk/use-app-presence"
-import { useTopics } from '@/sdk/topics'
+import { useTopics } from '@/features/topics/use-topics'
 import { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import { useConversationStatus } from "@/hooks/use-conversation-status"
 import { useMessageSelection } from "@/hooks/use-message-selection"

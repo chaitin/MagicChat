@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from "react-router"
-import { SdkProvider, WorkspaceOnly } from "@/sdk/provider"
+import { SdkProvider, WorkspaceOnly } from "@/app/sdk-provider"
 
 import { NamecardDialogHost } from "@/components/send-namecard-button"
 import { WorkspaceShareHost } from "@/components/conversation/send-card-dialog"

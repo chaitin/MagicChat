@@ -59,11 +59,11 @@ import { useConversationActions } from "@/hooks/use-conversation-actions"
 import { useConversationMessageRetention } from "@/hooks/use-conversation-message-retention"
 import {useSdk} from '@/sdk/context'
 import { webAuth } from '@/sdk/runtime'
-import { useGroupDetails } from '@/sdk/groups'
+import { useGroupDetails } from '@/features/groups/groups'
 import { normalizeChoiceResponse, normalizeReactionResponse } from '@/lib/client-api/messages'
 import { sdkDirectory, sdkUsers } from '@/sdk/contacts'
-import {cards} from '@/sdk/models'
-import {useSdkChat, workspaceMessageActions} from '@/sdk/use-chat'
+import {cards} from '@/sdk/conversations'
+import {useSdkChat, workspaceMessageActions} from '@/features/chat/use-chat'
 import {toast} from 'sonner'
 import { useAppInfo } from "@/lib/app-info-context"
 

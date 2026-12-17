@@ -1,7 +1,8 @@
 import { LogInIcon, MoveRight } from "lucide-react"
 import { useEffect } from "react"
 import { useNavigate } from "react-router"
-import { webAuth, sdkError } from "@/sdk/runtime"
+import { webAuth } from "@/sdk/runtime"
+import { sdkError } from "@/sdk/errors"
 
 import { Button } from "@/components/ui/button"
 import { LoginForm } from "@/components/login-form"

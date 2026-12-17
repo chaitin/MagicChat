@@ -6,7 +6,7 @@ import {
   ClientDataRequestError,
   type ClientConversation,
 } from "@/lib/client-data-api"
-import { cards } from "./models"
+import { cards } from "@/sdk/conversations"
 
 type GroupActions = Pick<
   Data,

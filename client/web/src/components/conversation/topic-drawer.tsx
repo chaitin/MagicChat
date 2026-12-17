@@ -3,7 +3,7 @@ import { Ellipsis, LoaderCircle, MessageSquareOff, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { useSdk } from "@/sdk/context"
-import { useTopics } from "@/sdk/topics"
+import { useTopics } from "@/features/topics/use-topics"
 import {
   normalizeConversationRemovedEventPayload,
   type ClientMessage,

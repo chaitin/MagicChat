@@ -6,8 +6,9 @@ import {
   RealtimeContext,
   type RealtimeContextValue,
 } from "@/lib/realtime-context"
-import { SdkContext } from "./context"
-import { openSession, sdkError, type Session } from "./runtime"
+import { SdkContext } from "@/sdk/context"
+import { sdkError } from "@/sdk/errors"
+import { openSession, type Session } from "@/sdk/runtime"
 
 // 独立业务窗口和 SDK 主窗口都不建立旧版实时连接。
 const inactive: RealtimeContextValue = {
