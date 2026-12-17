@@ -248,7 +248,16 @@ type MobilePushJob struct {
 
 func (MobilePushJob) TableName() string { return "mobile_push_jobs" }
 
+func (c Conversation) EffectiveAvatar() string {
+	if c.Avatar != "" {
+		return c.Avatar
+	}
+	return c.GeneratedAvatar
+}
+
 type Conversation struct {
+	GeneratedAvatar    string `gorm:"size:512;not null;default:''"`
+	AvatarGeneratedAt  *time.Time
 	ID                 string    `gorm:"type:uuid;primaryKey"`
 	Kind               string    `gorm:"size:32;not null;index"`
 	Name               string    `gorm:"size:160;not null"`

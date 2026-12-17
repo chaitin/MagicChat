@@ -19,6 +19,7 @@ WORKDIR /app
 
 COPY --from=build /out/server /app/server
 COPY server/migrations /app/migrations
+COPY client/admin/public/assets/avatars/builtin/ /app/assets/avatars/builtin/
 COPY api-docs /app/api-docs
 
 RUN mkdir -p /app/log /app/data/push \

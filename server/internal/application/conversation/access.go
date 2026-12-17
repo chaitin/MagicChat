@@ -471,7 +471,7 @@ func newTopicItem(conversation store.Conversation, currentUserID string, members
 }
 
 func newItem(conversation store.Conversation, currentUserID string, members []store.ConversationMember, users map[string]store.User, apps map[string]store.App) Item {
-	name, avatar := conversation.Name, conversation.Avatar
+	name, avatar := conversation.Name, conversation.EffectiveAvatar()
 	lastReadSeq := currentMemberLastReadSeq(currentUserID, members)
 	lastMentionedSeq := currentMemberLastMentionedSeq(currentUserID, members)
 	lastChoiceSeq := currentMemberLastChoiceSeq(currentUserID, members)
@@ -605,7 +605,7 @@ func newGroup(conversation store.Conversation, candidates []memberCandidate, cur
 	}
 	return Group{
 		Announcement: conversation.Announcement,
-		Avatar:       conversation.Avatar, CreatedAt: conversation.CreatedAt, CreatedByUserID: conversation.CreatedByUserID,
+		Avatar:       conversation.EffectiveAvatar(), CreatedAt: conversation.CreatedAt, CreatedByUserID: conversation.CreatedByUserID,
 		ID: conversation.ID, LastMessageAt: conversation.LastMessageAt, LastMessageID: conversation.LastMessageID,
 		LastMessageSeq: conversation.LastMessageSeq, LastMessageSummary: conversation.LastMessageSummary,
 		LastReadSeq: lastReadSeq, MemberCount: len(members), Members: members, Name: conversation.Name,

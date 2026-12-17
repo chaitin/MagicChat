@@ -5,11 +5,32 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
+
+var memberAvatarPath = regexp.MustCompile(`/((?:avatars/(?:users|apps))/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+.webp)$`)
+
+// Only read objects owned by this public bucket, never fetch a profile URL directly.
+func (c *Client) ReadAvatar(ctx context.Context, source string) ([]byte, error) {
+	match := memberAvatarPath.FindStringSubmatch(source)
+	if match == nil {
+		return nil, nil
+	}
+	expected, err := c.PublicObjectURL(match[1])
+	if err != nil || expected != source {
+		return nil, err
+	}
+	obj, err := c.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(c.cfg.Buckets.Public), Key: aws.String(match[1])})
+	if err != nil {
+		return nil, err
+	}
+	defer obj.Body.Close()
+	return io.ReadAll(io.LimitReader(obj.Body, 5<<20))
+}
 
 func (c *Client) PutPublicObject(ctx context.Context, key string, body io.Reader, sizeBytes int64, contentType string) error {
 	key = strings.Trim(strings.TrimSpace(key), "/")

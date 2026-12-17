@@ -24,6 +24,7 @@ import (
 	"app/internal/application/entitysync"
 	externalauthapp "app/internal/application/externalauth"
 	fileapp "app/internal/application/file"
+	"app/internal/application/groupavatar"
 	"app/internal/application/identityprovider"
 	messageapp "app/internal/application/message"
 	messagecontentapp "app/internal/application/messagecontent"
@@ -96,6 +97,7 @@ type Server struct {
 	clientDocuments     *clientapi.DocumentAPI
 	entityCards         entitycardapp.Resolver
 	entitySync          *entitysync.Service
+	groupAvatars        *groupavatar.Worker
 	tasks               *taskapp.Service
 	clientTasks         *clientapi.TaskAPI
 	appConnections      *appconnection.Manager
@@ -147,9 +149,14 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	}
 	realtimeOptions.RecordUserPong = server.recordUserPong
 	server.realtime = realtime.NewConnectionPool(realtimeOptions)
+	storage := filestorage.New(cfg.Storage)
+	if blobs, ok := storage.(groupavatar.Storage); ok && workerContext != nil {
+		server.groupAvatars = groupavatar.New(db, blobs)
+		go server.groupAvatars.Run(workerContext)
+	}
 	server.files = fileapp.NewService(fileapp.Dependencies{
 		DB:                       db,
-		Storage:                  filestorage.New(cfg.Storage),
+		Storage:                  storage,
 		TemporaryExpireDays:      cfg.Storage.Lifecycle.TemporaryExpireDays,
 		LargeTemporaryExpireDays: cfg.Storage.Lifecycle.LargeTemporaryExpireDays,
 	})
@@ -248,6 +255,11 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	})
 	server.clientContacts = clientapi.NewContactAPI(server.contacts)
 	server.entitySync = entitysync.NewService(entitysync.Dependencies{
+		MissingGroupAvatar: func(id string) {
+			if server.groupAvatars != nil {
+				server.groupAvatars.Schedule(id, false)
+			}
+		},
 		DB: db, UserPresence: server.realtime, AppPresence: server.appConnections,
 	})
 	server.messageContents = messagecontentapp.NewService(messagecontentapp.Dependencies{

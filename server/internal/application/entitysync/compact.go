@@ -142,7 +142,7 @@ func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, it
 			Joined                                                    bool
 		}
 		var rows []groupRow
-		err := tx.Table("conversations c").Select("c.id,c.name,c.avatar,c.visibility,c.announcement,c.posting_policy,(cm.member_id IS NOT NULL) AS joined").
+		err := tx.Table("conversations c").Select("c.id,c.name,COALESCE(NULLIF(c.avatar,''),c.generated_avatar) AS avatar,c.visibility,c.announcement,c.posting_policy,(cm.member_id IS NOT NULL) AS joined").
 			Joins("LEFT JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.member_id=? AND cm.member_type='user' AND cm.left_at IS NULL", accountID).
 			Where("c.id IN ? AND c.kind='group' AND c.status='active' AND (c.visibility='public' OR cm.member_id IS NOT NULL)", b.ids).Order("c.id").Scan(&rows).Error
 		if err != nil {
@@ -151,6 +151,9 @@ func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, it
 		var joined []string
 		rosters := make(map[string]*CompactGroup)
 		for _, row := range rows {
+			if row.Avatar == "" && s.missingGroupAvatar != nil {
+				s.missingGroupAvatar(row.ID)
+			}
 			if !b.needsSnapshot(row.ID, row.Joined) {
 				continue
 			}

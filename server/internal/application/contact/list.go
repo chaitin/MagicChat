@@ -215,7 +215,7 @@ func (s *Service) listGroups(db *gorm.DB, identity Identity, keyword string, req
 	result := make([]Group, 0, len(values))
 	for _, value := range values {
 		result = append(result, Group{
-			Avatar: value.Avatar, AvatarMembers: avatarMembers[value.ID], ID: value.ID,
+			Avatar: value.EffectiveAvatar(), AvatarMembers: avatarMembers[value.ID], ID: value.ID,
 			Joined: joined[value.ID], MemberCount: memberCounts[value.ID], Name: value.Name,
 			Type: ContactTypeGroup, Visibility: value.Visibility,
 		})

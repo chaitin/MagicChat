@@ -38,7 +38,7 @@ func trackedEntity(table string) trackedEntityTable {
 	case "app_user_grants":
 		return trackedEntityTable{[]string{"app_id", "user_id"}, []string{"app_id", "user_id"}}
 	case "conversations":
-		return trackedEntityTable{[]string{"id"}, []string{"id", "kind", "avatar", "name", "announcement", "visibility", "status", "posting_policy"}}
+		return trackedEntityTable{[]string{"id"}, []string{"id", "kind", "avatar", "generated_avatar", "name", "announcement", "visibility", "status", "posting_policy"}}
 	case "conversation_members":
 		return trackedEntityTable{[]string{"conversation_id", "member_type", "member_id"}, []string{"conversation_id", "member_type", "member_id", "role", "left_at", "joined_at"}}
 	}

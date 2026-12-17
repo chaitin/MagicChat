@@ -451,7 +451,7 @@ func (s *Service) ListGroups(ctx context.Context, cmd ListGroupsCommand) (ListGr
 		return ListGroupsResult{}, mapLookupError(err)
 	}
 	query := s.db.WithContext(ctx).Table("project_groups pg").Select(`
-		pg.conversation_id, c.name, c.avatar, c.status, pg.created_at AS relation_created_at
+		pg.conversation_id, c.name, COALESCE(NULLIF(c.avatar,''),c.generated_avatar) AS avatar, c.status, pg.created_at AS relation_created_at
 	`).Joins("JOIN conversations c ON c.id = pg.conversation_id").
 		Where("pg.project_id = ?", projectID).
 		Where("c.kind = ? AND c.status = ?", store.ConversationKindGroup, store.ConversationStatusActive)
