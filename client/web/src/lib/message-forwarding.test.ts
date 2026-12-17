@@ -2,9 +2,9 @@ import { describe, expect, it, vi } from "vitest"
 
 import {
   formatClientMessageBodySummary,
-  forwardConversationMessages,
   type ClientForwardBundleMessageBody,
 } from "@/lib/client-data-api"
+import { forwardConversationMessages } from "@/test/legacy-message-http"
 
 describe("message forwarding API", () => {
   it("sends one unified request and normalizes merged messages", async () => {

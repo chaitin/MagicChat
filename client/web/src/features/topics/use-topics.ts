@@ -5,12 +5,26 @@ import {
   normalizeTopicDetail,
 } from "@/lib/client-api/conversations"
 import type { TopicConversationResponse } from "@/lib/client-api/types"
-import * as legacy from "@/lib/client-data-api"
+import {
+  archiveConversationTopic,
+  createConversationTopic,
+  getConversationTopic,
+  listConversationTopics,
+  participateConversationTopic,
+} from "@/lib/client-data-api"
 
 export function useTopics() {
   const sdk = useSdk()
   return useMemo(() => {
-    if (!sdk) return legacy
+    if (!sdk) {
+      return {
+        archiveConversationTopic,
+        createConversationTopic,
+        getConversationTopic,
+        listConversationTopics,
+        participateConversationTopic,
+      }
+    }
     const topics = sdk.client.topics
     function conversation(data: TopicConversationResponse) {
       return normalizeConversation(data.conversation)

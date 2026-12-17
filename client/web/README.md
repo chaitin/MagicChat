@@ -8,6 +8,24 @@
 - 独立工作区不打开聊天库。项目、任务、协同文档保留自己的数据入口；分享交给主窗口确认。通讯录仅在需要列出名单时请求。
 - 每次迁移先验证对应模块，再运行 pnpm exec vitest run、pnpm lint、pnpm build --outDir dist-sdk。涉及账号、消息、窗口的变更还需运行下方两组浏览器验收。
 
+### 代码放在哪里
+
+| 目录 | 职责 |
+| --- | --- |
+| app/、App.tsx、pages/ | 组装窗口、路由、会话与页面，不再实现一套消息收发逻辑 |
+| features/ | 按业务组织状态、操作、类型和局部视图。主聊天和话题共享发送与定位，各自判断草稿和已读条件 |
+| components/ui/ | 基础展示与交互。需要 SDK 头像时使用 features/profile 下的 ProfileAvatarImage，不能自行释放 SDK 共享的本地地址 |
+| sdk/ | Web 对独立客户端 SDK 的适配与 Worker 生命周期。跨平台实现位于 ../sdk |
+| lib/ | 数据接口、转换和通用工具。任务类型等业务模型从所属功能模块导入，不从组件导入 |
+
+保留的业务组件可以继续放在 components/。修改时优先提取职责清晰的业务逻辑，不为移动目录增加转发文件。ClientDataProvider 仍组装多类状态，新增读取优先使用已有的窄订阅。无 SDK 时的话题兼容入口只提供话题操作，不能据此新增主窗口 HTTP 消息路径。
+
+### 自动检查
+
+- 在 client/web 运行 `pnpm lint`。eslint.config.js 和 scripts/web-boundaries.mjs 检查基础 UI 对 SDK 和业务模块的直接引用、数据层或 SDK 对页面和组件的反向引用、生产代码导入测试模块，以及旧 HTTP 消息发送、转发和分页路径。
+- 旧协议请求样例仅供 src/test/legacy-message-http.ts 的契约测试使用。它们不能代替真实 SDK 验收。修改规则时运行 `pnpm exec vitest run web-boundaries.test.ts`，既检查违规示例也检查合法业务请求。
+- 静态规则只覆盖可识别的引用与路径字面量、模板，不追踪任意字符串拼接或间接调用。提交前仍需运行全量测试和生产构建；网络与窗口行为按下方两组浏览器命令验收。
+
 ## SDK 聊天和通讯录
 
 主窗口只使用客户端 SDK。Vite 开发及生产构建均要求存在与当前源码匹配的 SDK 产物，不会回退到旧版。修改 SDK 后须重新构建并重启 Vite。使用 Node 24+、pnpm、Rust 1.90+（含 wasm32-unknown-unknown），从仓库根目录执行：

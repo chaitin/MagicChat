@@ -9,7 +9,6 @@ import {
   getCurrentClientUser,
   listClientContacts,
   listClientConversations,
-  listConversationMessages,
   normalizeMessageCreatedEventPayload,
   normalizeConversationPinUpdatedEventPayload,
   normalizeConversationReadUpdatedEventPayload,
@@ -17,6 +16,12 @@ import {
   normalizeClientMessageBody,
   resolveClientUsers,
   restoreConversation,
+  setConversationPinned,
+  setConversationMuted,
+  updateGroupConversationAnnouncement,
+} from "@/lib/client-data-api"
+import {
+  listConversationMessages,
   sendConversationFileMessage,
   sendConversationImageMessage,
   sendConversationVideoMessage,
@@ -25,10 +30,7 @@ import {
   sendConversationCardMessage,
   sendConversationEntityCardMessage,
   sendConversationTextMessage,
-  setConversationPinned,
-  setConversationMuted,
-  updateGroupConversationAnnouncement,
-} from "@/lib/client-data-api"
+} from "@/test/legacy-message-http"
 
 describe("client data API", () => {
   it("loads the current client user with credentials", async () => {
