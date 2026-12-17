@@ -1,87 +1,54 @@
-import { useState } from "react"
-import { act, renderHook } from "@testing-library/react"
-import type { NavigateFunction } from "react-router"
-import { afterEach, describe, expect, it, vi } from "vitest"
-
-import {
-  type ClientConversation,
-  ClientDataRequestError,
-} from "@/lib/client-data-api"
-import type {
-  ClientConversationMessageState,
-  ClientDataContextValue,
-} from "@/lib/client-data-context"
-
+import { renderHook } from "@testing-library/react"
+import { it, expect, vi } from "vitest"
+import { SdkContext } from "@/sdk/context"
+import type { Session } from "@/sdk/runtime"
 import { useConversationActions } from "./use-conversation-actions"
 
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
-
-describe("useConversationActions", () => {
-  it("保存群公告只提交群操作，不额外请求通讯录", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            data: {
-              conversation: {
-                announcement: "新公告",
-                created_at: "2026-07-30T09:30:00Z",
-                id: "conversation-group-1",
-                name: "新品讨论组",
-                type: "group",
-              },
-              message: null,
-            },
-            success: true,
+it.each([true, false])(
+  "群公告只提交一次，补读成功=%s，不走旧接口或拉通讯录",
+  async (available) => {
+    const id = "group-1"
+    const setAnnouncement = vi.fn().mockResolvedValue({ id, syncPending: true })
+    const get = vi
+      .fn()
+      .mockResolvedValue(
+        available ? { id, type: "group", name: "讨论组" } : null
+      )
+    const session = {
+      client: { groups: { setAnnouncement }, conversations: { get } },
+    } as unknown as Session
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(Error("意外的 HTTP 请求"))
+    try {
+      const { result } = renderHook(
+        () =>
+          useConversationActions({
+            workspace: false,
+            handleError: vi.fn(),
+            navigate: vi.fn(),
+            setConversationMessageStates: vi.fn(),
+            setConversations: vi.fn(),
           }),
-          { headers: { "content-type": "application/json" }, status: 200 }
-        )
+        {
+          wrapper: ({ children }) => (
+            <SdkContext.Provider value={session}>
+              {children}
+            </SdkContext.Provider>
+          ),
+        }
       )
-    )
-    const handleError = vi.fn(
-      (_error: unknown, fallbackMessage: string) =>
-        new ClientDataRequestError(fallbackMessage)
-    )
-    const mergeIncomingConversationMessage = vi.fn()
-    const navigate = vi.fn() as NavigateFunction
-
-    const { result } = renderHook(() => {
-      const [conversations, setConversations] = useState<ClientConversation[]>(
-        []
+      const request = result.current.updateGroupConversationAnnouncement(
+        id,
+        "新公告"
       )
-      const [conversationMessageStates, setConversationMessageStates] =
-        useState<Record<string, ClientConversationMessageState>>({})
-      const actions = useConversationActions({
-        conversations,
-        conversationMessageStates,
-        handleError,
-        mergeIncomingConversationMessage:
-          mergeIncomingConversationMessage as ClientDataContextValue["mergeIncomingConversationMessage"],
-        navigate,
-        setConversationMessageStates,
-        setConversations,
-      })
-
-      return { actions, conversations }
-    })
-
-    await act(async () => {
-      await expect(
-        result.current.actions.updateGroupConversationAnnouncement(
-          "conversation-group-1",
-          "新公告"
-        )
-      ).resolves.toMatchObject({ announcement: "新公告" })
-    })
-
-    expect(result.current.conversations[0]).toMatchObject({
-      announcement: "新公告",
-      id: "conversation-group-1",
-    })
-    expect(handleError).not.toHaveBeenCalled()
-    expect(fetch).toHaveBeenCalledTimes(1)
-  })
-})
+      if (available) await expect(request).resolves.toMatchObject({ id })
+      else await expect(request).rejects.toThrow("不要重复提交")
+      expect(setAnnouncement).toHaveBeenCalledExactlyOnceWith(id, "新公告")
+      expect(get).toHaveBeenCalledExactlyOnceWith(id, { refresh: true })
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      fetch.mockRestore()
+    }
+  }
+)

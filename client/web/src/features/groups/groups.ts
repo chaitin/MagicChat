@@ -24,15 +24,14 @@ type GroupActions = Pick<
 >
 
 export function groupActions(
-  client: Client,
+  getClient: () => Client,
   onLeft: (id: string) => void
 ): GroupActions {
-  const groups = client.groups
   async function card(request: Promise<GroupResult>) {
     const { id, syncPending } = await request
     // 命令已被服务端受理，补读失败也不能退回旧接口重发。
-    const row = await client.conversations
-      .get(id, { refresh: syncPending })
+    const row = await getClient()
+      .conversations.get(id, { refresh: syncPending })
       .catch(() => null)
     if (!row)
       throw new ClientDataRequestError("群操作已受理，请刷新会话，不要重复提交")
@@ -46,29 +45,35 @@ export function groupActions(
   return {
     createGroupConversation: (name, memberIds, appIds = []) =>
       card(
-        client.conversations.create({ type: "group", name, memberIds, appIds })
+        getClient().conversations.create({
+          type: "group",
+          name,
+          memberIds,
+          appIds,
+        })
       ),
-    joinGroupConversation: (id) => card(groups.join(id)),
-    leaveGroupConversation: (id) => leave(groups.leave(id)),
-    dissolveGroupConversation: (id) => leave(groups.dissolve(id)),
+    joinGroupConversation: (id) => card(getClient().groups.join(id)),
+    leaveGroupConversation: (id) => leave(getClient().groups.leave(id)),
+    dissolveGroupConversation: (id) => leave(getClient().groups.dissolve(id)),
     addGroupConversationMembers: (id, users, apps = []) =>
       card(
-        groups.addMembers(id, [
+        getClient().groups.addMembers(id, [
           ...users.map((id) => ({ type: "user" as const, id })),
           ...apps.map((id) => ({ type: "app" as const, id })),
         ])
       ),
     removeGroupConversationMember: (id, memberId, type = "user") =>
-      card(groups.removeMember(id, { id: memberId, type })),
-    updateGroupConversationName: (id, name) => card(groups.rename(id, name)),
+      card(getClient().groups.removeMember(id, { id: memberId, type })),
+    updateGroupConversationName: (id, name) =>
+      card(getClient().groups.rename(id, name)),
     updateGroupConversationAnnouncement: (id, text) =>
-      card(groups.setAnnouncement(id, text)),
+      card(getClient().groups.setAnnouncement(id, text)),
     updateGroupConversationAvatar: (id, source) =>
-      card(groups.setAvatar(id, { source })),
+      card(getClient().groups.setAvatar(id, { source })),
     setGroupConversationPublic: (id) =>
-      card(groups.setVisibility(id, "public")),
+      card(getClient().groups.setVisibility(id, "public")),
     setGroupConversationPrivate: (id) =>
-      card(groups.setVisibility(id, "private")),
+      card(getClient().groups.setVisibility(id, "private")),
   }
 }
 

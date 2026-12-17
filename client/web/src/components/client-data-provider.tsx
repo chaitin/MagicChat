@@ -35,6 +35,7 @@ import {
   clearConversationRemovalState,
   compactConversationMessageState,
   createConversationMessageState,
+  emptyConversationMessageState,
   getMessageSummary,
   mergeBootstrapConversationMessageStates,
   mergeConversationMessages,
@@ -1156,7 +1157,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     addGroupConversationMembers,
     createGroupConversation,
     dissolveGroupConversation,
-    getConversationMessageState,
     joinGroupConversation,
     leaveGroupConversation,
     openAppConversation,
@@ -1171,10 +1171,8 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     updateGroupConversationAnnouncement,
     updateGroupConversationName,
   } = useConversationActions({
-    conversations,
-    conversationMessageStates,
+    workspace,
     handleError,
-    mergeIncomingConversationMessage,
     navigate,
     setConversationMessageStates,
     setConversations,
@@ -1398,8 +1396,8 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   const getVisibleConversationMessageState = useCallback(
     (conversationId: string) =>
       visibleConversationMessageStates[conversationId] ??
-      getConversationMessageState(conversationId),
-    [getConversationMessageState, visibleConversationMessageStates]
+      emptyConversationMessageState,
+    [visibleConversationMessageStates]
   )
 
   if (bootstrapState === "loading") {
