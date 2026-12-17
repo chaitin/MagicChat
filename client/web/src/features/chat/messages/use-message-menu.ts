@@ -1,11 +1,23 @@
 import * as React from "react"
-import type { MessageActionOptions } from "@/components/message-action-menu"
 import type { MessageBubbleProps } from "./message-equality"
 import {
   copyMessageToClipboard,
   getMessageCopyText,
   getSelectedTextWithinElement,
 } from "./message-copy"
+
+export type MessageActionOptions = {
+  canRevoke?: boolean
+  copyDisabled?: boolean
+  hideCopy?: boolean
+  onCopy?: () => void
+  onCreateTopic?: () => void
+  onForward?: () => void
+  onMultiSelect?: () => void
+  onReply?: () => void
+  onRevoke?: () => void
+}
+
 export function useMessageMenu(
   {
     message,

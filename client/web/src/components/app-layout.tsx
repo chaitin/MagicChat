@@ -1,3 +1,4 @@
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
   BriefcaseBusiness,
   CircleUserRound,
@@ -30,7 +31,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { NotificationDot } from "@/components/ui/notification-dot"
 import {
@@ -215,7 +216,7 @@ function UserAvatarMenu({
           >
             <Avatar className="size-8 rounded-sm bg-muted group-hover/avatar-trigger:bg-background group-data-[state=open]/avatar-trigger:bg-background after:rounded-sm after:transition-colors group-hover/avatar-trigger:after:border-ring group-data-[state=open]/avatar-trigger:after:border-ring">
               {user.avatar && (
-                <AvatarImage
+                <ProfileAvatarImage
                   alt={displayName}
                   className="rounded-sm"
                   ownerId={user.id}
@@ -304,7 +305,7 @@ function UserMenuProfileSummary({ user }: { user: ClientUser }) {
     >
       <Avatar className="row-span-2 size-12 rounded-full bg-muted after:rounded-full">
         {user.avatar && (
-          <AvatarImage
+          <ProfileAvatarImage
             alt={displayName}
             className="rounded-full"
             ownerId={user.id}

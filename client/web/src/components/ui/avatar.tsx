@@ -2,7 +2,6 @@ import * as React from "react"
 import { Avatar as AvatarPrimitive } from "radix-ui"
 
 import { cn } from "@/lib/utils"
-import { useSdk } from "@/sdk/context"
 
 function Avatar({
   className,
@@ -26,41 +25,10 @@ function Avatar({
 
 function AvatarImage({
   className,
-  ownerId,
-  ownerKind = "user",
-  src,
   ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Image> & {
-  ownerId?: string | null
-  ownerKind?: "user" | "app" | "group"
-}) {
-  const sdk = useSdk()
-  const key =
-    sdk && ownerId && src
-      ? JSON.stringify([sdk.identity.user.id, ownerKind, ownerId, src])
-      : null
-  const [resolved, setResolved] = React.useState<{
-    key: string
-    url?: string
-  }>()
-  React.useEffect(() => {
-    if (!sdk || !ownerId || !key) return
-    let active = true
-    void sdk.client.avatars.get(ownerKind, ownerId).then(
-      (avatar) => {
-        if (active) setResolved({ key, url: avatar?.localUri ?? src })
-      },
-      () => {
-        if (active) setResolved({ key, url: src })
-      }
-    )
-    return () => {
-      active = false
-    }
-  }, [sdk, key, src, ownerKind, ownerId])
+}: React.ComponentProps<typeof AvatarPrimitive.Image>) {
   return (
     <AvatarPrimitive.Image
-      src={key ? (resolved?.key === key ? resolved.url : undefined) : src}
       data-slot="avatar-image"
       className={cn(
         "aspect-square size-full rounded-full object-cover",

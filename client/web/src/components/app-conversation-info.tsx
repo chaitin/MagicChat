@@ -3,7 +3,7 @@ import { useMemo, type ReactNode } from "react"
 import { Bot, Circle } from "lucide-react"
 
 import { useClientData } from "@/lib/client-data-context"
-import { useContactProfile } from "@/components/contacts/use-contact-profile"
+import { useContactProfile } from "@/features/contacts/use-contact-profile"
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {

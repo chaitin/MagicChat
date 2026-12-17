@@ -1,3 +1,4 @@
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { type MouseEvent, type ReactNode } from "react"
 import { Bot, Loader2Icon, MessageCircle } from "lucide-react"
 import { GroupAvatar } from "@/components/group-avatar"
@@ -5,7 +6,6 @@ import {
   Avatar,
   AvatarBadge,
   AvatarFallback,
-  AvatarImage,
 } from "@/components/ui/avatar"
 import {
   SidebarMenuAction,
@@ -40,7 +40,7 @@ export function AppListItem({
       media={
         <Avatar className="rounded-sm bg-muted after:rounded-sm">
           {app.avatar && (
-            <AvatarImage
+            <ProfileAvatarImage
               alt={app.name}
               ownerId={app.id}
               ownerKind="app"
@@ -127,7 +127,7 @@ export function ContactListItem({
           data-testid="contact-avatar"
         >
           {contact.avatar && (
-            <AvatarImage
+            <ProfileAvatarImage
               alt={displayName}
               ownerId={contact.id}
               className="rounded-sm"

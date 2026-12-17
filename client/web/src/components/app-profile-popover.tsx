@@ -1,3 +1,4 @@
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import * as React from "react"
 import { SendNamecardButton } from "@/components/send-namecard-button"
 import { useNavigate } from "react-router"
@@ -6,7 +7,7 @@ import { toast } from "sonner"
 
 import { useOptionalClientData } from "@/lib/client-data-context"
 import { useOptionalClientProfileContext } from "@/lib/client-profile-context"
-import { useContactProfileResult } from "./contacts/use-contact-profile"
+import { useContactProfileResult } from "@/features/contacts/use-contact-profile"
 import { cn } from "@/lib/utils"
 import { AvatarPreviewDialog } from "@/components/avatar-preview-dialog"
 import {
@@ -191,7 +192,7 @@ function AppProfileDetails({
         >
           <Avatar className="size-14 rounded-sm bg-muted after:rounded-sm">
             {currentProfile.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
                 alt={currentProfile.name}
                 ownerKind="app"
                 ownerId={appId}

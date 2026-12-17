@@ -12,7 +12,7 @@ import {
   getProjectTaskBlockClassName,
   getProjectTaskBlockHoverClassName,
   getProjectTaskDateRange,
-} from "@/components/projects/project-task-view-utils"
+} from "@/features/tasks/task-view-utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {

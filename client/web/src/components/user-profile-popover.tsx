@@ -1,3 +1,4 @@
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import * as React from "react"
 import { SendNamecardButton } from "@/components/send-namecard-button"
 import { useNavigate } from "react-router"
@@ -14,7 +15,7 @@ import {
 } from "@/lib/client-profile-context"
 import { cn } from "@/lib/utils"
 import { AvatarPreviewDialog } from "@/components/avatar-preview-dialog"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -195,7 +196,7 @@ function UserProfilePopoverContent({
               >
                 <Avatar className="size-14 rounded-sm bg-muted after:rounded-sm">
                   {currentProfile.avatar && (
-                    <AvatarImage
+                    <ProfileAvatarImage
                       alt={displayName}
                       className="rounded-sm"
                       ownerId={currentProfile.id}
@@ -273,7 +274,7 @@ function UserProfilePopoverContent({
       >
         <Avatar className="size-full rounded-sm bg-muted after:rounded-sm">
           {currentProfile.avatar && (
-            <AvatarImage
+            <ProfileAvatarImage
               alt={displayName}
               className="rounded-sm"
               ownerId={currentProfile.id}

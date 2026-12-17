@@ -1,8 +1,9 @@
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { UsersRound } from "lucide-react"
 
 import type { ClientConversationMember } from "@/lib/client-data-api"
 import { cn } from "@/lib/utils"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 
 type GroupAvatarMember = Pick<
   ClientConversationMember,
@@ -37,7 +38,7 @@ export function GroupAvatar({
       className={cn("size-8 rounded-sm bg-muted after:rounded-sm", className)}
     >
       {avatar && (
-        <AvatarImage
+        <ProfileAvatarImage
           ownerKind="group"
           ownerId={groupId}
           alt={name}

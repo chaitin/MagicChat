@@ -10,7 +10,7 @@ import {
   resolveActiveDirectoryItem,
   type DirectorySelection,
   type DirectoryTab,
-} from "@/components/contacts/contact-directory"
+} from "@/features/contacts/contact-directory"
 import { AppCredentialsDialog } from "@/components/contacts/app-credentials-dialog"
 import { AppProfileDialog } from "@/components/contacts/app-profile-dialog"
 import { ContactDirectorySidebar } from "@/components/contacts/contact-directory-sidebar"
@@ -33,7 +33,7 @@ import {
   type ClientAppCredentials,
   type ClientOwnedApp,
 } from "@/lib/client-api/apps"
-import { useContactProfile } from "@/components/contacts/use-contact-profile"
+import { useContactProfile } from "@/features/contacts/use-contact-profile"
 import { useAppInfo } from "@/lib/app-info-context"
 import { useClientData, useClientUser } from "@/lib/client-data-context"
 import { formatContactPhone } from "@/lib/contact-format"

@@ -1,11 +1,11 @@
-import { useDirectoryFeedback } from "@/components/contacts/directory-feedback"
+import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronRight } from "lucide-react"
-import type { DirectorySelection } from "@/components/contacts/contact-directory"
+import type { DirectorySelection } from "@/features/contacts/contact-directory"
 import {
   directoryItemKey,
   isDirectorySelection,
-} from "@/components/contacts/contact-directory"
+} from "@/features/contacts/contact-directory"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {

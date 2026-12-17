@@ -20,18 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { messageHoverActionButtonClassName } from "@/components/conversation/message-hover-action-button"
-
-export type MessageActionOptions = {
-  canRevoke?: boolean
-  copyDisabled?: boolean
-  hideCopy?: boolean
-  onCopy?: () => void
-  onCreateTopic?: () => void
-  onForward?: () => void
-  onMultiSelect?: () => void
-  onReply?: () => void
-  onRevoke?: () => void
-}
+import type { MessageActionOptions } from "@/features/chat/messages/use-message-menu"
 
 type MessageActionItem = {
   disabled: boolean

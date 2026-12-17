@@ -25,7 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { getDirectorySelectionPath } from "@/components/contacts/contact-directory"
+import { getDirectorySelectionPath } from "@/features/contacts/contact-directory"
 import { formatDocumentModifiedTime } from "@/lib/activity-time"
 import {
   getClientDocumentPath,

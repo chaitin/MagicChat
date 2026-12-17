@@ -3,10 +3,7 @@ import { format } from "date-fns"
 import { zhCN } from "date-fns/locale"
 import { CalendarDays, X } from "lucide-react"
 
-import {
-  formatDateKey,
-  parseDateKey,
-} from "@/components/projects/project-task-view-utils"
+import { formatDateKey, parseDateKey } from "@/features/tasks/task-view-utils"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import {

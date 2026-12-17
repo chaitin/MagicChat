@@ -9,7 +9,7 @@ import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
 import { useClientData } from "@/lib/client-data-context"
-import { useDirectoryFeedback } from "./contacts/directory-feedback"
+import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import type {
   ClientConversation,
   ClientConversationMember,

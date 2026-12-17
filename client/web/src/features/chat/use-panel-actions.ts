@@ -1,7 +1,7 @@
 import * as React from "react"
 import { toast } from "sonner"
 import { useClientData } from "@/lib/client-data-context"
-import type { ConversationPanelMessage } from "@/components/conversation-panel"
+import type { ConversationPanelMessage } from "@/lib/conversation-panel-types"
 import type { ConversationDraftMention } from "@/lib/conversation-drafts"
 import type { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import type { useChatPresentation } from "./use-chat-presentation"

@@ -1,7 +1,8 @@
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import { AppProfilePopover } from "@/components/app-profile-popover"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { UserProfilePopover } from "@/components/user-profile-popover"
 import type { ConversationPanelMessage } from "@/lib/conversation-panel-types"
 
@@ -17,7 +18,7 @@ export function MessageAvatar({
   const avatar = (
     <Avatar className="mt-1 size-8 rounded-sm bg-muted after:rounded-sm">
       {message.avatar && (
-        <AvatarImage
+        <ProfileAvatarImage
           alt={message.author}
           ownerId={message.senderAppId || message.senderUserId}
           ownerKind={message.senderAppId ? "app" : "user"}

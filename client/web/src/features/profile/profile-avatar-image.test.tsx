@@ -1,0 +1,55 @@
+import { act, render, screen } from "@testing-library/react"
+import { expect, it, vi } from "vitest"
+import { SdkContext } from "@/sdk/context"
+import type { Session } from "@/sdk/runtime"
+import { ProfileAvatarImage } from "./profile-avatar-image"
+
+vi.mock("@/components/ui/avatar", () => ({
+  AvatarImage: (props: React.ComponentProps<"img">) => <img {...props} />,
+}))
+
+function session(id: string, get: ReturnType<typeof vi.fn>) {
+  return {
+    identity: { user: { id } },
+    client: { avatars: { get } },
+  } as unknown as Session
+}
+
+it("切换账号后忽略旧账号迟到的群头像", async () => {
+  let resolve!: (value: { localUri: string }) => void
+  const old = vi.fn(
+    () =>
+      new Promise<{ localUri: string }>((done) => {
+        resolve = done
+      })
+  )
+  const current = vi.fn().mockResolvedValue({ localUri: "blob:new" })
+  const view = (sdk: Session) => (
+    <SdkContext.Provider value={sdk}>
+      <ProfileAvatarImage ownerKind="group" ownerId="g" alt="群" src="/group" />
+    </SdkContext.Provider>
+  )
+  const { rerender } = render(view(session("a", old)))
+  expect(screen.getByRole("img")).not.toHaveAttribute("src")
+  rerender(view(session("b", current)))
+  await act(async () => resolve({ localUri: "blob:old" }))
+  expect(current).toHaveBeenCalledWith("group", "g")
+  expect(screen.getByRole("img")).toHaveAttribute("src", "blob:new")
+})
+
+it("无 SDK 时直接展示原图，读取失败时回退且不透传业务属性", async () => {
+  const image = <ProfileAvatarImage ownerId="u" alt="用户" src="/user" />
+  const { rerender } = render(image)
+  expect(screen.getByRole("img")).toHaveAttribute("src", "/user")
+  const get = vi.fn().mockRejectedValue(new Error("离线"))
+  await act(async () =>
+    rerender(
+      <SdkContext.Provider value={session("a", get)}>
+        {image}
+      </SdkContext.Provider>
+    )
+  )
+  expect(get).toHaveBeenCalledWith("user", "u")
+  expect(screen.getByRole("img")).toHaveAttribute("src", "/user")
+  expect(screen.getByRole("img")).not.toHaveAttribute("ownerId")
+})

@@ -1,3 +1,4 @@
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Bot } from "lucide-react"
 import { useSdk } from "@/sdk/context"
 
@@ -111,7 +112,7 @@ function BaseConversationAvatar({
   return (
     <Avatar className={cn("rounded-sm bg-muted after:rounded-sm", className)}>
       {conversation.avatar && (
-        <AvatarImage
+        <ProfileAvatarImage
           alt={avatarName}
           ownerKind={avatarType === "app" ? "app" : "user"}
           ownerId={

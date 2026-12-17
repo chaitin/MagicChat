@@ -3,7 +3,7 @@ import { toast } from "sonner"
 import { useClientData } from "@/lib/client-data-context"
 import { useTopics } from "@/features/topics/use-topics"
 import { getClientDataErrorMessage } from "@/lib/client-data-state"
-import type { ConversationPanelMessage } from "@/components/conversation-panel"
+import type { ConversationPanelMessage } from "@/lib/conversation-panel-types"
 type CreateTopicOperation = {
   conversationId: string
   message: ConversationPanelMessage

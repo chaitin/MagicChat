@@ -1,14 +1,14 @@
-import { useDirectoryFeedback } from "@/components/contacts/directory-feedback"
+import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import { useState } from "react"
 import { Blocks, RefreshCw, Search } from "lucide-react"
 import type {
   DirectorySelection,
   DirectoryTab,
-} from "@/components/contacts/contact-directory"
+} from "@/features/contacts/contact-directory"
 import {
   directoryItemKey,
   isDirectorySelection,
-} from "@/components/contacts/contact-directory"
+} from "@/features/contacts/contact-directory"
 import { AppCredentialsDialog } from "@/components/contacts/app-credentials-dialog"
 import { CreateAppDialog } from "@/components/contacts/create-app-dialog"
 import { Button } from "@/components/ui/button"

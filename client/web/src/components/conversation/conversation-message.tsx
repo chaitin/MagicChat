@@ -11,7 +11,7 @@ import {
   MessageMoreActionsMenu,
 } from "@/components/message-action-menu"
 import { MessageReactionAddButton } from "@/components/conversation/message-reactions"
-import { useMessageHighlight } from "@/components/conversation/use-message-highlight"
+import { useMessageHighlight } from "@/features/chat/history/use-message-highlight"
 import type { ConversationPanelMessage } from "@/lib/conversation-panel-types"
 import { MessageAvatar } from "@/features/chat/messages/message-avatar"
 import { MessageBodyRenderer } from "@/features/chat/messages/message-body"

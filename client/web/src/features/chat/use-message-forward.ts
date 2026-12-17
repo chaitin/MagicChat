@@ -7,7 +7,7 @@ import type { ClientMessage } from "@/lib/client-data-api"
 import type {
   ConversationPanelForwardMode,
   ConversationPanelMessage,
-} from "@/components/conversation-panel"
+} from "@/lib/conversation-panel-types"
 type ForwardOperation = {
   clientForwardId: string
   messageIds: string[]

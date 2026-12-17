@@ -1,5 +1,5 @@
 import * as React from "react"
-import { useDirectoryFeedback } from "../contacts/directory-feedback"
+import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 
 import {
   createPinyinSearchText,

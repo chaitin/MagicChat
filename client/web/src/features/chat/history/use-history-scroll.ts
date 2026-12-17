@@ -1,7 +1,7 @@
 import * as React from "react"
 import { conversationMessageRetentionLimit } from "@/lib/client-data-state"
 import type { ClientConversationMessageFocus } from "@/lib/client-data-context"
-import { MESSAGE_HIGHLIGHT_DURATION_MS } from "@/components/conversation/use-message-highlight"
+import { MESSAGE_HIGHLIGHT_DURATION_MS } from "@/features/chat/history/use-message-highlight"
 import type { ConversationPanelMessage } from "@/lib/conversation-panel-types"
 import {
   type ScrollSnapshot,
