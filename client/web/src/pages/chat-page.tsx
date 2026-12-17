@@ -7,10 +7,8 @@ import { CreateGroupConversationDialog } from "@/components/conversation/create-
 import { ForwardMessageDialog } from "@/components/conversation/forward-message-dialog"
 import { ConversationSidebar } from "@/components/conversation/conversation-sidebar"
 import { ConversationTopicsDialog } from "@/components/conversation/conversation-topics-dialog"
-import {
-  TopicArchiveAction,
-  TopicDrawer,
-} from "@/components/conversation/topic-drawer"
+import { TopicArchiveAction } from "@/features/topics/topic-archive"
+import { TopicDrawer } from "@/components/conversation/topic-drawer"
 import { ConversationPanel } from "@/components/conversation-panel"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { useChatNavigation } from "@/features/chat/use-chat-navigation"

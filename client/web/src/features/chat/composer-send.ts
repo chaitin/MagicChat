@@ -63,20 +63,49 @@ export function composerSend(
     richTextMode: boolean
   }
 ) {
+  return createComposerSenders(actions, {
+    conversationId,
+    state,
+    draft,
+    replyToMessageId,
+    richTextMode,
+    onAccepted() {
+      // 受理期间用户可能已切换会话或选择了新引用。
+      if (replyToMessageId) {
+        updateConversationDraft(conversationId, (currentDraft) =>
+          currentDraft.replyTarget?.id === replyToMessageId
+            ? { ...currentDraft, replyTarget: null }
+            : currentDraft
+        )
+        flushDrafts()
+      }
+    },
+  })
+}
+export function createComposerSenders(
+  actions: Actions,
+  {
+    conversationId,
+    state,
+    draft,
+    replyToMessageId,
+    richTextMode,
+    onAccepted,
+  }: {
+    conversationId: string
+    state?: State
+    draft: string
+    replyToMessageId?: string
+    richTextMode: boolean
+    onAccepted: () => void
+  }
+) {
   async function submit(send: () => Promise<ClientMessage | null>) {
     if (!conversationId) return null
     if (state?.viewMode === "history")
       actions.returnToLatestConversationMessages(conversationId)
     const accepted = await send()
-    // 受理期间用户可能已切换会话或选择了新引用。
-    if (accepted && replyToMessageId) {
-      updateConversationDraft(conversationId, (currentDraft) =>
-        currentDraft.replyTarget?.id === replyToMessageId
-          ? { ...currentDraft, replyTarget: null }
-          : currentDraft
-      )
-      flushDrafts()
-    }
+    if (accepted) onAccepted()
     return accepted
   }
   async function sendMessage(contentOverride?: string) {

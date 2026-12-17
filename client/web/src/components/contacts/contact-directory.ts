@@ -16,6 +16,14 @@ export type ActiveDirectoryItem =
 
 export type DirectoryTab = DirectorySelection["type"]
 
+export function isDirectorySelection(
+  selection: DirectorySelection | null,
+  type: DirectorySelection["type"],
+  id: string
+) {
+  return selection?.type === type && selection.id === id
+}
+
 export function createDirectorySelection(
   type: string | undefined,
   id: string | undefined

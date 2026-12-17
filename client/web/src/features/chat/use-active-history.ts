@@ -1,5 +1,5 @@
 import * as React from "react"
-import type { ConversationPanelMessage } from "@/components/conversation-panel"
+import { useHistoryNavigation } from "./history/use-history-navigation"
 import type { ClientConversation } from "@/lib/client-data-api"
 import { useClientData } from "@/lib/client-data-context"
 export function useActiveHistory(
@@ -7,14 +7,10 @@ export function useActiveHistory(
 ) {
   const {
     getConversationMessageState,
-    focusConversationMessage,
     markConversationRead,
     ensureConversationMessages,
     compactConversationMessages,
     loadBeforeConversationMessages,
-    loadAfterConversationMessages,
-    returnToLatestConversationMessages,
-    consumeConversationMessageFocus,
   } = useClientData()
   const activeConversationId = activeConversation?.id ?? ""
   const compactActiveConversationMessages = React.useCallback(() => {
@@ -29,51 +25,9 @@ export function useActiveHistory(
     !activeMessageState.loaded &&
     !activeMessageState.error
   )
-  const locateReplyMessage = React.useCallback(
-    (message: ConversationPanelMessage) => {
-      if (!message.replyTo) return
-      const source = getConversationMessageState(
-        activeConversationId
-      ).messages.find((item) => item.id === message.id)
-      void focusConversationMessage(activeConversationId, {
-        messageId: message.replyTo.id,
-        seq: source?.replyTo?.seq,
-        beforeSeq: source && source.seq > 0 ? source.seq : undefined,
-      })
-    },
-    [
-      activeConversationId,
-      focusConversationMessage,
-      getConversationMessageState,
-    ]
-  )
-  const activeHistoryNavigation = React.useMemo(
-    () =>
-      activeMessageState
-        ? {
-            focus: activeMessageState.focus,
-            onLocateReplyMessage: locateReplyMessage,
-            loadingAfter: activeMessageState.loadingAfter,
-            hasMoreAfter: activeMessageState.page?.hasMoreAfter,
-            onFocusHandled: (requestKey: number) =>
-              consumeConversationMessageFocus(activeConversationId, requestKey),
-            onLoadAfterMessages: () =>
-              loadAfterConversationMessages(activeConversationId),
-            onReturnToLatest: () =>
-              returnToLatestConversationMessages(activeConversationId),
-            pendingLatestMessageCount:
-              activeMessageState.pendingLatestMessageCount,
-            viewMode: activeMessageState.viewMode,
-          }
-        : undefined,
-    [
-      activeConversationId,
-      activeMessageState,
-      consumeConversationMessageFocus,
-      locateReplyMessage,
-      loadAfterConversationMessages,
-      returnToLatestConversationMessages,
-    ]
+  const activeHistoryNavigation = useHistoryNavigation(
+    activeConversationId,
+    activeMessageState
   )
   React.useEffect(() => {
     if (
