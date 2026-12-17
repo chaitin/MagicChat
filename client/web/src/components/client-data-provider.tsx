@@ -13,16 +13,11 @@ import { matchPath, useLocation, useNavigate } from "react-router"
 import {
   ClientDataRequestError,
   getCurrentClientUser,
-  listClientContacts,
   listClientConversations,
-  resolveClientUsers,
   type ClientConversation,
   type ClientMessage,
   type ClientMessageTopic,
   type ClientUser,
-  type ContactApp,
-  type ContactGroup,
-  type ContactUser,
   type MarkConversationReadOptions,
 } from "@/lib/client-data-api"
 import {
@@ -47,22 +42,35 @@ import {
 } from "@/lib/client-data-state"
 import { ProjectProvider } from "@/features/projects/project-provider"
 import { CurrentUserContext } from "@/features/profile/current-user"
-import { hydrateContactGroupUsers,hydrateConversationUsers,hydrateMessageUsers,conversationUserIDs,messageUserIDs } from "@/features/profile/projections"
+import { UserLookupContext } from "@/features/profile/user-lookup"
+import {
+  hydrateConversationUsers,
+  hydrateMessageUsers,
+  conversationUserIDs,
+  messageUserIDs,
+} from "@/features/profile/projections"
 import { Button } from "@/components/ui/button"
 import { ClientLoadingPage } from "@/components/client-loading-page"
-import { entityKey, preserveEntityMetadata, type EntityReference } from "../../../shared/entity-sync"
-import { USER_PROFILE_BATCH_SIZE } from "../../../shared/directory-sync"
+import {
+  entityKey,
+  preserveEntityMetadata,
+  type EntityReference,
+} from "../../../shared/entity-sync"
+import { useDirectory } from "@/features/contacts/use-directory"
+import { useUserProfiles } from "@/features/profile/use-user-profiles"
 import type { resolveClientEntities } from "@/lib/client-api/entity-sync"
 import { useConversationActions } from "@/hooks/use-conversation-actions"
 import { useConversationMessageRetention } from "@/hooks/use-conversation-message-retention"
-import {useSdk} from '@/sdk/context'
-import { webAuth } from '@/sdk/runtime'
-import { useGroupDetails } from '@/features/groups/groups'
-import { normalizeChoiceResponse, normalizeReactionResponse } from '@/lib/client-api/messages'
-import { sdkDirectory, sdkUsers } from '@/sdk/contacts'
-import {cards} from '@/sdk/conversations'
-import {useSdkChat, workspaceMessageActions} from '@/features/chat/use-chat'
-import {toast} from 'sonner'
+import { useSdk } from "@/sdk/context"
+import { webAuth } from "@/sdk/runtime"
+import { useGroupDetails } from "@/features/groups/groups"
+import {
+  normalizeChoiceResponse,
+  normalizeReactionResponse,
+} from "@/lib/client-api/messages"
+import { cards } from "@/sdk/conversations"
+import { useSdkChat, workspaceMessageActions } from "@/features/chat/use-chat"
+import { toast } from "sonner"
 import { useAppInfo } from "@/lib/app-info-context"
 
 type BootstrapState = "loading" | "ready" | "error"
@@ -70,32 +78,28 @@ type BootstrapState = "loading" | "ready" | "error"
 async function restoreWorkspaceUser(): Promise<ClientUser> {
   try {
     const identity = await (await webAuth()).workspaceIdentity()
-    return {...identity.user, createdAt:"", lastOnlineAt:null, status:"active"}
+    return {
+      ...identity.user,
+      createdAt: "",
+      lastOnlineAt: null,
+      status: "active",
+    }
   } catch (error) {
     if (error instanceof Error && error.message === "unauthorized") {
-      throw new ClientDataRequestError("请重新登录", {status:401})
+      throw new ClientDataRequestError("请重新登录", { status: 401 })
     }
     throw error
   }
 }
 
-const userProfileCacheTtlMs = 5 * 60 * 1_000
-const unavailableUserCacheTtlMs = 30 * 1_000
-
-type CachedUserProfile = {
-  fetchedAt: number
-  profile: ContactUser
-  updatedAt: string
+type ProviderProps = { children: ReactNode; workspace?: boolean }
+export function ClientDataProvider(props: ProviderProps) {
+  const sdk = useSdk()
+  return <AccountData key={sdk?.identity.user.id} {...props} />
 }
 
-type UserProfileDeferred = {
-  promise: Promise<void>
-  reject: (error: unknown) => void
-  resolve: () => void
-}
-
-export function ClientDataProvider({ children, workspace = false }: { children: ReactNode; workspace?: boolean }) {
-  const sdk=useSdk()
+function AccountData({ children, workspace = false }: ProviderProps) {
+  const sdk = useSdk()
   const location = useLocation()
   const navigate = useNavigate()
   const { setAuthenticated } = useAppInfo()
@@ -122,64 +126,6 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   useEffect(() => {
     includedConversationIdRef.current = includedConversationId
   }, [includedConversationId])
-  const [contactApps, setContactApps] = useState<ContactApp[]>([])
-  const [contactGroups, setContactGroups] = useState<ContactGroup[]>([])
-  const [contactUserIds, setContactUserIds] = useState<string[]>([])
-  const [contactsError, setContactsError] =
-    useState<ClientDataRequestError | null>(null)
-  const [contactsLoading, setContactsLoading] = useState(false)
-  const [contactsRefreshing, setContactsRefreshing] = useState(false)
-  const sdkPresence = useRef(new Map<string, { online: boolean; lastOnlineAt: string | null }>())
-  const [usersById, setUsersById] = useState<Record<string, ContactUser>>({})
-  const contacts = useMemo(
-    () =>
-      contactUserIds.flatMap((id) => {
-        const user = usersById[id]
-        return user ? [user] : []
-      }),
-    [contactUserIds, usersById]
-  )
-  const visibleContactGroups = useMemo(
-    () => hydrateContactGroupUsers(contactGroups, contactApps, usersById),
-    [contactApps, contactGroups, usersById]
-  )
-  const groupDetail = useGroupDetails(sdk?.client, conversations.find(c => c.id === routeConversationId && c.type === "group")?.id ?? "")
-  const visibleConversations = useMemo(() => {
-    const appsById = Object.fromEntries(contactApps.map((app) => [app.id, app]))
-    return conversations.map((conversation) => {
-      if (groupDetail?.id === conversation.id) {
-        const { members, announcement, visibility, entityRevision } = groupDetail
-        return hydrateConversationUsers({ ...conversation, members, announcement, visibility: visibility ?? conversation.visibility, entityRevision }, usersById, appsById)
-      }
-      return hydrateConversationUsers(conversation, usersById, appsById)
-    })
-  }, [contactApps, conversations, usersById, groupDetail])
-  const visibleConversationMessageStates = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(conversationMessageStates).map(
-          ([conversationId, state]) => [
-            conversationId,
-            {
-              ...state,
-              messages: state.messages.map((message) =>
-                hydrateMessageUsers(message, usersById)
-              ),
-            },
-          ]
-        )
-      ),
-    [conversationMessageStates, usersById]
-  )
-  const userCacheRef = useRef<Map<string, CachedUserProfile>>(new Map())
-  const unavailableUsersRef = useRef<Map<string, number>>(new Map())
-  const requiredUserVersionsRef = useRef<Map<string, string>>(new Map())
-  const pendingUserIdsRef = useRef<Set<string>>(new Set())
-  const ensureUsersRef = useRef<(userIds: string[]) => Promise<void>>(
-    async () => undefined
-  )
-  const userDeferredsRef = useRef<Map<string, UserProfileDeferred>>(new Map())
-  const userFlushScheduledRef = useRef(false)
   const [me, setMe] = useState<ClientUser | null>(null)
   const [meError, setMeError] = useState<ClientDataRequestError | null>(null)
   const [meLoading, setMeLoading] = useState(true)
@@ -192,21 +138,12 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   )
   const conversationSnapshotSequenceRef = useRef(0)
   const entitySnapshotGenerationRef = useRef(0)
-  const contactSnapshotSequenceRef = useRef(0)
   const conversationAccountIdRef = useRef<string | null>(null)
   const conversationAccountGenerationRef = useRef(0)
   const mountedRef = useRef(true)
   const bootstrapGenerationRef = useRef(0)
   const { applyConversationMessageRetention, registerConversationMessageView } =
     useConversationMessageRetention()
-
-  useLayoutEffect(() => {
-    conversationMessageStatesRef.current = visibleConversationMessageStates
-  }, [visibleConversationMessageStates])
-
-  useEffect(() => {
-    conversationsRef.current = visibleConversations
-  }, [visibleConversations])
 
   useEffect(() => {
     mountedRef.current = true
@@ -238,13 +175,7 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
         ++conversationSnapshotSequenceRef.current
         setConversations([])
         setConversationMessageStates({})
-        setContactApps([])
-        setContactGroups([])
-        setContactUserIds([])
-        setUsersById({})
-        userCacheRef.current.clear()
-        unavailableUsersRef.current.clear()
-        requiredUserVersionsRef.current.clear()
+        conversationAccountGenerationRef.current++
         setMe(null)
         navigate("/login", { replace: true })
       }
@@ -254,208 +185,92 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     [navigate, setAuthenticated]
   )
 
-  const cacheUserProfiles = useCallback(
-    (profiles: ContactUser[], updatedAt = "") => {
-      const now = Date.now()
-      let changed = false
-      for (const profile of profiles) {
-        const current = userCacheRef.current.get(profile.id)
-        if ((current?.profile.entityRevision ?? 0) > (profile.entityRevision ?? 0) &&
-          (!updatedAt || compareUserVersions(current?.updatedAt ?? "", updatedAt) >= 0)) continue
-        if (
-          current &&
-          updatedAt &&
-          current.updatedAt &&
-          compareUserVersions(current.updatedAt, updatedAt) > 0
-        ) {
-          continue
-        }
-        const requiredVersion = requiredUserVersionsRef.current.get(profile.id)
-        if (
-          requiredVersion &&
-          (!updatedAt || compareUserVersions(updatedAt, requiredVersion) < 0)
-        ) {
-          continue
-        }
-        userCacheRef.current.set(profile.id, {
-          fetchedAt: now,
-          profile: { ...profile, entityRevision: Math.max(profile.entityRevision ?? 0, current?.profile.entityRevision ?? 0) },
-          updatedAt: updatedAt || current?.updatedAt || "",
-        })
-        unavailableUsersRef.current.delete(profile.id)
-        if (requiredVersion) requiredUserVersionsRef.current.delete(profile.id)
-        changed = true
-      }
-      if (changed) {
-        setUsersById(
-          Object.fromEntries(
-            Array.from(userCacheRef.current, ([id, value]) => [
-              id,
-              value.profile,
-            ])
-          )
+  const profiles = useUserProfiles(handleError)
+  const {
+    usersById,
+    getUser,
+    ensureUsers,
+    cacheUserProfiles,
+    invalidateUsers,
+    updateUserPresence,
+    sdkPresence,
+    removeUser,
+    resetOnlineUsers,
+  } = profiles
+  const {
+    contacts,
+    contactApps,
+    visibleContactGroups,
+    contactsLoading,
+    contactsRefreshing,
+    contactsError,
+    refreshContacts,
+    resetDirectory,
+    setContactApps,
+    setContactGroups,
+  } = useDirectory({
+    profiles,
+    setMe,
+    handleError,
+    mountedRef,
+    entitySnapshotGenerationRef,
+    conversationAccountGenerationRef,
+  })
+  const lookup = useMemo(
+    () => ({ ensureUsers, usersById }),
+    [ensureUsers, usersById]
+  )
+  const groupDetail = useGroupDetails(
+    sdk?.client,
+    conversations.find(
+      (c) => c.id === routeConversationId && c.type === "group"
+    )?.id ?? ""
+  )
+  const visibleConversations = useMemo(() => {
+    const appsById = Object.fromEntries(contactApps.map((app) => [app.id, app]))
+    return conversations.map((conversation) => {
+      if (groupDetail?.id === conversation.id) {
+        const { members, announcement, visibility, entityRevision } =
+          groupDetail
+        return hydrateConversationUsers(
+          {
+            ...conversation,
+            members,
+            announcement,
+            visibility: visibility ?? conversation.visibility,
+            entityRevision,
+          },
+          usersById,
+          appsById
         )
       }
-    },
-    []
+      return hydrateConversationUsers(conversation, usersById, appsById)
+    })
+  }, [contactApps, conversations, usersById, groupDetail])
+  const visibleConversationMessageStates = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(conversationMessageStates).map(
+          ([conversationId, state]) => [
+            conversationId,
+            {
+              ...state,
+              messages: state.messages.map((message) =>
+                hydrateMessageUsers(message, usersById)
+              ),
+            },
+          ]
+        )
+      ),
+    [conversationMessageStates, usersById]
   )
+  useLayoutEffect(() => {
+    conversationMessageStatesRef.current = visibleConversationMessageStates
+  }, [visibleConversationMessageStates])
 
-  const flushPendingUsers = useCallback(async () => {
-    userFlushScheduledRef.current = false
-    const ids = Array.from(pendingUserIdsRef.current)
-    pendingUserIdsRef.current.clear()
-    for (let index = 0; index < ids.length; index += USER_PROFILE_BATCH_SIZE) {
-      const batch = ids.slice(index, index + USER_PROFILE_BATCH_SIZE)
-      // The ordinary profile endpoint has no entity revision; retain the request-start version so a racing event still wins.
-      const revisions = new Map(batch.map((id) => [id, userCacheRef.current.get(id)?.profile.entityRevision]))
-      try {
-        const users = sdk ? await sdkUsers(sdk.client, batch) : await resolveClientUsers(batch)
-        if (sdk) {
-          for (const user of users) {
-            const cached = sdkPresence.current.get("user:" + user.id)
-            user.online = cached?.online ?? user.id === sdk.identity.user.id
-            user.lastOnlineAt = cached?.lastOnlineAt ?? null
-          }
-          cacheUserProfiles(users)
-        }
-        const returnedIds = new Set(users.map((user) => user.id))
-        const staleIds: string[] = []
-        for (const user of users) {
-          if (sdk) continue
-          const requiredVersion = requiredUserVersionsRef.current.get(user.id)
-          cacheUserProfiles([{ ...user, entityRevision: revisions.get(user.id) }], user.updatedAt)
-          if (
-            requiredVersion &&
-            compareUserVersions(user.updatedAt, requiredVersion) < 0
-          ) {
-            staleIds.push(user.id)
-          }
-        }
-        const unavailableUntil = Date.now() + unavailableUserCacheTtlMs
-        let removedCachedUser = false
-        for (const id of batch) {
-          if (!returnedIds.has(id)) {
-            unavailableUsersRef.current.set(id, unavailableUntil)
-            requiredUserVersionsRef.current.delete(id)
-            removedCachedUser =
-              userCacheRef.current.delete(id) || removedCachedUser
-          }
-          userDeferredsRef.current.get(id)?.resolve()
-          userDeferredsRef.current.delete(id)
-        }
-        if (removedCachedUser) {
-          setUsersById(
-            Object.fromEntries(
-              Array.from(userCacheRef.current, ([id, value]) => [
-                id,
-                value.profile,
-              ])
-            )
-          )
-        }
-        if (staleIds.length > 0) {
-          window.setTimeout(() => {
-            void ensureUsersRef.current(staleIds).catch(() => undefined)
-          }, 50)
-        }
-      } catch (error) {
-        const requestError = handleError(error, "加载用户资料失败")
-        for (const id of batch) {
-          userDeferredsRef.current.get(id)?.reject(requestError)
-          userDeferredsRef.current.delete(id)
-        }
-      }
-    }
-  }, [cacheUserProfiles, handleError, sdk])
-
-  const ensureUsers = useCallback(
-    async (rawUserIds: string[]) => {
-      const now = Date.now()
-      const promises: Promise<void>[] = []
-      for (const id of new Set(rawUserIds.map((value) => value.trim()))) {
-        if (!id) continue
-        const cached = userCacheRef.current.get(id)
-        if (cached && (sdk ? cached.fetchedAt > 0 : now - cached.fetchedAt < userProfileCacheTtlMs)) continue
-        const unavailableUntil = unavailableUsersRef.current.get(id) ?? 0
-        if (!sdk && unavailableUntil > now) continue
-        let deferred = userDeferredsRef.current.get(id)
-        if (!deferred) {
-          let resolve!: () => void
-          let reject!: (error: unknown) => void
-          const promise = new Promise<void>((resolvePromise, rejectPromise) => {
-            resolve = resolvePromise
-            reject = rejectPromise
-          })
-          deferred = { promise, reject, resolve }
-          userDeferredsRef.current.set(id, deferred)
-          pendingUserIdsRef.current.add(id)
-        }
-        promises.push(deferred.promise)
-      }
-      if (
-        pendingUserIdsRef.current.size > 0 &&
-        !userFlushScheduledRef.current
-      ) {
-        userFlushScheduledRef.current = true
-        queueMicrotask(() => void flushPendingUsers())
-      }
-      await Promise.all(promises)
-    },
-    [flushPendingUsers, sdk]
-  )
   useEffect(() => {
-    ensureUsersRef.current = ensureUsers
-  }, [ensureUsers])
-
-  const getUser = useCallback(
-    (userId: string) => userCacheRef.current.get(userId)?.profile,
-    []
-  )
-
-  const invalidateUsers = useCallback(
-    (userIds: string[], updatedAt = "") => {
-      const refreshIds: string[] = []
-      for (const id of userIds) {
-        const cached = userCacheRef.current.get(id)
-        const pending = userDeferredsRef.current.has(id)
-        if (!cached && !pending) continue
-        if (updatedAt) {
-          const currentRequired = requiredUserVersionsRef.current.get(id)
-          if (
-            !currentRequired ||
-            compareUserVersions(updatedAt, currentRequired) > 0
-          ) {
-            requiredUserVersionsRef.current.set(id, updatedAt)
-          }
-        }
-        if (cached) cached.fetchedAt = 0
-        unavailableUsersRef.current.delete(id)
-        refreshIds.push(id)
-      }
-      if (refreshIds.length > 0) {
-        void ensureUsers(refreshIds).catch(() => undefined)
-      }
-    },
-    [ensureUsers]
-  )
-
-  const updateUserPresence = useCallback(
-    (userId: string, online: boolean, lastOnlineAt?: string | null) => {
-      const cached = userCacheRef.current.get(userId)
-      if (!cached) return
-      const profile = {
-        ...cached.profile,
-        lastOnlineAt:
-          lastOnlineAt === undefined
-            ? cached.profile.lastOnlineAt
-            : lastOnlineAt,
-        online,
-      }
-      userCacheRef.current.set(userId, { ...cached, profile })
-      setUsersById((current) => ({ ...current, [userId]: profile }))
-    },
-    []
-  )
+    conversationsRef.current = visibleConversations
+  }, [visibleConversations])
 
   useEffect(() => {
     const userIds = conversations.flatMap((conversation) =>
@@ -471,76 +286,149 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     if (userIds.length > 0) void ensureUsers(userIds).catch(() => undefined)
   }, [conversationMessageStates, ensureUsers])
 
-  const applyEntitySnapshot = useCallback((
-    snapshot: Awaited<ReturnType<typeof resolveClientEntities>>,
-    entities: EntityReference[],
-    isCurrent: (entity: EntityReference) => boolean,
-  ) => {
-    entitySnapshotGenerationRef.current += 1
-    const generation = conversationAccountGenerationRef.current
-    const valid = (entity: EntityReference) => mountedRef.current &&
-      generation === conversationAccountGenerationRef.current && isCurrent(entity) &&
-      (entity.type !== "group" || snapshot.versions[entityKey(entity)] === undefined ||
-        (conversationsRef.current.find((item) => item.id === entity.id)?.entityRevision ?? 0) <= snapshot.versions[entityKey(entity)])
-    const wanted = new Set(entities.filter(valid).map(entityKey))
-    for (const user of snapshot.users) {
-      if (!wanted.has(`user:${user.id}`)) continue
-      const current = userCacheRef.current.get(user.id)
-      if ((current?.profile.entityRevision ?? 0) > user.entityRevision) continue
-      cacheUserProfiles([user], user.updatedAt)
-      setMe((me) => me?.id === user.id && valid({ type: "user", id: user.id })
-        ? { ...me, avatar: user.avatar, email: user.email, name: user.name, nickname: user.nickname, phone: user.phone } : me)
-    }
-    for (const entity of snapshot.removed) {
-      if (entity.type !== "user" || !wanted.has(entityKey(entity))) continue
-      userCacheRef.current.delete(entity.id)
-      unavailableUsersRef.current.set(entity.id, Date.now() + unavailableUserCacheTtlMs)
-      setUsersById((current) => { const next = { ...current }; delete next[entity.id]; return next })
-    }
-    const replace = <T extends { id: string; entityRevision?: number }>(type: EntityReference["type"], old: T[], fresh: T[]) => {
-      const accepted = (id: string) => wanted.has(`${type}:${id}`) && valid({ type, id })
-      return [...old.filter((item) => !accepted(item.id)), ...fresh.filter((item) => accepted(item.id))
-        .map((item) => preserveEntityMetadata(old.find((value) => value.id === item.id), item))]
-    }
-    setContactApps((current) => replace("app", current, snapshot.apps))
-    setContactGroups((current) => replace("group", current, snapshot.groups))
-    const removedIds = new Set(entities.filter((entity) => entity.type === "group" && valid(entity) &&
-      !snapshot.conversations.some((item) => item.id === entity.id)).map((entity) => entity.id))
-    for (const item of conversationsRef.current) if (item.topic && removedIds.has(item.topic.parentConversationId)) removedIds.add(item.id)
-    if (removedIds.size) setConversationMessageStates((current) => Object.fromEntries(
-      Object.entries(current).filter(([id]) => !removedIds.has(id))))
-    ++conversationSnapshotSequenceRef.current
-    setConversations((current) => {
-      let next = current
-      for (const entity of entities) {
-        if (entity.type !== "group" || !valid(entity)) continue
-        const incoming = snapshot.conversations.find((item) => item.id === entity.id)
-        if (!incoming) {
-          const removed = new Set([entity.id])
-          for (const item of next) if (item.topic && removed.has(item.topic.parentConversationId)) removed.add(item.id)
-          for (const id of removed) removedConversationIdsRef.current.add(id)
-          next = next.filter((item) => !removed.has(item.id))
+  const applyEntitySnapshot = useCallback(
+    (
+      snapshot: Awaited<ReturnType<typeof resolveClientEntities>>,
+      entities: EntityReference[],
+      isCurrent: (entity: EntityReference) => boolean
+    ) => {
+      entitySnapshotGenerationRef.current += 1
+      const generation = conversationAccountGenerationRef.current
+      const valid = (entity: EntityReference) =>
+        mountedRef.current &&
+        generation === conversationAccountGenerationRef.current &&
+        isCurrent(entity) &&
+        (entity.type !== "group" ||
+          snapshot.versions[entityKey(entity)] === undefined ||
+          (conversationsRef.current.find((item) => item.id === entity.id)
+            ?.entityRevision ?? 0) <= snapshot.versions[entityKey(entity)])
+      const wanted = new Set(entities.filter(valid).map(entityKey))
+      for (const user of snapshot.users) {
+        if (!wanted.has(`user:${user.id}`)) continue
+        if ((getUser(user.id)?.entityRevision ?? 0) > user.entityRevision)
           continue
-        }
-        removedConversationIdsRef.current.delete(entity.id)
-        const existing = next.find((item) => item.id === entity.id)
-        const value = existing ? {
-          ...existing, entityRevision: incoming.entityRevision, announcement: incoming.announcement,
-          avatar: incoming.avatar, canSend: incoming.canSend, memberCount: incoming.memberCount,
-          members: incoming.members, name: incoming.name, visibility: incoming.visibility,
-        } : incoming
-        next = mergeConversationSnapshot(next, [value], removedConversationIdsRef.current).map((item) =>
-          item.topic?.parentConversationId === entity.id ? {
-            ...item, avatar: value.avatar, members: value.members, entityRevision: value.entityRevision,
-            canSend: !item.topic.archived && value.canSend !== false,
-            topic: { ...item.topic, parentConversationName: value.name },
-          } : item)
+        cacheUserProfiles([user], user.updatedAt)
+        setMe((me) =>
+          me?.id === user.id && valid({ type: "user", id: user.id })
+            ? {
+                ...me,
+                avatar: user.avatar,
+                email: user.email,
+                name: user.name,
+                nickname: user.nickname,
+                phone: user.phone,
+              }
+            : me
+        )
       }
-      return next
-    })
-    return { syncedGroups: entities.filter((entity) => entity.type === "group" && valid(entity) &&
-      snapshot.conversations.some((item) => item.id === entity.id)).map((entity) => entity.id) }
-  }, [cacheUserProfiles])
+      for (const entity of snapshot.removed) {
+        if (entity.type !== "user" || !wanted.has(entityKey(entity))) continue
+        removeUser(entity.id)
+      }
+      const replace = <T extends { id: string; entityRevision?: number }>(
+        type: EntityReference["type"],
+        old: T[],
+        fresh: T[]
+      ) => {
+        const accepted = (id: string) =>
+          wanted.has(`${type}:${id}`) && valid({ type, id })
+        return [
+          ...old.filter((item) => !accepted(item.id)),
+          ...fresh
+            .filter((item) => accepted(item.id))
+            .map((item) =>
+              preserveEntityMetadata(
+                old.find((value) => value.id === item.id),
+                item
+              )
+            ),
+        ]
+      }
+      setContactApps((current) => replace("app", current, snapshot.apps))
+      setContactGroups((current) => replace("group", current, snapshot.groups))
+      const removedIds = new Set(
+        entities
+          .filter(
+            (entity) =>
+              entity.type === "group" &&
+              valid(entity) &&
+              !snapshot.conversations.some((item) => item.id === entity.id)
+          )
+          .map((entity) => entity.id)
+      )
+      for (const item of conversationsRef.current)
+        if (item.topic && removedIds.has(item.topic.parentConversationId))
+          removedIds.add(item.id)
+      if (removedIds.size)
+        setConversationMessageStates((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(([id]) => !removedIds.has(id))
+          )
+        )
+      ++conversationSnapshotSequenceRef.current
+      setConversations((current) => {
+        let next = current
+        for (const entity of entities) {
+          if (entity.type !== "group" || !valid(entity)) continue
+          const incoming = snapshot.conversations.find(
+            (item) => item.id === entity.id
+          )
+          if (!incoming) {
+            const removed = new Set([entity.id])
+            for (const item of next)
+              if (item.topic && removed.has(item.topic.parentConversationId))
+                removed.add(item.id)
+            for (const id of removed) removedConversationIdsRef.current.add(id)
+            next = next.filter((item) => !removed.has(item.id))
+            continue
+          }
+          removedConversationIdsRef.current.delete(entity.id)
+          const existing = next.find((item) => item.id === entity.id)
+          const value = existing
+            ? {
+                ...existing,
+                entityRevision: incoming.entityRevision,
+                announcement: incoming.announcement,
+                avatar: incoming.avatar,
+                canSend: incoming.canSend,
+                memberCount: incoming.memberCount,
+                members: incoming.members,
+                name: incoming.name,
+                visibility: incoming.visibility,
+              }
+            : incoming
+          next = mergeConversationSnapshot(
+            next,
+            [value],
+            removedConversationIdsRef.current
+          ).map((item) =>
+            item.topic?.parentConversationId === entity.id
+              ? {
+                  ...item,
+                  avatar: value.avatar,
+                  members: value.members,
+                  entityRevision: value.entityRevision,
+                  canSend: !item.topic.archived && value.canSend !== false,
+                  topic: { ...item.topic, parentConversationName: value.name },
+                }
+              : item
+          )
+        }
+        return next
+      })
+      return {
+        syncedGroups: entities
+          .filter(
+            (entity) =>
+              entity.type === "group" &&
+              valid(entity) &&
+              snapshot.conversations.some((item) => item.id === entity.id)
+          )
+          .map((entity) => entity.id),
+      }
+    },
+    [cacheUserProfiles, getUser, removeUser, setContactApps, setContactGroups]
+  )
 
   const refreshMe = useCallback(async () => {
     const entityGeneration = entitySnapshotGenerationRef.current
@@ -551,8 +439,19 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     setMeRefreshing(!isInitialLoad)
 
     try {
-      const user = sdk ? { ...await sdk.client.account.getMe(), createdAt: me?.createdAt ?? "", lastOnlineAt: me?.lastOnlineAt ?? null, status: "active" as const } : await getCurrentClientUser()
-      if (entityGeneration !== entitySnapshotGenerationRef.current || accountId !== conversationAccountIdRef.current) return
+      const user = sdk
+        ? {
+            ...(await sdk.client.account.getMe()),
+            createdAt: me?.createdAt ?? "",
+            lastOnlineAt: me?.lastOnlineAt ?? null,
+            status: "active" as const,
+          }
+        : await getCurrentClientUser()
+      if (
+        entityGeneration !== entitySnapshotGenerationRef.current ||
+        accountId !== conversationAccountIdRef.current
+      )
+        return
       setMe(user)
       cacheUserProfiles([
         {
@@ -577,84 +476,15 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     }
   }, [cacheUserProfiles, handleError, me, sdk])
 
-  const refreshContacts = useCallback(async (options?: { forceUsers?: boolean }) => {
-    const requestedAt = Date.now()
-    let entityGeneration = entitySnapshotGenerationRef.current
-    const accountGeneration = conversationAccountGenerationRef.current
-    const sequence = ++contactSnapshotSequenceRef.current
-    const isCurrent = () => mountedRef.current &&
-      accountGeneration === conversationAccountGenerationRef.current &&
-      sequence === contactSnapshotSequenceRef.current
-    const isInitialLoad =
-      contacts.length === 0 &&
-      contactApps.length === 0 &&
-      contactGroups.length === 0
-    setContactsError(null)
-    setContactsLoading(isInitialLoad)
-    setContactsRefreshing(!isInitialLoad)
-
-    try {
-      const load = sdk ? () => sdkDirectory(sdk.client) : listClientContacts
-      let nextContacts = await load()
-      while (isCurrent() && entityGeneration !== entitySnapshotGenerationRef.current) {
-        entityGeneration = entitySnapshotGenerationRef.current
-        nextContacts = await load()
-      }
-      if (!isCurrent()) return
-      setContactApps((current) => sdk ? nextContacts.apps.map(item => ({ ...item, online: sdkPresence.current.get("app:" + item.id)?.online })) : nextContacts.apps.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
-      setContactGroups((current) => sdk ? nextContacts.groups : nextContacts.groups.map((item) => ({ ...item, entityRevision: current.find((value) => value.id === item.id)?.entityRevision })))
-      setContactUserIds(nextContacts.userIds)
-      const userIds = options?.forceUsers
-        ? [...new Set([...nextContacts.userIds, ...userCacheRef.current.keys()])]
-        : nextContacts.userIds
-      for (const id of userIds) {
-        unavailableUsersRef.current.delete(id)
-        const cached = userCacheRef.current.get(id)
-        if (options?.forceUsers && cached && cached.fetchedAt < requestedAt) cached.fetchedAt = 0
-      }
-      await ensureUsers(userIds)
-      if (!isCurrent()) return
-      // Finish any pre-activation lookup first, then bypass its negative cache.
-      const missing = nextContacts.userIds.filter((id) => !userCacheRef.current.has(id))
-      if (missing.length) {
-        for (const id of missing) unavailableUsersRef.current.delete(id)
-        await ensureUsers(missing)
-      }
-      if (!isCurrent()) return
-      setMe((current) => {
-        const profile = current ? userCacheRef.current.get(current.id)?.profile : undefined
-        return current && profile ? { ...current, avatar: profile.avatar, email: profile.email, name: profile.name, nickname: profile.nickname, phone: profile.phone } : current
-      })
-      if ("stale" in nextContacts && nextContacts.stale) {
-        throw new ClientDataRequestError("通讯录未能完整更新")
-      }
-      return nextContacts.groups
-    } catch (error) {
-      if (!isCurrent()) return
-      const requestError = handleError(error, "加载通讯录失败")
-      setContactsError(requestError)
-      throw requestError
-    } finally {
-      if (isCurrent()) {
-        setContactsLoading(false)
-        setContactsRefreshing(false)
-      }
-    }
-  }, [
-    contactApps.length,
-    contactGroups.length,
-    contacts.length,
-    sdk,
-    ensureUsers,
-    handleError,
-  ])
-
   const refreshConversations = useCallback(async () => {
     const sequence = ++conversationSnapshotSequenceRef.current
     try {
-      if(sdk){
-        const snapshot=cards(await sdk.client.conversations.list({refresh:true}))
-        if(sequence===conversationSnapshotSequenceRef.current)setConversations(snapshot)
+      if (sdk) {
+        const snapshot = cards(
+          await sdk.client.conversations.list({ refresh: true })
+        )
+        if (sequence === conversationSnapshotSequenceRef.current)
+          setConversations(snapshot)
         return snapshot
       }
       const snapshot = await listClientConversations(undefined, {
@@ -678,7 +508,7 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     } catch (error) {
       throw handleError(error, "加载会话列表失败")
     }
-  }, [handleError,sdk])
+  }, [handleError, sdk])
 
   const refreshRestoredConversation = useCallback(
     async (conversationId: string) => {
@@ -721,7 +551,12 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     [applyConversationMessageRetention]
   )
 
-  const sdkChat=useSdkChat(sdk?.client,updateConversationMessageState,registerConversationMessageView,conversationMessageStatesRef)
+  const sdkChat = useSdkChat(
+    sdk?.client,
+    updateConversationMessageState,
+    registerConversationMessageView,
+    conversationMessageStatesRef
+  )
   const consumeConversationMessageFocus = useCallback(
     (conversationId: string, requestKey: number) => {
       updateConversationMessageState(conversationId, (currentState) =>
@@ -751,7 +586,10 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   }, [])
 
   const applyConversationMessageToList = useCallback(
-    (message: ClientMessage, options: { countUnread?: boolean; markRead?: boolean } = {}) => {
+    (
+      message: ClientMessage,
+      options: { countUnread?: boolean; markRead?: boolean } = {}
+    ) => {
       const conversationExists = conversationsRef.current.some(
         (conversation) => conversation.id === message.conversationId
       )
@@ -784,10 +622,18 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
             message
           ),
           lastMessageSummary: getMessageSummary(message),
-          lastReadSeq: options.markRead ? Math.max(conversation.lastReadSeq, message.seq) : conversation.lastReadSeq,
+          lastReadSeq: options.markRead
+            ? Math.max(conversation.lastReadSeq, message.seq)
+            : conversation.lastReadSeq,
           unreadCount: options.markRead
-            ? Math.max(0, Math.max(conversation.lastMessageSeq, message.seq) - Math.max(conversation.lastReadSeq, message.seq))
-            : shouldIncrementUnread ? conversation.unreadCount + 1 : conversation.unreadCount,
+            ? Math.max(
+                0,
+                Math.max(conversation.lastMessageSeq, message.seq) -
+                  Math.max(conversation.lastReadSeq, message.seq)
+              )
+            : shouldIncrementUnread
+              ? conversation.unreadCount + 1
+              : conversation.unreadCount,
         }
 
         return orderConversations([
@@ -824,11 +670,11 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
 
   const rememberConversationMessage = useCallback(
     (message: ClientMessage) => {
-      if(sdk)return
+      if (sdk) return
       saveLatestCachedMessage(message)
       applyConversationMessageToList(message)
     },
-    [applyConversationMessageToList, saveLatestCachedMessage,sdk]
+    [applyConversationMessageToList, saveLatestCachedMessage, sdk]
   )
 
   const getLatestCachedMessage = useCallback(
@@ -903,7 +749,8 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
       options: { markLoaded?: boolean; updateList?: boolean } = {}
     ) => {
       updateConversationMessageState(message.conversationId, (state) => {
-        if (!state.loaded && !options.markLoaded && !state.messages.length) return state
+        if (!state.loaded && !options.markLoaded && !state.messages.length)
+          return state
         if (
           state.viewMode === "history" &&
           message.seq > (state.page?.newestSeq ?? 0)
@@ -943,20 +790,41 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     ]
   )
 
-  const respondToChoice = useCallback<ClientDataContextValue["respondToChoice"]>(async (conversationId, messageId, optionIds) => {
-    if (!sdk) throw new Error("请在聊天主窗口操作")
-    try {
-      const response = await sdk.client.messages.vote({ conversationId, messageId, optionIds })
-      normalizeChoiceResponse(response, conversationId, messageId)
-    } catch (error) {
-      throw handleError(error, "提交选择失败")
-    }
-  }, [sdk, handleError])
+  const respondToChoice = useCallback<
+    ClientDataContextValue["respondToChoice"]
+  >(
+    async (conversationId, messageId, optionIds) => {
+      if (!sdk) throw new Error("请在聊天主窗口操作")
+      try {
+        const response = await sdk.client.messages.vote({
+          conversationId,
+          messageId,
+          optionIds,
+        })
+        normalizeChoiceResponse(response, conversationId, messageId)
+      } catch (error) {
+        throw handleError(error, "提交选择失败")
+      }
+    },
+    [sdk, handleError]
+  )
 
-  const setMessageReaction = useCallback<ClientDataContextValue["setMessageReaction"]>(async (conversationId, messageId, text, reacted) => {
-    if (!sdk) throw new Error("请在聊天主窗口操作")
-    return normalizeReactionResponse(await sdk.client.messages.react({ conversationId, messageId, text, reacted }))
-  }, [sdk])
+  const setMessageReaction = useCallback<
+    ClientDataContextValue["setMessageReaction"]
+  >(
+    async (conversationId, messageId, text, reacted) => {
+      if (!sdk) throw new Error("请在聊天主窗口操作")
+      return normalizeReactionResponse(
+        await sdk.client.messages.react({
+          conversationId,
+          messageId,
+          text,
+          reacted,
+        })
+      )
+    },
+    [sdk]
+  )
 
   const updateConversationLastMentionedSeq = useCallback(
     (conversationId: string, lastMentionedSeq: number) => {
@@ -1006,15 +874,21 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
 
   const updateConversationLastReadSeq = useCallback(
     (conversationId: string, lastReadSeq: number) => {
-      setConversations((current) => current.map((conversation) => {
-        if (conversation.id !== conversationId || lastReadSeq <= conversation.lastReadSeq) return conversation
-        const nextReadSeq = lastReadSeq
-        return {
-          ...conversation,
-          lastReadSeq: nextReadSeq,
-          unreadCount: Math.max(0, conversation.lastMessageSeq - nextReadSeq),
-        }
-      }))
+      setConversations((current) =>
+        current.map((conversation) => {
+          if (
+            conversation.id !== conversationId ||
+            lastReadSeq <= conversation.lastReadSeq
+          )
+            return conversation
+          const nextReadSeq = lastReadSeq
+          return {
+            ...conversation,
+            lastReadSeq: nextReadSeq,
+            unreadCount: Math.max(0, conversation.lastMessageSeq - nextReadSeq),
+          }
+        })
+      )
     },
     []
   )
@@ -1142,16 +1016,26 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
 
       try {
         const state = conversationMessageStatesRef.current[conversationId]
-        if (!sdk || !state?.page || state.viewMode === "history" || state.page.hasMoreAfter) return
-        const seq = Math.min(options.upToSeq ?? state.page.newestSeq, state.page.newestSeq, getConversationLatestSeq(conversationId))
-        if (seq > 0) await sdk.client.conversations.markRead(conversationId, seq)
+        if (
+          !sdk ||
+          !state?.page ||
+          state.viewMode === "history" ||
+          state.page.hasMoreAfter
+        )
+          return
+        const seq = Math.min(
+          options.upToSeq ?? state.page.newestSeq,
+          state.page.newestSeq,
+          getConversationLatestSeq(conversationId)
+        )
+        if (seq > 0)
+          await sdk.client.conversations.markRead(conversationId, seq)
       } catch (error) {
         throw handleError(error, "标记会话已读失败")
       }
     },
-    [handleError,sdk,getConversationLatestSeq]
+    [handleError, sdk, getConversationLatestSeq]
   )
-
 
   const {
     addGroupConversationMembers,
@@ -1212,17 +1096,28 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
       mountedRef.current && bootstrapGenerationRef.current === generation
 
     try {
-      const [nextMe, nextConversations] =
-        await Promise.all([
-          sdk ? Promise.resolve({...sdk.identity.user,createdAt:'',lastOnlineAt:null,status:'active' as const}) : workspace ? restoreWorkspaceUser() : getCurrentClientUser(),
-          shouldLoadConversations
-            ? sdk?sdk.client.conversations.list().then(cards):listClientConversations(undefined, {
+      const [nextMe, nextConversations] = await Promise.all([
+        sdk
+          ? Promise.resolve({
+              ...sdk.identity.user,
+              createdAt: "",
+              lastOnlineAt: null,
+              status: "active" as const,
+            })
+          : workspace
+            ? restoreWorkspaceUser()
+            : getCurrentClientUser(),
+        shouldLoadConversations
+          ? sdk
+            ? sdk.client.conversations.list().then(cards)
+            : listClientConversations(undefined, {
                 includeConversationId: includedConversationIdRef.current,
               })
-            : Promise.resolve([]),
-        ])
+          : Promise.resolve([]),
+      ])
       if (!isCurrent()) return
-      if (entityGeneration === entitySnapshotGenerationRef.current) setMe(nextMe)
+      if (entityGeneration === entitySnapshotGenerationRef.current)
+        setMe(nextMe)
       cacheUserProfiles([
         {
           avatar: nextMe.avatar,
@@ -1248,7 +1143,9 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
           removedConversationsRef.current
         )
         ++conversationSnapshotSequenceRef.current
-        setConversations(sdk?nextConversations:orderConversations(nextConversations))
+        setConversations(
+          sdk ? nextConversations : orderConversations(nextConversations)
+        )
       } else if (
         isLatestConversationSnapshot(
           conversationSnapshotSequence,
@@ -1284,22 +1181,21 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
         setMeLoading(false)
       }
     }
-  }, [
-    cacheUserProfiles,
-    handleError,
-    shouldLoadConversations,
-    workspace,
-    sdk,
-  ])
+  }, [cacheUserProfiles, handleError, shouldLoadConversations, workspace, sdk])
 
-  useEffect(()=>{
-    if(!sdk||bootstrapState!=='ready')return
-    return sdk.client.conversations.watch({},rows=>{
-      conversationSnapshotSequenceRef.current++
-      setConversations(cards(rows))
-      for (const row of rows) sdkChat?.setHistoryFloor(row.id, row.history_visible_from_seq)
-    },()=>toast.error('会话更新失败'))
-  },[sdk,bootstrapState,sdkChat])
+  useEffect(() => {
+    if (!sdk || bootstrapState !== "ready") return
+    return sdk.client.conversations.watch(
+      {},
+      (rows) => {
+        conversationSnapshotSequenceRef.current++
+        setConversations(cards(rows))
+        for (const row of rows)
+          sdkChat?.setHistoryFloor(row.id, row.history_visible_from_seq)
+      },
+      () => toast.error("会话更新失败")
+    )
+  }, [sdk, bootstrapState, sdkChat])
 
   const refreshOwnProfile = useEffectEvent(() => {
     void refreshMe().catch(() => undefined)
@@ -1307,30 +1203,54 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
   useEffect(() => {
     if (!sdk) return
     const presence = sdkPresence.current
-    const stop = sdk.client.subscribe(event => {
+    const stop = sdk.client.subscribe((event) => {
       if (event.name === "profiles.changed" && event.data.kind === "users") {
         invalidateUsers([...event.data.ids, ...event.data.removed])
-      } else if (event.name === "profiles.invalidated" &&
-        (event.data.scope === "users" || event.data.type === "user")) {
+      } else if (
+        event.name === "profiles.invalidated" &&
+        (event.data.scope === "users" || event.data.type === "user")
+      ) {
         if (event.data.id === sdk.identity.user.id) refreshOwnProfile()
         else invalidateUsers([event.data.id])
       } else if (event.name === "presence.changed") {
-        const {kind,id,online,last_online_at} = event.data
-        if (online == null) presence.delete(kind+":"+id)
-        else presence.set(kind+":"+id, {online,lastOnlineAt:last_online_at ?? null})
-        if (kind === "user") updateUserPresence(id,!!online,last_online_at)
-        else setContactApps(rows => rows.map(row => row.id === id ? {...row,online:online ?? undefined} : row))
+        const { kind, id, online, last_online_at } = event.data
+        if (online == null) presence.delete(kind + ":" + id)
+        else
+          presence.set(kind + ":" + id, {
+            online,
+            lastOnlineAt: last_online_at ?? null,
+          })
+        if (kind === "user") updateUserPresence(id, !!online, last_online_at)
+        else
+          setContactApps((rows) =>
+            rows.map((row) =>
+              row.id === id ? { ...row, online: online ?? undefined } : row
+            )
+          )
       } else if (event.name === "presence.reset") {
         presence.clear()
-        const online = Array.from(userCacheRef.current.values()).filter(v=>v.profile.online)
-        cacheUserProfiles(online.map(v=>({...v.profile,online:false})))
-        setContactApps(rows => rows.map(row => ({...row,online:undefined})))
+        resetOnlineUsers()
+        setContactApps((rows) =>
+          rows.map((row) => ({ ...row, online: undefined }))
+        )
       }
     })
-    return () => { stop(); presence.clear() }
-  }, [sdk, invalidateUsers, updateUserPresence, cacheUserProfiles])
+    return () => {
+      stop()
+      presence.clear()
+    }
+  }, [
+    sdk,
+    invalidateUsers,
+    updateUserPresence,
+    resetOnlineUsers,
+    sdkPresence,
+    setContactApps,
+  ])
 
-  const needsProjectList = !location.pathname.startsWith("/tasks/") && (!sdk || location.pathname.startsWith("/projects"))
+  const needsProjectList =
+    !location.pathname.startsWith("/tasks/") &&
+    (!sdk || location.pathname.startsWith("/projects"))
 
   const retryBootstrap = useCallback(async () => {
     setBootstrapError(null)
@@ -1338,18 +1258,13 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     setConversations([])
     setConversationMessageStates({})
     setLatestCachedMessages({})
-    setContactApps([])
-    setContactGroups([])
-    setContactUserIds([])
-    setContactsError(null)
-    setContactsLoading(false)
-    setContactsRefreshing(false)
+    resetDirectory()
     setMeError(null)
     setMeLoading(true)
     setMeRefreshing(false)
 
     await bootstrap()
-  }, [bootstrap])
+  }, [bootstrap, resetDirectory])
 
   useEffect(() => {
     let active = true
@@ -1367,12 +1282,12 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     }
   }, [bootstrap])
 
-
   useEffect(() => {
     if (
       bootstrapState !== "ready" ||
       !shouldLoadConversations ||
-      !includedConversationId || sdk
+      !includedConversationId ||
+      sdk
     ) {
       return
     }
@@ -1476,7 +1391,8 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
     updateGroupConversationName,
     updateUserPresence,
     usersById,
-    ...(sdkChat?.actions ?? workspaceMessageActions(registerConversationMessageView)),
+    ...(sdkChat?.actions ??
+      workspaceMessageActions(registerConversationMessageView)),
   }
 
   return (
@@ -1490,29 +1406,19 @@ export function ClientDataProvider({ children, workspace = false }: { children: 
         usersById={usersById}
       >
         <CurrentUserContext.Provider value={me}>
-          <ProjectProvider key={me.id} active={needsProjectList} handleError={handleError}>
-            {children}
-          </ProjectProvider>
+          <UserLookupContext.Provider value={lookup}>
+            <ProjectProvider
+              key={me.id}
+              active={needsProjectList}
+              handleError={handleError}
+            >
+              {children}
+            </ProjectProvider>
+          </UserLookupContext.Provider>
         </CurrentUserContext.Provider>
       </ClientProfileProvider>
     </ClientDataContext.Provider>
   )
-}
-
-function compareUserVersions(left: string, right: string) {
-  const leftMatch = left.match(/^(.*?)(?:\.(\d+))?Z$/)
-  const rightMatch = right.match(/^(.*?)(?:\.(\d+))?Z$/)
-  if (leftMatch && rightMatch && leftMatch[1] === rightMatch[1]) {
-    const leftFraction = (leftMatch[2] ?? "").padEnd(9, "0").slice(0, 9)
-    const rightFraction = (rightMatch[2] ?? "").padEnd(9, "0").slice(0, 9)
-    return leftFraction.localeCompare(rightFraction)
-  }
-  const leftTime = Date.parse(left)
-  const rightTime = Date.parse(right)
-  if (!Number.isNaN(leftTime) && !Number.isNaN(rightTime)) {
-    return leftTime - rightTime
-  }
-  return left.localeCompare(right)
 }
 
 function getConversationLastMessageSender(

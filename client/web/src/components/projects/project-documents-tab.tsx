@@ -87,10 +87,7 @@ import {
   type ClientDocumentKind,
   type ClientDocumentType,
 } from "@/lib/document-data-api"
-import {
-  useClientData,
-  type ClientDataContextValue,
-} from "@/lib/client-data-context"
+import { useUserLookup, type UserLookup } from "@/features/profile/user-lookup"
 import { cn } from "@/lib/utils"
 
 type DocumentTreeNode = ClientDocument & { children: DocumentTreeNode[] }
@@ -116,7 +113,7 @@ type EditDialogState =
   | null
 
 export function ProjectDocumentsTab({ projectId }: { projectId: string }) {
-  const { ensureUsers, usersById } = useClientData()
+  const { ensureUsers, usersById } = useUserLookup()
   const [activeId, setActiveId] = React.useState<string | null>(null)
   const [deleteNode, setDeleteNode] = React.useState<DocumentTreeNode | null>(
     null
@@ -1053,7 +1050,7 @@ async function ensureDocumentUsers(
 
 function hydrateDocumentTreeUsers(
   tree: DocumentTreeNode[],
-  usersById: ClientDataContextValue["usersById"]
+  usersById: UserLookup["usersById"]
 ): DocumentTreeNode[] {
   const hydrateUser = (user: ClientDocument["creator"]) => {
     const profile = usersById[user.id]

@@ -12,7 +12,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { useClientData } from "@/lib/client-data-context"
+import { useUserLookup } from "@/features/profile/user-lookup"
 import type { ClientProjectMember } from "@/lib/project-data-api"
 import {
   hydrateClientProjectMembers,
@@ -20,7 +20,7 @@ import {
 } from "@/lib/project-members"
 
 export function ProjectMembersTab({ projectId }: { projectId: string }) {
-  const { ensureUsers, usersById } = useClientData()
+  const { ensureUsers, usersById } = useUserLookup()
   const [error, setError] = React.useState("")
   const [loading, setLoading] = React.useState(true)
   const [storedMembers, setMembers] = React.useState<ClientProjectMember[]>([])
