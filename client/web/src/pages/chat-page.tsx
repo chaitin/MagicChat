@@ -12,7 +12,6 @@ import { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import { useConversationStatus } from "@/hooks/use-conversation-status"
 import { useMessageSelection } from "@/hooks/use-message-selection"
 import {
-  forwardConversationMessages,
   type ClientConversation,
   type ImageCaptionType,
   type ClientMessage,
@@ -149,12 +148,11 @@ export function ChatPage() {
     focusConversationMessage,
     getConversation,
     getConversationMessageState,
-    getLatestCachedMessage,
     loadAfterConversationMessages,
     loadBeforeConversationMessages,
     markConversationRead,
     me,
-    mergeIncomingConversationMessage,
+    forwardConversationMessages,
     registerConversationMessageView,
     joinGroupConversation,
     openAppConversation,
@@ -654,27 +652,7 @@ export function ChatPage() {
     if (!forwardOperation) {
       throw new Error("转发操作不存在")
     }
-    if (sdk) {
-      return sdk.client.messages.forward({ ...forwardOperation, targetConversationIds })
-    }
-    const result = await forwardConversationMessages(
-      forwardOperation.sourceConversationId,
-      {
-        clientForwardId: forwardOperation.clientForwardId,
-        messageIds: forwardOperation.messageIds,
-        mode: forwardOperation.mode,
-        targetConversationIds,
-      }
-    )
-    for (const target of result.results) {
-      if (target.status !== "sent") {
-        continue
-      }
-      for (const message of target.messages) {
-        mergeIncomingConversationMessage(message)
-      }
-    }
-    return result
+    return forwardConversationMessages({ ...forwardOperation, targetConversationIds })
   }
 
   function clearSentReplyTarget(
@@ -942,7 +920,6 @@ export function ChatPage() {
         conversations={conversations}
         currentUser={me}
         drafts={drafts}
-        getLatestCachedMessage={getLatestCachedMessage}
         onCreateGroup={() => {
           setCreateGroupDialogOpen(true)
           void Promise.resolve(refreshContacts()).catch(() => undefined)

@@ -39,7 +39,6 @@ vi.mock("@/lib/client-data-api", async (importOriginal) => {
   return {
     ...actual,
     createConversationTopic: mocks.createConversationTopic,
-    forwardConversationMessages: mocks.forwardConversationMessages,
     getConversationTopic: mocks.getConversationTopic,
   }
 })
@@ -230,8 +229,8 @@ describe("ChatPage topic source forwarding", () => {
 
     await waitFor(() =>
       expect(mocks.forwardConversationMessages).toHaveBeenCalledWith(
-        topic.id,
         expect.objectContaining({
+          sourceConversationId: topic.id,
           messageIds: [topicReply.id],
           mode: "separate",
           targetConversationIds: [parent.id],
@@ -524,7 +523,7 @@ function createClientDataValue(
     markConversationRead: vi.fn(),
     setConversationPinned: vi.fn(),
     setConversationMuted: vi.fn(),
-    mergeIncomingConversationMessage: vi.fn(),
+    forwardConversationMessages: mocks.forwardConversationMessages,
     openAppConversation: vi.fn(),
     openDirectConversation: vi.fn(),
     refreshContacts: vi.fn(),
@@ -551,7 +550,6 @@ function createClientDataValue(
     updateConversationLastChoiceSeq: vi.fn(),
     updateConversationLastReadSeq: vi.fn(),
     updateConversationLastMentionedSeq: vi.fn(),
-    updateConversationLastMessage: vi.fn(),
     updateConversationPinned: vi.fn(),
     updateConversationMuted: vi.fn(),
     updateGroupConversationAnnouncement: vi.fn(),

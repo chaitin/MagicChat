@@ -104,7 +104,6 @@ export type ClientDataContextValue = {
   getConversationMessageState: (
     conversationId: string
   ) => ClientConversationMessageState
-  getLatestCachedMessage?: (conversationId: string) => ClientMessage | undefined
   loadBeforeConversationMessages: (conversationId: string) => void
   loadAfterConversationMessages: (conversationId: string) => void
   returnToLatestConversationMessages: (conversationId: string) => void
@@ -142,10 +141,7 @@ export type ClientDataContextValue = {
     sourceMessageId: string,
     topic: Pick<ClientMessageTopic, "archived" | "conversationId">
   ) => void
-  mergeIncomingConversationMessage: (
-    message: ClientMessage,
-    options?: { markLoaded?: boolean; updateList?: boolean }
-  ) => void
+  forwardConversationMessages: import("@sdk").Client["messages"]["forward"]
   openDirectConversation: (userId: string) => Promise<ClientConversation>
   openAppConversation: (appId: string) => Promise<ClientConversation>
   restoreConversation: (conversationId: string) => Promise<ClientConversation>
@@ -226,7 +222,6 @@ export type ClientDataContextValue = {
     options?: SendConversationMessageOptions
   ) => Promise<ClientMessage | null>
   setForegroundConversationId?: (conversationId: string) => void
-  updateConversationLastMessage: (message: ClientMessage) => void
   updateConversationPinned: (conversationId: string, pinned: boolean) => void
   updateConversationMuted: (conversationId: string, muted: boolean) => void
   updateGroupConversationAvatar: (

@@ -10,6 +10,7 @@ import { toast } from "sonner"
 export type SendActions = Pick<
   Data,
   | "sendConversationText"
+  | "forwardConversationMessages"
   | "sendConversationMarkdown"
   | "sendConversationLink"
   | "sendConversationCard"
@@ -50,6 +51,7 @@ export function messageSenders(
   }
   return {
     sendConversationText: sender("text"),
+    forwardConversationMessages: (input) => client.messages.forward(input),
     sendConversationMarkdown: sender("markdown"),
     sendConversationLink: sender("link"),
     async sendConversationCard(conversationId, card, options) {

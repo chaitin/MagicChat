@@ -15,7 +15,6 @@ import {
   getCurrentClientUser,
   listClientConversations,
   type ClientConversation,
-  type ClientMessage,
   type ClientMessageTopic,
   type ClientUser,
   type MarkConversationReadOptions,
@@ -31,14 +30,11 @@ import {
   compactConversationMessageState,
   createConversationMessageState,
   emptyConversationMessageState,
-  getMessageSummary,
   mergeBootstrapConversationMessageStates,
-  mergeConversationMessages,
   mergeConversationSnapshot,
   isLatestConversationSnapshot,
   orderConversations,
   shouldReplaceConversationSnapshot,
-  updatePageWithMessage,
 } from "@/lib/client-data-state"
 import { ProjectProvider } from "@/features/projects/project-provider"
 import { CurrentUserContext } from "@/features/profile/current-user"
@@ -110,9 +106,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
   const [conversations, setConversations] = useState<ClientConversation[]>([])
   const [conversationMessageStates, setConversationMessageStates] = useState<
     Record<string, ClientConversationMessageState>
-  >({})
-  const [latestCachedMessages, setLatestCachedMessages] = useState<
-    Record<string, ClientMessage>
   >({})
   const [foregroundConversationId, setForegroundConversationId] = useState("")
   const shouldLoadConversations =
@@ -585,103 +578,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     })
   }, [])
 
-  const applyConversationMessageToList = useCallback(
-    (
-      message: ClientMessage,
-      options: { countUnread?: boolean; markRead?: boolean } = {}
-    ) => {
-      const conversationExists = conversationsRef.current.some(
-        (conversation) => conversation.id === message.conversationId
-      )
-
-      setConversations((currentConversations) => {
-        const conversation = currentConversations.find(
-          (currentConversation) =>
-            currentConversation.id === message.conversationId
-        )
-
-        if (!conversation) {
-          return currentConversations
-        }
-
-        if (message.seq < conversation.lastMessageSeq) {
-          return currentConversations
-        }
-
-        const shouldIncrementUnread =
-          Boolean(options.countUnread) &&
-          message.seq > conversation.lastMessageSeq &&
-          message.seq > conversation.lastReadSeq
-        const updatedConversation: ClientConversation = {
-          ...conversation,
-          lastMessageAt: message.createdAt,
-          lastMessageId: message.id,
-          lastMessageSeq: message.seq,
-          lastMessageSender: getConversationLastMessageSender(
-            conversation,
-            message
-          ),
-          lastMessageSummary: getMessageSummary(message),
-          lastReadSeq: options.markRead
-            ? Math.max(conversation.lastReadSeq, message.seq)
-            : conversation.lastReadSeq,
-          unreadCount: options.markRead
-            ? Math.max(
-                0,
-                Math.max(conversation.lastMessageSeq, message.seq) -
-                  Math.max(conversation.lastReadSeq, message.seq)
-              )
-            : shouldIncrementUnread
-              ? conversation.unreadCount + 1
-              : conversation.unreadCount,
-        }
-
-        return orderConversations([
-          updatedConversation,
-          ...currentConversations.filter(
-            (currentConversation) =>
-              currentConversation.id !== message.conversationId
-          ),
-        ])
-      })
-
-      if (!conversationExists) {
-        void refreshConversations().catch(() => undefined)
-      }
-    },
-    [refreshConversations]
-  )
-
-  const updateConversationLastMessage = useCallback(
-    (message: ClientMessage) => {
-      applyConversationMessageToList(message)
-    },
-    [applyConversationMessageToList]
-  )
-
-  const saveLatestCachedMessage = useCallback((message: ClientMessage) => {
-    setLatestCachedMessages((current) => {
-      const cached = current[message.conversationId]
-      return cached && cached.seq >= message.seq
-        ? current
-        : { ...current, [message.conversationId]: message }
-    })
-  }, [])
-
-  const rememberConversationMessage = useCallback(
-    (message: ClientMessage) => {
-      if (sdk) return
-      saveLatestCachedMessage(message)
-      applyConversationMessageToList(message)
-    },
-    [applyConversationMessageToList, saveLatestCachedMessage, sdk]
-  )
-
-  const getLatestCachedMessage = useCallback(
-    (conversationId: string) => latestCachedMessages[conversationId],
-    [latestCachedMessages]
-  )
-
   const getConversationLatestSeq = useCallback(
     (conversationId: string) =>
       conversationsRef.current.find(
@@ -689,107 +585,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
       )?.lastMessageSeq ?? 0,
     []
   )
-  const updateTopicSourcePreview = useCallback((message: ClientMessage) => {
-    const topicConversation = conversationsRef.current.find(
-      (conversation) =>
-        conversation.id === message.conversationId &&
-        conversation.type === "topic"
-    )
-    const topic = topicConversation?.topic
-    if (!topic || message.sender.type === "system") {
-      return
-    }
-
-    setConversationMessageStates((currentStates) => {
-      const parentState = currentStates[topic.parentConversationId]
-      if (!parentState) {
-        return currentStates
-      }
-      let changed = false
-      const messages = parentState.messages.map((sourceMessage) => {
-        if (
-          sourceMessage.id !== topic.sourceMessageId ||
-          !sourceMessage.topic
-        ) {
-          return sourceMessage
-        }
-        const existingReplies = (
-          sourceMessage.topic.recentReplies ?? []
-        ).filter((reply) => reply.id !== message.id)
-        const recentReplies =
-          message.body.type === "revoked"
-            ? existingReplies
-            : [
-                ...existingReplies,
-                {
-                  createdAt: message.createdAt,
-                  id: message.id,
-                  sender: message.sender,
-                  summary: getMessageSummary(message),
-                },
-              ].slice(-3)
-        changed = true
-        return {
-          ...sourceMessage,
-          topic: { ...sourceMessage.topic, recentReplies },
-        }
-      })
-      return changed
-        ? {
-            ...currentStates,
-            [topic.parentConversationId]: { ...parentState, messages },
-          }
-        : currentStates
-    })
-  }, [])
-
-  const mergeIncomingConversationMessage = useCallback(
-    (
-      message: ClientMessage,
-      options: { markLoaded?: boolean; updateList?: boolean } = {}
-    ) => {
-      updateConversationMessageState(message.conversationId, (state) => {
-        if (!state.loaded && !options.markLoaded && !state.messages.length)
-          return state
-        if (
-          state.viewMode === "history" &&
-          message.seq > (state.page?.newestSeq ?? 0)
-        ) {
-          const isNewLatestMessage = message.seq > state.latestKnownSeq
-          return {
-            ...state,
-            error: null,
-            latestKnownSeq: Math.max(state.latestKnownSeq, message.seq),
-            pendingLatestMessageCount:
-              state.pendingLatestMessageCount + (isNewLatestMessage ? 1 : 0),
-          }
-        }
-        const messages = mergeConversationMessages(state.messages, [message])
-
-        return {
-          ...state,
-          error: null,
-          latestKnownSeq: Math.max(state.latestKnownSeq, message.seq),
-          loaded: options.markLoaded ? true : state.loaded,
-          messages,
-          page:
-            state.viewMode === "history"
-              ? state.page
-              : updatePageWithMessage(state.page, messages),
-        }
-      })
-      updateTopicSourcePreview(message)
-      if (options.updateList !== false) {
-        rememberConversationMessage(message)
-      }
-    },
-    [
-      rememberConversationMessage,
-      updateConversationMessageState,
-      updateTopicSourcePreview,
-    ]
-  )
-
   const respondToChoice = useCallback<
     ClientDataContextValue["respondToChoice"]
   >(
@@ -1167,7 +962,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
           accountChanged
         )
       )
-      if (accountChanged) setLatestCachedMessages({})
       setBootstrapState("ready")
     } catch (error) {
       if (!isCurrent()) return
@@ -1257,7 +1051,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     setBootstrapState("loading")
     setConversations([])
     setConversationMessageStates({})
-    setLatestCachedMessages({})
     resetDirectory()
     setMeError(null)
     setMeLoading(true)
@@ -1351,7 +1144,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     foregroundConversationId,
     getConversation: getVisibleConversation,
     getConversationMessageState: getVisibleConversationMessageState,
-    getLatestCachedMessage,
     getUser,
     invalidateUsers,
     joinGroupConversation,
@@ -1363,7 +1155,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     meError,
     meLoading,
     meRefreshing,
-    mergeIncomingConversationMessage,
     openAppConversation,
     openDirectConversation,
     respondToChoice,
@@ -1379,7 +1170,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     setForegroundConversationId,
     setGroupConversationPrivate,
     setGroupConversationPublic,
-    updateConversationLastMessage,
     updateConversationLastMentionedSeq,
     updateConversationLastChoiceSeq,
     updateConversationLastReadSeq,
@@ -1419,27 +1209,6 @@ function AccountData({ children, workspace = false }: ProviderProps) {
       </ClientProfileProvider>
     </ClientDataContext.Provider>
   )
-}
-
-function getConversationLastMessageSender(
-  conversation: ClientConversation,
-  message: ClientMessage
-): ClientConversation["lastMessageSender"] {
-  if (message.sender.type === "system") {
-    return { id: "", name: "系统", nickname: "", type: "system" }
-  }
-
-  const member = conversation.members?.find(
-    (candidate) =>
-      candidate.type === message.sender.type &&
-      candidate.id === message.sender.id
-  )
-  return {
-    id: message.sender.id,
-    name: member?.name ?? "",
-    nickname: member?.nickname ?? "",
-    type: message.sender.type,
-  }
 }
 
 function ClientDataErrorPage({

@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest"
 import { renderHook } from "@testing-library/react"
+import { useConversationMessageRetention } from "@/hooks/use-conversation-message-retention"
 import type { Client, Message, Page } from "@sdk"
 import { createConversationMessageState } from "@/lib/client-data-state"
 import { mergeWindow, restrictWindow } from "./message-window"
@@ -7,6 +8,52 @@ import { messageSenders } from "./message-senders"
 import { useSdkChat } from "./use-chat"
 
 const retry = vi.fn()
+
+it("最后一个视图释放后，历史窗口只保留最近 300 条", () => {
+  const { result } = renderHook(useConversationMessageRetention)
+  const release = result.current.registerConversationMessageView("c")
+  const state = mergeWindow(
+    retry,
+    createConversationMessageState(),
+    page(1, 302),
+    "latest"
+  )
+  expect(
+    result.current.applyConversationMessageRetention("c", state).messages
+  ).toHaveLength(302)
+  release()
+  const compact = result.current.applyConversationMessageRetention("c", state)
+  expect(compact.messages).toHaveLength(300)
+  expect(compact.messages[0].seq).toBe(3)
+})
+
+it("父会话的 SDK 更新直接展示话题回复，无需打开话题窗口", () => {
+  const tail = page(1, 1)
+  const state = mergeWindow(
+    retry,
+    createConversationMessageState(),
+    tail,
+    "latest"
+  )
+  Object.assign(tail.messages[0], {
+    topic: {
+      conversation_id: "t",
+      recent_replies: [
+        {
+          id: "r",
+          summary: "回复",
+          created_at: "2026-01-01",
+          sender: { id: "u", type: "user" },
+        },
+      ],
+    },
+  })
+  const next = mergeWindow(retry, state, tail, "latest")
+  expect(next.messages).toHaveLength(1)
+  expect(next.messages[0].topic?.recentReplies).toMatchObject([
+    { id: "r", summary: "回复" },
+  ])
+})
 
 it("同一窗口的重复翻页只查询一次，关闭后不应用迟到页面", async () => {
   let resolve!: (value: Page) => void

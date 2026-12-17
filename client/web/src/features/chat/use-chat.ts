@@ -41,6 +41,7 @@ export function workspaceMessageActions(
     returnToLatestConversationMessages: unavailable,
     focusConversationMessage: unavailable,
     sendConversationText: unavailable,
+    forwardConversationMessages: unavailable,
     sendConversationMarkdown: unavailable,
     sendConversationLink: unavailable,
     sendConversationCard: unavailable,
