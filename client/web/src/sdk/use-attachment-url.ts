@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from "react"
 import type { Client } from "@sdk"
-import { readTemporaryFileURLs } from "@/lib/client-data-api"
 import { useSdk } from "./context"
 
 type Lease = Awaited<ReturnType<Client["attachments"]["acquire"]>>
@@ -19,12 +18,7 @@ export function useAttachmentUrl(fileId: string) {
   )
 
   return useCallback(async () => {
-    if (!client) {
-      const urls = await readTemporaryFileURLs([fileId])
-      const url = (urls.find((item) => item.fileId === fileId) ?? urls[0])?.url
-      if (!url) throw new Error("missing read url")
-      return url
-    }
+    if (!client) throw new Error("请在聊天主窗口操作")
     const request = (pending.current ??= client.attachments.acquire(fileId))
     try {
       const file = await request

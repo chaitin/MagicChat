@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MessageVoice } from "./message-voice"
 
-const mocks = vi.hoisted(() => ({ readURLs: vi.fn(), error: vi.fn() }))
-vi.mock("@/lib/client-data-api", async (importOriginal) => ({ ...(await importOriginal()), readTemporaryFileURLs: mocks.readURLs }))
+const mocks = vi.hoisted(() => ({ acquire: vi.fn(), error: vi.fn() }))
+vi.mock("@/sdk/context", () => {
+  const client = { attachments: { acquire: mocks.acquire } }
+  return { useSdk: () => ({ client }) }
+})
 vi.mock("sonner", () => ({ toast: { error: mocks.error } }))
 const voice = { contentType: "audio/webm", durationMS: 42_800, fileId: "voice-file-1", sizeBytes: 1024, transcript: "语音摘要", type: "voice" as const }
 
 beforeEach(() => {
-  mocks.readURLs.mockReset().mockImplementation(async (ids: string[]) => ids.map((fileId) => ({ fileId, url: `https://assets.example.test/${fileId}` })))
+  mocks.acquire.mockReset().mockImplementation(async (fileId: string) => ({ localUri: `https://assets.example.test/${fileId}`, release: vi.fn() }))
   mocks.error.mockReset()
   vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {})
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
@@ -57,19 +60,19 @@ describe("MessageVoice", () => {
     fireEvent.ended(audio)
     expect(screen.getByText("语音 - 0:42")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "播放语音" })).toBeEnabled()
-    expect(mocks.readURLs).toHaveBeenCalledExactlyOnceWith([voice.fileId])
+    expect(mocks.acquire).toHaveBeenCalledExactlyOnceWith(voice.fileId)
   })
 
   it("spins and disables while preparing, then shows pause; empty transcripts have a placeholder", async () => {
-    let resolve!: (value: { fileId: string; url: string }[]) => void
-    mocks.readURLs.mockReturnValue(new Promise((done) => { resolve = done }))
+    let resolve!: (value: { localUri: string; release: () => void }) => void
+    mocks.acquire.mockReturnValue(new Promise((done) => { resolve = done }))
     render(<MessageVoice voice={{ ...voice, transcript: "" }} />)
     fireEvent.click(screen.getByRole("button", { name: "播放语音" }))
     const button = screen.getByRole("button", { name: "正在加载语音" })
     expect(button).toBeDisabled()
     expect(button.querySelector("svg")).toHaveClass("animate-spin")
     expect(screen.getByText("暂无文字摘要")).toBeInTheDocument()
-    await act(async () => resolve([{ fileId: voice.fileId, url: "https://assets.example.test/voice" }]))
+    await act(async () => resolve({ localUri: "https://assets.example.test/voice", release: vi.fn() }))
     await waitFor(() => expect(screen.getByRole("button", { name: "暂停语音" })).toBeEnabled())
   })
 
@@ -96,7 +99,7 @@ describe("MessageVoice", () => {
   })
 
   it("reports failure and permits retry", async () => {
-    mocks.readURLs.mockRejectedValueOnce(new Error("offline"))
+    mocks.acquire.mockRejectedValueOnce(new Error("offline"))
     render(<MessageVoice voice={voice} />)
     fireEvent.click(screen.getByRole("button", { name: "播放语音" }))
     await waitFor(() => expect(mocks.error).toHaveBeenCalledWith("语音播放失败"))
@@ -106,12 +109,12 @@ describe("MessageVoice", () => {
   })
 
   it("does not start audio if unmounted while its URL request is pending", async () => {
-    let resolve!: (value: { fileId: string; url: string }[]) => void
-    mocks.readURLs.mockReturnValue(new Promise((done) => { resolve = done }))
+    let resolve!: (value: { localUri: string; release: () => void }) => void
+    mocks.acquire.mockReturnValue(new Promise((done) => { resolve = done }))
     const { unmount } = render(<MessageVoice voice={voice} />)
     fireEvent.click(screen.getByRole("button", { name: "播放语音" }))
     unmount()
-    await act(async () => resolve([{ fileId: voice.fileId, url: "https://assets.example.test/voice" }]))
+    await act(async () => resolve({ localUri: "https://assets.example.test/voice", release: vi.fn() }))
     expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled()
     expect(mocks.error).not.toHaveBeenCalled()
   })

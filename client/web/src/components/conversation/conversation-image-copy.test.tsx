@@ -17,28 +17,18 @@ import {
 } from "@/lib/client-data-context"
 
 const mocks = vi.hoisted(() => ({
-  readTemporaryFileURLs: vi.fn(),
+  acquire: vi.fn(),
 }))
 
-vi.mock("@/lib/client-data-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/client-data-api")>()
-
-  return {
-    ...actual,
-    readTemporaryFileURLs: mocks.readTemporaryFileURLs,
-  }
+vi.mock("@/sdk/context", () => {
+  const client = { attachments: { acquire: mocks.acquire } }
+  return { useSdk: () => ({ client }) }
 })
 
 describe("conversation image copy", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.readTemporaryFileURLs.mockResolvedValue([
-      {
-        expiresAt: "2026-07-17T12:00:00Z",
-        fileId: "file-1",
-        url: "https://example.com/image.png",
-      },
-    ])
+    mocks.acquire.mockResolvedValue({localUri: "https://example.com/image.png", release: vi.fn()})
   })
 
   it("omits copy from the image context menu", async () => {

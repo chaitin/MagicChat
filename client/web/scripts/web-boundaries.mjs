@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 const src = fileURLToPath(new URL('../src/', import.meta.url))
 const local = (file) => path.relative(src, file).split(path.sep).join('/')
 const legacyMessage =
-  /\/api\/client\/conversations\/[^/]+\/(?:read|messages(?:\/(?:files|images|videos|voices|forward|(?:choices|reactions)\/query|[^/]+\/(?:revoke|reactions|choice-response)))?)\/?(?:[?#]|$)/
+  /\/api\/client\/conversations\/(?:topics\/|[^/]+\/(?:read|messages|topics|attachments)(?:[/?#]|$))/
 
 export default {
   create(context) {
@@ -35,7 +35,7 @@ export default {
     }
 
     function checkRoute(node) {
-      // 将动态会话 ID 视为路径段，保留静态后缀以区分话题、回应等操作。
+      // 将动态会话 ID 视为路径段，保留静态后缀以区分项目等独立业务。
       const value =
         node.type === 'TemplateLiteral'
           ? node.quasis.map((part) => part.value.cooked).join(':id')
@@ -43,7 +43,7 @@ export default {
       if (typeof value === 'string' && legacyMessage.test(value)) {
         context.report({
           node,
-          message: '消息写入、已读、互动快照和历史分页必须通过 SDK。',
+          message: '聊天消息、已读、话题和历史附件必须通过 SDK。',
         })
       }
     }

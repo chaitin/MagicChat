@@ -5,33 +5,20 @@ import {
   normalizeTopicDetail,
 } from "@/lib/client-api/conversations"
 import type { TopicConversationResponse } from "@/lib/client-api/types"
-import {
-  archiveConversationTopic,
-  createConversationTopic,
-  getConversationTopic,
-  listConversationTopics,
-  participateConversationTopic,
-} from "@/lib/client-data-api"
 
 export function useTopics() {
   const sdk = useSdk()
   return useMemo(() => {
-    if (!sdk) {
-      return {
-        archiveConversationTopic,
-        createConversationTopic,
-        getConversationTopic,
-        listConversationTopics,
-        participateConversationTopic,
-      }
+    function topics() {
+      if (!sdk) throw new Error("请在聊天主窗口操作")
+      return sdk.client.topics
     }
-    const topics = sdk.client.topics
     function conversation(data: TopicConversationResponse) {
       return normalizeConversation(data.conversation)
     }
     return {
       async getConversationTopic(id: string) {
-        const data = await topics.get(id)
+        const data = await topics().get(id)
         return normalizeTopicDetail({
           can_archive: data.canArchive,
           can_participate: data.canParticipate,
@@ -44,23 +31,23 @@ export function useTopics() {
         parentId: string,
         options: { cursor?: string; limit: number }
       ) {
-        const page = await topics.list({ parentId, ...options })
+        const page = await topics().list({ parentId, ...options })
         return {
           topics: page.items.map(normalizeConversation),
           nextCursor: page.nextCursor,
         }
       },
       async createConversationTopic(id: string, messageId: string) {
-        const data = await topics.create(id, messageId)
+        const data = await topics().create(id, messageId)
         return {
           conversation: conversation(data),
           created: Boolean(data.created),
         }
       },
-      archiveConversationTopic: (id: string) =>
-        topics.archive(id).then(conversation),
-      participateConversationTopic: (id: string) =>
-        topics.participate(id).then(conversation),
+      archiveConversationTopic: async (id: string) =>
+        topics().archive(id).then(conversation),
+      participateConversationTopic: async (id: string) =>
+        topics().participate(id).then(conversation),
     }
   }, [sdk])
 }

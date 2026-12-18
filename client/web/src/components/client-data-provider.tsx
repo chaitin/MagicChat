@@ -57,6 +57,7 @@ import type { resolveClientEntities } from "@/lib/client-api/entity-sync"
 import { useConversationActions } from "@/hooks/use-conversation-actions"
 import { useConversationMessageRetention } from "@/hooks/use-conversation-message-retention"
 import { useSdk } from "@/sdk/context"
+import { WorkspaceContext } from "@/lib/workspace-context"
 import { webAuth } from "@/sdk/runtime"
 import { useGroupDetails } from "@/features/groups/groups"
 import {
@@ -96,7 +97,11 @@ export function ClientDataProvider(props: ProviderProps) {
   if (props.workspace && sdk) {
     return <main role="alert">独立工作区不能使用聊天会话。</main>
   }
-  return <AccountData key={sdk?.identity.user.id} {...props} />
+  return (
+    <WorkspaceContext.Provider value={props.workspace === true}>
+      <AccountData key={sdk?.identity.user.id} {...props} />
+    </WorkspaceContext.Provider>
+  )
 }
 
 function AccountData({ children, workspace = false }: ProviderProps) {

@@ -11,6 +11,10 @@ it.each([
   ["lib/api.ts", 'fetch(`/api/client/conversations/${id}/messages?limit=20`)'],
   ["lib/api.ts", 'fetch("/api/client/conversations/abc/messages/files")'],
   ["lib/api.ts", 'fetch("/api/client/conversations/abc/read")'],
+  ["lib/api.ts", 'fetch("/api/client/conversations/abc/messages/m/reactions/users")'],
+  ["lib/api.ts", 'fetch("/api/client/conversations/abc/topics?limit=20")'],
+  ["lib/api.ts", 'fetch("/api/client/conversations/topics/abc/archive")'],
+  ["lib/api.ts", 'fetch("/api/client/conversations/abc/attachments")'],
   ["lib/api.ts", 'fetch("/api/client/conversations/abc/messages/m/reactions")'],
   ["lib/api.ts", 'fetch("/api/client/conversations/abc/messages/m/choice-response")'],
   ["lib/api.ts", 'fetch("/api/client/conversations/abc/messages/m/revoke")'],
@@ -21,9 +25,9 @@ it.each([
   expect(result.messages.map((m) => m.ruleId)).toContain("web/boundaries")
 })
 
-it("允许独立业务和表情参与者查询", async () => {
+it("允许独立业务接口", async () => {
   const [result] = await eslint.lintText(
-    'fetch("/api/client/conversations/abc/projects/p"); fetch("/api/client/conversations/abc/messages/m/reactions/users")',
+    'fetch("/api/client/conversations/abc/projects/p")',
     { filePath: "src/lib/api.ts" }
   )
   expect(result.messages).toEqual([])

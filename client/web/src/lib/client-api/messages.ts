@@ -3,26 +3,21 @@ import type {
   ClientDataFetch,
   ClientDataSuccessEnvelope,
   ClientDataErrorEnvelope,
-  ListConversationAttachmentsResponse,
   MessageCreatedEventPayloadResponse,
-  ListMessageReactionUsersResponse,
   SetMessageReactionResponse,
   ConversationRemovedEventPayloadResponse,
   SubmitChoiceResponseResponse,
   ReadTemporaryFileURLsResponse,
   ClientMessageBody,
   ClientMessage,
-  ClientConversationAttachmentsPage,
   TemporaryFileReadURL,
   MessageReactionSnapshot,
-  ClientMessageReactionUser,
   SubmitChoiceResponseResult,
 } from "./types"
 import {
   isTemporaryFileReadURLFresh,
   normalizeMessage,
   normalizeMessageReactions,
-  normalizeMessageReactionUsers,
   normalizeMessageChoiceState,
   normalizeTemporaryFileReadURL,
 } from "./message-normalizers"
@@ -75,104 +70,6 @@ export function normalizeReactionResponse(
     messageId: data.message_id,
     reactionVersion: data.reaction_version!,
     reactions: normalizeMessageReactions(data.reactions),
-  }
-}
-
-export async function listConversationMessageReactionUsers(
-  conversationId: string,
-  messageId: string,
-  text: string,
-  fetcher: ClientDataFetch = fetch
-): Promise<ClientMessageReactionUser[]> {
-  const searchParams = new URLSearchParams({ text })
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/reactions/users?${searchParams.toString()}`,
-    { credentials: "include", method: "GET" }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<ListMessageReactionUsersResponse>
-  >(response)
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "加载表情参与者失败")
-  }
-  const data = (
-    payload as
-      ClientDataSuccessEnvelope<ListMessageReactionUsersResponse> | undefined
-  )?.data
-  if (
-    data?.conversation_id !== conversationId ||
-    data.message_id !== messageId ||
-    data.text !== text
-  ) {
-    throw new ClientDataRequestError("消息表情参与者响应格式不正确")
-  }
-  return normalizeMessageReactionUsers(data.users)
-}
-
-export async function listConversationAttachments(
-  conversationId: string,
-  options: { cursor?: string; limit?: number } = {},
-  fetcher: ClientDataFetch = fetch
-): Promise<ClientConversationAttachmentsPage> {
-  const searchParams = new URLSearchParams()
-  const cursor = options.cursor?.trim()
-  if (cursor) searchParams.set("cursor", cursor)
-  if (options.limit !== undefined) {
-    searchParams.set("limit", String(options.limit))
-  }
-  const suffix = searchParams.size > 0 ? `?${searchParams.toString()}` : ""
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/attachments${suffix}`,
-    { credentials: "include", method: "GET" }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<ListConversationAttachmentsResponse>
-  >(response)
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "加载历史附件失败")
-  }
-  const data = (
-    payload as
-      ClientDataSuccessEnvelope<ListConversationAttachmentsResponse> | undefined
-  )?.data
-  if (
-    !Array.isArray(data?.attachments) ||
-    (data.next_cursor !== undefined &&
-      data.next_cursor !== null &&
-      typeof data.next_cursor !== "string")
-  ) {
-    throw new ClientDataRequestError("历史附件响应格式不正确")
-  }
-  const attachments = data.attachments.map((attachment) => {
-    if (
-      !attachment?.created_at ||
-      !attachment.file_id ||
-      !attachment.message_id ||
-      !attachment.name ||
-      typeof attachment.seq !== "number" ||
-      attachment.seq < 1 ||
-      typeof attachment.size_bytes !== "number" ||
-      attachment.size_bytes < 0
-    ) {
-      throw new ClientDataRequestError("历史附件响应格式不正确")
-    }
-    return {
-      createdAt: attachment.created_at,
-      file: {
-        fileId: attachment.file_id,
-        name: attachment.name,
-        sizeBytes: attachment.size_bytes,
-        type: "file" as const,
-      },
-      messageId: attachment.message_id,
-      seq: attachment.seq,
-    }
-  })
-  return {
-    attachments,
-    nextCursor: data.next_cursor?.trim() || null,
   }
 }
 

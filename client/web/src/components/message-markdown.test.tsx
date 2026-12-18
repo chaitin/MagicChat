@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MessageMarkdown } from "@/components/message-markdown"
+import { WorkspaceContext } from "@/lib/workspace-context"
+import * as documentImages from "@/lib/document-image-api"
 const acquire = vi.hoisted(() => vi.fn())
 vi.mock("@/sdk/context", () => {
   const client = { attachments: { acquire } }
@@ -14,6 +16,22 @@ function lease(localUri: string) {
 describe("MessageMarkdown", () => {
   beforeEach(() => {
     acquire.mockReset()
+  })
+
+  it("独立任务窗口使用业务图片接口，不占用聊天附件租约", async () => {
+    const resolve = vi.spyOn(documentImages, "resolveDocumentImageURLs").mockResolvedValue({
+      missingFileIds: [],
+      urls: [{ fileId: "task-1", url: "https://example.com/task.png", expiresAt: "2030-01-01T00:00:00Z" }],
+    })
+    try {
+      render(<WorkspaceContext.Provider value={true}>
+        <MessageMarkdown content="![任务](attachment:task-1)" />
+      </WorkspaceContext.Provider>)
+      expect(await screen.findByRole("img", { name: "任务" })).toHaveAttribute("src", "https://example.com/task.png")
+      expect(acquire).not.toHaveBeenCalled()
+    } finally {
+      resolve.mockRestore()
+    }
   })
 
   it("resolves Desktop attachment references by file ID instead of persisting signed URLs", async () => {

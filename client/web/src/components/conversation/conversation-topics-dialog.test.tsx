@@ -9,13 +9,7 @@ const mocks = vi.hoisted(() => ({
   listConversationTopics: vi.fn(),
 }))
 
-vi.mock("@/lib/client-data-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/client-data-api")>()
-  return {
-    ...actual,
-    listConversationTopics: mocks.listConversationTopics,
-  }
-})
+vi.mock("@/features/topics/use-topics", () => ({ useTopics: () => mocks }))
 
 describe("ConversationTopicsDialog", () => {
   beforeEach(() => {

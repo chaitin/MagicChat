@@ -7,7 +7,6 @@ import { messageReactionChipToneClassName } from "@/components/conversation/mess
 import { UserProfilePopover } from "@/components/user-profile-popover"
 import { AppProfilePopover } from "@/components/app-profile-popover"
 import {
-  listConversationMessageReactionUsers,
   type ClientMessageReaction,
   type ClientMessageReactionUser,
 } from "@/lib/client-data-api"
@@ -204,10 +203,13 @@ function MessageReactionUsersPopover({
     setOpen(nextOpen)
     const requestVersion = ++requestVersionRef.current
     if (!nextOpen) return
+    if (!sdk) {
+      setError("请在聊天主窗口操作")
+      return
+    }
     setLoading(true)
     setError("")
-    const listUsers = sdk?.client.messages.listReactionUsers ?? listConversationMessageReactionUsers
-    void listUsers(
+    void sdk.client.messages.listReactionUsers(
       conversationId,
       messageId,
       reaction.text

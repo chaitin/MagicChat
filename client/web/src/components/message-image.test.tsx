@@ -3,28 +3,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MessageImage } from "@/components/message-image"
 
-const { readTemporaryFileURLsMock } = vi.hoisted(() => ({
-  readTemporaryFileURLsMock: vi.fn(),
+const { acquireMock } = vi.hoisted(() => ({
+  acquireMock: vi.fn(),
 }))
 
-vi.mock("@/lib/client-data-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/client-data-api")>()
-
-  return {
-    ...actual,
-    readTemporaryFileURLs: readTemporaryFileURLsMock,
-  }
+vi.mock("@/sdk/context", () => {
+  const client = { attachments: { acquire: acquireMock } }
+  return { useSdk: () => ({ client }) }
 })
 
 describe("MessageImage", () => {
   beforeEach(() => {
-    readTemporaryFileURLsMock.mockResolvedValue([
-      {
-        expiresAt: "2026-07-10T21:00:00Z",
-        fileId: "file-1",
-        url: "https://example.com/image.png",
-      },
-    ])
+    acquireMock.mockResolvedValue({localUri: "https://example.com/image.png", release: vi.fn()})
   })
 
   it("allows the native preview context menu without bubbling to message actions", async () => {

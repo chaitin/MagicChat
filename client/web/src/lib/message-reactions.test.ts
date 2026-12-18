@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 
 import {
-  listConversationMessageReactionUsers,
   normalizeMessageReactions,
   type ClientMessage,
   type MessageReactionsUpdatedEvent,
 } from "@/lib/client-data-api"
+import { listConversationMessageReactionUsers } from "@/test/legacy-chat-queries"
 import {
   listConversationMessageReactionSnapshots,
   normalizeMessageReactionsUpdatedEventPayload,

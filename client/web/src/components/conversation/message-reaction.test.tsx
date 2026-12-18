@@ -16,15 +16,7 @@ const reactionMocks = vi.hoisted(() => ({
   listUsers: vi.fn(),
 }))
 
-vi.mock("@/lib/client-data-api", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/client-data-api")>(
-    "@/lib/client-data-api"
-  )
-  return {
-    ...actual,
-    listConversationMessageReactionUsers: reactionMocks.listUsers,
-  }
-})
+vi.mock("@/sdk/context", () => ({ useSdk: () => ({client:{messages:{listReactionUsers:reactionMocks.listUsers}}}) }))
 vi.mock("@/components/user-profile-popover", () => ({
   UserProfilePopover: ({
     children,

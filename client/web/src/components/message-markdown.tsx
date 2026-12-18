@@ -14,6 +14,7 @@ import {
 import { cn } from "@/lib/utils"
 import { resolveDocumentImageURLs } from "@/lib/document-image-api"
 import { useAttachmentUrl } from "@/sdk/use-attachment-url"
+import { WorkspaceContext } from "@/lib/workspace-context"
 import { markdownAttachmentFileId } from "../../../shared/markdown-attachment"
 import { AppProfilePopover } from "@/components/app-profile-popover"
 import { MarkdownCodeBlock } from "@/components/markdown-code-block"
@@ -431,10 +432,11 @@ function MarkdownAttachmentImage({
   const [error, setError] = React.useState("")
   const [attempt, setAttempt] = React.useState(0)
   const readAttachment = useAttachmentUrl(fileId)
+  const workspace = React.useContext(WorkspaceContext)
   React.useEffect(() => {
     let active = true
     const request =
-      variant === "message"
+      variant === "message" && !workspace
         ? readAttachment()
         : resolveDocumentImageURLs([fileId], attempt > 0).then((result) =>
             getMarkdownImageSource(
@@ -454,7 +456,7 @@ function MarkdownAttachmentImage({
     return () => {
       active = false
     }
-  }, [fileId, attempt, variant, readAttachment])
+  }, [fileId, attempt, variant, readAttachment, workspace])
   if (error)
     return (
       <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
