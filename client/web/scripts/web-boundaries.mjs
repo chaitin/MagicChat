@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 const src = fileURLToPath(new URL('../src/', import.meta.url))
 const local = (file) => path.relative(src, file).split(path.sep).join('/')
 const legacyMessage =
-  /\/api\/client\/conversations\/[^/]+\/messages(?:\/(?:files|images|videos|voices|forward))?\/?(?:[?#]|$)/
+  /\/api\/client\/conversations\/[^/]+\/(?:read|messages(?:\/(?:files|images|videos|voices|forward|(?:choices|reactions)\/query|[^/]+\/(?:revoke|reactions|choice-response)))?)\/?(?:[?#]|$)/
 
 export default {
   create(context) {
@@ -43,7 +43,7 @@ export default {
       if (typeof value === 'string' && legacyMessage.test(value)) {
         context.report({
           node,
-          message: '消息发送、转发和历史分页必须通过 SDK。',
+          message: '消息写入、已读、互动快照和历史分页必须通过 SDK。',
         })
       }
     }

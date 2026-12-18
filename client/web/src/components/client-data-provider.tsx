@@ -12,7 +12,6 @@ import { matchPath, useLocation, useNavigate } from "react-router"
 
 import {
   ClientDataRequestError,
-  getCurrentClientUser,
   listClientConversations,
   type ClientConversation,
   type ClientMessageTopic,
@@ -91,6 +90,12 @@ async function restoreWorkspaceUser(): Promise<ClientUser> {
 type ProviderProps = { children: ReactNode; workspace?: boolean }
 export function ClientDataProvider(props: ProviderProps) {
   const sdk = useSdk()
+  if (!props.workspace && !sdk) {
+    return <main role="alert">聊天 SDK 未就绪，请重新加载页面。</main>
+  }
+  if (props.workspace && sdk) {
+    return <main role="alert">独立工作区不能使用聊天会话。</main>
+  }
   return <AccountData key={sdk?.identity.user.id} {...props} />
 }
 
@@ -439,7 +444,7 @@ function AccountData({ children, workspace = false }: ProviderProps) {
             lastOnlineAt: me?.lastOnlineAt ?? null,
             status: "active" as const,
           }
-        : await getCurrentClientUser()
+        : await restoreWorkspaceUser()
       if (
         entityGeneration !== entitySnapshotGenerationRef.current ||
         accountId !== conversationAccountIdRef.current
@@ -899,9 +904,7 @@ function AccountData({ children, workspace = false }: ProviderProps) {
               lastOnlineAt: null,
               status: "active" as const,
             })
-          : workspace
-            ? restoreWorkspaceUser()
-            : getCurrentClientUser(),
+          : restoreWorkspaceUser(),
         shouldLoadConversations
           ? sdk
             ? sdk.client.conversations.list().then(cards)
@@ -975,7 +978,7 @@ function AccountData({ children, workspace = false }: ProviderProps) {
         setMeLoading(false)
       }
     }
-  }, [cacheUserProfiles, handleError, shouldLoadConversations, workspace, sdk])
+  }, [cacheUserProfiles, handleError, shouldLoadConversations, sdk])
 
   useEffect(() => {
     if (!sdk || bootstrapState !== "ready") return

@@ -23,7 +23,8 @@
 ### 自动检查
 
 - 在 client/web 运行 `pnpm lint`。eslint.config.js 和 scripts/web-boundaries.mjs 检查基础 UI 对 SDK 和业务模块的直接引用、数据层或 SDK 对页面和组件的反向引用、生产代码导入测试模块，以及旧 HTTP 消息发送、转发和分页路径。
-- 旧协议请求样例仅供 src/test/legacy-message-http.ts 的契约测试使用。它们不能代替真实 SDK 验收。修改规则时运行 `pnpm exec vitest run web-boundaries.test.ts`，既检查违规示例也检查合法业务请求。
+- 主窗口缺少 SDK 时阻止业务装配，不回退到 HTTP。只有显式声明 `workspace` 的独立工作区可以不加载聊天 SDK。
+- 旧消息协议和互动状态样例仅供 `src/test/legacy-message-http.ts` 和 `src/test/legacy-message-interactions.ts` 的契约测试使用。生产代码禁止直接请求消息发送、转发、分页、撤回、已读、表情和选择写入及快照接口。修改规则时运行 `pnpm exec vitest run web-boundaries.test.ts`。
 - 静态规则只覆盖可识别的引用与路径字面量、模板，不追踪任意字符串拼接或间接调用。提交前仍需运行全量测试和生产构建；网络与窗口行为按下方两组浏览器命令验收。
 
 ## SDK 聊天和通讯录

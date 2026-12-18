@@ -3,11 +3,36 @@ import { act, fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { ClientDataProvider } from "@/components/client-data-provider"
+import { ClientDataProvider as Provider } from "@/components/client-data-provider"
 import { useClientData } from "@/lib/client-data-context"
 import { useProjects } from "@/features/projects/project-context"
 
-describe("ClientDataProvider", () => {
+vi.mock("@/sdk/runtime", () => ({
+  webAuth: async () => ({
+    workspaceIdentity: async () => {
+      const { getCurrentClientUser } = await import("@/lib/client-data-api")
+      return { user: await getCurrentClientUser() }
+    },
+  }),
+}))
+
+it("主窗口缺少 SDK 时阻止业务装配，不发起旧 HTTP 请求", () => {
+  const request = vi.spyOn(globalThis, "fetch")
+  try {
+    render(<MemoryRouter><Provider>聊天内容</Provider></MemoryRouter>)
+    expect(screen.getByRole("alert")).toHaveTextContent("聊天 SDK 未就绪")
+    expect(screen.queryByText("聊天内容")).toBeNull()
+    expect(request).not.toHaveBeenCalled()
+  } finally {
+    request.mockRestore()
+  }
+})
+
+function ClientDataProvider({ children }: { children: React.ReactNode }) {
+  return <Provider workspace>{children}</Provider>
+}
+
+describe("ClientDataProvider 无聊天 SDK 的独立装配", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.useRealTimers()
