@@ -22,7 +22,8 @@ func avatarTile(n, i int) image.Rectangle {
 	}
 	rows := (n + cols - 1) / cols
 	step := size + 4
-	x := (256-cols*step+4)/2 + i%cols*step
+	rowCols := min(cols, n-i/cols*cols)
+	x := (256-rowCols*step+4)/2 + i%cols*step
 	y := (256-rows*step+4)/2 + i/cols*step
 	return image.Rect(x, y, x+size, y+size)
 }
@@ -40,7 +41,7 @@ func GroupAvatar(parts [][]byte, fallback func() ([]byte, error)) ([]byte, error
 		return nil, errors.New("group avatar needs 1-9 images")
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, 256, 256))
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.Gray{Y: 237}), image.Point{}, draw.Src)
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 243, G: 252, B: 247, A: 255}), image.Point{}, draw.Src)
 	for i, data := range parts {
 		src, err := decodeTile(data)
 		if err != nil {
