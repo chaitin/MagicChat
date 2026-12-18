@@ -165,11 +165,11 @@ func (a *AccountAPI) RequireSession(next echo.HandlerFunc) echo.HandlerFunc {
 // login godoc
 //
 // @Summary 普通用户登录
-// @Description 普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。
+// @Description 普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-MagicChat-Native-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。
 // @Tags 客户端认证
 // @Accept json
 // @Produce json
-// @Param X-Dianbao-Mobile-Session header string false "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）" Enums(2)
+// @Param X-MagicChat-Native-Session header string false "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）" Enums(2)
 // @Param body body loginRequest true "登录参数"
 // @Success 200 {object} successEnvelope{data=accountEnvelope}
 // @Failure 400 {object} errorEnvelope

@@ -2545,7 +2545,7 @@ const docTemplate = `{
         },
         "/api/client/auth/email-code/login": {
             "post": {
-                "description": "验证 8 位邮箱验证码。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
+                "description": "验证 8 位邮箱验证码。原生客户端发送 X-MagicChat-Native-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2563,7 +2563,7 @@ const docTemplate = `{
                         ],
                         "type": "string",
                         "description": "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）",
-                        "name": "X-Dianbao-Mobile-Session",
+                        "name": "X-MagicChat-Native-Session",
                         "in": "header"
                     },
                     {
@@ -2694,7 +2694,7 @@ const docTemplate = `{
         },
         "/api/client/auth/login": {
             "post": {
-                "description": "普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
+                "description": "普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-MagicChat-Native-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2712,7 +2712,7 @@ const docTemplate = `{
                         ],
                         "type": "string",
                         "description": "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）",
-                        "name": "X-Dianbao-Mobile-Session",
+                        "name": "X-MagicChat-Native-Session",
                         "in": "header"
                     },
                     {

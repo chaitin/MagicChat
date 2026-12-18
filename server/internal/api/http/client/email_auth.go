@@ -74,11 +74,11 @@ func (a *EmailAuthAPI) requestCode(c echo.Context) error {
 // login godoc
 //
 // @Summary 使用邮箱验证码登录
-// @Description 验证 8 位邮箱验证码。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。
+// @Description 验证 8 位邮箱验证码。原生客户端发送 X-MagicChat-Native-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。
 // @Tags 客户端认证
 // @Accept json
 // @Produce json
-// @Param X-Dianbao-Mobile-Session header string false "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）" Enums(2)
+// @Param X-MagicChat-Native-Session header string false "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）" Enums(2)
 // @Param body body emailCodeLoginRequest true "邮箱和验证码"
 // @Success 200 {object} successEnvelope{data=accountEnvelope}
 // @Failure 400 {object} errorEnvelope
