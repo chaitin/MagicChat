@@ -76,6 +76,15 @@ jobs:
             push-gateway-web/pnpm-lock.yaml
             document-server/pnpm-lock.yaml
 
+      - name: Verify client SDK
+        working-directory: client/sdk
+        env:
+          RUSTUP_TOOLCHAIN: "1.90.0"
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          npm ci
+          npm run check
+
       - name: Verify client web
         working-directory: client/web
         run: |
@@ -84,6 +93,15 @@ jobs:
           pnpm typecheck
           pnpm lint
           pnpm build
+
+      - name: Verify packaged SDK assets
+        working-directory: client/web
+        run: |
+          version=$(node -p "require('../sdk/package.json').version")
+          for asset in core.wasm typescript/index.js hosts/web.js hosts/web-worker.js \
+            hosts/sqlite/index.mjs hosts/sqlite/sqlite3.wasm hosts/sqlite/sqlite3-opfs-async-proxy.js; do
+            cmp "../sdk/dist/$asset" "dist/sdk/$version/$asset"
+          done
 
       - name: Verify admin web
         working-directory: client/admin
