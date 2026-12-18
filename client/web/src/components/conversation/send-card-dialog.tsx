@@ -75,7 +75,7 @@ export function WorkspaceShareHost() {
   } | null>(null)
   React.useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return
-    const channel = new BroadcastChannel("dianbao:share:" + me.id)
+    const channel = new BroadcastChannel("magicchat:share:" + me.id)
     let busy = pending?.account === me.id
     channel.onmessage = ({ data }) => {
       if (data?.kind !== "offer" || typeof data.id !== "string") return
@@ -126,7 +126,7 @@ export function StandaloneCardDialog({
       finish("当前浏览器不支持跨窗口分享")
       return
     }
-    const channel = new BroadcastChannel("dianbao:share:" + me.id)
+    const channel = new BroadcastChannel("magicchat:share:" + me.id)
     const id = crypto.randomUUID()
     const timer = window.setTimeout(
       () => finish("请先打开同一账号的聊天主窗口，再重试分享"),

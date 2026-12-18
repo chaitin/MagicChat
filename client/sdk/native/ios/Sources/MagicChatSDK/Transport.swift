@@ -77,7 +77,7 @@ actor Transport {
         var r = URLRequest(url:url)
         r.httpMethod = method
         r.setValue("Bearer " + token,forHTTPHeaderField:"Authorization")
-        r.setValue("2",forHTTPHeaderField:"X-Dianbao-Mobile-Session")
+        r.setValue("2",forHTTPHeaderField:"X-MagicChat-Native-Session")
         r.setValue("application/json",forHTTPHeaderField:"Content-Type")
         r.httpBody = body
         return r

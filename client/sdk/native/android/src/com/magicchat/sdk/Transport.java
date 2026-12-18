@@ -1,4 +1,4 @@
-package im.dianbao.sdk;
+package com.magicchat.sdk;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -79,7 +79,7 @@ final class Transport {
     private Request.Builder builder(String path, JSONObject credential) throws JSONException {
         return new Request.Builder()
                 .url(base + path)
-                .header("X-Dianbao-Mobile-Session", "2")
+                .header("X-MagicChat-Native-Session", "2")
                 .header("Authorization", "Bearer " + credential.getString("token"));
     }
 

@@ -1,4 +1,4 @@
-package im.dianbao.sdk;
+package com.magicchat.sdk;
 
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
@@ -20,7 +20,7 @@ final class SessionVault {
     private final String alias;
     SessionVault(File folder) {
         file = new AtomicFile(new File(folder, "session.bin"));
-        alias = "im.dianbao." + folder.getName();
+        alias = "com.magicchat." + folder.getName();
     }
     private SecretKey key() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");

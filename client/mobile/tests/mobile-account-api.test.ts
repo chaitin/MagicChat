@@ -37,7 +37,7 @@ test("密码和邮箱验证码登录协商 Mobile Session，且匿名请求不�
   assert.equal(consumed, "secret-token")
   assert.equal(user.avatar, "/assets/avatars/alice.webp")
   for (const headers of seen) {
-    assert.equal(headers.get("X-Dianbao-Mobile-Session"), "2")
+    assert.equal(headers.get("X-MagicChat-Native-Session"), "2")
     assert.equal(headers.has("Authorization"), false)
   }
 })
@@ -135,7 +135,7 @@ test("刷新凭据响应必须包含所有期限且不会携带 Cookie", async (
   const updated = await refreshNativeSession("https://example.com", "refresh-secret", async (url, init) => {
     assert.equal(url, "https://example.com/api/client/auth/native/refresh")
     assert.equal(init?.credentials, "omit")
-    assert.equal(new Headers(init?.headers).get("X-Dianbao-Mobile-Session"), "2")
+    assert.equal(new Headers(init?.headers).get("X-MagicChat-Native-Session"), "2")
     assert.deepEqual(JSON.parse(String(init?.body)), { refresh_token: "refresh-secret" })
     return json({ success: true, data: validLogin.data.mobile_session })
   })
@@ -246,7 +246,7 @@ test("登录凭据落盘失败时使用新刷新凭据撤销服务端 Session", 
   )
   assert.equal(requests.length, 2)
   assert.equal(requests[1]?.has("Authorization"), false)
-  assert.equal(requests[1]?.get("X-Dianbao-Mobile-Session"), "2")
+  assert.equal(requests[1]?.get("X-MagicChat-Native-Session"), "2")
 })
 
 test("Logout 以刷新凭据撤销设备且不依赖 Cookie 或过期的访问凭据", async () => {

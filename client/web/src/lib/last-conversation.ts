@@ -1,4 +1,4 @@
-const lastConversationStorageKeyPrefix = "dianbao.chat.last-conversation.v1."
+const lastConversationStorageKeyPrefix = "magicchat.chat.last-conversation.v1."
 const maxStoredConversationIdLength = 512
 
 export function readLastConversationId(userId: string) {

@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-lib = c.CDLL(str(Path('native/target/release/libdianbao_mobile.so').resolve()))
+lib = c.CDLL(str(Path('native/target/release/libmagicchat_mobile.so').resolve()))
 lib.dbsdk_open.argtypes = [c.c_char_p]
 lib.dbsdk_open.restype = c.c_int64
 lib.dbsdk_dispatch.argtypes = [c.c_int64, c.c_char_p]

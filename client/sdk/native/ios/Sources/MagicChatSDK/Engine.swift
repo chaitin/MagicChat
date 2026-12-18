@@ -1,10 +1,10 @@
 import Foundation
 import CryptoKit
-import DianbaoCore
+import MagicChatCore
 
 /// 所有 WASM 调用和 SQLite 操作都在账号的串行后台队列中运行。
 public final class Engine: @unchecked Sendable {
-    private let queue = DispatchQueue(label:"im.dianbao.engine",qos:.userInitiated)
+    private let queue = DispatchQueue(label:"com.magicchat.engine",qos:.userInitiated)
     private let output: (String)->Void
     private let user: String
     private let serverBase: URL
@@ -31,7 +31,7 @@ public final class Engine: @unchecked Sendable {
                 let key = SHA256.hash(data:Data(identity.utf8)).map{String(format:"%02x",$0)}.joined()
                 let fm = FileManager.default
                 var dir = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
-                    .appendingPathComponent("Dianbao").appendingPathComponent(key)
+                    .appendingPathComponent("MagicChat").appendingPathComponent(key)
                 try fm.createDirectory(at:dir,withIntermediateDirectories:true)
                 var values = URLResourceValues(); values.isExcludedFromBackup = true
                 try dir.setResourceValues(values)

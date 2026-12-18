@@ -5,7 +5,7 @@ import {
 } from "@/data/api-client"
 import type { AuthenticatedUser } from "@/core/models"
 
-export const MOBILE_SESSION_HEADER = "X-Dianbao-Mobile-Session"
+export const MOBILE_SESSION_HEADER = "X-MagicChat-Native-Session"
 export const MOBILE_SESSION_VERSION = "2"
 // Login can create a Session and consume a one-time code before the response
 // arrives. Allow slow connections time to finish instead of replaying a login.

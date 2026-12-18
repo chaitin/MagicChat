@@ -17,7 +17,7 @@ it("迁移较新的旧版草稿，保留较新的 SDK 内容，清空项不会�
   }
   const newer = { ...older, text: "新草稿", updatedAt: Date.now() }
   writeConversationDrafts("alice", { one: newer, two: older })
-  localStorage.setItem("dianbao:draft-clear:alice:three", "1")
+  localStorage.setItem("magicchat:draft-clear:alice:three", "1")
   const save = vi.fn(async () => {})
   const clear = vi.fn(async () => {})
   const session = {
@@ -40,5 +40,5 @@ it("迁移较新的旧版草稿，保留较新的 SDK 内容，清空项不会�
   expect(save).toHaveBeenCalledExactlyOnceWith("one", newer)
   expect(clear).toHaveBeenCalledExactlyOnceWith("three")
   expect(readConversationDrafts("alice")).toEqual({})
-  expect(localStorage.getItem("dianbao:draft-clear:alice:three")).toBeNull()
+  expect(localStorage.getItem("magicchat:draft-clear:alice:three")).toBeNull()
 })

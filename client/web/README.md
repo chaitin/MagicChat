@@ -1,4 +1,4 @@
-# 点报 Web
+# MagicChat Web
 
 ## 重构基线与边界
 

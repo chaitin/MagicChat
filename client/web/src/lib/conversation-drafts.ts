@@ -4,7 +4,7 @@ export const conversationDraftMaxAgeMs = 7 * 24 * 60 * 60 * 1000
 
 const conversationDraftStorageVersion = 1
 const conversationDraftStorageKeyPrefix =
-  "dianbao:client:conversation-drafts:v1:"
+  "magicchat:client:conversation-drafts:v1:"
 
 export type ConversationDraftMention = {
   end: number

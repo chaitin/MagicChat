@@ -13,7 +13,7 @@ export { AuthError } from './auth/index.js'
 export type { Server, Login, AuthUser, AppInfo, WebIdentity, WebAuthorize } from './auth/index.js'
 // 同源 Cookie 只有一个登录身份。让登录与运行中的 Worker 在所有标签页互斥。
 function exclusive<T>(fn: () => Promise<T>): Promise<T> {
-  return navigator.locks.request('dianbao:cookie', { ifAvailable: true }, (lock) => {
+  return navigator.locks.request('magicchat:cookie', { ifAvailable: true }, (lock) => {
     if (!lock) throw new AuthError('account_busy')
     return fn()
   })

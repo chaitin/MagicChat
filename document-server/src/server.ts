@@ -50,7 +50,7 @@ export function createDocumentServer(
     address: config.host,
     debounce: config.storeDebounceMs,
     maxDebounce: config.storeMaxDebounceMs,
-    name: "dianbao-document-server",
+    name: "magicchat-document-server",
     port: config.port,
     quiet: true,
     stopOnSignals: false,

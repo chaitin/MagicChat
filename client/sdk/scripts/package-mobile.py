@@ -32,16 +32,16 @@ def android():
     out = DIST/'packages/android'
     out.mkdir(parents=True, exist_ok=True)
     classes = ROOT/'.build/classes.jar'
-    subprocess.run(['jar','cf',str(classes),'-C',str(work),'.'], check=True)
-    with zipfile.ZipFile(out/f'dianbao-sdk-{VERSION}.aar','w',zipfile.ZIP_DEFLATED) as aar:
+    subprocess.run(['jar','cf',str(classes),'-C',str(work),'com/magicchat/sdk'], check=True)
+    with zipfile.ZipFile(out/f'magicchat-sdk-{VERSION}.aar','w',zipfile.ZIP_DEFLATED) as aar:
         for file in ('AndroidManifest.xml','proguard.txt'):
             aar.write(src/file,file)
         aar.write(classes,'classes.jar')
         aar.writestr('R.txt','')
         for abi in ('arm64-v8a','x86_64'):
-            lib='jni/'+abi+'/libdianbao_mobile.so'
+            lib='jni/'+abi+'/libmagicchat_mobile.so'
             data=(DIST/'android'/lib).read_bytes()
-            assert data[:4]==b'\x7fELF' and b'Java_im_dianbao_sdk_Engine_nativeDispatch' in data
+            assert data[:4]==b'\x7fELF' and b'Java_com_magicchat_sdk_Engine_nativeDispatch' in data
             aar.writestr(lib,data)
 
 
@@ -50,7 +50,7 @@ def simulator_archive():
     archives = [('aarch64-apple-ios-sim',0x0100000c,0), ('x86_64-apple-ios',0x01000007,3)]
     result=bytearray(struct.pack('>II',0xcafebabe,len(archives))+bytes(20*len(archives)))
     for i,(target,cpu,sub) in enumerate(archives):
-        data=(DIST/'ios'/target/'libdianbao_mobile.a').read_bytes()
+        data=(DIST/'ios'/target/'libmagicchat_mobile.a').read_bytes()
         assert data.startswith(b'!<arch>\n') and b'_dbsdk_dispatch' in data
         result.extend(bytes((-len(result))%16384))
         struct.pack_into('>IIIII',result,8+i*20,cpu,sub,len(result),len(data),14)
@@ -64,13 +64,13 @@ def ios():
     out.mkdir(parents=True,exist_ok=True)
     shutil.copy2(src/'Package.swift',out)
     shutil.copytree(src/'Sources',out/'Sources',dirs_exist_ok=True)
-    framework=out/'DianbaoCore.xcframework'
+    framework=out/'MagicChatCore.xcframework'
     libs=[]
     for sim in (False,True):
         identifier='ios-arm64_x86_64-simulator' if sim else 'ios-arm64'
         dest=framework/identifier
         shutil.copytree(src/'include',dest/'Headers',dirs_exist_ok=True)
-        filename='libdianbao_mobile.a'
+        filename='libmagicchat_mobile.a'
         if sim:
             (dest/filename).write_bytes(simulator_archive())
         else:

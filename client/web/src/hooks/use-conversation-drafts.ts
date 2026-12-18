@@ -27,7 +27,7 @@ export function useConversationDrafts(userId: string) {
   const changed = React.useRef(new Set<string>())
   const edits = React.useRef(new Set<string>())
   const pending = React.useRef(new Map<string, Promise<void>>())
-  const clearPrefix = "dianbao:draft-clear:" + userId + ":"
+  const clearPrefix = "magicchat:draft-clear:" + userId + ":"
 
   const syncDraft = React.useCallback(
     (id: string) => {

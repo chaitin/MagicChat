@@ -621,7 +621,7 @@ test('服务发现、邮箱发送冷却和原生登录仅使用必要字段，�
     ['/info', '/auth/email-code/request', '/auth/email-code/login', '/me', '/auth/login', '/me'],
   )
   assert.deepEqual(requests[2].body, { email: user.email, code: '01234567' })
-  assert.equal(requests[2].headers['x-dianbao-mobile-session'], '2')
+  assert.equal(requests[2].headers['x-magicchat-native-session'], '2')
   assert.equal(requests[2].headers.origin, undefined)
   assert.equal(requests[3].headers.authorization, 'Bearer ' + session.token)
 })

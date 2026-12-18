@@ -30,7 +30,7 @@ const server = createServer(async (req, res) => {
     return
   }
   if (req.url === '/api/client/auth/email-code/login') {
-    assert.equal(req.headers['x-dianbao-mobile-session'], undefined)
+    assert.equal(req.headers['x-magicchat-native-session'], undefined)
     let body = ''
     for await (const chunk of req) body += chunk
     assert.equal(JSON.parse(body).code, '01234567')

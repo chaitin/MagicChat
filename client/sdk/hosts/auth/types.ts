@@ -39,4 +39,4 @@ export class AuthError extends TransportError {
     super(code)
   }
 }
-export const capability = { 'X-Dianbao-Mobile-Session': '2' }
+export const capability = { 'X-MagicChat-Native-Session': '2' }

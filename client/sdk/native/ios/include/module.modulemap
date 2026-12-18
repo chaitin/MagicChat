@@ -1,5 +1,5 @@
-module DianbaoCore {
-  header "DianbaoCore.h"
+module MagicChatCore {
+  header "MagicChatCore.h"
   link "sqlite3"
   export *
 }

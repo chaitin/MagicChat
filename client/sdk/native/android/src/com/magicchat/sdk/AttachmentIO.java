@@ -1,4 +1,4 @@
-package im.dianbao.sdk;
+package com.magicchat.sdk;
 
 import android.content.ContentResolver;
 import android.net.Uri;

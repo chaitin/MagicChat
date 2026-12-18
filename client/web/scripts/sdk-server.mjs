@@ -64,7 +64,7 @@ try {
   await a.page.getByRole("button", { name: "历史附件" }).click()
   await a.page.getByText("暂无历史附件").waitFor()
   await a.page.waitForFunction(() => !Object.keys(localStorage).some(key =>
-    key.startsWith("dianbao:client:conversation-drafts:")
+    key.startsWith("magicchat:client:conversation-drafts:")
   ))
   await a.page.reload()
   await a.page.getByText("重连后投递", { exact: true }).first().waitFor()

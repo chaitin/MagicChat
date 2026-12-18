@@ -1,6 +1,6 @@
 // 只编译，不运行。同一段业务代码分别绑定到基线和候选包的入口。
-import type { Client, HistoryPage, Message } from '@dianbao/client-sdk'
-import type { Frame } from '@dianbao/client-sdk/runtime'
+import type { Client, HistoryPage, Message } from '@magicchat/client-sdk'
+import type { Frame } from '@magicchat/client-sdk/runtime'
 
 declare const client: Client, frame: Frame, page: HistoryPage<Message>
 const conversationId = '会话'

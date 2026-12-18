@@ -62,7 +62,7 @@ type ActiveConnection = Connection & {
   session: Session
   credential: NativeSessionCredential | null
 }
-const NATIVE_SESSION_HEADER = "X-Dianbao-Mobile-Session"
+const NATIVE_SESSION_HEADER = "X-MagicChat-Native-Session"
 const NATIVE_SESSION_VERSION = "2"
 
 export class AuthController {

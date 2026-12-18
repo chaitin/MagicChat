@@ -435,7 +435,7 @@ sequenceDiagram
 
 ## 10. 工程组织与实施顺序
 
-SDK 位于 `client/sdk/`，与 `client/web/`、`client/desktop/`、`client/mobile/` 同级，保留独立的 Cargo 和 npm 工程，包名为 `@dianbao/client-sdk`。以下是主要源码入口，具体用例见 [源码导航](../client/sdk/README.md)。
+SDK 位于 `client/sdk/`，与 `client/web/`、`client/desktop/`、`client/mobile/` 同级，保留独立的 Cargo 和 npm 工程，包名为 `@magicchat/client-sdk`。以下是主要源码入口，具体用例见 [源码导航](../client/sdk/README.md)。
 
 ```text
 client/sdk/

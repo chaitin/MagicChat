@@ -13,7 +13,7 @@ COPY client/sdk/tsconfig.json ./
 COPY client/sdk/typescript ./typescript
 COPY client/sdk/hosts ./hosts
 COPY client/sdk/scripts/copy.mjs ./scripts/
-COPY --from=sdk-core /sdk/target/wasm32-unknown-unknown/release/dianbao_core.wasm ./target/wasm32-unknown-unknown/release/
+COPY --from=sdk-core /sdk/target/wasm32-unknown-unknown/release/magicchat_core.wasm ./target/wasm32-unknown-unknown/release/
 RUN node scripts/copy.mjs && node_modules/.bin/tsc
 
 FROM node:24-bookworm-slim AS client-build

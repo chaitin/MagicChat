@@ -8,7 +8,7 @@ import { build } from "vite"
 import type { AvatarCacheRecord, AvatarDescriptor } from "../src/main/account/avatar-types.ts"
 import type { AvatarResult } from "../src/shared/account-data.ts"
 
-const bundleDirectory = await mkdtemp(path.join(os.tmpdir(), "dianbao-avatar-tests-"))
+const bundleDirectory = await mkdtemp(path.join(os.tmpdir(), "magicchat-avatar-tests-"))
 after(() => rm(bundleDirectory, { recursive: true, force: true }))
 await build({
   configFile: false,
@@ -29,7 +29,7 @@ const { AvatarManager } = (await import(
 )) as typeof import("../src/main/account/avatar-manager.ts")
 
 async function setup() {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "dianbao-avatar-manager-"))
+  const directory = await mkdtemp(path.join(os.tmpdir(), "magicchat-avatar-manager-"))
   const records = new Map<string, AvatarCacheRecord>()
   let descriptor: AvatarDescriptor | undefined
   let refreshCount = 0
@@ -96,7 +96,7 @@ async function setup() {
 }
 
 async function setupGroup() {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "dianbao-group-recovery-"))
+  const directory = await mkdtemp(path.join(os.tmpdir(), "magicchat-group-recovery-"))
   const records = new Map<string, AvatarCacheRecord>()
   const failing = new Set<string>()
   const changes: Array<Array<{ type: "user" | "group" | "app"; id: string }>> = []
@@ -184,7 +184,7 @@ test("头像下载期间收到新版本，旧下载不能覆盖新文件记录",
 })
 
 test("九宫格随成员头像及角色顺序变化，不等待24小时缓存过期", async (t) => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), "dianbao-group-avatar-"))
+  const directory = await mkdtemp(path.join(os.tmpdir(), "magicchat-group-avatar-"))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const records = new Map<string, AvatarCacheRecord>()
   let members = [

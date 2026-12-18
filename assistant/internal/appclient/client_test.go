@@ -167,7 +167,7 @@ func TestHandleServerMessageSendsLLMReply(t *testing.T) {
 			ProjectContext: &projectContextPayload{
 				PersonalProject: &projectContextProjectPayload{ID: "project-personal", Name: "个人工作区"},
 				ConversationProjects: []projectContextProjectPayload{
-					{ID: "project-group", Name: "Dianbao", Description: "当前群项目"},
+					{ID: "project-group", Name: "MagicChat", Description: "当前群项目"},
 				},
 			},
 			Messages: []historyMessagePayload{

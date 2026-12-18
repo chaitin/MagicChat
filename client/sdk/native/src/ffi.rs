@@ -97,7 +97,7 @@ mod android {
         JNIEnv,
     };
     #[no_mangle]
-    pub extern "system" fn Java_im_dianbao_sdk_Engine_nativeOpen(
+    pub extern "system" fn Java_com_magicchat_sdk_Engine_nativeOpen(
         mut env: JNIEnv,
         _: JClass,
         path: JString,
@@ -108,7 +108,7 @@ mod android {
         open(&String::from(s)).unwrap_or(0)
     }
     #[no_mangle]
-    pub extern "system" fn Java_im_dianbao_sdk_Engine_nativeDispatch(
+    pub extern "system" fn Java_com_magicchat_sdk_Engine_nativeDispatch(
         env: JNIEnv,
         _: JClass,
         key: jlong,
@@ -120,7 +120,7 @@ mod android {
             .unwrap_or(std::ptr::null_mut())
     }
     #[no_mangle]
-    pub extern "system" fn Java_im_dianbao_sdk_Engine_nativeClose(
+    pub extern "system" fn Java_com_magicchat_sdk_Engine_nativeClose(
         _: JNIEnv,
         _: JClass,
         key: jlong,

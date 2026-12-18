@@ -6,7 +6,7 @@ struct SessionVault {
     let key: String
     private var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrAccount as String: key,
-         kSecAttrService as String: "im.dianbao.sdk"]
+         kSecAttrService as String: "com.magicchat.sdk"]
     }
     func read() throws -> Data {
         var q = query

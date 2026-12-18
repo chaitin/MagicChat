@@ -104,7 +104,7 @@ func NewService(d Dependencies) *Service {
 		g = generateCode
 	}
 	m := hmac.New(sha256.New, []byte(d.Secret))
-	m.Write([]byte("dianbao/account-deactivation/v1"))
+	m.Write([]byte("magicchat/account-deactivation/v1"))
 	return &Service{
 		db: d.DB, settings: d.Settings, mailer: d.Mailer, key: m.Sum(nil),
 		presence: d.Presence, now: n, generateCode: g, invalidateProfile: d.InvalidateProfile,

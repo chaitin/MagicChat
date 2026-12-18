@@ -12,16 +12,16 @@ case "$1" in
       cc="$bin/${target}26-clang"
       tag=$(echo "$target" | tr '-' '_' | tr '[:lower:]' '[:upper:]')
       export "CARGO_TARGET_${tag}_LINKER=$cc" TARGET_CC="$cc" TARGET_AR="$bin/llvm-ar"
-      cargo rustc --locked --release --manifest-path native/Cargo.toml --lib --target "$target" --crate-type cdylib -- -C link-arg=-Wl,-z,max-page-size=16384
+      node scripts/cargo.mjs rustc --locked --release --manifest-path native/Cargo.toml --lib --target "$target" --crate-type cdylib -- -C link-arg=-Wl,-z,max-page-size=16384
       mkdir -p "dist/mobile/android/jni/$abi"
-      cp "native/target/$target/release/libdianbao_mobile.so" "dist/mobile/android/jni/$abi/"
+      cp "native/target/$target/release/libmagicchat_mobile.so" "dist/mobile/android/jni/$abi/"
     done
     ;;
   ios)
     for target in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
-      cargo rustc --locked --release --manifest-path native/Cargo.toml --lib --target "$target" --crate-type staticlib
+      node scripts/cargo.mjs rustc --locked --release --manifest-path native/Cargo.toml --lib --target "$target" --crate-type staticlib
       mkdir -p "dist/mobile/ios/$target"
-      cp "native/target/$target/release/libdianbao_mobile.a" "dist/mobile/ios/$target/"
+      cp "native/target/$target/release/libmagicchat_mobile.a" "dist/mobile/ios/$target/"
     done
     cp -R native/ios/include dist/mobile/ios/
     ;;

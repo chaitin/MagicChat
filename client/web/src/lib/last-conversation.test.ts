@@ -28,7 +28,7 @@ describe("last conversation storage", () => {
 
   it("rejects an invalid stored conversation id", () => {
     window.localStorage.setItem(
-      "dianbao.chat.last-conversation.v1.user-1",
+      "magicchat.chat.last-conversation.v1.user-1",
       "x".repeat(513)
     )
 

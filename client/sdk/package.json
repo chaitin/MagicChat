@@ -1,5 +1,5 @@
 {
-  "name": "@dianbao/client-sdk",
+  "name": "@magicchat/client-sdk",
   "version": "0.19.0",
   "description": "独立的跨平台 IM 客户端 SDK",
   "type": "module",
@@ -19,7 +19,7 @@
   },
   "types": "./dist/typescript/index.d.ts",
   "scripts": {
-    "build:core": "cargo build --locked --target wasm32-unknown-unknown --release && node scripts/copy.mjs",
+    "build:core": "node scripts/cargo.mjs build --locked --target wasm32-unknown-unknown --release && node scripts/copy.mjs",
     "build": "npm run build:core && tsc",
     "check:api": "node scripts/check-api.mjs",
     "check:consumer": "tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --target es2022 tests/api/consumer.mts tests/api/0.19.mts",

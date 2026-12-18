@@ -255,7 +255,7 @@ const server = createServer(async (req, res) => {
   if (p === "/info")
     data = {
       authenticated: signed,
-      app_name: "点报",
+      app_name: "MagicChat",
       organization_name: "验收团队",
       password_login_enabled: true,
     }

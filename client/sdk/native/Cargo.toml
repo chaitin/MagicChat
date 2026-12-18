@@ -1,5 +1,5 @@
 [package]
-name = "dianbao-mobile"
+name = "magicchat-mobile"
 version = "0.19.0"
 edition = "2021"
 publish = false

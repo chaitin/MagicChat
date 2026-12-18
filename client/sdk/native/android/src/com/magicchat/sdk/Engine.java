@@ -1,4 +1,4 @@
-package im.dianbao.sdk;
+package com.magicchat.sdk;
 
 import android.content.Context;
 import java.io.File;
@@ -14,7 +14,7 @@ import org.json.*;
 /** 一个账号一个后台队列。输出回调运行在后台，桥接方只需转发结果和通知。 */
 public final class Engine implements AutoCloseable {
     static {
-        System.loadLibrary("dianbao_mobile");
+        System.loadLibrary("magicchat_mobile");
     }
     private static native long nativeOpen(String path);
     private static native byte[] nativeDispatch(long key, byte[] frame);
@@ -55,7 +55,7 @@ public final class Engine implements AutoCloseable {
                 (serverId + "\n" + base + "\n" + this.userId).getBytes(StandardCharsets.UTF_8));
         StringBuilder key = new StringBuilder();
         for (byte n : hash) key.append(String.format("%02x", n));
-        File folder = new File(context.getNoBackupFilesDir(), "dianbao/" + key);
+        File folder = new File(context.getNoBackupFilesDir(), "magicchat/" + key);
         vault = new SessionVault(folder);
         transport = new Transport(base, this.userId, vault, net, closed);
         files = new AttachmentIO(folder, context.getApplicationContext().getContentResolver(), net,

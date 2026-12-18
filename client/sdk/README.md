@@ -1,28 +1,30 @@
-# 点报 Client SDK · 0.19.0
+# MagicChat Client SDK · 0.19.0
+
+升级顺序：先部署兼容旧请求头的服务端，再更新客户端。新版原生端只发送 `X-MagicChat-Native-Session: 2`，浏览器仍使用 Cookie。升级前请发完待发消息、保存草稿并关闭旧页面。新存储目录和原生凭据标识不迁移旧数据，可能需要重新登录。
 
 独立的 IM SDK，使用 Rust/WASM 内核、纯 TypeScript API 和异步宿主。首版供开发集成与验证，不依赖 React，不需要改造已有客户端。协议以仓库的 `docs/server-sync-v2-design.md` 为准。
 
 ## 1. 发行包与运行环境
 
-安装 `dianbao-client-sdk-0.19.0.tgz` 即可使用已编译内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 另见 `client-sdk-0.19.0-mobile.zip`。从 0.18.0 升级沿用 SQLite v5 和现有服务端协议。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包，不能将新附件句柄与旧内核混用。
+安装 `magicchat-client-sdk-0.19.0.tgz` 即可使用已编译内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 另见 `client-sdk-0.19.0-mobile.zip`。从 0.18.0 升级沿用 SQLite v5 和现有服务端协议。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包，不能将新附件句柄与旧内核混用。
 
 ```sh
-npm install ./dianbao-client-sdk-0.19.0.tgz
+npm install ./magicchat-client-sdk-0.19.0.tgz
 ```
 
 | 入口 | 作用与要求 |
 |---|---|
-| `@dianbao/client-sdk` | `createClient`、类型及 `SDKError`。每个实例只服务一个已认证账号 |
-| `@dianbao/client-sdk/desktop` | Node Worker、原生会话、`node:sqlite`、`ws`。以 Node 26 验证，建议 Node 24 或更新版本。Electron 须允许工作线程读取随包发布的 JS 与 WASM |
-| `@dianbao/client-sdk/web` | 模块 Worker、同源 Cookie、Web Locks、SQLite WASM OPFS SAH Pool。要求安全上下文和浏览器支持；不支持时明确失败，不降级为易丢失的内存库 |
-| `@dianbao/client-sdk/mobile` | `nativeMobileHost` 对接随包交付的 Android、iOS 引擎；`mobileHost` 和 `runMobileEngine` 供其他自有宿主使用 |
-| `@dianbao/client-sdk/runtime` | 自有平台接入的协议驱动，定义 `Platform`、`Database`、`Core` 及帧类型 |
-| `@dianbao/client-sdk/core.wasm` | 三端共用的内核模块，单实例对应一个账号，禁止跨账号复用已初始化的模块实例 |
+| `@magicchat/client-sdk` | `createClient`、类型及 `SDKError`。每个实例只服务一个已认证账号 |
+| `@magicchat/client-sdk/desktop` | Node Worker、原生会话、`node:sqlite`、`ws`。以 Node 26 验证，建议 Node 24 或更新版本。Electron 须允许工作线程读取随包发布的 JS 与 WASM |
+| `@magicchat/client-sdk/web` | 模块 Worker、同源 Cookie、Web Locks、SQLite WASM OPFS SAH Pool。要求安全上下文和浏览器支持；不支持时明确失败，不降级为易丢失的内存库 |
+| `@magicchat/client-sdk/mobile` | `nativeMobileHost` 对接随包交付的 Android、iOS 引擎；`mobileHost` 和 `runMobileEngine` 供其他自有宿主使用 |
+| `@magicchat/client-sdk/runtime` | 自有平台接入的协议驱动，定义 `Platform`、`Database`、`Core` 及帧类型 |
+| `@magicchat/client-sdk/core.wasm` | 三端共用的内核模块，单实例对应一个账号，禁止跨账号复用已初始化的模块实例 |
 
 ### 从 0.18.0 升级（2026-12-17）
 
 ```ts
-import { readMessageBody } from '@dianbao/client-sdk'
+import { readMessageBody } from '@magicchat/client-sdk'
 
 const message = await client.messages.get(messageId)
 const body = readMessageBody(message?.body)
@@ -39,7 +41,7 @@ try {
 ```
 
 - **类型与迁移。** 原始 `body` 和协议字段继续保留。`readMessageBody` 返回已知类型的业务字段，缺失时返回 undefined，未知或无法解析的正文保存在 `{ type: 'unknown', raw }`。附件待发时可能还没有 fileId。消息增加 `conversationId`、`clientMessageId`，会话 `confirmedReadSeq` 表示服务端已确认位置，`lastReadSeq` 包含本地待提交位置。`react` 和 `vote` 支持对象及原位置参数。通用语音发送必须传 durationMs；会话 get 不再声明从未生效的 full 参数。
-- **旧实现需要迁移。** 手写完整 Client 的模拟对象需要补齐新增方法、字段和参数形式；建议只模拟实际使用的接口子集。`npm run check:api -- artifacts/dianbao-client-sdk-0.18.0.tgz` 将报告旧实现不满足新 Client 的反向检查；旧调用样例仍可编译。新用法及预期类型错误见 `tests/api/0.19.mts`，执行 `npm run check:consumer`。
+- **旧实现需要迁移。** 手写完整 Client 的模拟对象需要补齐新增方法、字段和参数形式；建议只模拟实际使用的接口子集。`npm run check:api -- artifacts/magicchat-client-sdk-0.18.0.tgz` 将报告旧实现不满足新 Client 的反向检查；旧调用样例仍可编译。新用法及预期类型错误见 `tests/api/0.19.mts`，执行 `npm run check:consumer`。
 - **发送。** 以 `message.send_status_changed` 的 `conversationId / localId / clientMessageId / status / messageId? / errorInfo?` 为准，勿依赖回执附带正文。旧字段保留。历史起点收缩后，迟到的成功回执仅结束对应任务，不重新写入不可见消息。`SDKError` 增加 category、retryable、outcome。`not_started` 表示通道发出前拒绝；`unknown` 不证明写入失败。取消等待后先检查原任务和状态事件，retryable 仅描述故障是否可能恢复，不表示可以重新发送。
 - **附件。** acquire 和对应句柄的 release 配对，重复释放同一句柄不会减少别人的引用。旧版 retain 配合 release(fileId) 仍可用。watch 返回初始快照和后续变化，可选第三个错误回调；旧 subscribe 保留初始快照语义，download 是 get 的兼容别名。取消等待者不取消共享下载。授权失效时即使持有句柄也可能被清理。
 - **同步。** `sync({ conversationIds: [] })` 直接返回空失败列表，不联网。`sync()` 和旧 `sync([])` 仍进行全量状态校准。批量状态查询拆分重查延期项，单条仍延期时报告 deferred，待下次校准。回应人员资料补全期间授权代次变化会报 stale_response。桌面切换前若旧账号资料持续无法保存，旧实例保持可用，恢复存储后可重试。
@@ -79,7 +81,7 @@ const unsubscribe = client.subscribe(event => {
 三个平台分别从 `/desktop`、`/web`、`/mobile` 导入 `createAuth`。服务器 ID 由宿主稳定提供，地址使用 HTTPS；JS 入口只允许本机回环地址使用 HTTP 调试。Web 限同源。登录方式可从 `getInfo()` 获取，最终权限由服务端判断。
 
 ```typescript
-import { createAuth, createAccountManager } from '@dianbao/client-sdk/desktop'
+import { createAuth, createAccountManager } from '@magicchat/client-sdk/desktop'
 
 const server = { serverId, serverUrl }
 const auth = createAuth(server)
@@ -195,8 +197,8 @@ const usage = await client.avatars.getUsage()
 以下示例使用原生登录。生产环境请使用 HTTPS。凭据从宿主安全存储读取，不能存入业务 SQLite、日志或 URL。
 
 ```typescript
-import { createClient } from '@dianbao/client-sdk'
-import { desktopHost, login } from '@dianbao/client-sdk/desktop'
+import { createClient } from '@magicchat/client-sdk'
+import { desktopHost, login } from '@magicchat/client-sdk/desktop'
 
 const { session, ...target } = await login({ serverUrl, serverId, email, password })
 const client = await createClient({
@@ -230,8 +232,8 @@ try {
 ### 浏览器
 
 ```typescript
-import { createClient } from '@dianbao/client-sdk'
-import { login, webHost } from '@dianbao/client-sdk/web'
+import { createClient } from '@magicchat/client-sdk'
+import { login, webHost } from '@magicchat/client-sdk/web'
 
 const target = await login({ serverUrl: location.origin, serverId, email, password })
 const client = await createClient({ ...target, host: webHost() })
@@ -441,7 +443,7 @@ cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
 | 命令 | 验证内容 |
 |---|---|
 | `npm run build` | Rust Release 构建、复制 Worker 资源、TypeScript 严格类型检查与声明生成 |
-| `npm run check:api -- 基线包路径 [当前包路径]` | 使用本地可信 npm 包（.tgz）或解包目录。默认基线为 `artifacts/dianbao-client-sdk-0.17.0.tgz`，当前版本默认为本地构建。需系统 tar。检查公开入口与声明，并用两套声明编译 `tests/api/` 中的调用样例。以 0.16 为基线时还检查旧版事件和帧访问，升级到 0.17 及以上应提示迁移。样例不能替代应用侧编译或运行测试。 |
+| `npm run check:api -- 基线包路径 [当前包路径]` | 使用本地可信 npm 包（.tgz）或解包目录。默认基线为 `artifacts/magicchat-client-sdk-0.17.0.tgz`，当前版本默认为本地构建。需系统 tar。检查公开入口与声明，并用两套声明编译 `tests/api/` 中的调用样例。以 0.16 为基线时还检查旧版事件和帧访问，升级到 0.17 及以上应提示迁移。样例不能替代应用侧编译或运行测试。 |
 | `npm test` | 已构建包上的 Node Worker、真实 SQLite、临时 HTTP/WS、移动宿主契约与数据恢复测试 |
 | `CHROMIUM=/path/to/chromium npm run test:web` | 本地 Chromium 的 Web Worker、OPFS 写入、关闭恢复和账号写入互斥 |
 | `npm run test:server` | 从 `client/sdk/` 通过 Go 测试覆盖层使用仓库根目录 `server/` 的真实路由和内存 SQLite。需 Go 及本地已有依赖，不修改服务端源码，不使用生产数据库 |
@@ -460,24 +462,24 @@ Android 与 iOS 使用相同的 Rust 原生宿主，在后台串行队列中通�
 
 ```kotlin
 dependencies {
-    implementation(files("libs/dianbao-sdk-0.19.0.aar"))
+    implementation(files("libs/magicchat-sdk-0.19.0.aar"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 ```
 
-创建 `im.dianbao.sdk.Engine(context, serverId, serverUrl, userId, sessionJson, listener)`。`listener.onFrame(String)` 在后台队列回调，使用 `post(String)` 发送请求。网络由 OkHttp 执行；Android Keystore 管理加密密钥，凭据密文使用不备份目录和原子文件写入。
+创建 `com.magicchat.sdk.Engine(context, serverId, serverUrl, userId, sessionJson, listener)`。`listener.onFrame(String)` 在后台队列回调，使用 `post(String)` 发送请求。网络由 OkHttp 执行；Android Keystore 管理加密密钥，凭据密文使用不备份目录和原子文件写入。
 
 ### iOS
 
-在 Xcode 中添加压缩包的 `ios/` 目录为本地 Swift Package，依赖 `DianbaoSDK`。最低 iOS 16；包含 arm64 设备、arm64 和 x86_64 模拟器的静态库以及 Swift 源码。在应用目标中使用 `import DianbaoSDK`，通过 `try Engine(serverID:serverURL:userID:sessionJSON:receive:)` 创建引擎。网络由 URLSession 与 URLSessionWebSocketTask 执行，凭据存入当前设备 Keychain，使用系统 SQLite。交付包不是已经编译、签名和真机测试过的应用。
+在 Xcode 中添加压缩包的 `ios/` 目录为本地 Swift Package，依赖 `MagicChatSDK`。最低 iOS 16；包含 arm64 设备、arm64 和 x86_64 模拟器的静态库以及 Swift 源码。在应用目标中使用 `import MagicChatSDK`，通过 `try Engine(serverID:serverURL:userID:sessionJSON:receive:)` 创建引擎。网络由 URLSession 与 URLSessionWebSocketTask 执行，凭据存入当前设备 Keychain，使用系统 SQLite。交付包不是已经编译、签名和真机测试过的应用。
 
 ### TypeScript 与原生边界
 
 框架绑定只需要创建对应引擎，将 UTF-8 JSON 字符串双向转发。`openEngine` 表示集成方暴露给 JS 的原生构造函数，返回有 `post(string)`、`close()` 的对象；它不是 SDK 内置的 React Native 插件。
 
 ```typescript
-import { createClient } from '@dianbao/client-sdk'
-import { nativeMobileHost } from '@dianbao/client-sdk/mobile'
+import { createClient } from '@magicchat/client-sdk'
+import { nativeMobileHost } from '@magicchat/client-sdk/mobile'
 const host = nativeMobileHost((target, emit) => openEngine(target, emit))
 const client = await createClient({ serverId, serverUrl, userId, host })
 await client.start()

@@ -3,7 +3,7 @@ import {
   type Client,
   type AttachmentMessage,
   type SendStatusChanged,
-} from '@dianbao/client-sdk'
+} from '@magicchat/client-sdk'
 declare const c: Client, conversationId: string, messageId: string, fileId: string, input: AttachmentMessage
 const m = await c.messages.get(messageId)
 const body = readMessageBody(m?.body)

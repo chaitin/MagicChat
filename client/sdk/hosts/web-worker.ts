@@ -45,7 +45,7 @@ async function open(target: Target) {
     import('./runtime.js'), import('./common/network.js'), import('./web/files.js'),
   ])
   const key = await accountKey(target)
-  await navigator.locks.request('dianbao:cookie', { ifAvailable: true }, async (lock) => {
+  await navigator.locks.request('magicchat:cookie', { ifAvailable: true }, async (lock) => {
     if (!lock) {
       send({ t: 'fatal', error: 'account_busy' })
       return
@@ -54,7 +54,7 @@ async function open(target: Target) {
     const init: typeof initSQLite = (await import(url.href)).default
     const sqlite = await init()
     const pool = await sqlite.installOpfsSAHPoolVfs({
-      directory: '/dianbao/' + key,
+      directory: '/magicchat/' + key,
       preserveOnInitFailure: true,
     })
     const db = new pool.OpfsSAHPoolDb('/client.db')

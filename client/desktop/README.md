@@ -54,7 +54,7 @@ pnpm dev:web
 
 ## 认证与数据边界
 
-- 原生登录发送 `X-Dianbao-Mobile-Session: 2`，访问及刷新凭据仅在 Main 进程处理；登录页不额外显示协议确认行。
+- 原生登录发送 `X-MagicChat-Native-Session: 2`，访问及刷新凭据仅在 Main 进程处理；登录页不额外显示协议确认行。
 - Renderer 通过限定能力的 Preload Bridge 调用 Main，不全局替换 `fetch`，不直接访问服务器或 Cookie。
 - 每个规范化服务器地址（含端口和部署路径）使用独立的持久 Session。登录后通过 Bearer 调用 `/api/client/me` 确认身份；第三方 OAuth 的临时 Cookie 仅用于一次性兑换原生凭据。
 - `login-preferences.json` 使用 v2 格式保存服务器名称/地址列表、当前服务器、HTTP 风险确认和每台服务器最近的邮箱，不保存密码或验证码；旧版 v1 单服务器配置会自动迁移。

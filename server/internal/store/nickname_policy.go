@@ -7,7 +7,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const userNicknamePolicyCallback = "dianbao:user_nickname_policy"
+const userNicknamePolicyCallback = "magicchat:user_nickname_policy"
 
 var userModelType = reflect.TypeOf(User{})
 
