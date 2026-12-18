@@ -59,6 +59,8 @@ impl Client {
                     )
                 });
             data["source_message"]["summary"] = json!("该消息已被撤回");
+        } else if source["body"].is_object() {
+            data["source_message"]["summary"] = json!(format_message_summary(source));
         }
         let mut out =
             json!({"canParticipate":data["can_participate"],"canArchive":data["can_archive"]});

@@ -150,6 +150,12 @@ impl Client {
 }
 pub(super) fn read_view(v: &Value) -> Value {
     let mut out = v.clone();
+    if let Some(last) = out.get_mut("lastMessage").and_then(Value::as_object_mut) {
+        let summary = json!(messages::format_message_summary(&v["lastMessage"]));
+        last.remove("body");
+        last.insert("summary".into(), summary.clone());
+        out["summary"] = summary;
+    }
     out["lastReadSeq"] = json!(reads::effective(v));
     out["confirmedReadSeq"] = json!(v["last_read_seq"].as_i64().unwrap_or(0));
     out["lastMessageSeq"] = v["last_message_seq"].clone();
@@ -158,6 +164,28 @@ pub(super) fn read_view(v: &Value) -> Value {
     out["readPending"] = json!(v["pending_read_seq"].is_number());
     out
 }
+#[test]
+fn summaries_are_derived_without_storing_rendered_text() {
+    let mut state = json!({"summary":"system_event"});
+    let mut msg = json!({"id":"m", "body":{"type":"system_event", "event":"group_members_invited",
+        "inviter":{"display_name":"张三"}, "invitees":[{"display_name":"李四"},{"display_name":"王五"}]}});
+    set_preview(&mut state, &msg);
+    assert!(state.get("summary").is_none());
+    assert!(state["lastMessage"].get("summary").is_none());
+    let view = read_view(&state);
+    assert_eq!(
+        view["lastMessage"]["summary"],
+        "张三 邀请 李四、王五 加入群聊"
+    );
+    assert!(view["lastMessage"].get("body").is_none());
+    let original = msg.clone();
+    msg["revoked_at"] = json!("now");
+    set_preview(&mut state, &msg);
+    set_preview(&mut state, &original);
+    assert!(state["lastMessage"].get("body").is_none());
+    assert_eq!(read_view(&state)["summary"], "该消息已被撤回");
+}
+
 #[test]
 fn timestamps() {
     assert_eq!(instant(&json!("1970-01-01T08:00:00.001+08:00")), Some(1));

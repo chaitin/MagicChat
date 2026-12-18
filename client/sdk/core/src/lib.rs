@@ -10,6 +10,7 @@ mod drafts;
 mod groups;
 mod history;
 mod messages;
+pub use messages::format_message_summary;
 mod protocol;
 mod realtime;
 mod runtime;

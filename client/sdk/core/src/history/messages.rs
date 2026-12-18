@@ -31,7 +31,7 @@ impl Client {
             }
         }
         let mut data = self.history_get(&path).await?;
-        let rows = array(&data["items"])?;
+        let rows = data["items"].as_array_mut().ok_or("bad_response")?;
         if rows.len() > 10 {
             return Err("bad_response".into());
         }
@@ -62,6 +62,7 @@ impl Client {
                 return Err("bad_response".into());
             }
             self.check_visible(&key, seq(&message["seq"])?)?;
+            item["message"]["summary"] = json!(format_message_summary(message));
         }
         let mut result = json!({});
         result["items"] = data["items"].take();

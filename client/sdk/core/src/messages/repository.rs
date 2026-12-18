@@ -2,6 +2,7 @@ use super::*;
 pub(super) const FIELDS: &str = "local_id,data,status,error,seq";
 pub(super) fn record(row: &Value) -> Result {
     let mut msg = decode(row)?;
+    msg["summary"] = json!(format_message_summary(&msg));
     msg["localId"] = row["local_id"].clone();
     msg["conversationId"] = msg["conversation_id"].clone();
     if msg["client_message_id"].is_string() {

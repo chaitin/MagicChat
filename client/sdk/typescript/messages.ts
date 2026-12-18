@@ -88,6 +88,8 @@ export function readMessageBody(body: JsonObject | undefined): MessageBody | und
 }
 export interface Message extends JsonObject {
   localId: number
+  /** 读取时根据正文生成，不写入消息记录。 */
+  summary?: string
   id?: string
   seq?: number
   body?: JsonObject

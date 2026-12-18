@@ -2,6 +2,29 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fixture, uid, group } from './fixture.mjs'
 
+test('未打开群聊及离线重启都从末条系统事件生成摘要，不请求历史消息', async (t) => {
+  const id = uid()
+  const row = group({
+    id,
+    last_message: {
+      id: uid(), conversation_id: id, seq: 10, sender: { type: 'system' },
+      body: {
+        type: 'system_event', event: 'group_members_invited',
+        inviter: { display_name: '张三' }, invitees: [{ display_name: '李四' }],
+      },
+    },
+  })
+  const { start, requests } = await fixture(t, () => ({ conversations: [row] }))
+  const online = await start()
+  const [card] = await online.conversations.list()
+  assert.equal(card.lastMessage.summary, '张三 邀请 李四 加入群聊')
+  assert.equal(card.lastMessage.body, undefined)
+  await online.close()
+  const offline = await start(false)
+  assert.equal((await offline.conversations.get(id)).lastMessage.summary, card.lastMessage.summary)
+  assert.deepEqual(requests.map((r) => r.path), ['/v2/sync/state'])
+})
+
 test('订阅读取失败时业务错误回调抛出或拒绝，下一次事件仍可重新读取', async () => {
   const { createClient } = await import('../dist/typescript/index.js')
   let emit,

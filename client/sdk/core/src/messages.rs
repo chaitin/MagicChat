@@ -10,21 +10,12 @@ mod receipt;
 
 mod repository;
 mod search;
+mod summary;
+pub use summary::format_message_summary;
+pub(crate) use summary::{preview_body, summary_text};
 mod window;
 pub(crate) use admission::Outbox;
 use store::{blob, decode, sql};
 
 const MAX_SEQ: i64 = 9_007_199_254_740_991;
 use repository::{record, save_message, FIELDS};
-pub(crate) fn preview(msg: &Value) -> Value {
-    if !msg["revoked_at"].is_null() {
-        return json!("消息已撤回");
-    }
-    json!(msg["body"]["content"]
-        .as_str()
-        .or_else(|| msg["body"]["type"].as_str())
-        .unwrap_or("")
-        .chars()
-        .take(100)
-        .collect::<String>())
-}

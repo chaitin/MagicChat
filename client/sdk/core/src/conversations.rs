@@ -103,14 +103,17 @@ pub(crate) fn set_preview(state: &mut Value, msg: &Value) {
     }
     let sender = &msg["sender"];
     let name = sender["name"].as_str();
-    let summary = messages::preview(msg);
+    let revoked = !msg["revoked_at"].is_null() || msg["body"]["type"] == "revoked";
+    state.as_object_mut().unwrap().remove("summary");
     state["lastMessage"] = json!({
-        "id":msg["id"], "seq":msg["seq"], "type":msg["body"]["type"], "summary":summary,
+        "id":msg["id"], "seq":msg["seq"], "type":msg["body"]["type"],
         "sender":{"id":sender["id"],"type":sender["type"]},
         "senderId":sender["id"], "senderName":name,
-        "createdAt":msg["created_at"], "revoked":!msg["revoked_at"].is_null()
+        "createdAt":msg["created_at"], "revoked":revoked
     });
-    state["summary"] = summary;
+    if !revoked {
+        state["lastMessage"]["body"] = messages::preview_body(&msg["body"]);
+    }
 }
 pub(crate) fn state_sql(cid: &str, v: &Value) -> Value {
     let mut data = v.clone();
