@@ -18,13 +18,13 @@
 | sdk/ | Web 对独立客户端 SDK 的适配与 Worker 生命周期。跨平台实现位于 ../sdk |
 | lib/ | 数据接口、转换和通用工具。任务类型等业务模型从所属功能模块导入，不从组件导入 |
 
-保留的业务组件可以继续放在 components/。修改时优先提取职责清晰的业务逻辑，不为移动目录增加转发文件。ClientDataProvider 仍组装多类状态，新增读取优先使用已有的窄订阅。无 SDK 时的话题兼容入口只提供话题操作，不能据此新增主窗口 HTTP 消息路径。
+保留的业务组件可以继续放在 components/。ClientDataProvider 负责装配，聊天资料投影和资料事件订阅由 features/profile 管理。话题、聊天附件和表情参与者查询只走 SDK。独立工作区的任务 Markdown 图片使用业务文件接口，不占用聊天附件租约。
 
 ### 自动检查
 
 - 在 client/web 运行 `pnpm lint`。eslint.config.js 和 scripts/web-boundaries.mjs 检查基础 UI 对 SDK 和业务模块的直接引用、数据层或 SDK 对页面和组件的反向引用、生产代码导入测试模块，以及旧 HTTP 消息发送、转发和分页路径。
 - 主窗口缺少 SDK 时阻止业务装配，不回退到 HTTP。只有显式声明 `workspace` 的独立工作区可以不加载聊天 SDK。
-- 旧消息协议和互动状态样例仅供 `src/test/legacy-message-http.ts` 和 `src/test/legacy-message-interactions.ts` 的契约测试使用。生产代码禁止直接请求消息发送、转发、分页、撤回、已读、表情和选择写入及快照接口。修改规则时运行 `pnpm exec vitest run web-boundaries.test.ts`。
+- 旧协议样例只用于 `src/test/legacy-*.ts` 的契约测试。生产代码禁止直接请求消息、已读、话题和历史附件接口。修改规则时运行 `pnpm exec vitest run web-boundaries.test.ts`。
 - 静态规则只覆盖可识别的引用与路径字面量、模板，不追踪任意字符串拼接或间接调用。提交前仍需运行全量测试和生产构建；网络与窗口行为按下方两组浏览器命令验收。
 
 ## SDK 聊天和通讯录

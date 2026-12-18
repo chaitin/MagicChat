@@ -36,7 +36,10 @@ export function useUserProfiles(
   )
   const [usersById, setUsersById] = useState<Record<string, ContactUser>>({})
   const userCacheRef = useRef<Map<string, CachedUserProfile>>(new Map())
-  const unavailableUsersRef = useRef<Map<string, number>>(new Map())
+  // SDK 自行处理缺失资料，只有独立工作区的 HTTP 查询需要负缓存。
+  const [unavailableUsers] = useState(() =>
+    sdk ? null : new Map<string, number>()
+  )
   const requiredUserVersionsRef = useRef<Map<string, string>>(new Map())
   const pendingUserIdsRef = useRef<Set<string>>(new Set())
   const ensureUsersRef = useRef<(userIds: string[]) => Promise<void>>(
@@ -97,7 +100,7 @@ export function useUserProfiles(
           },
           updatedAt: updatedAt || current?.updatedAt || "",
         })
-        unavailableUsersRef.current.delete(profile.id)
+        unavailableUsers?.delete(profile.id)
         if (requiredVersion) requiredUserVersionsRef.current.delete(profile.id)
         changed = true
       }
@@ -112,7 +115,7 @@ export function useUserProfiles(
         )
       }
     },
-    []
+    [unavailableUsers]
   )
 
   const flushPendingUsers = useCallback(
@@ -128,12 +131,14 @@ export function useUserProfiles(
       ) {
         const batch = ids.slice(index, index + USER_PROFILE_BATCH_SIZE)
         // The ordinary profile endpoint has no entity revision; retain the request-start version so a racing event still wins.
-        const revisions = new Map(
-          batch.map((id) => [
-            id,
-            userCacheRef.current.get(id)?.profile.entityRevision,
-          ])
-        )
+        const revisions = sdk
+          ? null
+          : new Map(
+              batch.map((id) => [
+                id,
+                userCacheRef.current.get(id)?.profile.entityRevision,
+              ])
+            )
         try {
           const users = sdk
             ? await sdkUsers(sdk.client, batch)
@@ -149,25 +154,27 @@ export function useUserProfiles(
           }
           const returnedIds = new Set(users.map((user) => user.id))
           const staleIds: string[] = []
-          for (const user of users) {
-            if (sdk) continue
-            const requiredVersion = requiredUserVersionsRef.current.get(user.id)
-            cacheUserProfiles(
-              [{ ...user, entityRevision: revisions.get(user.id) }],
-              user.updatedAt
-            )
-            if (
-              requiredVersion &&
-              compareUserVersions(user.updatedAt, requiredVersion) < 0
-            ) {
-              staleIds.push(user.id)
+          if (revisions)
+            for (const user of users) {
+              const requiredVersion = requiredUserVersionsRef.current.get(
+                user.id
+              )
+              cacheUserProfiles(
+                [{ ...user, entityRevision: revisions.get(user.id) }],
+                user.updatedAt
+              )
+              if (
+                requiredVersion &&
+                compareUserVersions(user.updatedAt, requiredVersion) < 0
+              ) {
+                staleIds.push(user.id)
+              }
             }
-          }
           const unavailableUntil = Date.now() + unavailableUserCacheTtlMs
           let removedCachedUser = false
           for (const id of batch) {
             if (!returnedIds.has(id)) {
-              unavailableUsersRef.current.set(id, unavailableUntil)
+              unavailableUsers?.set(id, unavailableUntil)
               requiredUserVersionsRef.current.delete(id)
               removedCachedUser =
                 userCacheRef.current.delete(id) || removedCachedUser
@@ -201,7 +208,7 @@ export function useUserProfiles(
         }
       }
     },
-    [cacheUserProfiles, handleError, sdk]
+    [cacheUserProfiles, handleError, sdk, unavailableUsers]
   )
 
   const ensureUsers = useCallback(
@@ -220,8 +227,7 @@ export function useUserProfiles(
             : now - cached.fetchedAt < userProfileCacheTtlMs)
         )
           continue
-        const unavailableUntil = unavailableUsersRef.current.get(id) ?? 0
-        if (!sdk && unavailableUntil > now) continue
+        if ((unavailableUsers?.get(id) ?? 0) > now) continue
         let deferred = userDeferredsRef.current.get(id)
         if (!deferred) {
           let resolve!: () => void
@@ -245,7 +251,7 @@ export function useUserProfiles(
       }
       await Promise.all(promises)
     },
-    [flushPendingUsers, sdk]
+    [flushPendingUsers, sdk, unavailableUsers]
   )
   useEffect(() => {
     ensureUsersRef.current = ensureUsers
@@ -273,14 +279,14 @@ export function useUserProfiles(
           }
         }
         if (cached) cached.fetchedAt = 0
-        unavailableUsersRef.current.delete(id)
+        unavailableUsers?.delete(id)
         refreshIds.push(id)
       }
       if (refreshIds.length > 0) {
         void ensureUsers(refreshIds).catch(() => undefined)
       }
     },
-    [ensureUsers]
+    [ensureUsers, unavailableUsers]
   )
 
   const updateUserPresence = useCallback(
@@ -300,15 +306,18 @@ export function useUserProfiles(
     },
     []
   )
-  const removeUser = useCallback((id: string) => {
-    userCacheRef.current.delete(id)
-    unavailableUsersRef.current.set(id, Date.now() + unavailableUserCacheTtlMs)
-    setUsersById((current) => {
-      const next = { ...current }
-      delete next[id]
-      return next
-    })
-  }, [])
+  const removeUser = useCallback(
+    (id: string) => {
+      userCacheRef.current.delete(id)
+      unavailableUsers?.set(id, Date.now() + unavailableUserCacheTtlMs)
+      setUsersById((current) => {
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+    },
+    [unavailableUsers]
+  )
   const resetOnlineUsers = useCallback(() => {
     const online = Array.from(userCacheRef.current.values()).filter(
       (v) => v.profile.online
@@ -326,21 +335,21 @@ export function useUserProfiles(
         ? [...new Set([...ids, ...userCacheRef.current.keys()])]
         : ids
       for (const id of userIds) {
-        unavailableUsersRef.current.delete(id)
+        unavailableUsers?.delete(id)
         const cached = userCacheRef.current.get(id)
         if (force && cached && cached.fetchedAt < requestedAt)
           cached.fetchedAt = 0
       }
       await ensureUsers(userIds)
-      if (!isCurrent()) return
+      if (!isCurrent() || !unavailableUsers) return
       // Finish any pre-activation lookup first, then bypass its negative cache.
       const missing = ids.filter((id) => !userCacheRef.current.has(id))
       if (missing.length) {
-        for (const id of missing) unavailableUsersRef.current.delete(id)
+        for (const id of missing) unavailableUsers.delete(id)
         await ensureUsers(missing)
       }
     },
-    [ensureUsers]
+    [ensureUsers, unavailableUsers]
   )
   return {
     usersById,

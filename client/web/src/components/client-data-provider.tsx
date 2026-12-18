@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -39,8 +38,6 @@ import { ProjectProvider } from "@/features/projects/project-provider"
 import { CurrentUserContext } from "@/features/profile/current-user"
 import { UserLookupContext } from "@/features/profile/user-lookup"
 import {
-  hydrateConversationUsers,
-  hydrateMessageUsers,
   conversationUserIDs,
   messageUserIDs,
 } from "@/features/profile/projections"
@@ -59,7 +56,8 @@ import { useConversationMessageRetention } from "@/hooks/use-conversation-messag
 import { useSdk } from "@/sdk/context"
 import { WorkspaceContext } from "@/lib/workspace-context"
 import { webAuth } from "@/sdk/runtime"
-import { useGroupDetails } from "@/features/groups/groups"
+import { useChatProfiles } from "@/features/profile/use-chat-profiles"
+import { useProfileEvents } from "@/features/profile/use-profile-events"
 import {
   normalizeChoiceResponse,
   normalizeReactionResponse,
@@ -196,9 +194,7 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     cacheUserProfiles,
     invalidateUsers,
     updateUserPresence,
-    sdkPresence,
     removeUser,
-    resetOnlineUsers,
   } = profiles
   const {
     contacts,
@@ -223,50 +219,14 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     () => ({ ensureUsers, usersById }),
     [ensureUsers, usersById]
   )
-  const groupDetail = useGroupDetails(
-    sdk?.client,
-    conversations.find(
-      (c) => c.id === routeConversationId && c.type === "group"
-    )?.id ?? ""
-  )
-  const visibleConversations = useMemo(() => {
-    const appsById = Object.fromEntries(contactApps.map((app) => [app.id, app]))
-    return conversations.map((conversation) => {
-      if (groupDetail?.id === conversation.id) {
-        const { members, announcement, visibility, entityRevision } =
-          groupDetail
-        return hydrateConversationUsers(
-          {
-            ...conversation,
-            members,
-            announcement,
-            visibility: visibility ?? conversation.visibility,
-            entityRevision,
-          },
-          usersById,
-          appsById
-        )
-      }
-      return hydrateConversationUsers(conversation, usersById, appsById)
-    })
-  }, [contactApps, conversations, usersById, groupDetail])
-  const visibleConversationMessageStates = useMemo(
-    () =>
-      Object.fromEntries(
-        Object.entries(conversationMessageStates).map(
-          ([conversationId, state]) => [
-            conversationId,
-            {
-              ...state,
-              messages: state.messages.map((message) =>
-                hydrateMessageUsers(message, usersById)
-              ),
-            },
-          ]
-        )
-      ),
-    [conversationMessageStates, usersById]
-  )
+  const { visibleConversations, visibleConversationMessageStates } =
+    useChatProfiles(
+      conversations,
+      conversationMessageStates,
+      routeConversationId,
+      usersById,
+      contactApps
+    )
   useLayoutEffect(() => {
     conversationMessageStatesRef.current = visibleConversationMessageStates
   }, [visibleConversationMessageStates])
@@ -999,56 +959,7 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     )
   }, [sdk, bootstrapState, sdkChat])
 
-  const refreshOwnProfile = useEffectEvent(() => {
-    void refreshMe().catch(() => undefined)
-  })
-  useEffect(() => {
-    if (!sdk) return
-    const presence = sdkPresence.current
-    const stop = sdk.client.subscribe((event) => {
-      if (event.name === "profiles.changed" && event.data.kind === "users") {
-        invalidateUsers([...event.data.ids, ...event.data.removed])
-      } else if (
-        event.name === "profiles.invalidated" &&
-        (event.data.scope === "users" || event.data.type === "user")
-      ) {
-        if (event.data.id === sdk.identity.user.id) refreshOwnProfile()
-        else invalidateUsers([event.data.id])
-      } else if (event.name === "presence.changed") {
-        const { kind, id, online, last_online_at } = event.data
-        if (online == null) presence.delete(kind + ":" + id)
-        else
-          presence.set(kind + ":" + id, {
-            online,
-            lastOnlineAt: last_online_at ?? null,
-          })
-        if (kind === "user") updateUserPresence(id, !!online, last_online_at)
-        else
-          setContactApps((rows) =>
-            rows.map((row) =>
-              row.id === id ? { ...row, online: online ?? undefined } : row
-            )
-          )
-      } else if (event.name === "presence.reset") {
-        presence.clear()
-        resetOnlineUsers()
-        setContactApps((rows) =>
-          rows.map((row) => ({ ...row, online: undefined }))
-        )
-      }
-    })
-    return () => {
-      stop()
-      presence.clear()
-    }
-  }, [
-    sdk,
-    invalidateUsers,
-    updateUserPresence,
-    resetOnlineUsers,
-    sdkPresence,
-    setContactApps,
-  ])
+  useProfileEvents(profiles, setContactApps, refreshMe)
 
   const needsProjectList =
     !location.pathname.startsWith("/tasks/") &&
