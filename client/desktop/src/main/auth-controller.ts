@@ -90,6 +90,7 @@ export class AuthController {
       onConversationPresenceChanged: (event: ConversationPresenceEvent) => void
       onIncomingMessage: (event: IncomingMessageNotification) => void
       onMediaProgress: (event: MediaDownloadProgress) => void
+      onAccountInvalidated?: () => void
       isDesktopActive?: () => boolean
     } = {
       onSyncStateChange: () => undefined,
@@ -256,6 +257,10 @@ export class AuthController {
 
   isActiveTarget(targetId: string) {
     return this.active?.targetId === targetId && Boolean(this.active.user)
+  }
+
+  isSigningOut() {
+    return Boolean(this.signingOutTarget)
   }
 
   async initializeAccountData(targetId: string): Promise<null> {
@@ -883,6 +888,8 @@ export class AuthController {
       const accountKey = active.user ? createAccountKey(active.server.url, active.user.id) : null
       this.signingOutTarget = active
       try {
+        // 网络撤销可能需要数秒；先结束旧账号的本地交互。
+        this.accountEvents.onAccountInvalidated?.()
         if (this.refreshTask?.active === active) await this.refreshTask.promise
         if (active.credential) await this.revokeCredential(active, active.credential)
         this.destroyAccountRuntime()
@@ -1028,7 +1035,10 @@ export class AuthController {
   }
 
   private destroyAccountRuntime() {
-    this.accountRuntime?.close()
+    if (!this.accountRuntime) return
+    // 换服、登录失效和登出都会丢弃旧账号的运行时。
+    this.accountEvents.onAccountInvalidated?.()
+    this.accountRuntime.close()
     this.accountRuntime = undefined
   }
 

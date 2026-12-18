@@ -6,14 +6,15 @@ import renderer from "./vite.renderer.config"
 const directory = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
-  main: {},
+  main: {
+    build: { rollupOptions: { external: ["@chaitin/snapkit"] } },
+  },
   preload: {
     build: {
       rollupOptions: {
         input: {
           index: path.join(directory, "src/preload/index.ts"),
           mediaPreview: path.join(directory, "src/preload/media-preview.ts"),
-          screenshot: path.join(directory, "src/preload/screenshot.ts"),
         },
         output: { format: "cjs", entryFileNames: "[name].cjs" },
       },

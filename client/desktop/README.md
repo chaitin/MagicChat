@@ -86,6 +86,46 @@ src/renderer/components/server-settings.tsx  服务器配置 CRUD 与可用性�
 src/renderer/features/auth/  认证状态 hook、服务器选择页、连接状态
 ```
 
+## SnapKit 截图
+
+在本目录执行 `pnpm install --frozen-lockfile` 和 `pnpm dev` 即可试用固定版本，不需要 Rust、独立服务或同级源码。完全退出旧实例后，在聊天框点击截图或使用已有快捷键（默认 Alt+S）。主进程预热成功时打印 `[截图] SnapKit 已就绪` 和版本号。确认后复制到系统剪贴板，取消不改写，不自动粘贴或发送。录屏权限归实际宿主，macOS 开发时通常为 Electron。
+
+开发版和打包版均只使用 SnapKit。组件加载或预热失败不影响其他功能，点击截图按钮时会提示初始化失败。取消、拒绝授权、钉图、另存为或截图失败都不会自动重试。
+
+macOS 普通开发版和打包版都使用非激活截图面板，不需要同级仓库。模块尚未加载时不排队；加载后即使 GPU 仍在预热，也会在触发时把请求交给 SDK，让它在切换应用或 Space 时撤销原请求。后台截图完成或取消后，请检查原应用仍在前台，且即应保持原先的隐藏或最小化状态。
+
+锁屏、休眠、切离桌面会话、登出、切换账号或登录失效会撤销未提交的截图。退出登录期间，截图快捷键和聊天框按钮均不会发起新截图。唤醒不会解除锁屏限制。已确认的钉图和剪贴板内容属于已交付结果，不随账号退出清空；请手动关闭敏感钉图。
+
+Linux 额外通过 `gdbus` 监听 GNOME / freedesktop 屏保信号。监听意外退出后自动重连，服务恢复时查询 `GetActive`。若锁屏时服务消失，则尝试通过 `loginctl` 查询当前会话的 `LockedHint`；没有明确的解锁结果时保留已知锁定状态。缺少 `gdbus` 的精简桌面只能依赖 Electron 能报告的状态，不能保证识别所有锁屏。
+
+### 本地联调：保存 SnapKit 后自动重启开发版
+
+此命令使用同级仓库的 SnapKit 源码代替固定版本。若即应已在运行，会提示本次未启动新实例；若加载或预热失败，点击聊天框截图按钮可看到初始化错误。
+
+将两个仓库放在同一父目录，目录名分别是 `MagicChat` 和 `snapkit`。先退出正在运行的即应（包括托盘实例），然后在 `MagicChat/client/desktop` 执行 `pnpm dev:snapkit`。需安装 Rust 和本机编译工具。macOS 使用系统启动 Electron，便于沿用 Electron 的录屏授权。这个模式加载本地仓库代码，只可用于可信源码。
+
+保存 Rust、macOS 桥接代码（包括 `macos/scroll.inc`）或 npm 入口后，自动为当前主机增量编译；构建成功后，当前截图确认或取消时自动重新启动整个即应开发版，请注意未保存的输入。编译失败不重启。联调产物只放在 SnapKit 的 target 目录，不写入发布包。退出后用普通 `pnpm dev` 即恢复固定依赖。若已构建过宿主，macOS 也可以直接运行：
+
+```sh
+open -n "$PWD/node_modules/electron/dist/Electron.app" --args "$PWD" --snapkit-dev
+```
+
+### macOS 快捷键耗时诊断
+
+完全退出即应后，运行 `SNAPKIT_TRACE=1 pnpm dev` 可直接对固定发布包计时，不需要编译 Rust。普通开发终端还有其他应用日志，分享时请只选取 `[SnapKit:host]` 和 `[SnapKit:trace]` 行。请在无敏感内容的桌面上分别从即应前台、其他应用前台、即应隐藏和最小化状态按 Alt+S，对比首屏就绪耗时。
+
+需要对照同级源码时，运行 `pnpm dev:snapkit:trace`（需要 Python 3）。该命令使用同级仓库的 `scripts/trace-macos.py` 启动开发实例，等退出后结束。诊断时不自动重启，修改源码后请重新运行。
+
+启动脚本仅转发符合格式的时序行。`[SnapKit:host]` 从快捷键回调开始，`unlocked` 为锁屏检查结束，`ready` 表示已取得 SDK 句柄（原生预热可能未结束），`capture` 和 `submitted` 分别为调用前和取得 Promise 时。`[SnapKit:trace]` 从原生入口开始，关注 `main_begin`、`capture_start`、`frames_done`、`input_ready`。两者各自以微秒计时，不直接相加；均不含按下按键到系统触发回调的延迟。诊断不记录窗口标题、按键内容或图片。
+
+### 固定版本和打包
+
+macOS 通用版、Windows x64 和 Linux glibc x64 / arm64 统一使用 [SnapKit v0.3.3](https://github.com/chaitin/SnapKit/releases/tag/v0.3.3) 的 npm 发布包，不再提交原生文件。主进程开启中文提示，长截图、钉图和另存为按平台能力显示。
+
+升级时先对照发布页及 `SHA256SUMS` 校验 tgz，再更新依赖地址和锁文件的 SHA-512。该包不通过 npm registry 发布，`pnpm-workspace.yaml` 仅为这个精确版本豁免 npm 发布时间检查。不要单独更换 JS 或原生模块。运行 `node --test tests/screenshot-provider.test.ts` 可验证本机原生绑定、构建来源和接口，无需录屏权限。
+
+发布前检查 `app.asar.unpacked` 下只有当前目标的 SnapKit 原生模块；macOS 还要验证宿主签名、录屏授权和取消后再次截图。
+
 ## 验证
 
 ```bash

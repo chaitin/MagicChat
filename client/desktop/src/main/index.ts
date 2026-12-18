@@ -4,6 +4,7 @@ import {
   app,
   BrowserWindow,
   clipboard,
+  dialog,
   ipcMain,
   Menu,
   nativeImage,
@@ -17,7 +18,7 @@ import {
   type NativeImage,
 } from "electron"
 import { ACCOUNT_DATA_CHANNELS } from "../shared/account-data"
-import { AuthFailure, isRecord } from "../shared/auth"
+import { AuthFailure, isAuthenticationFailure, isRecord } from "../shared/auth"
 import {
   DESKTOP_CHANNELS,
   DEFAULT_CONTENT_ZOOM,
@@ -35,10 +36,10 @@ import {
   type ThemePreference,
 } from "../shared/desktop"
 import { MEDIA_CHANNELS } from "../shared/media"
-import { SCREENSHOT_CHANNELS, type ScreenshotSelection } from "../shared/screenshot"
 import { TASK_WINDOW_CHANNELS } from "../shared/task-window"
 import { AuthController, authResult } from "./auth-controller"
 import { isMessageNotificationSuppressed } from "./account/message-notification-policy"
+import { watchDesktopAvailability } from "./desktop-availability"
 import { registerAccountDataIpc } from "./ipc/register-account-data-ipc"
 import { registerAuthIpc } from "./ipc/register-auth-ipc"
 import { registerContactIpc } from "./ipc/register-contact-ipc"
@@ -54,7 +55,8 @@ import {
   registerPrivilegedSchemes,
   registerResourceProtocolHandlers,
 } from "./protocols/resource-protocols"
-import { ScreenshotManager } from "./screenshot-manager"
+import { createScreenshotProvider, startShortcutTrace } from "./screenshot-provider"
+import { compileLocal, liveEnabled, loadLocal, watchLocal } from "./snapkit-dev"
 import { ShortcutManager } from "./shortcut-manager"
 import { assertTaskWindowAccountRequest, parseTaskWindowChange } from "./task-window-policy"
 import { TaskWindows } from "./task-windows"
@@ -77,8 +79,17 @@ registerPrivilegedSchemes()
 // 新客户端与旧版账号和配置隔离。
 app.setPath("userData", path.join(app.getPath("appData"), "jiying-desktop-next"))
 
+const snapKitDev = liveEnabled(app.isPackaged, process.argv)
 const hasSingleInstanceLock = app.requestSingleInstanceLock()
-if (!hasSingleInstanceLock) app.quit()
+if (!hasSingleInstanceLock) {
+  if (snapKitDev) {
+    dialog.showErrorBox(
+      "未启动新的 SnapKit 联调实例",
+      "即应已在运行。请先保存工作并完全退出即应，再运行 pnpm dev:snapkit。",
+    )
+  }
+  app.quit()
+}
 
 const mainWindowSizeStore = new MainWindowSizeStore(app.getPath("userData"))
 let mainWindow: BrowserWindow | null = null
@@ -449,8 +460,18 @@ void app.whenReady().then(async () => {
         return false
       }
     },
-    onSyncStateChange: (event) =>
-      mainWindowMessages.send(ACCOUNT_DATA_CHANNELS.syncStateChanged, event),
+    onAccountInvalidated: () => screenshotProvider.cancel(),
+    onSyncStateChange: (event) => {
+      if (
+        event.state === "failed" &&
+        event.error &&
+        isAuthenticationFailure(event.error.code) &&
+        auth.isActiveTarget(event.targetId)
+      ) {
+        screenshotProvider.cancel()
+      }
+      mainWindowMessages.send(ACCOUNT_DATA_CHANNELS.syncStateChanged, event)
+    },
     onDataChanged: (event) => mainWindowMessages.send(ACCOUNT_DATA_CHANNELS.changed, event),
     onIncomingMessage: notifyIncomingMessage,
     onConversationPresenceChanged: (event) =>
@@ -459,18 +480,6 @@ void app.whenReady().then(async () => {
   })
   app.on("browser-window-focus", () => auth.refreshPushPresence())
   app.on("browser-window-blur", () => auth.refreshPushPresence())
-  const suspendPresence = () => {
-    desktopUnavailable = true
-    auth.refreshPushPresence()
-  }
-  const resumePresence = () => {
-    desktopUnavailable = false
-    auth.refreshPushPresence()
-  }
-  powerMonitor.on("lock-screen", suspendPresence)
-  powerMonitor.on("suspend", suspendPresence)
-  powerMonitor.on("unlock-screen", resumePresence)
-  powerMonitor.on("resume", resumePresence)
   const mediaPreview = new MediaPreviewWindow(
     path.join(__dirname, "../preload/mediaPreview.cjs"),
     path.join(__dirname, "../renderer/index.html"),
@@ -488,13 +497,49 @@ void app.whenReady().then(async () => {
       mainWindowMessages.send(TASK_WINDOW_CHANNELS.changed, change)
     },
   )
-  const screenshot = new ScreenshotManager(
-    path.join(__dirname, "../preload/screenshot.cjs"),
-    path.join(__dirname, "../renderer/index.html"),
-    !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined,
-  )
   const selectedMessageFiles = new SelectedMessageFileStore(app.getPath("userData"))
-  const shortcuts = new ShortcutManager(showMainWindow, () => screenshot.capture())
+  const localSnapKit = snapKitDev ? path.resolve(app.getAppPath(), "../../../snapkit") : null
+  const traceShortcut =
+    !app.isPackaged && process.platform === "darwin" && process.env.SNAPKIT_TRACE === "1"
+  let stopSnapKitWatch: (() => void) | undefined
+  const screenshotProvider = createScreenshotProvider(
+    localSnapKit
+      ? async () => {
+          // 诊断脚本只转发本次 GUI 进程的 stderr，重启会断开采样管道。
+          if (!isQuitting && !traceShortcut) {
+            stopSnapKitWatch = watchLocal(localSnapKit, () => {
+              screenshotProvider.whenIdle(() => {
+                if (isQuitting) return
+                console.info("[SnapKit 联调] 构建成功，重新启动开发版")
+                app.relaunch({ args: [app.getAppPath(), "--snapkit-dev"] })
+                app.quit()
+              })
+            })
+            console.info("[SnapKit 联调] 正在监听本地源码")
+          }
+          return loadLocal(await compileLocal(localSnapKit))
+        }
+      : undefined,
+    // 从 0.3.3 起，macOS 发布包也必须在按键时就建立前台应用和 Space 的焦点基线。
+    { nativeWarmup: process.platform === "darwin" },
+  )
+  const stopDesktopWatch = watchDesktopAvailability(powerMonitor, (unavailable) => {
+    desktopUnavailable = unavailable
+    if (unavailable) screenshotProvider.cancel()
+    auth.refreshPushPresence()
+  })
+  const captureScreenshot = async (shortcut = false) => {
+    const mark = startShortcutTrace(shortcut && traceShortcut)
+    if (
+      auth.isSigningOut() ||
+      desktopUnavailable ||
+      powerMonitor.getSystemIdleState(1) === "locked"
+    )
+      return
+    mark?.("unlocked")
+    await screenshotProvider.capture(mark)
+  }
+  const shortcuts = new ShortcutManager(showMainWindow, () => captureScreenshot(true))
   try {
     const settings = await auth.getAppSettings()
     notificationSettings = settings.notifications
@@ -667,30 +712,6 @@ void app.whenReady().then(async () => {
       return null
     }),
   )
-  ipcMain.handle(SCREENSHOT_CHANNELS.initialize, (event) => {
-    if (!screenshot.ownsSender(event.sender)) {
-      throw new AuthFailure("untrusted_sender", "截图请求来源不受信任")
-    }
-    return screenshot.getPayload(event.sender)
-  })
-  ipcMain.handle(SCREENSHOT_CHANNELS.activate, (event) => {
-    if (!screenshot.ownsSender(event.sender)) {
-      throw new AuthFailure("untrusted_sender", "截图请求来源不受信任")
-    }
-    screenshot.activate(event.sender)
-  })
-  ipcMain.handle(SCREENSHOT_CHANNELS.complete, (event, input: unknown) => {
-    if (!screenshot.ownsSender(event.sender)) {
-      throw new AuthFailure("untrusted_sender", "截图请求来源不受信任")
-    }
-    screenshot.complete(event.sender, input as ScreenshotSelection)
-  })
-  ipcMain.handle(SCREENSHOT_CHANNELS.cancel, (event) => {
-    if (!screenshot.ownsSender(event.sender)) {
-      throw new AuthFailure("untrusted_sender", "截图请求来源不受信任")
-    }
-    screenshot.cancel()
-  })
   registerMediaIpc({ handle: handleIpc, auth, mediaPreview })
   registerAccountDataIpc({
     handle: handleIpc,
@@ -750,6 +771,7 @@ void app.whenReady().then(async () => {
     auth,
     getMainWindow: () => mainWindow,
     onSignOut: () => {
+      screenshotProvider.cancel()
       clearUnreadAttention()
       taskWindows.closeAll()
     },
@@ -818,7 +840,7 @@ void app.whenReady().then(async () => {
   handleIpc(DESKTOP_CHANNELS.calculateStorageUsage, async () => calculateStorageUsage())
   handleIpc(DESKTOP_CHANNELS.getAppSettings, () => auth.getAppSettings())
   handleIpc(DESKTOP_CHANNELS.captureScreenshot, async () => {
-    await screenshot.capture()
+    await captureScreenshot()
     return null
   })
   handleIpc(DESKTOP_CHANNELS.setTheme, async (input) => {
@@ -944,7 +966,9 @@ void app.whenReady().then(async () => {
   app.once("before-quit", () => {
     clearUnreadAttention()
     shortcuts.close()
-    screenshot.close()
+    stopDesktopWatch()
+    stopSnapKitWatch?.()
+    screenshotProvider.close()
     mediaPreview.close()
     auth.close()
   })
