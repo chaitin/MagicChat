@@ -8,7 +8,6 @@ import {
 } from "@/lib/browser-notifications"
 import { createConversationMentionLabelResolver } from "@/lib/conversation-mention-labels"
 import {
-  formatClientMessageBodySummary,
   type ClientConversation,
   type ClientMessage,
   type ClientMessageSender,
@@ -18,6 +17,7 @@ import {
   normalizeMessageCreatedEventPayload,
   normalizeMessageCreatedEventNotificationMuted,
 } from "@/lib/client-data-api"
+import { getMessageSummary } from "@/lib/client-data-state"
 import { getConversationAppDisplayName } from "@/lib/conversation-app-profile"
 import { useClientData } from "@/lib/client-data-context"
 import { formatMentionTemplateText } from "@/lib/message-mentions"
@@ -222,7 +222,7 @@ function getMessageNotificationSummary({
     currentUser: me,
   })
   const summary = formatMentionTemplateText(
-    formatClientMessageBodySummary(message.body),
+    getMessageSummary(message),
     mentionLabelResolver
   )
     .trim()

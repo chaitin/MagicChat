@@ -30,8 +30,11 @@ export const emptyConversationMessageState: ClientConversationMessageState = {
   viewMode: "latest",
 }
 
-export function getMessageSummary(message: ClientMessage) {
-  return formatClientMessageBodySummary(message.body)
+export function getMessageSummary(
+  message: Pick<ClientMessage, "body" | "summary">
+) {
+  if (message.body.type === "revoked") return "该消息已被撤回"
+  return message.summary ?? formatClientMessageBodySummary(message.body)
 }
 
 export function applyMessageReactionsUpdate(
@@ -139,6 +142,7 @@ export function applyMessageChoiceSnapshot(
     return {
       ...message,
       body: { type: "revoked" },
+      summary: undefined,
       choice: undefined,
       reactions: [],
     }

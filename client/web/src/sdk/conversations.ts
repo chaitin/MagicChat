@@ -20,14 +20,15 @@ export function cards(rows: Conversation[]): ClientConversation[] {
       lastMessageId: last?.id ?? null,
       lastMessageSeq: row.lastMessageSeq,
       lastMessageSummary: last?.summary ?? "",
-      lastMessageSender: last?.senderId
-        ? {
-            id: last.senderId,
-            name: sender?.name || last.senderName || "",
-            nickname: sender?.nickname || "",
-            type: sender?.type === "app" ? "app" : "user",
-          }
-        : null,
+      lastMessageSender:
+        last?.senderId && last.type !== "system_event"
+          ? {
+              id: last.senderId,
+              name: sender?.name || last.senderName || "",
+              nickname: sender?.nickname || "",
+              type: sender?.type === "app" ? "app" : "user",
+            }
+          : null,
       lastChoiceSeq: Number(row.last_choice_seq ?? 0),
       lastMentionedSeq: Number(row.last_mentioned_seq ?? 0),
       lastReadSeq: row.lastReadSeq,

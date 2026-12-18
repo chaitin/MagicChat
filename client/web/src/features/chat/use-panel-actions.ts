@@ -43,7 +43,7 @@ export function usePanelActions(
           id: message.id,
           author: message.author,
           summary: formatConversationMessageSummary(
-            message.body,
+            message,
             activeMentionLabelResolverRef.current
           ),
         },

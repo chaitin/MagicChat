@@ -1234,6 +1234,7 @@ export type ClientMessageBody =
   | ClientFriendshipCreatedSystemEventBody
 
 export type ClientMessage = {
+  summary?: string
   body: ClientMessageBody
   clientMessageId: string
   choice?: ClientMessageChoiceState

@@ -844,7 +844,7 @@ export function formatClientMessageBodySummary(body: ClientMessageBody) {
 
   return `${body.inviter.displayName} 邀请 ${body.invitees
     .map((invitee) => invitee.displayName)
-    .join(",")} 加入群聊`
+    .join("、")} 加入群聊`
 }
 
 function truncateForwardBundleSummary(content: string) {

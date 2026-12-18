@@ -31,17 +31,16 @@ export function getConversationListDescription(
         conversation.topic?.parentConversationType === "group")
     if (!showsSender || !conversation.lastMessageSender) return summary
     const sender = conversation.lastMessageSender
+    if (sender.type === "system") return summary
     const senderName =
-      sender.type === "system"
-        ? "系统"
-        : sender.type === "user" && sender.id === currentUser.id
-          ? "我"
-          : sender.type === "user"
-            ? contactsById.get(sender.id)?.nickname ||
-              contactsById.get(sender.id)?.name ||
-              sender.nickname ||
-              sender.name
-            : appsById.get(sender.id)?.name || sender.name
+      sender.type === "user" && sender.id === currentUser.id
+        ? "我"
+        : sender.type === "user"
+          ? contactsById.get(sender.id)?.nickname ||
+            contactsById.get(sender.id)?.name ||
+            sender.nickname ||
+            sender.name
+          : appsById.get(sender.id)?.name || sender.name
     return senderName ? `${senderName}：${summary}` : summary
   }
 
@@ -72,7 +71,8 @@ function getCachedMessageSenderName(
   appsById: ReadonlyMap<string, ContactApp>
 ) {
   const sender = message.sender
-  if (sender.type === "system") return "系统"
+  if (sender.type === "system" || message.body.type === "system_event")
+    return ""
   if (sender.type === "user" && sender.id === currentUser.id) return "我"
   if (sender.type === "user") {
     const user = contactsById.get(sender.id)

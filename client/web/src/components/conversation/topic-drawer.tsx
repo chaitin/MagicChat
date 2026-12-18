@@ -172,10 +172,7 @@ function TopicDrawerContent({
     setReplyTarget({
       author: message.author,
       id: message.id,
-      summary: formatConversationMessageSummary(
-        message.body,
-        mentionLabelResolver
-      ),
+      summary: formatConversationMessageSummary(message, mentionLabelResolver),
     })
   }
 

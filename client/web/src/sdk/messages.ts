@@ -40,6 +40,7 @@ export function toMessage(retry: RetryMessage, row: Message): ClientMessage {
     }
   }
   const message = normalizeMessage(raw)
+  if (row.summary) message.summary = row.summary
   if (pending) {
     message.deliveryStatus = row.sendStatus === "failed" ? "failed" : "sending"
     if (message.deliveryStatus === "failed")

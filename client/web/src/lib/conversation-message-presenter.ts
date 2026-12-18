@@ -9,13 +9,13 @@ import {
   getConversationAppDisplayName,
 } from "@/lib/conversation-app-profile"
 import {
-  formatClientMessageBodySummary,
   type ClientConversation,
   type ClientMessage,
   type ClientUser,
   type ContactApp,
   type ContactUser,
 } from "@/lib/client-data-api"
+import { getMessageSummary } from "@/lib/client-data-state"
 import {
   formatMentionTemplateText,
   type MentionLabelResolver,
@@ -51,6 +51,7 @@ export function toConversationPanelMessage(
       appsById
     ),
     body: message.body,
+    summary: message.summary,
     choice: message.choice,
     canRevoke:
       message.virtualType !== "topic_source" &&
@@ -177,11 +178,11 @@ function getTopicReplyAvatar(
 }
 
 export function formatConversationMessageSummary(
-  body: ClientMessage["body"],
+  message: Pick<ClientMessage, "body" | "summary">,
   mentionLabelResolver: MentionLabelResolver
 ) {
   return formatMentionTemplateText(
-    formatClientMessageBodySummary(body),
+    getMessageSummary(message),
     mentionLabelResolver
   )
 }
@@ -319,7 +320,7 @@ function getMessageReplyTarget(
       appsById
     ),
     summary: formatConversationMessageSummary(
-      replyMessage.body,
+      replyMessage,
       mentionLabelResolver
     ),
   }
