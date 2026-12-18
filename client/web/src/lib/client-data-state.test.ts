@@ -10,10 +10,10 @@ import {
   mergeBootstrapConversationMessageStates,
   mergeConversationMessages,
   mergeConversationSnapshot,
-  mergeLatestCachedMessages,
   orderConversations,
   shouldReplaceConversationSnapshot,
 } from "@/lib/client-data-state"
+import { mergeLatestCachedMessages } from "@/test/legacy-message-interactions"
 
 describe("compactConversationMessageState", () => {
   it("keeps the newest messages and preserves the older-page boundary", () => {
@@ -98,11 +98,7 @@ describe("mergeBootstrapConversationMessageStates", () => {
     }
 
     expect(
-      mergeBootstrapConversationMessageStates(
-        { previous },
-        { preloaded },
-        true
-      )
+      mergeBootstrapConversationMessageStates({ previous }, { preloaded }, true)
     ).toEqual({ preloaded })
   })
 })
@@ -168,7 +164,12 @@ describe("mergeConversationSnapshot", () => {
   })
 
   it("does not restore unread after a delayed snapshot", () => {
-    const previous = { ...createConversation("shared", "direct", "2026-07-02"), lastMessageSeq: 5, lastReadSeq: 5, unreadCount: 0 }
+    const previous = {
+      ...createConversation("shared", "direct", "2026-07-02"),
+      lastMessageSeq: 5,
+      lastReadSeq: 5,
+      unreadCount: 0,
+    }
     const stale = { ...previous, lastReadSeq: 2, unreadCount: 3 }
     const result = mergeConversationSnapshot([previous], [stale])[0]
     expect(result.lastReadSeq).toBe(5)
@@ -245,21 +246,30 @@ describe("mergeConversationMessages", () => {
     const received: ClientMessage = {
       ...confirmed,
       reactionVersion: 1,
-      reactions: [{
-        text: "👀",
-        count: 1,
-        reactedByMe: false,
-        users: [{ id: "assistant", name: "助手", type: "app" }],
-      }],
+      reactions: [
+        {
+          text: "👀",
+          count: 1,
+          reactedByMe: false,
+          users: [{ id: "assistant", name: "助手", type: "app" }],
+        },
+      ],
     }
-    const delayedResponse = { ...confirmed, body: { type: "text" as const, content: "服务端确认内容" } }
+    const delayedResponse = {
+      ...confirmed,
+      body: { type: "text" as const, content: "服务端确认内容" },
+    }
 
     const merged = mergeConversationMessages([received], [delayedResponse])
     expect(merged[0].body).toEqual(delayedResponse.body)
     expect(merged[0].reactionVersion).toBe(1)
     expect(merged[0].reactions).toEqual(received.reactions)
-    expect(mergeConversationMessages([delayedResponse], [received])[0]).toEqual(received)
-    expect(mergeConversationMessages([], [received, delayedResponse])[0].reactions).toEqual(received.reactions)
+    expect(mergeConversationMessages([delayedResponse], [received])[0]).toEqual(
+      received
+    )
+    expect(
+      mergeConversationMessages([], [received, delayedResponse])[0].reactions
+    ).toEqual(received.reactions)
   })
 
   it("接受较新版本的回应移除，不保留旧表情", () => {
@@ -371,11 +381,14 @@ describe("orderConversations", () => {
       createAppMember("22222222-2222-2222-2222-222222222222"),
       createAppMember("00000000-0000-0000-0000-000000000001"),
     ])
-    const recentGroup = createConversation("recent-group", "group", "2026-07-20")
-    expect(orderConversations([regularApp, recentGroup]).map(({ id }) => id)).toEqual([
+    const recentGroup = createConversation(
       "recent-group",
-      "regular-app",
-    ])
+      "group",
+      "2026-07-20"
+    )
+    expect(
+      orderConversations([regularApp, recentGroup]).map(({ id }) => id)
+    ).toEqual(["recent-group", "regular-app"])
   })
 
   it("does not pin a group that contains the built-in assistant", () => {

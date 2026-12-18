@@ -3,10 +3,6 @@ import {
   formatClientMessageBodySummary,
   type ClientConversation,
   type ClientMessage,
-  type ClientMessageChoiceState,
-  type ClientMessagePage,
-  type MessageChoiceSnapshot,
-  type MessageReactionsUpdatedEvent,
 } from "@/lib/client-data-api"
 import type { ClientConversationMessageState } from "@/lib/client-data-context"
 
@@ -37,122 +33,6 @@ export function getMessageSummary(
   return message.summary ?? formatClientMessageBodySummary(message.body)
 }
 
-export function applyMessageReactionsUpdate(
-  message: ClientMessage,
-  event: MessageReactionsUpdatedEvent,
-  currentUserId: string
-) {
-  if (
-    message.id !== event.messageId ||
-    message.conversationId !== event.conversationId ||
-    message.body.type === "revoked" ||
-    (message.reactionVersion ?? 0) >= event.reactionVersion ||
-    event.reactionVersion > (message.reactionVersion ?? 0) + 1
-  ) {
-    return message
-  }
-  const previousByText = new Map(
-    (message.reactions ?? []).map((reaction) => [reaction.text, reaction])
-  )
-  return {
-    ...message,
-    reactionVersion: event.reactionVersion,
-    reactions: event.reactions.map((reaction) => ({
-      ...reaction,
-      reactedByMe:
-        event.actorUserId === currentUserId && event.actorText === reaction.text
-          ? event.actorReacted
-          : (previousByText.get(reaction.text)?.reactedByMe ?? false),
-    })),
-  }
-}
-
-export function applyMessageReactionSnapshot(
-  message: ClientMessage,
-  snapshot: {
-    conversationId: string
-    messageId: string
-    reactionVersion: number
-    reactions: ClientMessage["reactions"]
-  }
-) {
-  if (
-    message.id !== snapshot.messageId ||
-    message.conversationId !== snapshot.conversationId ||
-    message.body.type === "revoked" ||
-    message.reactionVersion > snapshot.reactionVersion
-  ) {
-    return message
-  }
-  return {
-    ...message,
-    reactionVersion: snapshot.reactionVersion,
-    reactions: snapshot.reactions,
-  }
-}
-
-export function applyMessageChoiceState(
-  message: ClientMessage,
-  choice: ClientMessageChoiceState
-) {
-  if (
-    message.body.type !== "choice" ||
-    message.body.options.length !== choice.options.length
-  ) {
-    return message
-  }
-
-  const previous = message.choice
-  if (previous) {
-    if (previous.responseCount > choice.responseCount) {
-      if (previous.myOptionIds.length === 0 && choice.myOptionIds.length > 0) {
-        return {
-          ...message,
-          choice: { ...previous, myOptionIds: choice.myOptionIds },
-        }
-      }
-      return message
-    }
-    if (
-      previous.responseCount === choice.responseCount &&
-      previous.myOptionIds.length > 0 &&
-      choice.myOptionIds.length === 0
-    ) {
-      return message
-    }
-  }
-
-  return { ...message, choice }
-}
-
-export function applyMessageChoiceSnapshot(
-  message: ClientMessage,
-  snapshot: MessageChoiceSnapshot
-): ClientMessage | null {
-  if (
-    message.id !== snapshot.messageId ||
-    message.conversationId !== snapshot.conversationId
-  ) {
-    return message
-  }
-  if (snapshot.status === "deleted") {
-    return null
-  }
-  if (snapshot.status === "revoked") {
-    return {
-      ...message,
-      body: { type: "revoked" },
-      summary: undefined,
-      choice: undefined,
-      reactions: [],
-    }
-  }
-  if (!snapshot.choice) {
-    return message
-  }
-  return applyMessageChoiceState(message, snapshot.choice)
-}
-
 export function createConversationMessageState(): ClientConversationMessageState {
   return {
     error: null,
@@ -180,27 +60,6 @@ export function mergeBootstrapConversationMessageStates(
   }
 
   return { ...preloadedStates, ...currentStates }
-}
-
-export function mergeLatestCachedMessages(
-  currentMessages: Record<string, ClientMessage>,
-  preloadedMessages: Record<string, ClientMessage>
-) {
-  const mergedMessages = { ...currentMessages }
-  for (const [conversationId, message] of Object.entries(preloadedMessages)) {
-    const currentMessage = currentMessages[conversationId]
-    if (
-      !currentMessage ||
-      message.seq > currentMessage.seq ||
-      (message.seq === currentMessage.seq &&
-        message.id === currentMessage.id &&
-        currentMessage.body.type !== "revoked" &&
-        message.body.type === "revoked")
-    ) {
-      mergedMessages[conversationId] = message
-    }
-  }
-  return mergedMessages
 }
 
 export function compactConversationMessageState(
@@ -339,90 +198,6 @@ function compareMessages(messageA: ClientMessage, messageB: ClientMessage) {
   }
 
   return messageA.createdAt.localeCompare(messageB.createdAt)
-}
-
-export function updatePageWithMessage(
-  page: ClientMessagePage | null,
-  messages: ClientMessage[]
-): ClientMessagePage {
-  const firstMessage = messages[0]
-  const lastMessage = messages[messages.length - 1]
-
-  return {
-    hasMoreAfter: false,
-    hasMoreBefore: page?.hasMoreBefore ?? false,
-    limit: page?.limit ?? messagePageLimit,
-    newestSeq: lastMessage?.seq ?? 0,
-    oldestSeq: firstMessage?.seq ?? 0,
-  }
-}
-
-export function mergeLatestConversationMessageWindow(
-  currentMessages: ClientMessage[],
-  resultMessages: ClientMessage[],
-  resultPage: ClientMessagePage
-) {
-  const messages = mergeConversationMessages(resultMessages, currentMessages)
-  return {
-    messages,
-    page: updatePageWithMessage(resultPage, messages),
-  }
-}
-
-export function mergePageWithBeforeResult(
-  currentPage: ClientMessagePage | null,
-  resultPage: ClientMessagePage,
-  messages: ClientMessage[]
-): ClientMessagePage {
-  const firstMessage = messages[0]
-  const lastMessage = messages[messages.length - 1]
-
-  return {
-    hasMoreAfter: currentPage?.hasMoreAfter ?? resultPage.hasMoreAfter,
-    hasMoreBefore: resultPage.hasMoreBefore,
-    limit: resultPage.limit,
-    newestSeq: lastMessage?.seq ?? currentPage?.newestSeq ?? 0,
-    oldestSeq: firstMessage?.seq ?? resultPage.oldestSeq,
-  }
-}
-
-export function mergePageWithAfterResult(
-  currentPage: ClientMessagePage | null,
-  resultPage: ClientMessagePage,
-  messages: ClientMessage[]
-): ClientMessagePage {
-  const firstMessage = messages[0]
-  const lastMessage = messages[messages.length - 1]
-
-  return {
-    hasMoreAfter: resultPage.hasMoreAfter,
-    hasMoreBefore: currentPage?.hasMoreBefore ?? resultPage.hasMoreBefore,
-    limit: resultPage.limit,
-    newestSeq: lastMessage?.seq ?? resultPage.newestSeq,
-    oldestSeq: firstMessage?.seq ?? currentPage?.oldestSeq ?? 0,
-  }
-}
-
-export function reconcilePageWithPendingLatestMessages(
-  page: ClientMessagePage,
-  latestKnownSeq: number,
-  pendingLatestMessageCount: number
-): ClientMessagePage {
-  if (
-    page.hasMoreAfter ||
-    pendingLatestMessageCount === 0 ||
-    page.newestSeq >= latestKnownSeq
-  ) {
-    return page
-  }
-
-  return { ...page, hasMoreAfter: true }
-}
-
-export function getNewestMessageSeq(state: ClientConversationMessageState) {
-  const lastMessage = state.messages[state.messages.length - 1]
-
-  return Math.max(state.page?.newestSeq ?? 0, lastMessage?.seq ?? 0)
 }
 
 const builtinAssistantAppId = "00000000-0000-0000-0000-000000000001"

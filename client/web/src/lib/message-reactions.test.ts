@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from "vitest"
 
 import {
-  listConversationMessageReactionSnapshots,
   listConversationMessageReactionUsers,
   normalizeMessageReactions,
-  normalizeMessageReactionsUpdatedEventPayload,
-  setConversationMessageReaction,
   type ClientMessage,
   type MessageReactionsUpdatedEvent,
 } from "@/lib/client-data-api"
 import {
+  listConversationMessageReactionSnapshots,
+  normalizeMessageReactionsUpdatedEventPayload,
+  setConversationMessageReaction,
   applyMessageReactionSnapshot,
   applyMessageReactionsUpdate,
-} from "@/lib/client-data-state"
+} from "@/test/legacy-message-interactions"
 
 describe("message reactions", () => {
   it("treats a legacy null reaction list as empty", () => {
@@ -79,9 +79,11 @@ describe("message reactions", () => {
 
   it("preserves App participants and accepts App reaction events", () => {
     const app = { id: "app-1", name: "助手", type: "app" as const }
-    expect(normalizeMessageReactions([
-      { text: "收到", count: 1, reacted_by_me: false, users: [app] },
-    ])[0].users).toEqual([app])
+    expect(
+      normalizeMessageReactions([
+        { text: "收到", count: 1, reacted_by_me: false, users: [app] },
+      ])[0].users
+    ).toEqual([app])
     const event = normalizeMessageReactionsUpdatedEventPayload({
       actor_reacted: true,
       actor_text: "收到",
@@ -98,10 +100,17 @@ describe("message reactions", () => {
     expect(message.reactions).toEqual([
       { text: "收到", count: 1, reactedByMe: false, users: [app] },
     ])
-    expect(() => normalizeMessageReactionsUpdatedEventPayload({
-      actor_reacted: true, actor_text: "收到", actor_user_id: "",
-      conversation_id: "conversation-1", message_id: "message-1", reaction_version: 1, reactions: [],
-    })).toThrow()
+    expect(() =>
+      normalizeMessageReactionsUpdatedEventPayload({
+        actor_reacted: true,
+        actor_text: "收到",
+        actor_user_id: "",
+        conversation_id: "conversation-1",
+        message_id: "message-1",
+        reaction_version: 1,
+        reactions: [],
+      })
+    ).toThrow()
   })
 
   it("normalizes realtime snapshots", () => {

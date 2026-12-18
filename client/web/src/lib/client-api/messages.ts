@@ -4,39 +4,22 @@ import type {
   ClientDataSuccessEnvelope,
   ClientDataErrorEnvelope,
   ListConversationAttachmentsResponse,
-  RevokeConversationMessageResponse,
-  MarkConversationReadResponse,
   MessageCreatedEventPayloadResponse,
-  MessageUpdatedEventPayloadResponse,
-  MessageReactionsUpdatedEventPayloadResponse,
   ListMessageReactionUsersResponse,
-  ListMessageReactionSnapshotsResponse,
   SetMessageReactionResponse,
   ConversationRemovedEventPayloadResponse,
-  ConversationMemberMentionedEventPayloadResponse,
-  ConversationMemberChoiceReceivedEventPayloadResponse,
-  MessageChoiceUpdatedEventPayloadResponse,
   SubmitChoiceResponseResponse,
-  ListChoiceSnapshotsResponse,
-  TopicEventPayloadResponse,
   ReadTemporaryFileURLsResponse,
   ClientMessageBody,
   ClientMessage,
   ClientConversationAttachmentsPage,
   TemporaryFileReadURL,
-  MarkConversationReadOptions,
-  MarkConversationReadResult,
-  MessageReactionsUpdatedEvent,
   MessageReactionSnapshot,
   ClientMessageReactionUser,
-  SetMessageReactionInput,
-  MessageChoiceUpdatedEvent,
-  MessageChoiceSnapshot,
   SubmitChoiceResponseResult,
 } from "./types"
 import {
   isTemporaryFileReadURLFresh,
-  normalizeMarkConversationReadResult,
   normalizeMessage,
   normalizeMessageReactions,
   normalizeMessageReactionUsers,
@@ -45,35 +28,6 @@ import {
 } from "./message-normalizers"
 
 const temporaryFileReadURLCache = new Map<string, TemporaryFileReadURL>()
-
-export async function submitConversationMessageChoiceResponse(
-  conversationId: string,
-  messageId: string,
-  optionIds: string[],
-  fetcher: ClientDataFetch = fetch
-): Promise<SubmitChoiceResponseResult> {
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/choice-response`,
-    {
-      body: JSON.stringify({ option_ids: optionIds }),
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      method: "PUT",
-    }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<SubmitChoiceResponseResponse>
-  >(response)
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "提交选择失败")
-  }
-  const data = (
-    payload as
-      ClientDataSuccessEnvelope<SubmitChoiceResponseResponse> | undefined
-  )?.data
-  return normalizeChoiceResponse(data, conversationId, messageId)
-}
 
 export function normalizeChoiceResponse(
   data: SubmitChoiceResponseResponse | undefined,
@@ -105,97 +59,6 @@ export function normalizeChoiceResponse(
   }
 }
 
-export async function listConversationMessageChoiceSnapshots(
-  conversationId: string,
-  messageIds: string[],
-  fetcher: ClientDataFetch = fetch
-): Promise<MessageChoiceSnapshot[]> {
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/messages/choices/query`,
-    {
-      body: JSON.stringify({ message_ids: messageIds }),
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<ListChoiceSnapshotsResponse>
-  >(response)
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "同步选择状态失败")
-  }
-  const data = (
-    payload as
-      ClientDataSuccessEnvelope<ListChoiceSnapshotsResponse> | undefined
-  )?.data
-  if (
-    data?.conversation_id !== conversationId ||
-    !Array.isArray(data.snapshots)
-  ) {
-    throw new ClientDataRequestError("选择状态快照响应格式不正确")
-  }
-  const snapshots = data.snapshots.map((snapshot) => {
-    if (
-      !snapshot?.message_id ||
-      (snapshot.status !== "active" &&
-        snapshot.status !== "deleted" &&
-        snapshot.status !== "revoked") ||
-      (snapshot.status === "active" && !snapshot.choice)
-    ) {
-      throw new ClientDataRequestError("选择状态快照响应格式不正确")
-    }
-    return {
-      choice:
-        snapshot.status === "active"
-          ? normalizeMessageChoiceState(snapshot.choice)
-          : null,
-      conversationId,
-      messageId: snapshot.message_id,
-      status: snapshot.status,
-    }
-  })
-  const requestedMessageIds = [...new Set(messageIds)]
-  if (
-    snapshots.length !== requestedMessageIds.length ||
-    snapshots.some(
-      (snapshot, index) => snapshot.messageId !== requestedMessageIds[index]
-    )
-  ) {
-    throw new ClientDataRequestError("选择状态快照响应格式不正确")
-  }
-  return snapshots
-}
-
-export async function setConversationMessageReaction(
-  conversationId: string,
-  messageId: string,
-  input: SetMessageReactionInput,
-  fetcher: ClientDataFetch = fetch
-): Promise<MessageReactionSnapshot> {
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/reactions`,
-    {
-      body: JSON.stringify({ reacted: input.reacted, text: input.text }),
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      method: "PUT",
-    }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<SetMessageReactionResponse>
-  >(response)
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "更新消息表情失败")
-  }
-  const data = (
-    payload as ClientDataSuccessEnvelope<SetMessageReactionResponse> | undefined
-  )?.data
-  return normalizeReactionResponse(data)
-}
-
 export function normalizeReactionResponse(
   data: SetMessageReactionResponse | undefined
 ): MessageReactionSnapshot {
@@ -213,65 +76,6 @@ export function normalizeReactionResponse(
     reactionVersion: data.reaction_version!,
     reactions: normalizeMessageReactions(data.reactions),
   }
-}
-
-export async function listConversationMessageReactionSnapshots(
-  conversationId: string,
-  messageIds: string[],
-  fetcher: ClientDataFetch = fetch
-): Promise<MessageReactionSnapshot[]> {
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/messages/reactions/query`,
-    {
-      body: JSON.stringify({ message_ids: messageIds }),
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      method: "POST",
-    }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<ListMessageReactionSnapshotsResponse>
-  >(response)
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "同步消息表情失败")
-  }
-  const data = (
-    payload as
-      | ClientDataSuccessEnvelope<ListMessageReactionSnapshotsResponse>
-      | undefined
-  )?.data
-  if (
-    data?.conversation_id !== conversationId ||
-    !Array.isArray(data.snapshots)
-  ) {
-    throw new ClientDataRequestError("消息表情快照响应格式不正确")
-  }
-  const snapshots = data.snapshots.map((snapshot) => {
-    if (
-      !snapshot?.message_id ||
-      !Number.isSafeInteger(snapshot.reaction_version) ||
-      (snapshot.reaction_version ?? -1) < 0
-    ) {
-      throw new ClientDataRequestError("消息表情快照响应格式不正确")
-    }
-    return {
-      conversationId: data.conversation_id!,
-      messageId: snapshot.message_id,
-      reactionVersion: snapshot.reaction_version!,
-      reactions: normalizeMessageReactions(snapshot.reactions),
-    }
-  })
-  const requestedMessageIds = [...new Set(messageIds)]
-  if (
-    snapshots.length !== requestedMessageIds.length ||
-    snapshots.some(
-      (snapshot, index) => snapshot.messageId !== requestedMessageIds[index]
-    )
-  ) {
-    throw new ClientDataRequestError("消息表情快照响应格式不正确")
-  }
-  return snapshots
 }
 
 export async function listConversationMessageReactionUsers(
@@ -372,41 +176,6 @@ export async function listConversationAttachments(
   }
 }
 
-export async function revokeConversationMessage(
-  conversationId: string,
-  messageId: string,
-  fetcher: ClientDataFetch = fetch
-) {
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/revoke`,
-    {
-      credentials: "include",
-      method: "POST",
-    }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<RevokeConversationMessageResponse>
-  >(response)
-
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "撤回消息失败")
-  }
-
-  const data = (
-    payload as
-      ClientDataSuccessEnvelope<RevokeConversationMessageResponse> | undefined
-  )?.data
-  if (!data?.message || !data.system_message) {
-    throw new ClientDataRequestError("撤回消息响应格式不正确")
-  }
-
-  return {
-    message: normalizeMessage(data.message),
-    systemMessage: normalizeMessage(data.system_message),
-  }
-}
-
 export function invalidateTemporaryFileReadURLCache(fileIds: string[]) {
   for (const fileId of fileIds) temporaryFileReadURLCache.delete(fileId)
 }
@@ -480,45 +249,6 @@ export async function readTemporaryFileURLs(
   return orderedURLs.filter(isDefined)
 }
 
-export async function markConversationRead(
-  conversationId: string,
-  options: MarkConversationReadOptions = {},
-  fetcher: ClientDataFetch = fetch
-): Promise<MarkConversationReadResult> {
-  const body =
-    options.upToSeq === undefined
-      ? {}
-      : {
-          up_to_seq: options.upToSeq,
-        }
-  const response = await fetcher(
-    `/api/client/conversations/${encodeURIComponent(conversationId)}/read`,
-    {
-      body: JSON.stringify(body),
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      method: "POST",
-    }
-  )
-  const payload = await readJson<
-    | ClientDataErrorEnvelope
-    | ClientDataSuccessEnvelope<MarkConversationReadResponse>
-  >(response)
-
-  if (!response.ok || payload?.success === false) {
-    throw createRequestError(payload, response, "标记会话已读失败")
-  }
-
-  return normalizeMarkConversationReadResult(
-    (
-      payload as
-        ClientDataSuccessEnvelope<MarkConversationReadResponse> | undefined
-    )?.data
-  )
-}
-
 export function normalizeMessageCreatedEventPayload(
   payload: unknown
 ): ClientMessage {
@@ -543,69 +273,6 @@ export function normalizeMessageCreatedEventNotificationMuted(
   )
 }
 
-export function normalizeMessageUpdatedEventPayload(
-  payload: unknown
-): ClientMessage {
-  if (!isObject(payload)) {
-    throw new ClientDataRequestError("消息更新推送格式不正确")
-  }
-
-  return normalizeMessage(
-    (payload as MessageUpdatedEventPayloadResponse).message
-  )
-}
-
-export function normalizeMessageReactionsUpdatedEventPayload(
-  payload: unknown
-): MessageReactionsUpdatedEvent {
-  if (!isObject(payload)) {
-    throw new ClientDataRequestError("消息表情推送格式不正确")
-  }
-  const value = payload as MessageReactionsUpdatedEventPayloadResponse
-  if (
-    typeof value.actor_reacted !== "boolean" ||
-    typeof value.actor_text !== "string" ||
-    !value.actor_text ||
-    !((typeof value.actor_user_id === "string" && value.actor_user_id) ||
-      (typeof value.actor_app_id === "string" && value.actor_app_id)) ||
-    typeof value.conversation_id !== "string" ||
-    !value.conversation_id ||
-    typeof value.message_id !== "string" ||
-    !value.message_id ||
-    !Number.isSafeInteger(value.reaction_version) ||
-    (value.reaction_version ?? -1) < 0 ||
-    !Array.isArray(value.reactions)
-  ) {
-    throw new ClientDataRequestError("消息表情推送格式不正确")
-  }
-  const reactions = value.reactions.map((reaction) => {
-    if (
-      typeof reaction?.text !== "string" ||
-      !reaction.text ||
-      typeof reaction.count !== "number" ||
-      !Number.isInteger(reaction.count) ||
-      reaction.count <= 0
-    ) {
-      throw new ClientDataRequestError("消息表情推送格式不正确")
-    }
-    return {
-      count: reaction.count,
-      text: reaction.text,
-      users: normalizeMessageReactionUsers(reaction.users),
-    }
-  })
-  return {
-    actorReacted: value.actor_reacted,
-    actorText: value.actor_text,
-    actorUserId: typeof value.actor_user_id === "string" ? value.actor_user_id : "",
-    ...(typeof value.actor_app_id === "string" && value.actor_app_id ? { actorAppId: value.actor_app_id } : {}),
-    conversationId: value.conversation_id,
-    messageId: value.message_id,
-    reactionVersion: value.reaction_version!,
-    reactions,
-  }
-}
-
 export function normalizeConversationRemovedEventPayload(payload: unknown) {
   if (!isObject(payload)) {
     throw new ClientDataRequestError("会话移除推送格式不正确")
@@ -619,102 +286,6 @@ export function normalizeConversationRemovedEventPayload(payload: unknown) {
 
   return {
     conversationId,
-  }
-}
-
-export function normalizeConversationMemberMentionedEventPayload(
-  payload: unknown
-) {
-  if (!isObject(payload)) {
-    throw new ClientDataRequestError("会话提醒推送格式不正确")
-  }
-
-  const event = payload as ConversationMemberMentionedEventPayloadResponse
-  if (
-    typeof event.conversation_id !== "string" ||
-    event.conversation_id.trim() === "" ||
-    typeof event.last_mentioned_seq !== "number"
-  ) {
-    throw new ClientDataRequestError("会话提醒推送格式不正确")
-  }
-
-  return {
-    conversationId: event.conversation_id,
-    lastMentionedSeq: event.last_mentioned_seq,
-  }
-}
-
-export function normalizeConversationMemberChoiceReceivedEventPayload(
-  payload: unknown
-) {
-  if (!isObject(payload)) {
-    throw new ClientDataRequestError("选择消息提醒推送格式不正确")
-  }
-
-  const event = payload as ConversationMemberChoiceReceivedEventPayloadResponse
-  if (
-    typeof event.conversation_id !== "string" ||
-    event.conversation_id.trim() === "" ||
-    typeof event.last_choice_seq !== "number"
-  ) {
-    throw new ClientDataRequestError("选择消息提醒推送格式不正确")
-  }
-
-  return {
-    conversationId: event.conversation_id,
-    lastChoiceSeq: event.last_choice_seq,
-  }
-}
-
-export function normalizeMessageChoiceUpdatedEventPayload(
-  payload: unknown
-): MessageChoiceUpdatedEvent {
-  if (!isObject(payload)) {
-    throw new ClientDataRequestError("选择消息更新推送格式不正确")
-  }
-
-  const event = payload as MessageChoiceUpdatedEventPayloadResponse
-  if (
-    typeof event.conversation_id !== "string" ||
-    event.conversation_id.trim() === "" ||
-    typeof event.message_id !== "string" ||
-    event.message_id.trim() === "" ||
-    typeof event.actor_user_id !== "string" ||
-    event.actor_user_id.trim() === "" ||
-    !Array.isArray(event.actor_option_ids) ||
-    !event.actor_option_ids.every(
-      (optionId) => typeof optionId === "string" && optionId !== ""
-    )
-  ) {
-    throw new ClientDataRequestError("选择消息更新推送格式不正确")
-  }
-
-  return {
-    actorOptionIds: [...event.actor_option_ids],
-    actorUserId: event.actor_user_id,
-    choice: normalizeMessageChoiceState(event.choice),
-    conversationId: event.conversation_id,
-    messageId: event.message_id,
-  }
-}
-
-export function normalizeTopicEventPayload(payload: unknown) {
-  if (!isObject(payload)) {
-    throw new ClientDataRequestError("话题推送格式不正确")
-  }
-  const event = payload as TopicEventPayloadResponse
-  if (
-    !event.conversation_id ||
-    !event.parent_conversation_id ||
-    !event.source_message_id
-  ) {
-    throw new ClientDataRequestError("话题推送格式不正确")
-  }
-  return {
-    archived: Boolean(event.archived),
-    conversationId: event.conversation_id,
-    parentConversationId: event.parent_conversation_id,
-    sourceMessageId: event.source_message_id,
   }
 }
 
