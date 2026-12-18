@@ -2,6 +2,8 @@ appId: chat.jiying.desktop.next
 productName: 即应
 artifactName: "Jiying-Desktop-Preview-${version}-win-${arch}.${ext}"
 asar: true
+asarUnpack:
+  - "**/@chaitin/snapkit/native/*.node"
 electronDownload:
   mirrorOptions:
     mirror: https://npmmirror.com/mirrors/electron/
@@ -11,9 +13,7 @@ directories:
 publish:
   provider: generic
   url: https://assets.jiying.chat/releases/desktop/
-files:
-  - out/**/*
-  - package.json
+# 各平台保留应用文件白名单，并排除其他目标的原生模块。
 extraResources:
   - from: resources/icon.png
     to: tray-icon.png
@@ -28,6 +28,10 @@ extraResources:
 extraMetadata:
   description: 即应新桌面客户端 Windows 预览版
 win:
+  files:
+    - out/**/*
+    - package.json
+    - "!**/@chaitin/snapkit/native/snapkit-{darwin,linux}-*.node"
   icon: resources/icon.png
   target:
     - target: nsis
@@ -44,6 +48,10 @@ nsis:
   shortcutName: 即应
   uninstallDisplayName: 即应新桌面客户端预览版
 mac:
+  files:
+    - out/**/*
+    - package.json
+    - "!**/@chaitin/snapkit/native/snapkit-{win32,linux}-*.node"
   icon: resources/AppIcon.icon
   artifactName: "Jiying-Desktop-Preview-${version}-mac-${arch}.${ext}"
   extendInfo:
@@ -59,6 +67,11 @@ mac:
       arch:
         - universal
 linux:
+  files:
+    - out/**/*
+    - package.json
+    - "!**/@chaitin/snapkit/native/snapkit-{darwin,win32}-*.node"
+    - "!**/@chaitin/snapkit/native/snapkit-linux-!(${arch}).node"
   icon: resources/icon.png
   category: Network;Chat
   artifactName: "Jiying-Desktop-Preview-${version}-linux-${arch}.${ext}"

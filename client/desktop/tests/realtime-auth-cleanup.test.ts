@@ -8,6 +8,7 @@ import { AuthFailure, isAuthenticationFailure } from "../src/shared/auth.ts"
 function fixture(state: any, failSave = false) {
   let cookiesCleared = 0
   let closed = 0
+  let invalidations = 0
   let saved: any
   const exports: any = {}
   const source = readFileSync(new URL("../src/main/auth-controller.ts", import.meta.url), "utf8")
@@ -34,6 +35,7 @@ function fixture(state: any, failSave = false) {
   Object.assign(controller, {
     initialization: Promise.resolve(),
     busy: false,
+    accountEvents: { onAccountInvalidated: () => invalidations++ },
     config: {
       accountSessions: { current: { credential: "invalid" }, other: { credential: "valid" } },
       lastAccountKey: "current",
@@ -63,6 +65,7 @@ function fixture(state: any, failSave = false) {
     saved: () => saved,
     cookiesCleared: () => cookiesCleared,
     closed: () => closed,
+    invalidations: () => invalidations,
   }
 }
 
@@ -74,8 +77,57 @@ test("认证失效返回登录移除当前持久凭据和自动恢复指针，�
   assert.equal(f.saved().lastAccountKey, null)
   assert.equal(f.cookiesCleared(), 1)
   assert.equal(f.closed(), 1)
+  assert.equal(f.invalidations(), 1)
   assert.equal(f.controller.active.credential, null)
   assert.equal(f.controller.active.user, null)
+})
+
+test("退出开始就撤销账号操作，不能等远端凭据撤销返回", async () => {
+  const f = fixture({ state: "ready" })
+  f.controller.revokeCredential = async () => {
+    assert.equal(f.invalidations(), 1)
+    assert.equal(f.controller.isSigningOut(), true)
+    throw new Error("网络不可用")
+  }
+  await assert.rejects(f.controller.signOut("target"), /网络不可用/)
+  assert.equal(f.closed(), 0)
+  assert.equal(f.controller.isSigningOut(), false)
+})
+
+test("退出期间的快捷键和聊天框请求都被拦截，包括运行时销毁后的异步清理", async () => {
+  const { controller } = fixture({ state: "ready" })
+  const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8")
+  const begin = main.indexOf("const captureScreenshot =")
+  const end = main.indexOf("const shortcuts = new ShortcutManager", begin)
+  assert.ok(begin > 0 && end > begin)
+  let captures = 0
+  const capture = runInNewContext(main.slice(begin, end) + ";captureScreenshot", {
+    auth: controller,
+    powerMonitor: { getSystemIdleState: () => "active" },
+    desktopUnavailable: false,
+    startShortcutTrace: () => undefined,
+    traceShortcut: false,
+    screenshotProvider: { capture: () => captures++ },
+  })
+  const attempt = async () => {
+    await capture(true)
+    await capture(false)
+    assert.equal(captures, 0)
+  }
+  controller.revokeCredential = attempt
+  controller.active.session = { clearStorageData: attempt, cookies: { flushStore: attempt } }
+  controller.forgetStoredAccount = attempt
+  await controller.signOut("target")
+  assert.equal(controller.isSigningOut(), false)
+  await capture(true)
+  assert.equal(captures, 1)
+})
+
+test("切换账号销毁旧运行时时通知一次，重复清理不误伤新请求", () => {
+  const f = fixture({ state: "ready" })
+  f.controller.destroyAccountRuntime()
+  f.controller.destroyAccountRuntime()
+  assert.equal(f.invalidations(), 1)
 })
 
 test("主动离开临时故障遮罩不删除保存的账号", async () => {

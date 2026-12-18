@@ -1,7 +1,13 @@
 import assert from "node:assert/strict"
+import { EventEmitter } from "node:events"
 import { readFileSync } from "node:fs"
 import test from "node:test"
 import ts from "typescript"
+import {
+  screenSaverState,
+  watchDesktopAvailability,
+  watchLinuxScreenSaver,
+} from "../src/main/desktop-availability.ts"
 import {
   createPushPresenceReporter,
   PUSH_PRESENCE_HEARTBEAT_MS,
@@ -74,20 +80,14 @@ function source(path: string) {
 
 test("Desktop只有窗口聚焦、系统活跃、未锁屏休眠时才上报活跃", () => {
   const file = source("../src/main/index.ts")
-  let getter = "",
-    suspend = "",
-    resume = ""
+  let getter = ""
   function visit(node: ts.Node) {
     if (ts.isPropertyAssignment(node) && node.name.getText(file) === "isDesktopActive")
       getter = node.initializer.getText(file)
-    if (ts.isVariableDeclaration(node) && node.initializer) {
-      if (node.name.getText(file) === "suspendPresence") suspend = node.initializer.getText(file)
-      if (node.name.getText(file) === "resumePresence") resume = node.initializer.getText(file)
-    }
     ts.forEachChild(node, visit)
   }
   visit(file)
-  assert.ok(getter && suspend && resume)
+  assert.ok(getter)
   let focused = true,
     idle = "active",
     idleStateUnavailable = false,
@@ -96,8 +96,7 @@ test("Desktop只有窗口聚焦、系统活跃、未锁屏休眠时才上报活�
   const state = new Function(
     "mainWindow",
     "powerMonitor",
-    "auth",
-    `let desktopUnavailable = false; return { active: ${getter}, suspend: ${suspend}, resume: ${resume} };`,
+    `let desktopUnavailable = false; return { active: ${getter}, change: value => { desktopUnavailable = value } };`,
   )(
     { isFocused: () => focused, isDestroyed: () => destroyed },
     {
@@ -107,12 +106,22 @@ test("Desktop只有窗口聚焦、系统活跃、未锁屏休眠时才上报活�
         return idle
       },
     },
-    { refreshPushPresence: () => refreshes++ },
+  )
+  const power = new EventEmitter()
+  const stop = watchDesktopAvailability(
+    power,
+    (unavailable) => {
+      refreshes++
+      state.change(unavailable)
+    },
+    () => () => {},
   )
   assert.equal(state.active(), true)
-  state.suspend()
+  power.emit("lock-screen")
+  power.emit("suspend")
+  power.emit("resume")
   assert.equal(state.active(), false)
-  state.resume()
+  power.emit("unlock-screen")
   assert.equal(state.active(), true)
   focused = false
   assert.equal(state.active(), false)
@@ -126,6 +135,156 @@ test("Desktop只有窗口聚焦、系统活跃、未锁屏休眠时才上报活�
   destroyed = true
   assert.equal(state.active(), false)
   assert.equal(refreshes, 2)
+  stop()
+  assert.equal(power.eventNames().length, 0)
+})
+
+test("提前解锁不解除休眠，切离用户会话也会暂停桌面操作", () => {
+  const power = new EventEmitter()
+  const states: boolean[] = []
+  const stop = watchDesktopAvailability(
+    power,
+    (blocked) => states.push(blocked),
+    () => () => {},
+  )
+  for (const event of [
+    "suspend",
+    "lock-screen",
+    "unlock-screen",
+    "user-did-resign-active",
+    "resume",
+  ]) {
+    power.emit(event)
+  }
+  assert.deepEqual(states, [true])
+  power.emit("user-did-become-active")
+  assert.deepEqual(states, [true, false])
+  stop()
+})
+
+test("Linux 屏保状态和系统休眠独立，忽略无关信号并在退出时移除监听", () => {
+  const power = new EventEmitter()
+  const states: boolean[] = []
+  let notify!: (source: string, active: boolean) => void
+  let stopped = false
+  const stop = watchDesktopAvailability(
+    power,
+    (blocked) => states.push(blocked),
+    (callback) => {
+      notify = callback
+      return () => {
+        stopped = true
+      }
+    },
+  )
+  const service = "org.gnome.ScreenSaver"
+  assert.equal(
+    screenSaverState(
+      service,
+      "/org/gnome/ScreenSaver: org.gnome.ScreenSaver.ActiveChanged (true,)",
+    ),
+    true,
+  )
+  assert.equal(screenSaverState(service, "org.gnome.ScreenSaver.ActiveChanged (false,)"), false)
+  assert.equal(screenSaverState(service, "org.gnome.ScreenSaver.Other (true,)"), undefined)
+  notify(service, true)
+  power.emit("suspend")
+  power.emit("resume")
+  assert.deepEqual(states, [true])
+  notify(service, false)
+  assert.deepEqual(states, [true, false])
+  stop()
+  assert.ok(stopped)
+})
+
+function linuxWatcher(query: (owner: boolean) => Promise<boolean | undefined>) {
+  const service = "org.gnome.ScreenSaver"
+  const states: boolean[] = []
+  const monitors: { line: (value: string) => void; close: (missing: boolean) => void }[] = []
+  const stop = watchLinuxScreenSaver(
+    service,
+    (_, blocked) => states.push(blocked),
+    (line, close) => {
+      monitors.push({ line, close })
+      return () => {}
+    },
+    query,
+  )
+  return { service, states, monitors, stop }
+}
+
+test("屏保监控退出后重连并复核锁定状态，不把失联当作解锁", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const { service, monitors, states, stop } = linuxWatcher(async (owner) =>
+    owner ? false : undefined,
+  )
+  monitors[0].line(service + ".ActiveChanged (true,)")
+  monitors[0].close(false)
+  await tick()
+  assert.deepEqual(states, [true])
+  t.mock.timers.tick(5000)
+  assert.equal(monitors.length, 2)
+  monitors[1].line("The name " + service + " is owned by :1.99")
+  await tick()
+  assert.deepEqual(states, [true, false])
+  monitors[1].close(false)
+  stop()
+  t.mock.timers.tick(30000)
+  assert.equal(monitors.length, 2)
+})
+
+test("屏保服务消失时依据会话状态恢复，旧查询不能覆盖更新的加锁信号", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let resolve!: (value: boolean) => void
+  const pending = new Promise<boolean>((done) => {
+    resolve = done
+  })
+  const { service, monitors, states, stop } = linuxWatcher(async (owner) =>
+    owner ? pending : false,
+  )
+  const { line } = monitors[0]
+  line("The name " + service + " is owned by :1.80")
+  line(service + ".ActiveChanged (true,)")
+  resolve(false)
+  await tick()
+  assert.deepEqual(states, [true])
+  line("The name " + service + " does not have an owner")
+  await tick()
+  assert.deepEqual(states, [true, false])
+  stop()
+})
+
+test("重新连接后查询超时保留锁定，下一次成功查询可恢复截图", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  let attempts = 0
+  const { service, monitors, states, stop } = linuxWatcher(async () => {
+    attempts++
+    return attempts === 1 ? undefined : false
+  })
+  monitors[0].line(service + ".ActiveChanged (true,)")
+  monitors[0].line("The name " + service + " is owned by :1.42")
+  await tick()
+  assert.deepEqual(states, [true])
+  t.mock.timers.tick(5000)
+  await tick()
+  assert.deepEqual(states, [true, false])
+  t.mock.timers.tick(10000)
+  assert.equal(attempts, 2)
+  stop()
+})
+
+test("缺少 gdbus 不重复启动子进程，停止时丢弃未完成的查询", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const missing = linuxWatcher(async () => undefined)
+  missing.monitors[0].close(true)
+  t.mock.timers.tick(60000)
+  assert.equal(missing.monitors.length, 1)
+  missing.stop()
+  const current = linuxWatcher(async () => true)
+  current.monitors[0].line("The name " + current.service + " is owned by :1.21")
+  current.stop()
+  await tick()
+  assert.deepEqual(current.states, [])
 })
 
 test("Desktop未初始化或实时连接断开时不抑制手机通知", () => {
