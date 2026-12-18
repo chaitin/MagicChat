@@ -108,12 +108,21 @@ actor Transport {
         _ = try await task.value
     }
     private func fetch(_ path:String,_ method:String,_ body:Data?) async throws -> Data {
+        func invalidCode(_ data: Data, _ response: URLResponse) -> Bool {
+            guard path == "/me/deactivation", (response as? HTTPURLResponse)?.statusCode == 401,
+                  let envelope = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  envelope["success"] as? Bool == false,
+                  let error = envelope["error"] as? [String: Any] else { return false }
+            return error["code"] as? String == "invalid_code"
+        }
         try await refreshIfNeeded()
         let token = credentials.token
         var (data,res) = try await session.data(for:build(path,method,body,token))
+        if invalidCode(data, res) { return data }
         if (res as? HTTPURLResponse)?.statusCode == 401 && path != "/auth/logout" {
             try await rotate(token)
             (data,res) = try await session.data(for:build(path,method,body,credentials.token))
+            if invalidCode(data, res) { return data }
         }
         guard !stopped, let status = (res as? HTTPURLResponse)?.statusCode else { throw TransportError("network") }
         if status == 401 { throw TransportError("unauthorized") }

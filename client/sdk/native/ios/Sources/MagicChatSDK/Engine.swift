@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 import MagicChatCore
 
 /// 所有 WASM 调用和 SQLite 操作都在账号的串行后台队列中运行。
@@ -9,6 +8,7 @@ public final class Engine: @unchecked Sendable {
     private let user: String
     private let serverBase: URL
     private var handle: Int64 = 0
+    private var claimedKey: String?
     private var transport: Transport?
     private var closed = false
     private var socket: URLSessionWebSocketTask?
@@ -27,8 +27,13 @@ public final class Engine: @unchecked Sendable {
         user = id.uuidString.lowercased()
         queue.async { [self] in
             do {
-                let identity = serverID + "\n" + server + "/api/client\n" + user
-                let key = SHA256.hash(data:Data(identity.utf8)).map{String(format:"%02x",$0)}.joined()
+                let key = try AccountStore.accountKey(serverID: serverID, serverURL: serverURL, userID: user)
+                guard AccountStore.claim(key) else {
+                    output(#"{"t":"fatal","error":"account_busy"}"#)
+                    shutdown()
+                    return
+                }
+                claimedKey = key
                 let fm = FileManager.default
                 var dir = try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true)
                     .appendingPathComponent("MagicChat").appendingPathComponent(key)
@@ -59,11 +64,12 @@ public final class Engine: @unchecked Sendable {
     private func shutdown(){
         guard !closed else{return};closed=true;stopSocket()
         transfers.values.forEach{$0.cancel()};transfers.removeAll()
-        let current=handle, net=transport, send=output
+        let current=handle, net=transport, send=output, key=claimedKey
         handle=0
         Task {
             await net?.close()
             if current != 0 { dbsdk_close(current) }
+            if let key { AccountStore.release(key) }
             send(#"{"t":"closed"}"#)
         }
     }

@@ -34,8 +34,18 @@ fn permitted(method: &str, path: &str) -> Result<&'static [&'static str]> {
         ("GET", ["projects", p, "tasks"]) if valid(p) => Ok(TASKS),
         ("GET", ["projects", p, "tasks", t, "activities"]) if valid(p) && valid(t) => Ok(PAGE),
         ("POST", ["projects"])
+        | ("PUT", ["push", "grants"])
+        | ("POST", ["push", "routes", "resolve"])
+        | ("POST", ["me", "deactivation", "code"] | ["me", "deactivation"])
         | ("GET" | "PUT", ["push", "preferences"])
         | ("GET", ["push", "status"]) => Ok(&[]),
+        ("POST", ["push", "grants", id, "revoke"])
+        | ("POST", ["conversations", id, "reports"])
+        | ("GET" | "PUT" | "DELETE", ["blocked-users", id])
+            if valid(id) =>
+        {
+            Ok(&[])
+        }
         ("GET" | "PATCH" | "DELETE", ["projects" | "documents", id])
         | ("POST", ["documents", id, "move"])
         | ("GET" | "POST", ["projects", id, "documents"])
@@ -104,6 +114,17 @@ impl Client {
         }
         let method = input["method"].as_str().ok_or(DENIED)?.to_owned();
         let path = url(&method, &input)?;
+        // 验证码发送要求零字节请求；确认注销只允许一次提交八位数字。
+        if path == "/me/deactivation/code" && input.get("body").is_some() {
+            return Err(DENIED.into());
+        }
+        if path == "/me/deactivation" {
+            let body = input["body"].as_object().ok_or(DENIED)?;
+            let code = input["body"]["code"].as_str().ok_or(DENIED)?;
+            if body.len() != 1 || code.len() != 8 || !code.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(DENIED.into());
+            }
+        }
         if let Some(body) = input.get("body") {
             if matches!(method.as_str(), "GET" | "DELETE") || !body.is_object() {
                 return Err(DENIED.into());

@@ -106,7 +106,7 @@ await restored.client.setOnline(true)
 - 账号键绑定服务器 ID、规范化 URL 和用户 ID。主进程用宿主 `safeStorage` 加密整份记录，保存到 `sessions/<key>.session`，只写密文临时文件再原子替换。不保存密码和验证码。安全存储不可用或 Linux 为 `basic_text` 时拒绝保存，不降级为明文。Node 自定义适配须提供等价系统密钥保护。
 - `accounts.logout()` 请求撤销当前原生会话并清理本机登录记录；离线时清理本机记录后仍报告 `offline`，不代表远端已撤销。`accounts.remove(key)` 仅移除本机记录，不请求远端。两者都不删除聊天数据库和草稿。
 - 第三方登录用 `accounts.loginWithThirdParty(server, providerKey, open)` 或 `auth.loginWithThirdParty(providerKey, open)`。SDK 校验提供方及最终回跳地址；宿主的 `open({ startUrl, callbackUrl, signal })` 在安全窗口中打开授权地址，等待真实回跳，支持取消和五分钟超时。原生端使用隔离的临时 Cookie 会话，先清旧 Cookie，核对来源和回跳路径，返回 `{ callbackUrl, token }`（临时用户会话），最后清除临时 Cookie。不要把令牌放入 URL、日志或渲染层；SDK 负责交换原生凭据并校验本人身份。Web 只返回 `{ callbackUrl }`，不读取 HttpOnly Cookie。
-- `auth.login({email, password})` 或 `auth.login({email, code})` 只登录，不创建客户端。原生返回的 `session` 需交给安全宿主；移动端传给对应账号的原生 Engine，后续由 Keychain / Keystore 保护。Web 返回身份，不返回令牌，已有 Cookie 可用 `auth.restore()`，同源只允许一个活动身份。桌面多账号管理器不用于 Web 或移动端。
+- `auth.login({email, password})` 或 `auth.login({email, code})` 只登录，不创建客户端。原生应用优先使用各自平台的 `createAccountManager`，桌面端与移动端共享账号切换规则，不共享存储实现。Web 返回身份，不返回令牌，已有 Cookie 可用 `auth.restore()`，同源只允许一个活动身份。
 - JS 认证错误可读取 `code`，如 `rate_limited`、`cancelled`、`account_mismatch`，限流时可能带 `retryAfterSeconds`。`client.account.getMe()` 返回当前用户的 ID、姓名、昵称、邮箱、手机号和头像。
 
 ### 已认证的业务请求（0.12.0）
@@ -138,11 +138,16 @@ const created = await client.request<{ id: string }>({
 | `/v2/sync/groups/:id/projects` | GET，仅群成员，返回 `{ projects: [{ id, name, avatar, description }] }`，不接受查询参数 |
 | `/projects/:id/tasks/:taskId/comments`、`/documents/:id/move` | POST |
 | `/push/preferences`、`/push/status` | 偏好 GET、PUT；状态仅 GET |
+| `/push/grants`、`/push/grants/:installationId/revoke` | 私服注册 PUT、撤销 POST，安装实例 ID 为 UUID |
+| `/push/routes/resolve` | POST，解析通知目标 |
+| `/blocked-users/:userId`、`/conversations/:id/reports` | 屏蔽状态 GET、屏蔽 PUT、取消 DELETE；举报 POST |
+| `/me/deactivation/code`、`/me/deactivation` | 均为 POST；请求验证码时省略 body，确认时仅传 `{ code: "八位数字" }`。错误验证码返回 `invalid_code`，不刷新会话 |
 
 - 分页列表用 `limit`、`cursor`（文档列表无分页）；任务列表还支持 `keyword`、`status`、`priority`、`assignee_user_id`、`label` 和 `start_date_from/to`、`due_date_from/to`。除数字 `limit` 和可重复的 `label` 字符串数组外，筛选值传字符串。不要预先 URL 编码。写入正文用普通 JSON 对象，不传文件、循环引用或深度超过 32 的结构。
 - 复用当前账号的优先级调度、身份检查和凭据轮换，不写 IM 数据库，不排队离线重放。离线报 `offline`；并发 401 共享刷新，刷新后每个请求至多重试一次。`signal` 取消等待并不撤销已经发出的写入。网络失败、取消或关闭时若提交结果不确定，先查询业务状态，不要直接重复创建。
 - 开始 `close()` 或 `logout()` 即停止接收业务调用，未完成的等待者收到 `closed`。登录失效发出 `auth.expired`，旧实例后续请求返回 `unauthorized`。登录和直接恢复都只接受 HTTPS，回环地址可使用 HTTP 调试。
-- 这里只是传输入口。媒体上传、推送注册/撤销、应用密钥、IM 消息和认证操作不能经此入口调用。跨进程接入时仍要在宿主校验来源和账号，只开放页面实际需要的业务动作。
+- 这里只是当前账号的传输入口。推送授权必须使用对应账号的 Client，不能把其他账号的撤销操作转到当前账号。公共推送网关独立接入；前后台由设备生命周期上报。账号注销成功后由宿主移除对应本机账号并清理业务状态。不要在日志或离线队列中记录推送授权、路由令牌和验证码。
+- 媒体上传、应用密钥、IM 消息和登录凭据操作不能经此入口调用。跨进程接入时仍要在宿主校验来源和账号，只开放页面实际需要的业务动作。
 
 ### 创建者应用管理（0.15.0）
 
@@ -474,6 +479,24 @@ dependencies {
 在 Xcode 中添加压缩包的 `ios/` 目录为本地 Swift Package，依赖 `MagicChatSDK`。最低 iOS 16；包含 arm64 设备、arm64 和 x86_64 模拟器的静态库以及 Swift 源码。在应用目标中使用 `import MagicChatSDK`，通过 `try Engine(serverID:serverURL:userID:sessionJSON:receive:)` 创建引擎。网络由 URLSession 与 URLSessionWebSocketTask 执行，凭据存入当前设备 Keychain，使用系统 SQLite。交付包不是已经编译、签名和真机测试过的应用。
 
 ### TypeScript 与原生边界
+
+移动端多账号从 `@magicchat/client-sdk/mobile` 导入 `createAccountManager`，应用只创建一个管理器：
+
+```typescript
+import { createAccountManager, type NativeAccountBridge } from '@magicchat/client-sdk/mobile'
+declare const bridge: NativeAccountBridge // 由 Expo 等宿主转发到原生模块
+const accounts = createAccountManager({ bridge })
+const saved = await accounts.list()
+if (saved.length) {
+  const { client } = await accounts.restore(undefined, { online: false })
+  await client.setOnline(true)
+}
+```
+
+- 桥接层将 `accountKey/listAccounts/loadAccount/saveAccount/removeAccount` 转发给 Android、iOS 的 `AccountStore`（Android 存储方法额外传入应用 Context），在后台线程完成。列表返回 JSON 数组字符串，跳过损坏的资料；`loadAccount(key)` 单独读取并校验目标账号，返回 JSON 对象字符串或 null，不返回凭据。账号键由原生端根据服务器标识、规范化地址和用户生成，不依赖 JS Web Crypto。
+- 桌面和移动端只在交接成功后更新默认恢复账号。旧实例关闭后若新实例上线失败，调用 `restore()` 重新打开上次成功的账号。对当前有效账号重复登录会返回 `account_busy`，原实例保持可用；要更换凭据应先显式关闭原实例。
+- `openEngine(target, sessionJSON, emit)` 返回下文的 NativeEngine。仅登录时传入首次会话，恢复时传 null。索引仅含身份、公开资料和最后使用时间；原生 Engine 独占后续轮换和凭据保存。不可同时启用旧认证刷新器，也不要向页面暴露桥接对象或记录帧内容。
+- `login/loginWithThirdParty/restore/switchTo` 返回 `{account, client}`。切换时允许两个不同账号的引擎短暂共存，按实例分发回调；新实例先离线启动并校验，旧实例确认关闭后才上线。通过管理器 `close()` 保留账号，`remove(key)` 仅移除本机记录和凭据，`logout()` 还请求远端撤销。离线退出不保证远端已撤销。单独使用下文的 Engine 不自动创建账号索引。
 
 框架绑定只需要创建对应引擎，将 UTF-8 JSON 字符串双向转发。`openEngine` 表示集成方暴露给 JS 的原生构造函数，返回有 `post(string)`、`close()` 的对象；它不是 SDK 内置的 React Native 插件。
 

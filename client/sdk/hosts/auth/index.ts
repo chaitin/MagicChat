@@ -17,7 +17,7 @@ import {
   userID,
   token,
 } from './validation.js'
-import { authRequest, revokeSession, getIdentity } from './requests.js'
+import { authRequest, revokeSession, getIdentity, deadline } from './requests.js'
 export * from './types.js'
 export { getIdentity, revokeSession } from './requests.js'
 export { nativeSession, serverTarget, userID } from './validation.js'
@@ -106,10 +106,9 @@ export function authService(input: Server, native: boolean) {
     )
     start.searchParams.set('redirect', redirect)
     const callbackUrl = new URL(redirect, server.serverUrl).href
-    const timeout = AbortSignal.timeout(300000),
-      abort = signal ? AbortSignal.any([signal, timeout]) : timeout
+    if (signal?.aborted) throw new AuthError('cancelled')
+    const { signal: abort, dispose } = deadline(300000, signal)
     const cancelError = () => new AuthError(signal?.aborted ? 'cancelled' : 'timeout')
-    if (abort.aborted) throw cancelError()
     const result = await new Promise<T>((resolve, reject) => {
       const cancel = () => reject(cancelError())
       abort.addEventListener('abort', cancel, { once: true })
@@ -117,7 +116,7 @@ export function authService(input: Server, native: boolean) {
         .then(() => open({ startUrl: start.href, callbackUrl, signal: abort }))
         .then(resolve, reject)
         .finally(() => abort.removeEventListener('abort', cancel))
-    })
+    }).finally(dispose)
     if (abort.aborted) throw cancelError()
     if (result?.callbackUrl !== callbackUrl) throw new AuthError('invalid_callback')
     return result

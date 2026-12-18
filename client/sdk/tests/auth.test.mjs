@@ -9,6 +9,30 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
 import * as desktop from '../dist/hosts/desktop.js'
+test('Cookie 注销成功后不再请求本人资料，失败时仍复核身份', async (t) => {
+  const userId = crypto.randomUUID(),
+    calls = []
+  const auth = network({ serverId: 'web', serverUrl: 'https://mobile.example.test', userId }, {}, () => {})
+  let success = false
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const me = url.endsWith('/me')
+    calls.push(me ? '本人' : '注销')
+    if (me) return Response.json({ success: true, data: { user: { id: userId } } })
+    return success
+      ? Response.json({ success: true, data: {} })
+      : Response.json({ success: false, error: { code: 'conflict' } }, { status: 409 })
+  })
+  const request = () =>
+    auth.request(
+      { method: 'POST', path: '/me/deactivation', body: { code: '01234567' } },
+      new AbortController().signal,
+    )
+  assert.equal(JSON.parse(await request()).success, false)
+  success = true
+  assert.deepEqual(JSON.parse(await request()), { success: true, data: {} })
+  assert.deepEqual(calls, ['本人', '注销', '本人', '本人', '注销'])
+  await assert.rejects(request(), { message: 'unauthorized' })
+})
 test('刷新在途关闭账号会等待落盘，重开使用新凭据且注销撤销最新一对令牌', async (t) => {
   const opts = settings(t),
     started = Promise.withResolvers(),
@@ -422,6 +446,7 @@ test('旧账号资料无法持久化时交接失败，恢复存储后可重试',
   assert.equal(manager.current()?.client, old.client)
   assert.deepEqual(await old.client.messages.pending(), [])
   opts.safeStorage.encryptString = encrypt
+  assert.equal((await manager.list())[0].key, old.account.key)
   assert.equal((await manager.switchTo(target.account.key)).account.key, target.account.key)
 })
 

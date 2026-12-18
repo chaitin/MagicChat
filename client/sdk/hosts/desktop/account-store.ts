@@ -18,12 +18,9 @@ export interface SafeStorage {
   encryptString(value: string): Uint8Array
   decryptString(data: Buffer): string
 }
-export type Account = Omit<SignedIn, 'session'> & { key: string; lastUsedAt: number }
+import { publicAccount, type Account } from '../common/accounts.js'
+export type { Account } from '../common/accounts.js'
 export type RecordWithSession = SignedIn & { key: string; lastUsedAt: number }
-export function publicAccount(record: RecordWithSession): Account {
-  const { serverId, serverUrl, userId, user, key, lastUsedAt } = record
-  return { serverId, serverUrl, userId, user: { ...user }, key, lastUsedAt }
-}
 const validKey = (s: string) => typeof s === 'string' && /^[0-9a-f]{64}$/.test(s)
 export function accountStore(directory: string, storage: SafeStorage) {
   const folder = join(directory, 'sessions')

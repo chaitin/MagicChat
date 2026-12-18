@@ -19,8 +19,14 @@ final class SessionVault {
     private final AtomicFile file;
     private final String alias;
     SessionVault(File folder) {
-        file = new AtomicFile(new File(folder, "session.bin"));
-        alias = "com.magicchat." + folder.getName();
+        this(folder, false);
+    }
+    SessionVault(File folder, boolean metadata) {
+        file = new AtomicFile(new File(folder, metadata ? "account.bin" : "session.bin"));
+        alias = (metadata ? "com.magicchat.account." : "com.magicchat.") + folder.getName();
+    }
+    boolean exists() {
+        return file.getBaseFile().isFile();
     }
     private SecretKey key() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");

@@ -25,5 +25,11 @@ struct SessionVault {
         }
         guard status == errSecSuccess else { throw TransportError("secure_storage") }
     }
+    func exists() throws -> Bool {
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        if status == errSecItemNotFound { return false }
+        guard status == errSecSuccess else { throw TransportError("secure_storage") }
+        return true
+    }
     func clear() { SecItemDelete(query as CFDictionary) }
 }

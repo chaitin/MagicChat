@@ -1,5 +1,9 @@
 import type { Host, Channel } from '../typescript/index.js'
 import type { WorkerOutput } from './common/frames.js'
+import { manage, publicAccount, type Account } from './common/accounts.js'
+import { AuthError, serverTarget, userID, type Server } from './auth/index.js'
+import type { AttachmentOptions } from '../typescript/index.js'
+export type { Account, ActiveAccount, SignIn } from './common/accounts.js'
 export { login, createNativeAuth as createAuth, AuthError } from './auth/index.js'
 export type {
   Session,
@@ -34,6 +38,97 @@ export function mobileHost(bridge: MobileBridge): Host {
 export interface NativeEngine {
   post(frame: string): void
   close(): void | Promise<void>
+}
+
+/** 对应原生 AccountStore 和 Engine；仅首次登录传递会话，恢复与轮换均不回传凭据。 */
+export interface NativeAccountBridge {
+  accountKey(target: Target): Promise<string>
+  listAccounts(): Promise<string>
+  loadAccount(key: string): Promise<string | null>
+  saveAccount(key: string, metadata: string): Promise<void>
+  removeAccount(key: string, forgetSession: boolean): Promise<void>
+  openEngine(target: Target, sessionJSON: string | null, emit: (frame: string) => void): NativeEngine
+}
+export type AccountOptions = { bridge: NativeAccountBridge; attachments?: AttachmentOptions }
+
+export function createAccountManager({ bridge, attachments }: AccountOptions) {
+  function check(server: Server) {
+    const target = serverTarget(server)
+    if (!target.serverUrl.startsWith('https://') || /[\r\n]/.test(target.serverId))
+      throw new AuthError('invalid_server')
+  }
+  async function keyOf(input: Target) {
+    check(input)
+    const target = { ...serverTarget(input), userId: userID(input.userId) }
+    const key = await bridge.accountKey(target)
+    if (!/^[0-9a-f]{64}$/.test(key)) throw new AuthError('invalid_account')
+    return key
+  }
+  async function validate(row: Account, key: string) {
+    if (
+      !row?.user ||
+      row.key !== key ||
+      row.user.id !== row.userId ||
+      !Number.isSafeInteger(row.lastUsedAt) ||
+      (await keyOf(row)) !== key
+    )
+      throw new AuthError('account_mismatch')
+    const account = publicAccount(row)
+    if (Object.values(account.user).some((value) => typeof value !== 'string'))
+      throw new AuthError('account_mismatch')
+    return account
+  }
+  async function list() {
+    let rows: Account[]
+    try {
+      rows = JSON.parse(await bridge.listAccounts())
+    } catch {
+      throw new AuthError('storage')
+    }
+    if (!Array.isArray(rows)) throw new AuthError('storage')
+    const accounts: Account[] = []
+    const seen = new Set<string>()
+    for (const row of rows) {
+      if (!row || seen.has(row.key)) continue
+      try {
+        accounts.push(await validate(row, row.key))
+        seen.add(row.key)
+      } catch (error) {
+        if (!(error instanceof AuthError)) throw error
+      }
+    }
+    return accounts.sort((a, b) => b.lastUsedAt - a.lastUsedAt || a.key.localeCompare(b.key))
+  }
+  return manage<Account>(
+    {
+      nativeVault: true,
+      check,
+      list,
+      async create(result) {
+        return publicAccount({ ...result, key: await keyOf(result), lastUsedAt: Date.now() })
+      },
+      async load(key) {
+        if (!/^[0-9a-f]{64}$/.test(key)) throw new AuthError('invalid_account')
+        let row: Account | null
+        try {
+          const raw = await bridge.loadAccount(key)
+          row = raw === null ? null : JSON.parse(raw)
+        } catch {
+          throw new AuthError('storage')
+        }
+        if (!row) throw new AuthError('account_not_found')
+        return validate(row, key)
+      },
+      save: (account) => bridge.saveAccount(account.key, JSON.stringify(publicAccount(account))),
+      remove: (key) => bridge.removeAccount(key, false),
+      forget: (key) => bridge.removeAccount(key, true),
+      host: (_, initial) =>
+        nativeMobileHost((target, emit) =>
+          bridge.openEngine(target, initial ? JSON.stringify(initial) : null, emit),
+        ),
+    },
+    attachments,
+  )
 }
 export function nativeMobileHost(
   open: (target: Target, emit: (frame: string) => void) => NativeEngine,

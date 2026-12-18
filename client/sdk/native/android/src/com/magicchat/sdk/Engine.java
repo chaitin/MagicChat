@@ -4,7 +4,6 @@ import android.content.Context;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -35,6 +34,7 @@ public final class Engine implements AutoCloseable {
     private final Transport transport;
     private final String server;
     private final SessionVault vault;
+    private String claimedKey;
     private final AttachmentIO files;
     private long handle;
     private WebSocket socket;
@@ -51,11 +51,8 @@ public final class Engine implements AutoCloseable {
         this.userId = UUID.fromString(userId).toString();
         server = url.toString().replaceAll("/+$", "");
         String base = server + "/api/client";
-        byte[] hash = MessageDigest.getInstance("SHA-256").digest(
-                (serverId + "\n" + base + "\n" + this.userId).getBytes(StandardCharsets.UTF_8));
-        StringBuilder key = new StringBuilder();
-        for (byte n : hash) key.append(String.format("%02x", n));
-        File folder = new File(context.getNoBackupFilesDir(), "magicchat/" + key);
+        String key = AccountStore.accountKey(serverId, serverUrl, this.userId);
+        File folder = AccountStore.folder(context, key);
         vault = new SessionVault(folder);
         transport = new Transport(base, this.userId, vault, net, closed);
         files = new AttachmentIO(folder, context.getApplicationContext().getContentResolver(), net,
@@ -67,6 +64,11 @@ public final class Engine implements AutoCloseable {
         loop.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
         loop.execute(() -> {
             try {
+                if (!AccountStore.claim(key)) {
+                    fatal("account_busy");
+                    return;
+                }
+                claimedKey = key;
                 if (!folder.mkdirs() && !folder.isDirectory())
                     throw new IOException();
                 transport.restore(sessionJson);
@@ -303,6 +305,7 @@ public final class Engine implements AutoCloseable {
                 handle = 0;
             }
             loop.shutdown();
+            if (claimedKey != null) AccountStore.release(claimedKey);
             listener.onFrame(obj("t", "closed").toString());
         });
     }

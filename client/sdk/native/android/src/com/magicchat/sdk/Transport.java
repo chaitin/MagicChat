@@ -52,6 +52,7 @@ final class Transport {
             return fetch(path, "POST", files.multipart(args.getJSONObject("upload")), true);
         }
         String body = args.isNull("body") ? "{}" : args.get("body").toString();
+        if (path.equals("/me/deactivation/code")) body = "";
         return fetch(path, args.getString("method"), body, true);
     }
 
@@ -106,6 +107,17 @@ final class Transport {
                 if (res.body() == null)
                     throw new IOException();
                 return res.body().string();
+            }
+            if (path.equals("/me/deactivation") && res.body() != null) {
+                String raw = res.body().string();
+                try {
+                    JSONObject envelope = new JSONObject(raw);
+                    if (Boolean.FALSE.equals(envelope.opt("success"))
+                            && "invalid_code".equals(envelope.getJSONObject("error").optString("code")))
+                        return raw;
+                } catch (JSONException ignored) {
+                    // 非业务错误仍按普通 401 处理。
+                }
             }
         }
         if (!retry || path.equals("/auth/logout"))

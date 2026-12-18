@@ -4,6 +4,14 @@ import {
   type AttachmentMessage,
   type SendStatusChanged,
 } from '@magicchat/client-sdk'
+import { createAccountManager, type NativeAccountBridge } from '@magicchat/client-sdk/mobile'
+declare const bridge: NativeAccountBridge
+const accounts = createAccountManager({ bridge })
+const active = await accounts.restore(undefined, { online: false })
+const mobileClient: Client = active.client
+await accounts.switchTo(active.account.key)
+// @ts-expect-error 账号资料不暴露原生凭据
+active.account.session
 declare const c: Client, conversationId: string, messageId: string, fileId: string, input: AttachmentMessage
 const m = await c.messages.get(messageId)
 const body = readMessageBody(m?.body)
