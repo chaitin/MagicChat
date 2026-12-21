@@ -93,9 +93,10 @@ export async function webFiles(account: string): Promise<Files> {
       release(id)
       checkKey(id)
       const handle = (await open(intermediate)) as FileSystemFileHandle & {
-        move?: (name: string) => Promise<void>
+        move?: (directory: FileSystemDirectoryHandle, name: string) => Promise<void>
       }
-      if (handle.move) await handle.move(id)
+      // Safari 即使在同一目录内改名，也要求显式传入目标目录。
+      if (handle.move) await handle.move(dir, id)
       else {
         // 不支持 move 的浏览器依靠 createWritable 在 close 时提交新文件。
         await write(id, file.stream())
