@@ -319,9 +319,10 @@ func TestPrivateAppAvatarRefreshesContainingGroupWithoutExposingAppDirectory(t *
 			t.Fatalf("group app avatar change missed members: %v", recipients)
 		}
 	}
+	cookie := loginAsUser(t, server, member.Email)
 	_, envelope := postJSON(t, server, "/api/client/entities/resolve", map[string]any{
 		"entities": []map[string]string{{"type": "app", "id": app.ID}, {"type": "group", "id": group.ID}},
-	}, loginAsUser(t, server, member.Email))
+	}, cookie)
 	data := envelope["data"].(map[string]any)
 	if len(data["apps"].([]any)) != 0 {
 		t.Fatal("private app was added to member's directory")
@@ -336,5 +337,22 @@ func TestPrivateAppAvatarRefreshesContainingGroupWithoutExposingAppDirectory(t *
 	}
 	if avatar != "/avatars/private-new.webp" {
 		t.Fatalf("authorized group snapshot has stale app avatar: %q", avatar)
+	}
+	_, profiles := postJSON(t, server, "/api/client/v2/resolve/apps", map[string]any{
+		"items": []map[string]string{{"id": app.ID}},
+	}, cookie)
+	apps := requireSuccess(t, profiles)["apps"].([]any)
+	if len(apps) != 1 {
+		t.Fatalf("群成员无法按 ID 获取机器人的提及资料：%v", profiles)
+	}
+	profile := apps[0].(map[string]any)
+	if profile["id"] != app.ID || profile["name"] != app.Name || profile["avatar"] != avatar || profile["connection_secret"] != nil {
+		t.Fatal("群机器人基础资料错误或包含连接密钥")
+	}
+	_, directory := getJSON(t, server, "/api/client/v2/sync/contacts", cookie)
+	for _, id := range requireSuccess(t, directory)["app_ids"].([]any) {
+		if id == app.ID {
+			t.Fatal("按 ID 读取资料不应让未授权应用出现在通讯录中")
+		}
 	}
 }

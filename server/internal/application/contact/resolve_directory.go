@@ -1,9 +1,15 @@
 package contact
 
-import "context"
+import (
+	"context"
 
-func (s *Service) ResolveApps(ctx context.Context, accountID string, appIDs []string) ([]App, error) {
-	return s.listApps(s.db.WithContext(ctx), Identity{ID: accountID, Type: IdentityTypeUser}, "", appIDs)
+	appapp "app/internal/application/app"
+)
+
+// 群成员按 ID 补齐机器人资料不要求个人使用授权，通讯录仍走 listApps。
+func (s *Service) ResolveApps(ctx context.Context, appIDs []string) ([]App, error) {
+	query := appapp.ApplyUsableScope(s.db.WithContext(ctx)).Where("apps.id IN ?", appIDs)
+	return s.loadAppProfiles(query)
 }
 
 func (s *Service) ResolveDirectory(ctx context.Context, accountID string, appIDs, groupIDs []string) (ListResult, error) {

@@ -385,11 +385,14 @@ func TestResolveV2UserAndAppVersions(t *testing.T) {
 	if err := db.Delete(&grant).Error; err != nil {
 		t.Fatal(err)
 	}
-	if data := resolve("apps", appItem); data["removed"].([]any)[0] != app.ID || len(data["unchanged"].([]any)) != 0 {
-		t.Fatal(data)
+	if data := resolve("apps", appItem); len(data["removed"].([]any)) != 0 || len(data["unchanged"].([]any)) != 1 || data["unchanged"].([]any)[0] != app.ID {
+		t.Fatalf("撤销使用授权不应使已有的应用资料失效：%v", data)
 	}
 	if err := db.Model(&store.User{}).Where("id=?", peer.ID).Update("status", store.UserStatusDisabled).Error; err != nil {
 		t.Fatal(err)
+	}
+	if data := resolve("apps", appItem); len(data["removed"].([]any)) != 1 || data["removed"].([]any)[0] != app.ID || len(data["unchanged"].([]any)) != 0 {
+		t.Fatalf("创建者停用后不能复用应用资料：%v", data)
 	}
 	if data := resolve("users", userItem); len(data["removed"].([]any)) != 0 || len(data["users"].([]any)) != 1 || data["users"].([]any)[0].(map[string]any)["id"] != peer.ID {
 		t.Fatal(data)

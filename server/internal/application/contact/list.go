@@ -158,6 +158,10 @@ func (s *Service) listApps(db *gorm.DB, identity Identity, keyword string, reque
 		like := "%" + keyword + "%"
 		query = query.Where("LOWER(name) LIKE ? OR LOWER(description) LIKE ?", like, like)
 	}
+	return s.loadAppProfiles(query)
+}
+
+func (s *Service) loadAppProfiles(query *gorm.DB) ([]App, error) {
 	var values []store.App
 	if err := query.Order("LOWER(name) ASC").Order("id ASC").Find(&values).Error; err != nil {
 		return nil, err

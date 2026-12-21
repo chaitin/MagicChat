@@ -231,7 +231,7 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 | `POST /api/client/v2/sync/events` | 已提交的历史变更记录 | 每会话默认 200、最多 500；整批最多 30 个会话、1,000 条事件 |
 | `POST /api/client/v2/resolve/users` | 按 ID 查询启用用户的资料 | 每批 1～500 个用户 |
 | `POST /api/client/v2/resolve/groups` | 查询群资料及当前账号有权读取的紧凑成员名单 | 每批 1～30 个群 |
-| `POST /api/client/v2/resolve/apps` | 查询当前账号可见的应用资料 | 每批 1～100 个应用 |
+| `POST /api/client/v2/resolve/apps` | 按 ID 查询可用应用的基础资料，不要求个人使用授权 | 每批 1～100 个应用 |
 
 ### 5.1 通用规则
 
@@ -526,7 +526,7 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
 }
 ```
 
-`POST /api/client/v2/resolve/apps` 的请求只填应用 ID。返回的 `apps` 条目含 `id`、`version`、`type`、`name`、`avatar`、`description`、`creator_user_id`、`online`。应用不可用、创建者停用或当前账号失去访问授权时，即使版本未变也返回 `removed`。
+`POST /api/client/v2/resolve/apps` 允许已登录账号按已知应用 ID 查询基础资料，供群聊提及等场景使用。返回的 `apps` 条目含 `id`、`version`、`type`、`name`、`avatar`、`description`、`creator_user_id`、`online`。个人使用授权不影响资料查询；通讯录发现、私聊和管理操作仍各自鉴权。应用不存在、已停用或创建者停用时，即使版本未变也返回 `removed`。
 
 `POST /api/client/v2/resolve/groups` 示例：群资料或成员变更后，使用旧版本请求会得到完整的新快照。
 
@@ -639,7 +639,7 @@ flowchart LR
 | 列表翻页中途权限变化、群成员退出、新成员入群 | 续页按当前权限过滤，不暴露源消息不可见的事件、成员或历史正文；拒绝跨账号复用游标 |
 | 话题未参与、沉默、归档、首次发言或被移出父群 | 常规筛选、指定查询、发言和投递分别符合第 3 节；不重复返回父群名单 |
 | 同一群连续改名、修改角色，用户改头像 | 群资料与成员共用版本；用户头像独立变化；无权获取名单时不得走旧权限缓存 |
-| 分别调用 `resolve/users`、`resolve/groups`、`resolve/apps` | 500、30、100 项分别可查，各自超出 1 项返回 400；拒绝混合请求。撤销应用授权后旧版本不可复用，V1 两个查询入口仍可用 |
+| 分别调用 `resolve/users`、`resolve/groups`、`resolve/apps` | 500、30、100 项分别可查，各自超出 1 项返回 400；拒绝混合请求。撤销个人使用授权后仍可复用同版本应用资料，应用不可用时返回 `removed`，V1 两个查询入口仍可用 |
 | `state` 常规分页和指定查询分别省略参数、传 `false`、传 `true` | 默认及 `false` 不查正文且无 `last_message` 字段；`true` 与同一读视图下最新可见的真实消息一致，无可见消息返回 `null`。验证撤回与话题可见边界、批量查询次数和字节截断后的续页位置 |
 | `state` 分页查询超过 100 个会话 | 附带末条消息时默认返回 50 个，`limit=100` 可用、`limit=101` 返回 400；纯状态仍允许 `limit=101` |
 | 10,000 个会话、一个群下大量历史话题、批量大群查询 | 状态查询不加载全量成员；分页可结束；各接口遵守第 5.1 节的限制，延期可识别 |

@@ -117,15 +117,15 @@ func (s *Service) ResolveUsers(ctx context.Context, items []VersionedID) ([]cont
 	return users, result, err
 }
 
-func (s *Service) ResolveApps(ctx context.Context, accountID string, items []VersionedID) ([]contact.App, Resolution, error) {
+func (s *Service) ResolveApps(ctx context.Context, items []VersionedID) ([]contact.App, Resolution, error) {
 	var apps []contact.App
 	result, err := s.readProfiles(ctx, "app", items, func(tx *gorm.DB, b *profileBatch) error {
-		ids, err := b.changedIDs(appapp.ApplyUserAccessScope(tx.Model(&store.App{}), accountID))
+		ids, err := b.changedIDs(appapp.ApplyUsableScope(tx.Model(&store.App{})))
 		if err != nil || len(ids) == 0 {
 			return err
 		}
 		reader := contact.NewService(contact.Dependencies{DB: tx, AppPresence: s.appPresence})
-		apps, err = reader.ResolveApps(ctx, accountID, ids)
+		apps, err = reader.ResolveApps(ctx, ids)
 		return err
 	})
 	return apps, result, err
