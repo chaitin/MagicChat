@@ -41,7 +41,7 @@ func GroupAvatar(parts [][]byte, fallback func() ([]byte, error)) ([]byte, error
 		return nil, errors.New("group avatar needs 1-9 images")
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, 256, 256))
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 243, G: 252, B: 247, A: 255}), image.Point{}, draw.Src)
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 230, G: 249, B: 239, A: 255}), image.Point{}, draw.Src)
 	for i, data := range parts {
 		src, err := decodeTile(data)
 		if err != nil {
