@@ -21,7 +21,6 @@ export function EntityDetailAvatar({
       <GroupAvatar
         entityId={profile.id}
         avatar={profile.avatar}
-        members={profile.avatarMembers}
         name={profile.displayName}
         server={server}
         size={PROFILE_AVATAR_SIZE}

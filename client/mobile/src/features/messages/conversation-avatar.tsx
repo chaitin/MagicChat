@@ -60,7 +60,7 @@ function useTopicSender(conversation:ClientConversation) {
 function BaseConversationAvatar({ avatarName, avatarType, size, conversation, server }: { avatarName: string; avatarType: ConversationAvatarType; size: number; conversation: ClientConversation; server: ServerTarget }) {
   const type = avatarType === "group" ? "group" : avatarType === "app" ? "app" : "user"
   const entityId = type === "group" ? conversation.topic?.parentConversationId ?? conversation.id : conversation.members?.[0]?.id
-  return <AppAvatar accessibilityLabel={avatarName} avatar={conversation.avatar} entityId={entityId} members={avatarType === "group" ? conversation.members : []} server={server} size={size} type={type} />
+  return <AppAvatar accessibilityLabel={avatarName} avatar={conversation.avatar} entityId={entityId} server={server} size={size} type={type} />
 }
 
 const styles = StyleSheet.create({

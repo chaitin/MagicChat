@@ -3,7 +3,6 @@ import type {
   ClientConversation,
   ClientConversationMember,
   ClientUser,
-  ContactGroupAvatarMember,
 } from "@/core/models"
 import { getContactDisplayName } from "@/domain/contacts/contact-display"
 
@@ -37,7 +36,6 @@ export type AppEntityProfile = {
 
 export type GroupEntityProfile = {
   avatar: string
-  avatarMembers: ContactGroupAvatarMember[]
   displayName: string
   id: string
   joined: boolean
@@ -202,7 +200,6 @@ function resolveGroupProfile(
   if (contact) {
     return {
       avatar: contact.avatar,
-      avatarMembers: contact.avatarMembers,
       displayName: contact.name.trim() || "未命名群聊",
       id: contact.id,
       joined: contact.joined,
@@ -219,7 +216,6 @@ function resolveGroupProfile(
 
   return {
     avatar: conversation.avatar,
-    avatarMembers: conversation.members ?? [],
     displayName: conversation.name.trim() || "未命名群聊",
     id: conversation.id,
     joined: true,

@@ -3,6 +3,7 @@ import { useState } from "react"
 import { StyleSheet } from "react-native"
 import type { ServerTarget } from "@/core/server-target"
 import { resolveServerAssetUrl } from "@/lib/server-asset-url"
+import type { RenderAvatar } from "./avatar-source"
 
 // 协作项目封面是公开资源，不是用户头像，不能借用账号凭据或重建旧附件索引。
 function coverSource(server: ServerTarget, avatar: string) {
@@ -17,21 +18,24 @@ function coverSource(server: ServerTarget, avatar: string) {
   }
 }
 
-export function ProjectCover({ server, avatar }: { server: ServerTarget; avatar: string }) {
+export function ProjectCover({ server, avatar, render }: {
+  server: ServerTarget
+  avatar: string
+  render: RenderAvatar
+}) {
   const source = coverSource(server, avatar)
-  const [failedKey, setFailedKey] = useState<string>()
-  if (!source) return null
-  const retry = failedKey === source.cacheKey
-  return (
+  const [attempt, setAttempt] = useState(0)
+  if (!source || attempt > 1) return render()
+  return render(
     <Image
-      key={retry ? "retry" : "cached"}
+      key={attempt}
       source={source}
       recyclingKey={source.cacheKey}
-      cachePolicy={retry ? "none" : "memory-disk"}
+      cachePolicy={attempt === 0 ? "memory-disk" : "none"}
       contentFit="cover"
       transition={0}
       style={StyleSheet.absoluteFill}
-      onError={retry ? undefined : () => setFailedKey(source.cacheKey)}
+      onError={() => setAttempt(attempt + 1)}
     />
   )
 }

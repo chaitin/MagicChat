@@ -157,7 +157,6 @@ function SearchResultItem({
           <ContactDirectoryAvatar
             entityId={contact.id}
             avatar={contact.avatar}
-            members={contact.type === "group" ? contact.avatarMembers : undefined}
             name={displayName}
             online={contact.type === "group" ? undefined : showPresence ? contact.online : liveOnline}
             server={server}

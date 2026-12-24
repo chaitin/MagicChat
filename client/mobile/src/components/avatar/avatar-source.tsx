@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState } from "react"
+import { createContext, useEffect, useState, type ReactElement } from "react"
 import { Image, Platform, StyleSheet } from "react-native"
 import { Image as Thumbnail, type ImageLoadEventData } from "expo-image"
 import { MOBILE_PERF_ENABLED, recordMobilePerf } from "@/diagnostics/mobile-perf"
@@ -7,7 +7,6 @@ import type { ResolvedResource } from "@/core/resource-models"
 import type { ServerTarget } from "@/core/server-target"
 import type { EntityReference } from "@/domain/entities/entity-profile"
 import type { ClientConversationTopic } from "@/core/models"
-import type { AvatarMember } from "./avatar-strategy"
 
 export type AvatarLoader = ((
   server: ServerTarget,
@@ -17,8 +16,8 @@ export type AvatarLoader = ((
   chatVersion?: string,
 ) => Promise<ResolvedResource | null>) & { invalidate?: () => void }
 export const AvatarSource = createContext<AvatarLoader | null>(null)
+export type RenderAvatar = (image?: ReactElement) => ReactElement
 export type AvatarMetadata = {
-  watchMembers: (groupId: string, receive: (members: AvatarMember[]) => void) => () => void
   topicSender: (
     id: string,
     parentId: string,
@@ -40,12 +39,14 @@ export function ScopedAvatarImage({
   kind,
   server,
   chatVersion,
+  render,
 }: {
   load: AvatarLoader
   id: string
   kind: EntityReference["type"]
   server: ServerTarget
   chatVersion?: string
+  render: RenderAvatar
 }) {
   const [uri, setUri] = useState<string>()
   const [retry, setRetry] = useState(false)
@@ -64,14 +65,14 @@ export function ScopedAvatarImage({
     )
     return () => cancel.abort()
   }, [load, scope, url, id, kind, retry, version])
-  if (!uri) return null
+  if (!uri) return render()
   function onError() {
     setUri(undefined)
     setRetry(true)
   }
   // 只给聊天小头像使用 Glide 内存复用。文件由 SDK 按账号隔离、换图更换文件名，不另存磁盘副本。
   if (Platform.OS === "android") {
-    return (
+    return render(
       <Thumbnail
         source={{ uri }}
         recyclingKey={uri}
@@ -86,5 +87,7 @@ export function ScopedAvatarImage({
       />
     )
   }
-  return <Image source={{ uri }} resizeMethod="resize" resizeMode="cover" fadeDuration={0} style={StyleSheet.absoluteFill} onError={onError} />
+  return render(
+    <Image source={{ uri }} resizeMethod="resize" resizeMode="cover" fadeDuration={0} style={StyleSheet.absoluteFill} onError={onError} />
+  )
 }

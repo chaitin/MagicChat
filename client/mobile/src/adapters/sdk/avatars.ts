@@ -12,32 +12,6 @@ export function sdkAvatarDetails(
 ): AvatarMetadata {
   const active = () => manager.current()?.client === client
   return {
-    watchMembers(groupId, receive) {
-      if (!active()) return () => {}
-      return client.contacts.watch(
-        { kind: "members", groupId },
-        (rows) => {
-          if (!active()) return
-          receive(
-            rows.flatMap((row) =>
-              row.role && !row.pending
-                ? [
-                    {
-                      id: row.id,
-                      type: row.type,
-                      role: row.role,
-                      name: row.name,
-                      nickname: row.type === "user" ? (row.nickname ?? "") : "",
-                      avatar: row.avatar ?? "",
-                    },
-                  ]
-                : [],
-            ),
-          )
-        },
-        () => receive([]),
-      )
-    },
     async topicSender(id, parentId, sourceId, seq, signal) {
       if (!sourceId || !parentId || !active() || signal.aborted) return
       const message = await client.messages.get(sourceId)

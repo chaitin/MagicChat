@@ -53,19 +53,9 @@ export type ContactApp = {
   type: "app"
 }
 
-export type ContactGroupAvatarMember = {
-  avatar: string
-  id: string
-  name: string
-  nickname: string
-  role: "owner" | "admin" | "member"
-  type: "app" | "user"
-}
-
 export type ContactGroup = {
   entityRevision?: number
   avatar: string
-  avatarMembers: ContactGroupAvatarMember[]
   id: string
   joined: boolean
   memberCount: number

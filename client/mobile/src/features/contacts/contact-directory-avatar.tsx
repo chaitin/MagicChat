@@ -1,9 +1,6 @@
 import { StyleSheet, View } from "react-native"
 
-import {
-  GroupAvatar,
-  type GroupAvatarMember,
-} from "@/components/avatar/group-avatar"
+import { GroupAvatar } from "@/components/avatar/group-avatar"
 import { AppAvatar } from "@/components/avatar/app-avatar"
 import type { ServerTarget } from "@/core/server-target"
 import { useXGUITheme } from "@/xgui"
@@ -11,7 +8,6 @@ import { useXGUITheme } from "@/xgui"
 export function ContactDirectoryAvatar({
   avatar,
   entityId,
-  members,
   name,
   online,
   server,
@@ -20,7 +16,6 @@ export function ContactDirectoryAvatar({
 }: {
   avatar: string
   entityId?: string
-  members?: GroupAvatarMember[]
   name: string
   online?: boolean
   server: ServerTarget
@@ -35,7 +30,6 @@ export function ContactDirectoryAvatar({
         <GroupAvatar
           avatar={avatar}
           entityId={entityId}
-          members={members}
           name={name}
           server={server}
           size={size}

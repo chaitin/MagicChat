@@ -191,7 +191,6 @@ function DirectoryListItem({
       <ContactDirectoryAvatar
         entityId={item.value.id}
         avatar={item.value.avatar}
-        members={item.value.avatarMembers}
         name={item.value.name}
         server={server}
         type="group"

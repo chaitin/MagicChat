@@ -113,7 +113,7 @@ test("附件面板保留安全区、按钮间距和表情滚动高度", async ()
   assert.match(accessory, /onEmojiPress\(value\)/)
 })
 
-test("头像外层保留尺寸、裁切、圆角与群头像图层", async () => {
+test("群头像与普通头像共用尺寸、裁切与圆角", async () => {
   const [avatar, group] = await Promise.all([
     source("components/avatar/app-avatar.tsx"),
     source("components/avatar/group-avatar.tsx"),
@@ -122,7 +122,7 @@ test("头像外层保留尺寸、裁切、圆角与群头像图层", async () =>
   assert.match(avatar, /size = "\$4"/)
   assert.match(avatar, /rounded[\s\S]*?resolvedSize \/ 2/)
   assert.match(avatar, /borderRadius: radius,[\s\S]*?height: resolvedSize,[\s\S]*?overflow: "hidden",[\s\S]*?width: resolvedSize/)
-  assert.match(avatar, /<MemberGrid[\s\S]*?<ScopedGroup/)
+  assert.match(group, /<AppAvatar[\s\S]*?type="group"/)
   assert.match(avatar, /<ProjectCover[\s\S]*?<ScopedAvatarImage/)
   assert.match(group, /size\?: AppAvatarProps\["size"\]/)
 })

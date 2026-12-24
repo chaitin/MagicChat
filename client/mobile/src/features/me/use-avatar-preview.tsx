@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from "react"
 import { Alert } from "react-native"
 import * as FileSystem from "expo-file-system/legacy"
 import { AvatarSource } from "@/components/avatar/avatar-source"
+import { AVATAR_IMAGE_BACKGROUND } from "@/components/avatar/avatar-strategy"
 import type { ResolvedResource } from "@/core/resource-models"
 import type { ServerTarget } from "@/core/server-target"
 import type { EntityProfile } from "@/domain/entities/entity-profile"
@@ -84,7 +85,11 @@ export function useAvatarPreview(server: ServerTarget, profile: EntityProfile | 
           open
           saving={saving}
           onSave={() => void save()}
-          source={{ uri: shown.uri, svg: false }}
+          source={{
+            uri: shown.uri,
+            svg: false,
+            imageStyle: { width: "100%", aspectRatio: 1, backgroundColor: AVATAR_IMAGE_BACKGROUND },
+          }}
           onOpenChange={(value) => {
             if (!value) {
               active.current?.abort()

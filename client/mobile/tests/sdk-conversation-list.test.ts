@@ -179,7 +179,6 @@ test("建群去除本人及重复联系人，远端成功但本地查询失败�
     joined: true,
     id: "g",
     avatar: "",
-    avatarMembers: [],
     displayName: "群聊",
     memberCount: 2,
     visibility: "private" as const,

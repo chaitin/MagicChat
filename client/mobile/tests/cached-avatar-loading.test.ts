@@ -5,28 +5,34 @@ import { runInNewContext } from "node:vm"
 import ts from "typescript"
 
 import { resolveServerAssetUrl } from "@/lib/server-asset-url"
+import * as strategy from "@/components/avatar/avatar-strategy"
+import { xguiColors } from "@/xgui/theme/colors"
 
-test("移动端协作封面只读公开 HTTPS 地址，按账号隔离缓存，失败只绕过缓存重试一次", () => {
-  const file = "avatar-layers.tsx"
+function load(file: string, modules: Record<string, unknown>) {
   const src = readFileSync(new URL("../src/components/avatar/" + file, import.meta.url), "utf8")
   const script = ts.transpileModule(src, {
     fileName: file,
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText
-  let failed: string | undefined
+  const api: Record<string, Function> = {}
+  runInNewContext(script, { exports: api, URL, AbortController, require: (id: string) => modules[id] ?? assert.fail(id) })
+  return api
+}
+
+test("移动端协作封面只读公开 HTTPS 地址，按账号隔离缓存，失败只绕过缓存重试一次", () => {
+  let attempt = 0
   const modules: Record<string, unknown> = {
-    "react": { useState: () => [failed, (key: string) => { failed = key }] },
+    "react": { useState: () => [attempt, (value: number) => { attempt = value }] },
     "react/jsx-runtime": { jsx: (_: unknown, props: unknown) => props },
     "react-native": { StyleSheet: { absoluteFill: {} } },
     "expo-image": { Image: "Image" },
     "@/lib/server-asset-url": { resolveServerAssetUrl },
   }
-  const api: Record<string, Function> = {}
-  runInNewContext(script, { exports: api, URL, require: (id: string) => modules[id] ?? assert.fail(id) })
+  const api = load("avatar-layers.tsx", modules)
   const render = (avatar: string, id = "account-a") =>
-    api.ProjectCover({ server: { id, url: "https://example.test/chat" }, avatar })
+    api.ProjectCover({ server: { id, url: "https://example.test/chat" }, avatar, render: (image: unknown) => image ?? "默认图标" })
   for (const unsafe of ["", "http://example.test/cover", "file:///private", "https://user:pass@example.test/a"]) {
-    assert.equal(render(unsafe), null)
+    assert.equal(render(unsafe), "默认图标")
   }
   const cover = render("cover.svg?v=2#fragment")
   assert.equal(cover.source.uri, "https://example.test/chat/cover.svg?v=2")
@@ -35,6 +41,60 @@ test("移动端协作封面只读公开 HTTPS 地址，按账号隔离缓存，�
   cover.onError()
   const retry = render("cover.svg?v=2")
   assert.equal(retry.cachePolicy, "none")
-  assert.equal(retry.onError, undefined)
-  assert.equal(render("cover.svg?v=3").cachePolicy, "memory-disk")
+  retry.onError()
+  assert.equal(render("cover.svg?v=2"), "默认图标")
+})
+
+test("两端群头像无图时只显示图标，取得图片后只显示单张图片，透明区底色不随深浅主题改变", async () => {
+  for (const os of ["android", "ios"]) {
+    const colors = os === "android" ? xguiColors.dark : xguiColors.light
+    const jsx = (type: unknown, props: unknown) => ({ type, props })
+    const slots: unknown[] = []
+    let cursor = 0, mounted = false, reads = 0
+    const modules: Record<string, unknown> = {
+      react: {
+        createContext: () => ({}),
+        useContext: () => async () => { reads++; return { uri: "file:///cache/group.webp" } },
+        useEffect: (effect: () => void) => { if (!mounted) effect() },
+        useState(value: unknown) {
+          const i = cursor++
+          if (!(i in slots)) slots[i] = value
+          return [slots[i], (next: unknown) => { slots[i] = next }]
+        },
+      },
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { View: "View", Image: "Image", Platform: { OS: os }, StyleSheet: { absoluteFill: {} } },
+      "expo-image": { Image: "Thumbnail" },
+      "@/xgui": { useXGUITheme: () => ({ colors }) },
+      "@/components/avatar/avatar-strategy": strategy,
+      "@/diagnostics/mobile-perf": { MOBILE_PERF_ENABLED: false },
+      "@/diagnostics/mobile-memory": { trackResource() {} },
+      "./avatar-layers": {},
+    }
+    for (const name of ["IconBriefcase", "IconRobotFace", "IconUser", "IconUsers"]) {
+      modules["@tabler/icons-react-native/" + name] = { __esModule: true, default: name }
+    }
+    modules["./avatar-source"] = load("avatar-source.tsx", modules)
+    const { AppAvatar } = load("app-avatar.tsx", modules)
+    const props = { type: "group", entityId: "group", server: { id: "a", url: "https://example.test" } }
+    function draw(avatar: string) {
+      cursor = 0
+      const node = AppAvatar({ ...props, avatar })
+      return typeof node.type === "function" ? node.type(node.props) : node
+    }
+    const empty = draw("")
+    assert.equal(empty.props.children.type, "IconUsers")
+    assert.equal(empty.props.style.backgroundColor, colors.yellow)
+    assert.equal(reads, 0)
+    assert.equal(draw("group.webp").props.children.type, "IconUsers")
+    mounted = true
+    await Promise.resolve()
+    const ready = draw("group.webp")
+    assert.equal(reads, 1)
+    assert.equal(ready.props.children.type, os === "android" ? "Thumbnail" : "Image")
+    assert.equal(ready.props.children.props.source.uri, "file:///cache/group.webp")
+    assert.equal(ready.props.style.backgroundColor, "#CDF3DF")
+    ready.props.children.props.onError()
+    assert.equal(draw("group.webp").props.children.type, "IconUsers")
+  }
 })

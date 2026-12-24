@@ -3,6 +3,7 @@ import { Download } from "lucide-react-native"
 import { useEffect, useState, type ReactNode } from "react"
 import {
   Image,
+  type ImageStyle,
   Modal,
   Pressable,
   StyleSheet,
@@ -29,6 +30,7 @@ import { XGUILoadingIcon } from "@/xgui/components/xgui-loading-icon"
 
 export type XGUIGallerySource = {
   uri: string
+  imageStyle?: ImageStyle
   /** Set this when a cached/local URI no longer has the original .svg suffix. */
   svg?: boolean
 }
@@ -296,7 +298,7 @@ function GalleryImage({
       onLoad={onLoad}
       resizeMode="contain"
       source={{ uri: source.uri }}
-      style={styles.image}
+      style={source.imageStyle ?? styles.image}
     />
   )
 }
@@ -330,6 +332,7 @@ const styles = StyleSheet.create({
   image: { height: "100%", width: "100%" },
   imageFrame: {
     height: "100%",
+    justifyContent: "center",
     width: "100%",
   },
   modal: { backgroundColor: "#000", flex: 1 },
