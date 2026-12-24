@@ -41,7 +41,8 @@ func GroupAvatar(parts [][]byte, fallback func() ([]byte, error)) ([]byte, error
 		return nil, errors.New("group avatar needs 1-9 images")
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, 256, 256))
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 230, G: 249, B: 239, A: 255}), image.Point{}, draw.Src)
+	// 与移动端透明头像底色一致：白色混入 20% 品牌绿（#07C160）。
+	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.RGBA{R: 205, G: 243, B: 223, A: 255}), image.Point{}, draw.Src)
 	for i, data := range parts {
 		src, err := decodeTile(data)
 		if err != nil {
