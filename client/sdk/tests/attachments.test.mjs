@@ -294,6 +294,72 @@ test('批量取址与共享下载、离线重开、草稿保护及显式清理',
   assert.ok(!existsSync(fileURLToPath(first.localUri)))
 })
 
+test('存储按账号和实际文件统计，定向清理跳过草稿、待发和持有句柄', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'sdk-storage-'))
+  const clients = []
+  t.after(async () => {
+    for (const c of clients) await c.close()
+    rmSync(directory, { recursive: true })
+  })
+  const cid = uid(), image = uid(), held = uid(), draft = uid(), pending = uid(), video = uid(),
+    voice = uid(), file = uid(), other = uid()
+  const items = [[image, 'image'], [held, 'image'], [draft, 'image'], [pending, 'image'],
+    [video, 'video'], [voice, 'voice'], [file, 'file'], [other, null]]
+  const account = async () => {
+    const target = { serverId: 'local', serverUrl: 'http://127.0.0.1', userId: uid() }
+    const dir = join(directory, await accountKey(target))
+    const open = async () => {
+      const c = await createClient({ ...target, online: false, host: desktopHost({ directory, session: { token: 'fixture' } }) })
+      clients.push(c)
+      await c.start()
+      return c
+    }
+    const init = await open()
+    await init.close()
+    const db = new DatabaseSync(join(dir, 'client.db'))
+    const insert = db.prepare("INSERT INTO messages(conversation_id,seq,sender_type,data,created) VALUES(?,?,'user',?,0)")
+    let count = 0, sizeBytes = 0
+    function message(body) {
+      const data = JSON.stringify({ body })
+      insert.run(Buffer.from(cid.replaceAll('-', ''), 'hex'), ++count, data)
+      sizeBytes += Buffer.byteLength(data)
+    }
+    db.exec('BEGIN')
+    mkdirSync(join(dir, 'attachments'), { recursive: true })
+    for (const [id, type] of items) {
+      writeFileSync(join(dir, 'attachments', id), 'hello')
+      db.prepare('INSERT INTO attachments VALUES(?,5,0,0)').run(id)
+      if (type) message({ type, file_id: id })
+    }
+    message({ type: 'image', file_id: image })
+    for (let n = 0; n < 1025; n++) message({ type: 'text', content: '多字节文字' })
+    db.exec('COMMIT')
+    db.close()
+    return { client: await open(), usage: { count, sizeBytes } }
+  }
+  const { client: a, usage } = await account(), { client: b } = await account()
+  const lease = await a.attachments.acquire(held)
+  await a.drafts.save(cid, { file_id: draft })
+  const queued = await a.messages.send({ conversationId: cid, body: { type: 'text', content: pending } })
+  const summary = await a.storage.getUsage()
+  assert.deepEqual(summary.history, usage)
+  assert.deepEqual(summary.attachments.image, { count: 4, sizeBytes: 20 })
+  for (const kind of ['video','voice','file','other'])
+    assert.deepEqual(summary.attachments[kind], { count: 1, sizeBytes: 5 })
+  assert.deepEqual(summary.avatars, { count: 0, sizeBytes: 0 })
+  await assert.rejects(a.storage.clearAttachments('history'), { code: 'invalid_kind' })
+  assert.deepEqual(await a.storage.clearAttachments('image'), { removed: 1, skipped: 3 })
+  assert.equal((await a.attachments.getState(image)).status, 'not_downloaded')
+  assert.equal((await a.attachments.getState(video)).status, 'downloaded')
+  await lease.release()
+  assert.deepEqual(await a.storage.clearAttachments('image'), { removed: 1, skipped: 2 })
+  assert.equal((await a.storage.getUsage()).attachments.image.count, 2)
+  assert.equal((await b.storage.getUsage()).attachments.image.count, 4)
+  assert.deepEqual((await a.storage.getUsage()).history, usage)
+  assert.deepEqual(await a.drafts.get(cid), { file_id: draft })
+  assert.equal((await a.messages.pending())[0].localId, queued.localId)
+})
+
 test('过期 ID 不影响同批有效文件，异常长度不进入缓存，签名失效换址重试', async (t) => {
   const { start, contents, downloads } = await filesFixture(t)
   const a = uid(),

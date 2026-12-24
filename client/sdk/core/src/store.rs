@@ -23,7 +23,9 @@ impl Client {
         });
         let capabilities = self.io("init", scripts).await?;
         self.set_platform(&capabilities["device"]);
-        if capabilities["files"] == true {
+        if self.migration.get() {
+            self.check_migration_target().await?;
+        } else if capabilities["files"] == true {
             self.recover_files().await?;
         }
         Ok(())

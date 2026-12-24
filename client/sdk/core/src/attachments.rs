@@ -2,6 +2,7 @@ use super::*;
 use store::sql;
 mod download;
 mod lifecycle;
+mod storage;
 mod upload;
 type URLWaiter = (String, oneshot::Sender<Result>);
 

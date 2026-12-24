@@ -5,13 +5,16 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** 由原生桥的后台队列调用。账号索引和凭据分别加密，只有 Engine 读取凭据。 */
+/** 由原生桥的后台队列调用。凭据只在原生层读取，离线检查只返回是否允许。 */
 public final class AccountStore {
     private static final HashSet<String> active = new HashSet<>();
     private AccountStore() {}
@@ -61,12 +64,62 @@ public final class AccountStore {
         return out.toString();
     }
 
+    public static synchronized boolean canOpenOffline(Context context, String key) {
+        try {
+            if (active.contains(key) || loadAccount(context, key) == null) return false;
+            JSONObject value = new SessionVault(folder(context, key)).read();
+            Instant now = Instant.now();
+            return !value.getString("token").isEmpty() && !value.getString("refresh_token").isEmpty()
+                    && Instant.parse(value.getString("refresh_expires_at")).isAfter(now)
+                    && Instant.parse(value.getString("refresh_absolute_expires_at")).isAfter(now);
+        } catch (Exception unavailable) {
+            return false;
+        }
+    }
+
     public static synchronized void saveAccount(Context context, String key, String metadata) throws Exception {
         File dir = folder(context, key);
         JSONObject record = new JSONObject(metadata);
         if (!active.contains(key) || !key.equals(record.getString("key")) || !new SessionVault(dir).exists())
             throw new IOException("account_changed");
         new SessionVault(dir, true).save(record);
+    }
+
+    // 与引擎争用同一账号锁，不启动数据库、实时连接、已读或待发任务。
+    public static boolean logoutSaved(Context context, String key, long lastUsedAt) throws Exception {
+        File dir = folder(context, key);
+        if (!claim(key)) throw new IOException("account_busy");
+        try {
+            String raw = loadAccount(context, key);
+            if (raw == null) throw new IOException("account_not_found");
+            JSONObject record = new JSONObject(raw);
+            String user = record.getString("userId"), server = record.getString("serverUrl");
+            HttpUrl url = HttpUrl.get(server);
+            if (record.getLong("lastUsedAt") != lastUsedAt || !user.equals(record.getJSONObject("user").getString("id"))
+                    || !key.equals(accountKey(record.getString("serverId"), server, user)) || !url.isHttps()
+                    || !url.username().isEmpty() || !url.password().isEmpty() || url.query() != null || url.fragment() != null)
+                throw new IOException("account_changed");
+            SessionVault vault = new SessionVault(dir);
+            OkHttpClient net = Transport.newClient();
+            Transport transport = new Transport(url.toString().replaceAll("/+$", "") + "/api/client",
+                    user, vault, net, new AtomicBoolean());
+            try {
+                transport.restore(null);
+                boolean revoked = true;
+                try {
+                    transport.logout();
+                } catch (Exception unconfirmed) {
+                    revoked = false;
+                }
+                if (vault.exists()) throw new IOException("storage");
+                removeAccount(context, key, false);
+                return revoked;
+            } finally {
+                net.connectionPool().evictAll();
+            }
+        } finally {
+            release(key);
+        }
     }
 
     public static synchronized void removeAccount(Context context, String key, boolean forgetSession) throws IOException {

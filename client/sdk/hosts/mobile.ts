@@ -47,9 +47,13 @@ export interface NativeAccountBridge {
   loadAccount(key: string): Promise<string | null>
   saveAccount(key: string, metadata: string): Promise<void>
   removeAccount(key: string, forgetSession: boolean): Promise<void>
+  logoutSaved?(key: string, lastUsedAt: number): Promise<boolean>
   openEngine(target: Target, sessionJSON: string | null, emit: (frame: string) => void): NativeEngine
 }
-export type AccountOptions = { bridge: NativeAccountBridge; attachments?: AttachmentOptions }
+export type AccountOptions = {
+  bridge: NativeAccountBridge
+  attachments?: AttachmentOptions
+}
 
 export function createAccountManager({ bridge, attachments }: AccountOptions) {
   function check(server: Server) {
@@ -99,29 +103,47 @@ export function createAccountManager({ bridge, attachments }: AccountOptions) {
     }
     return accounts.sort((a, b) => b.lastUsedAt - a.lastUsedAt || a.key.localeCompare(b.key))
   }
-  return manage<Account>(
+  // 冷启动已知授权账号键时直接读取该条，不能因其他账号损坏或列表缺项而选错人。
+  async function getSavedAccount(key: string): Promise<Account | null> {
+    if (!/^[0-9a-f]{64}$/.test(key)) throw new AuthError('invalid_account')
+    let row: Account | null
+    try {
+      const raw = await bridge.loadAccount(key)
+      row = raw === null ? null : JSON.parse(raw)
+    } catch {
+      throw new AuthError('storage')
+    }
+    return row === null ? null : validate(row, key)
+  }
+  const manager = manage<Account>(
     {
       nativeVault: true,
       check,
       list,
       async create(result) {
-        return publicAccount({ ...result, key: await keyOf(result), lastUsedAt: Date.now() })
+        return publicAccount({
+          ...result,
+          key: await keyOf(result),
+          lastUsedAt: Date.now(),
+        })
       },
       async load(key) {
-        if (!/^[0-9a-f]{64}$/.test(key)) throw new AuthError('invalid_account')
-        let row: Account | null
-        try {
-          const raw = await bridge.loadAccount(key)
-          row = raw === null ? null : JSON.parse(raw)
-        } catch {
-          throw new AuthError('storage')
-        }
+        const row = await getSavedAccount(key)
         if (!row) throw new AuthError('account_not_found')
-        return validate(row, key)
+        return row
       },
       save: (account) => bridge.saveAccount(account.key, JSON.stringify(publicAccount(account))),
       remove: (key) => bridge.removeAccount(key, false),
       forget: (key) => bridge.removeAccount(key, true),
+      logoutSaved: bridge.logoutSaved && (async ({ key, lastUsedAt }) => {
+        try {
+          const revoked = await bridge.logoutSaved!(key, lastUsedAt)
+          if (typeof revoked !== 'boolean' || (await getSavedAccount(key))) throw new AuthError('storage')
+          return revoked
+        } catch {
+          throw new AuthError('local_logout_unconfirmed')
+        }
+      }),
       host: (_, initial) =>
         nativeMobileHost((target, emit) =>
           bridge.openEngine(target, initial ? JSON.stringify(initial) : null, emit),
@@ -129,6 +151,7 @@ export function createAccountManager({ bridge, attachments }: AccountOptions) {
     },
     attachments,
   )
+  return { ...manager, getSavedAccount }
 }
 export function nativeMobileHost(
   open: (target: Target, emit: (frame: string) => void) => NativeEngine,
@@ -143,9 +166,18 @@ export function nativeMobileHost(
       const close = () =>
         (closing ??= (async () => {
           stopped = true
-          await engine.close()
-          // 新引擎异步收尾。原生账号锁和最后一次凭据轮换都完成后才允许重开。
-          await released
+          // 关闭调用完成与原生锁释放回执缺一不可。超时拒绝交接，不伪造解锁成功。
+          let timer: ReturnType<typeof setTimeout> | undefined
+          try {
+            await Promise.race([
+              Promise.all([engine.close(), released]),
+              new Promise<never>((_, fail) => {
+                timer = setTimeout(() => fail(new Error('sdk_close_unconfirmed')), 35000)
+              }),
+            ])
+          } finally {
+            clearTimeout(timer)
+          }
         })())
       engine = open(target, (raw) =>
         queueMicrotask(() => {
@@ -157,6 +189,11 @@ export function nativeMobileHost(
           }
           if (frame.t === 'closed') {
             acknowledged?.()
+            if (!stopped) {
+              stopped = true
+              receive({ t: 'fatal', error: 'native_failure' })
+              reject(new Error('native_failure'))
+            }
             return
           }
           if (stopped) return
@@ -165,11 +202,14 @@ export function nativeMobileHost(
               released = new Promise<void>((done) => {
                 acknowledged = done
               })
-            resolve({ post: (request) => engine.post(JSON.stringify(request)), close })
+            resolve({
+              post: (request) => engine.post(JSON.stringify(request)),
+              close,
+            })
           } else if (frame.t === 'fatal') {
             receive(frame)
             reject(new Error(frame.error ?? 'native_failure'))
-            void close()
+            void close().catch(() => {})
           } else receive(frame)
         }),
       )

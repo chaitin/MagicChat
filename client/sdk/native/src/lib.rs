@@ -118,6 +118,10 @@ impl Machine {
             } else if args["version"] != version {
                 return Err("schema_version".into());
             }
+            // 校准实例不运行 sweep，首次恢复附件也必须有独立的落盘目录。
+            if let Some(folder) = &self.files {
+                std::fs::create_dir_all(folder)?;
+            }
             return Ok(json!({"files":self.files.is_some(),"device":std::env::consts::OS}));
         }
         let transaction = if args["write"] == true {
@@ -189,6 +193,9 @@ fn bind(v: &Value) -> Result<Column> {
         _ => return Err("binding".into()),
     })
 }
+
+#[cfg(test)]
+mod migration_tests;
 
 #[cfg(test)]
 mod tests {

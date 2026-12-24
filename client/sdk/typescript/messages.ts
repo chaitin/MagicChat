@@ -179,7 +179,8 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
       const [conversationId, messageId, optionIds, o] = args
       return call<JsonObject>('vote', { conversationId, messageId, optionIds }, o)
     },
-    list: (a: MessageQuery, o?: Options) => call<Page>('messages.list', a, o),
+    /** localOnly 只读本地窗口，不触发补拉；watch 自行管理首次查询与后续重读。 */
+    list: (a: MessageQuery & { localOnly?: boolean }, o?: Options) => call<Page>('messages.list', a, o),
     locate: (a: LocateQuery, o?: Options) => call<Page & { targetIndex: number }>('messages.locate', a, o),
     subscribe: (conversationId: string, fn: (e: Event) => void) =>
       subscribe((e) => {

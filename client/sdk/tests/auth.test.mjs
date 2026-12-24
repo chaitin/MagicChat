@@ -650,6 +650,79 @@ test('服务发现、邮箱发送冷却和原生登录仅使用必要字段，�
   assert.equal(requests[2].headers.origin, undefined)
   assert.equal(requests[3].headers.authorization, 'Bearer ' + session.token)
 })
+test('原生登录区分验证码拒绝、会话缺失、格式异常及身份复核失败，均不重放验证码', async (t) => {
+  for (const [loginStage, code] of [
+    ['request', 'unauthorized'],
+    ['missing_session', 'invalid_session'],
+    ['session', 'invalid_session'],
+    ['identity', 'unauthorized'],
+  ]) {
+    const { target, user, requests } = await fixture(t, ({ path }, { user }) => {
+      if (path === '/auth/email-code/login') {
+        if (loginStage === 'request') return { statusCode: 401, code: 'invalid_code' }
+        if (loginStage === 'missing_session') return { user }
+        if (loginStage === 'session') return { user, mobile_session: { token: 'test-private' } }
+      }
+      if (path === '/me') return { statusCode: 401 }
+    })
+    await assert.rejects(createAuth(target).login({ email: user.email, code: '01234567' }), (e) => {
+      assert.equal(e.loginStage, loginStage)
+      assert.equal(e.code, code)
+      assert.doesNotMatch(JSON.stringify(e), /test-private|01234567|sdk@example/)
+      return true
+    })
+    assert.deepEqual(
+      requests.map((r) => r.path),
+      loginStage === 'identity'
+        ? ['/auth/email-code/login', '/me', '/auth/native/revoke']
+        : ['/auth/email-code/login'],
+    )
+  }
+})
+test('原生本人复核使用固定路径且不缓存，兼容缓冲文本 BOM，失败时只撤销一次', async (t) => {
+  const server = { serverId: 'test', serverUrl: 'https://example.test/base' }
+  const id = uid(), email = 'fixture@example.test'
+  let variant = 'ok'
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const path = new URL(url).pathname
+    paths.push(path)
+    let text
+    if (path.endsWith('/login')) {
+      const user = variant === 'login_id' ? {} : { id }
+      text = JSON.stringify({ success: true, data: { user, mobile_session: credential() } })
+    } else if (path.endsWith('/me')) {
+      assert.equal(url, server.serverUrl + '/api/client/me')
+      assert.equal(options.method, 'GET')
+      assert.equal(options.cache, undefined)
+      assert.match(options.headers['Cache-Control'], /no-store/)
+      assert.equal(options.headers.Authorization, 'Bearer access-one')
+      const user = { id: variant === 'me_id' ? 'private-invalid' : variant === 'mismatch' ? uid() : id }
+      text = '\uFEFF' + JSON.stringify({ success: true, data: variant === 'data' ? null : { user } })
+      if (variant === 'json') text = '<html>private-invalid</html>'
+      if (variant === 'size') text = 'x'.repeat(131073)
+    } else text = '{"success":true,"data":{}}'
+    return { status: 200, ok: true, text: async () => text }
+  })
+  const auth = createAuth(server)
+  for (variant of ['ok', 'login_id', 'me_id', 'data', 'json', 'size', 'mismatch']) {
+    paths.length = 0
+    const attempt = auth.login({ email, code: '01234567' })
+    if (variant === 'ok') assert.equal((await attempt).userId, id)
+    else {
+      await assert.rejects(attempt, (error) => {
+        assert.equal(error.loginStage, 'identity')
+        assert.equal(error.code, variant === 'mismatch' ? 'account_mismatch' : 'bad_response')
+        if (variant !== 'mismatch') assert.equal(error.responseIssue, variant)
+        assert.doesNotMatch(JSON.stringify(error), /private-invalid|access-one|01234567|fixture@example/)
+        return true
+      })
+    }
+    assert.equal(paths.filter((p) => p.endsWith('/login')).length, 1)
+    assert.equal(paths.filter((p) => p.endsWith('/revoke')).length, variant === 'ok' ? 0 : 1)
+  }
+})
+
 test('第三方登录限制提供方与回跳地址，交换失败撤销临时会话', async (t) => {
   let fail = false
   const { target, user, requests } = await fixture(t, ({ path }) =>

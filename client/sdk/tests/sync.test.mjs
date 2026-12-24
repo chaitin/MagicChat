@@ -136,7 +136,7 @@ test('真实 WS 帧先到 5，HTTP 补齐 4；未读位置不影响同步，断�
   await c.messages.list({ conversationId: state.id })
   const sync = wait('sync.completed')
   send('system', 'system.ready', {})
-  await sync
+  assert.equal((await sync).scope, 'all')
   const online = wait('presence.changed')
   send('ephemeral', 'user.presence.updated', { user_id: userId, online: true })
   await online
@@ -145,7 +145,7 @@ test('真实 WS 帧先到 5，HTTP 补齐 4；未读位置不影响同步，断�
   state.last_message_seq = 5
   const next = wait('sync.completed')
   send('message', 'message.created', { message: rows[4] }, { conversation_id: state.id, seq: 5 })
-  await next
+  assert.equal((await next).scope, 'targeted')
   assert.deepEqual(
     (await c.messages.list({ conversationId: state.id })).messages.map((m) => m.seq),
     [1, 2, 3, 4, 5],

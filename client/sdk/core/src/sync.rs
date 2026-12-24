@@ -82,7 +82,10 @@ impl Client {
             }
         }
         let report = json!({"failed":failed});
-        self.emit("sync.completed", report.clone());
+        // 事件还会发给不持有调用回执的观察者。局部补拉不能充当整轮校准的完成信号。
+        let mut event = report.clone();
+        event["scope"] = json!(if ids.is_empty() { "all" } else { "targeted" });
+        self.emit("sync.completed", event);
         Ok(report)
     }
     async fn catch_up(&self, cid: &str, state: &Value, p: usize) -> Result<()> {

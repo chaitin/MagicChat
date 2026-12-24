@@ -36,6 +36,7 @@ type Platform<R extends Account> = {
   save(record: R): Promise<void>
   remove(key: string): Promise<void>
   forget(key: string): Promise<void>
+  logoutSaved?(record: R): Promise<boolean>
   host(
     record: R,
     initial: NativeSession | undefined,
@@ -52,6 +53,8 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
     record: R
     client: Client
     expired: boolean
+    failed?: boolean
+    verifyBeforeOnline?: () => Promise<Account['user']>
     flush: () => Promise<void>
   }
   let binding: Binding | undefined
@@ -100,9 +103,17 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
     if (binding?.record.key === key) {
       // 同一账号只能持有一把引擎锁；不能为了试开新实例先销毁有效实例。
       if (initial && !binding.expired) throw new AuthError('account_busy')
-      if (!initial && !binding.expired) {
-        await binding.client.setOnline(online)
-        return snapshot(binding)
+      if (!initial && !binding.expired && !binding.failed) {
+        const current = binding
+        if (online && current.verifyBeforeOnline) {
+          const user = await current.verifyBeforeOnline()
+          if (user.id !== current.record.userId || current.expired) throw new AuthError('account_mismatch')
+          if (current.failed) throw new AuthError('worker_failure')
+          current.record.user = user
+        }
+        await current.client.setOnline(online)
+        if (online) current.verifyBeforeOnline = undefined
+        return snapshot(current)
       }
       await close(true)
     }
@@ -133,6 +144,24 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
     let profileSave = Promise.resolve()
     let activated = false
     client.subscribe((event) => {
+      if (
+        store.nativeVault &&
+        event.name === 'sync.failed' &&
+        (event.data.scope === 'engine' || event.data.scope === 'history' || event.data.marked === false)
+      ) {
+        next.failed = true
+        if (binding === next) {
+          // 不销毁登录凭据；排在正在进行的交接之后，只收回故障实例。
+          tail = tail
+            .then(async () => {
+              if (binding === next) await close()
+            })
+            .catch(() => {
+              cleanupFailed = true
+            })
+        }
+        return
+      }
       if (event.name === 'auth.expired' && store.nativeVault) {
         expired = true
         next.expired = true
@@ -172,6 +201,7 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
       } while (saved !== profileSave)
     }
     const next: Binding = { record, client, expired: false, flush }
+    if (!online && store.nativeVault) next.verifyBeforeOnline = verifyAccount
     try {
       // 读凭据到拿到账号写锁之间，其他进程可能已经完成轮换或注销。
       if (!initial) await store.validate?.(record)
@@ -180,8 +210,10 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
       // 移动端首次校验成功后原生引擎才会把凭据写入安全存储。
       if (online && (!initial || store.nativeVault)) record.user = await verifyAccount()
       if (expired) throw new AuthError('unauthorized')
+      if (next.failed) throw new AuthError('worker_failure')
       const previousTime = binding?.record.lastUsedAt ?? 0
       await close(true)
+      if (next.failed) throw new AuthError('worker_failure')
       if (online) await client.setOnline(true)
       if (expired) throw new AuthError('unauthorized')
       // 交接和上线都成功后才提交恢复顺序。轮换期间仍以原时间保存新凭据。
@@ -189,6 +221,7 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
       activated = true
       await persist()
       if (expired) throw new AuthError('unauthorized')
+      if (next.failed) throw new AuthError('worker_failure')
       binding = next
       return snapshot(next)
     } catch (error) {
@@ -223,13 +256,23 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
         await binding?.flush()
         return store.list()
       }),
-    current: () => (binding && !binding.expired ? snapshot(binding) : null),
+    current: () => (binding && !binding.expired && !binding.failed ? snapshot(binding) : null),
     login: (input: SignIn, signal?: AbortSignal) =>
       exclusive(() => signIn(input, () => createNativeAuth(input).login(input, signal))),
     loginWithThirdParty: (server: Server, key: string, open: NativeAuthorize, signal?: AbortSignal) =>
       exclusive(() => signIn(server, () => createNativeAuth(server).loginWithThirdParty(key, open, signal))),
     restore: (key?: string, opts?: { online?: boolean }) => exclusive(() => restore(key, opts)),
     switchTo: (key: string, opts?: { online?: boolean }) => exclusive(() => restore(key, opts)),
+    ...(store.logoutSaved && {
+      /** 仅限非活动账号。false 表示本机已移除、远端撤销未确认，不能重放。 */
+      logoutSaved: (key: string, lastUsedAt: number) =>
+        exclusive(async () => {
+          if (binding?.record.key === key) throw new AuthError('account_busy')
+          const record = await store.load(key)
+          if (record.key !== key || record.lastUsedAt !== lastUsedAt) throw new AuthError('account_changed')
+          return store.logoutSaved!(record)
+        }),
+    }),
     close: () => exclusive(close),
     logout: () =>
       exclusive(async () => {
@@ -241,7 +284,11 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
           else await current.client.logout()
         } finally {
           if (store.nativeVault) {
-            await store.forget(current.record.key)
+            try {
+              await store.forget(current.record.key)
+            } catch {
+              throw new AuthError('local_logout_unconfirmed')
+            }
           }
         }
       }),

@@ -24,6 +24,7 @@ pub(crate) struct State {
     pub(crate) now: Cell<i64>,
     pub(crate) account: RefCell<String>,
     pub(crate) ready: Cell<bool>,
+    pub(crate) migration: Cell<bool>,
     pub(crate) online: Cell<bool>,
     pub(crate) active: RefCell<HashSet<u64>>,
     pub(crate) queue: RefCell<scheduler::Queue>,
@@ -66,6 +67,7 @@ impl Client {
                 now: Cell::new(0),
                 account: RefCell::default(),
                 ready: Cell::new(false),
+                migration: Cell::new(false),
                 online: Cell::new(false),
                 active: RefCell::default(),
                 queue: RefCell::default(),
@@ -93,19 +95,30 @@ impl Client {
             .push(json!({"t":"event","name":name,"data":data}));
     }
 
-    pub(crate) async fn start(&self, a: &Value) -> Result {
+    pub(crate) async fn start(&self, a: &Value, migration: bool) -> Result {
         if !self.account.borrow().is_empty() {
             return Err("already_started".into());
         }
         *self.account.borrow_mut() = id(a, "userId")?;
+        self.migration.set(migration);
+        if migration && a["online"] == true {
+            self.account_profile("account.verify", &Value::Null, HIGH).await?;
+        }
         self.init_db().await?;
         self.restore().await?;
         self.configure_files(&a["attachments"]);
         self.restore_profiles().await?;
         self.restore_directory().await?;
-        self.restore_avatars().await?;
+        if !migration {
+            self.restore_avatars().await?;
+        }
         self.ready.set(true);
-        self.set_online(a["online"] != false);
+        if migration {
+            // 只允许显式校准，不能进入恢复待发、已读和实时连接的联网周期。
+            self.online.set(a["online"] == true);
+        } else {
+            self.set_online(a["online"] != false);
+        }
         Ok(json!({"userId":*self.account.borrow()}))
     }
     pub(crate) async fn logout(&self) -> Result {

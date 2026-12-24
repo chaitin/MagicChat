@@ -127,13 +127,29 @@ export function authService(input: Server, native: boolean) {
 export function createNativeAuth(input: Server) {
   const { server, getInfo, requestEmailCode, passwordOrCode, thirdParty } = authService(input, true)
   async function accept(raw: unknown, expected?: unknown, signal?: AbortSignal): Promise<SignedIn> {
-    const session = nativeSession(raw)
+    let session: SignedIn['session']
     try {
+      session = nativeSession(raw)
+    } catch (error) {
+      if (error instanceof AuthError) error.loginStage = raw == null ? 'missing_session' : 'session'
+      throw error
+    }
+    try {
+      let expectedId: string | undefined
+      if (expected !== undefined) {
+        try {
+          expectedId = userID(expected)
+        } catch (error) {
+          if (error instanceof AuthError) error.responseIssue = 'login_id'
+          throw error
+        }
+      }
       const identity = await getIdentity(server, session, signal)
-      if (expected !== undefined && userID(expected) !== identity.userId)
+      if (expectedId !== undefined && expectedId !== identity.userId)
         throw new AuthError('account_mismatch')
       return { ...identity, session }
     } catch (e) {
+      if (e instanceof AuthError) e.loginStage = 'identity'
       await revokeSession(server, session).catch(() => {})
       throw e
     }
@@ -142,7 +158,10 @@ export function createNativeAuth(input: Server) {
     input: { email: string; password: string } | { email: string; code: string },
     signal?: AbortSignal,
   ) {
-    const data = await passwordOrCode(input, signal)
+    const data = await passwordOrCode(input, signal).catch((error) => {
+      if (error instanceof AuthError) error.loginStage = 'request'
+      throw error
+    })
     return accept(data.mobile_session, data.user?.id ?? null, signal)
   }
   async function loginWithThirdParty(provider: string, open: NativeAuthorize, signal?: AbortSignal) {

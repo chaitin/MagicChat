@@ -26,11 +26,29 @@ export async function openChannel(host: Host, target: Target) {
     if (closed) return
     if (frame.t === 'fatal') {
       closed = true
+      // 在清空订阅前通知宿主撤下旧页面。不得把原生异常内容带入业务事件。
+      for (const handler of [...listeners]) {
+        try {
+          void Promise.resolve(
+            handler({
+              name: 'sync.failed',
+              data: { scope: 'engine', code: 'worker_failure' },
+            }),
+          ).catch(() => {})
+        } catch {
+          /* 仍需通知其他订阅者 */
+        }
+      }
       detach(frame.error ?? 'worker_failure')
       return
     }
     if (frame.t === 'reply' && typeof frame.id === 'number') {
-      waiting.get(frame.id)?.({ t: 'reply', id: frame.id, value: frame.value, error: frame.error })
+      waiting.get(frame.id)?.({
+        t: 'reply',
+        id: frame.id,
+        value: frame.value,
+        error: frame.error,
+      })
       return
     }
     if (expired) return
@@ -80,7 +98,10 @@ export async function openChannel(host: Host, target: Target) {
           waiting.set(id, (reply) => {
             waiting.delete(id)
             if (!reply.error)
-              void call('attachments.release', { fileId: args.fileId, lease: args.lease }).catch(() => {})
+              void call('attachments.release', {
+                fileId: args.fileId,
+                lease: args.lease,
+              }).catch(() => {})
           })
           return
         }
@@ -97,7 +118,13 @@ export async function openChannel(host: Host, target: Target) {
       waiting.set(id, finish)
       signal?.addEventListener('abort', cancel, { once: true })
       try {
-        channel.post({ t: 'call', id, op, args, priority } satisfies ClientCommand)
+        channel.post({
+          t: 'call',
+          id,
+          op,
+          args,
+          priority,
+        } satisfies ClientCommand)
       } catch {
         finish({ t: 'reply', id, error: 'invalid_arguments' })
       }

@@ -179,12 +179,13 @@ actor Transport {
         }
         throw TransportError("network")
     }
-    func openSocket() async throws -> URLSessionWebSocketTask {
+    func openSocket(speech: Bool = false) async throws -> URLSessionWebSocketTask {
         do { try await verify() } catch let e as TransportError {
             if e.code == "unauthorized" || e.code == "account_mismatch" { clearCredentials() }; throw e
         }
-        var r = try build("/v2/ws","GET",nil,credentials.token)
-        guard var parts=URLComponents(string:base+"/v2/ws") else {throw TransportError("invalid_server")}
+        let path = speech ? "/asr/realtime" : "/v2/ws"
+        var r = try build(path,"GET",nil,credentials.token)
+        guard var parts=URLComponents(string:base+path) else {throw TransportError("invalid_server")}
         parts.scheme="wss"
         guard let socketURL=parts.url else {throw TransportError("invalid_server")}
         r.url = socketURL

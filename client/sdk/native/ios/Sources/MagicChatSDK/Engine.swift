@@ -12,6 +12,10 @@ public final class Engine: @unchecked Sendable {
     private var transport: Transport?
     private var closed = false
     private var socket: URLSessionWebSocketTask?
+    private var speech: URLSessionWebSocketTask?
+    private var speechId: String?
+    private var speechOutput: ((String) -> Void)?
+    private var speechBytes = 0
     private var generation = 0
     private var folder: URL?
     private var transfers: [String:Task<Void,Never>] = [:]
@@ -53,7 +57,8 @@ public final class Engine: @unchecked Sendable {
             guard !closed else {return}
             guard let f = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Object,
                   let type=f["t"] as? String,["call","cancel"].contains(type) else { fail(); return }
-            if f["op"] as? String == "start", (f["args"] as? Object)?["userId"] as? String != user {fail();return}
+            if let op=f["op"] as? String, ["start","migration.start"].contains(op),
+               (f["args"] as? Object)?["userId"] as? String != user {fail();return}
             pump(f)
         }
     }
@@ -242,5 +247,57 @@ public final class Engine: @unchecked Sendable {
             owner.stopSocket();owner.pump(["t":"disconnect","error":(error as? TransportError)?.code ?? "network"])
         }
     }
-    private func stopSocket(){generation+=1;socket?.cancel(with:.goingAway,reason:nil);socket=nil}
+    public func openSpeech(_ id: String, receive: @escaping (String) -> Void) {
+        queue.async { [self] in
+            finishSpeech()
+            guard !closed, socket != nil, let net = transport else { receive(""); return }
+            speechId = id
+            speechOutput = receive
+            Task { [weak self] in
+                do {
+                    let ws = try await net.openSocket(speech: true)
+                    self?.queue.async { [weak self] in
+                        guard let self, self.speechId == id else { ws.cancel(); return }
+                        self.speech = ws
+                        ws.resume()
+                        self.readSpeech(ws)
+                    }
+                } catch { self?.closeSpeech(id) }
+            }
+        }
+    }
+    private func readSpeech(_ ws: URLSessionWebSocketTask) {
+        ws.receive { [weak self] result in
+            self?.queue.async { [weak self] in
+                guard let self, self.speech === ws else { return }
+                guard case .success(.string(let value)) = result else { self.finishSpeech(); return }
+                self.speechOutput?(value)
+                self.readSpeech(ws)
+            }
+        }
+    }
+    public func writeSpeech(_ id: String, pcm: Data) {
+        queue.async { [self] in
+            guard speechId == id else { return }
+            guard let ws = speech, pcm.count <= 65536, pcm.count % 2 == 0, speechBytes <= 262144 else { finishSpeech(); return }
+            speechBytes += pcm.count
+            let frame: URLSessionWebSocketTask.Message = pcm.isEmpty ? .string(#"{"type":"commit"}"#) : .data(pcm)
+            ws.send(frame) { [weak self] error in
+                self?.queue.async { [weak self] in
+                    guard let self, self.speech === ws else { return }
+                    self.speechBytes -= pcm.count
+                    if error != nil { self.finishSpeech() }
+                }
+            }
+        }
+    }
+    public func closeSpeech(_ id: String) {
+        queue.async { [self] in if speechId == id { finishSpeech() } }
+    }
+    private func finishSpeech() {
+        speech?.cancel(with: .goingAway, reason: nil)
+        speech = nil; speechId = nil; speechBytes = 0
+        speechOutput?(""); speechOutput = nil
+    }
+    private func stopSocket(){finishSpeech();generation+=1;socket?.cancel(with:.goingAway,reason:nil);socket=nil}
 }

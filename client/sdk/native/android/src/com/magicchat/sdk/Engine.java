@@ -23,11 +23,7 @@ public final class Engine implements AutoCloseable {
     }
     private final ScheduledThreadPoolExecutor loop = new ScheduledThreadPoolExecutor(1);
     private final ExecutorService io = Executors.newFixedThreadPool(4);
-    private final OkHttpClient net = new OkHttpClient.Builder()
-                                             .followRedirects(false)
-                                             .followSslRedirects(false)
-                                             .callTimeout(25, TimeUnit.SECONDS)
-                                             .build();
+    private final OkHttpClient net = Transport.newClient();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final Listener listener;
     private final String userId;
@@ -38,6 +34,9 @@ public final class Engine implements AutoCloseable {
     private final AttachmentIO files;
     private long handle;
     private WebSocket socket;
+    private WebSocket speech;
+    private String speechId;
+    private Listener speechListener;
     private long generation;
 
     /** sessionJson 为服务端 mobile_session；传 null 时恢复本账号已保存的凭证。 */
@@ -110,7 +109,8 @@ public final class Engine implements AutoCloseable {
                 String type = input.getString("t");
                 if (!type.equals("call") && !type.equals("cancel"))
                     throw new JSONException("frame");
-                if (input.optString("op").equals("start")
+                String op = input.optString("op");
+                if ((op.equals("start") || op.equals("migration.start"))
                         && !userId.equals(input.getJSONObject("args").getString("userId")))
                     throw new JSONException("account");
                 pump(input);
@@ -231,7 +231,55 @@ public final class Engine implements AutoCloseable {
         }
     }
 
+    // 识别和 IM 共用此引擎的传输与轮换锁，不接受调用方指定的地址或请求头。
+    public void openSpeech(String id, Listener receive) {
+        submit(() -> {
+            finishSpeech();
+            speechId = id;
+            speechListener = receive;
+            if (socket == null) { finishSpeech(); return; }
+            io.execute(() -> {
+                try {
+                    Request request = transport.speechRequest();
+                    submit(() -> {
+                        if (!id.equals(speechId)) return;
+                        speech = net.newWebSocket(request, new WebSocketListener() {
+                            public void onMessage(WebSocket ws, String raw) {
+                                submit(() -> { if (speech == ws) receive.onFrame(raw); });
+                            }
+                            public void onClosing(WebSocket ws, int code, String reason) { ws.close(code, null); }
+                            public void onClosed(WebSocket ws, int code, String reason) { closeSpeech(id); }
+                            public void onFailure(WebSocket ws, Throwable error, Response res) { closeSpeech(id); }
+                        });
+                    });
+                } catch (Exception error) { closeSpeech(id); }
+            });
+        });
+    }
+
+    public void writeSpeech(String id, byte[] pcm) {
+        submit(() -> {
+            if (!id.equals(speechId)) return;
+            if (speech == null || speech.queueSize() > 262144 || pcm.length > 65536 || pcm.length % 2 != 0
+                    || !(pcm.length == 0 ? speech.send("{\"type\":\"commit\"}") : speech.send(okio.ByteString.of(pcm))))
+                finishSpeech();
+        });
+    }
+
+    public void closeSpeech(String id) {
+        submit(() -> { if (id.equals(speechId)) finishSpeech(); });
+    }
+
+    private void finishSpeech() {
+        if (speech != null) speech.cancel();
+        speech = null;
+        speechId = null;
+        if (speechListener != null) speechListener.onFrame("");
+        speechListener = null;
+    }
+
     private void stopSocket() {
+        finishSpeech();
         generation++;
         if (socket != null)
             socket.cancel();

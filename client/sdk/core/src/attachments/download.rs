@@ -207,7 +207,9 @@ impl Client {
         self.remember_touch(fid);
         let mut state = ready(fid, size);
         self.publish_file(state.clone());
-        self.schedule_trim(fid);
+        if !self.migration.get() {
+            self.schedule_trim(fid);
+        }
         state["localUri"] = json!(text(&info, "localUri")?);
         Ok(state)
     }

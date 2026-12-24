@@ -105,9 +105,10 @@ await restored.client.setOnline(true)
 - 桌面账号管理器每次管理一个活动实例。`current()` 返回 `{ account, client }` 或 `null`；`list()` 返回按最近使用时间排序的账号摘要，不返回令牌。`restore()` 未传键时选最近账号；`switchTo(key, options?)` 切换后用返回的新 Client，旧实例已关闭。管理器返回的实例已经 `start()`，不要再次启动。生命周期操作统一通过管理器执行。
 - 账号键绑定服务器 ID、规范化 URL 和用户 ID。主进程用宿主 `safeStorage` 加密整份记录，保存到 `sessions/<key>.session`，只写密文临时文件再原子替换。不保存密码和验证码。安全存储不可用或 Linux 为 `basic_text` 时拒绝保存，不降级为明文。Node 自定义适配须提供等价系统密钥保护。
 - `accounts.logout()` 请求撤销当前原生会话并清理本机登录记录；离线时清理本机记录后仍报告 `offline`，不代表远端已撤销。`accounts.remove(key)` 仅移除本机记录，不请求远端。两者都不删除聊天数据库和草稿。
+- 支持该能力的移动端桥接还提供 `accounts.logoutSaved(key, lastUsedAt)`，仅用于非活动账号。使用所选记录的键与版本，在账号锁内复核后经原生传输登出，不激活该账号。返回 `false` 表示仅确认本地移除，远端结果未知；若目标已变更或本地清理不能确认则拒绝。旧桥不提供此入口，不得默认为本地移除。
 - 第三方登录用 `accounts.loginWithThirdParty(server, providerKey, open)` 或 `auth.loginWithThirdParty(providerKey, open)`。SDK 校验提供方及最终回跳地址；宿主的 `open({ startUrl, callbackUrl, signal })` 在安全窗口中打开授权地址，等待真实回跳，支持取消和五分钟超时。原生端使用隔离的临时 Cookie 会话，先清旧 Cookie，核对来源和回跳路径，返回 `{ callbackUrl, token }`（临时用户会话），最后清除临时 Cookie。不要把令牌放入 URL、日志或渲染层；SDK 负责交换原生凭据并校验本人身份。Web 只返回 `{ callbackUrl }`，不读取 HttpOnly Cookie。
 - `auth.login({email, password})` 或 `auth.login({email, code})` 只登录，不创建客户端。原生应用优先使用各自平台的 `createAccountManager`，桌面端与移动端共享账号切换规则，不共享存储实现。Web 返回身份，不返回令牌，已有 Cookie 可用 `auth.restore()`，同源只允许一个活动身份。
-- JS 认证错误可读取 `code`，如 `rate_limited`、`cancelled`、`account_mismatch`，限流时可能带 `retryAfterSeconds`。`client.account.getMe()` 返回当前用户的 ID、姓名、昵称、邮箱、手机号和头像。
+- JS 认证错误可读取 `code`，如 `rate_limited`、`cancelled`、`account_mismatch`，限流时可能带 `retryAfterSeconds`。原生登录错误可通过可选的 `loginStage` 区分登录请求（`request`）、未收到原生会话（`missing_session`）、会话校验（`session`）和本人身份复核（`identity`）。不要自动重放验证码登录。`client.account.getMe()` 返回当前用户的 ID、姓名、昵称、邮箱、手机号和头像。
 
 ### 已认证的业务请求（0.12.0）
 
@@ -264,7 +265,7 @@ await client.start()
 | 在线状态 | `presence.get(kind, id)`、`presence.watch(kind, id, handler)` | `kind` 为 `user` 或 `app`，未知时 `online: null`。资料和列表不包含在线状态 |
 | 会话 | `conversations.list`、`get`、`create`、`markRead`、`pin`、`mute`、`dismiss`、`restore` | 默认完整轻量数组；可选 offset、limit、includeHidden、parentId 和 refresh |
 | 会话订阅 | `conversations.watch(query, handler, onError?)`、`getUnreadSummary()`、`watchUnreadSummary(handler, onError?)` | 先读初值，后续自动更新，返回取消函数 |
-| 聊天记录 | `messages.list({conversationId, limit, beforeSeq?, afterSeq?, refresh?})` | 两个序号互斥，分别查严格早于或晚于该位置的记录。正序返回，带 hasMoreBefore、hasMoreAfter 和 gap。话题源消息单独返回 sourceMessage |
+| 聊天记录 | `messages.list({conversationId, limit, beforeSeq?, afterSeq?, refresh?, localOnly?})` | 两个序号互斥，分别查严格早于或晚于该位置的记录。正序返回，带 hasMoreBefore、hasMoreAfter 和 gap。话题源消息单独返回 sourceMessage。localOnly 为 true 时仅读本地，不触发补拉；仅供 list，watch 自行管理刷新。 |
 | 查询 | `messages.locate`、`search`、`listAttachments`、`listReactionUsers` | 定位可联网补齐；搜索与附件记录仅覆盖已同步内容；回应人员需联网 |
 | 在线查询 | `messages.searchCloud`、`messages.listCloudAttachments` | 查询服务端可见的消息或文件记录，不要求本地已有历史 |
 | 转发 | `messages.forward` | 逐条或合并，按目标返回 sent / failed；不进入离线发送队列 |
@@ -409,7 +410,7 @@ const stopPresence = client.presence.watch('user', userId, onPresence, onError)
 - 迟到的历史页不覆盖更高的表情版本和更多的投票答复；投票合并依赖当前服务端答复只增不改的契约，整条撤回优先。分页结合已确认历史区间和额外一条记录判断终点，不按消息序号是否连续推测。
 - 资料请求去重并分批，用户、群、应用上限分别为 500、30、100。优先级窗口为 0、5、30 ms；相同 ID 的并发请求共享结果。目录和群成员关系使用 16 字节 UUID，资料使用 Rust 强类型结构；SQLite 表及对外 UUID 字符串不变。资料、目录和紧凑名单常驻账号内存，在线状态不落盘。
 - 会话状态与设备消息进度、事件进度、已读位置分别维护。最新页仅建立后续校准起点，不把最新消息 Seq 当成连续水位。同步按固定上界推进，消息及事件回查结果与进度同一事务提交；延期、失败不推进该项。已过期事件遵循服务端可见范围，不承诺永久回放。
-- 资料和消息提交后再通知。`messages.changed` 告知变化范围；`message.send_status_changed` 告知 pending、retrying、failed、sent。`sync.completed` 包含单项失败，整轮异常发出 `sync.failed`。调用方不要将“已连接”等同于“已同步”。
+- 资料和消息提交后再通知。`messages.changed` 告知变化范围；`message.send_status_changed` 告知 pending、retrying、failed、sent。`sync.completed` 包含单项失败，事件的 `scope` 为 `all`（整轮校准）或 `targeted`（指定会话），旧内核可能不提供范围。`sync()` 返回值不变。整轮异常发出 `sync.failed`。调用方不要将“已连接”或局部补拉完成等同于“已同步”。
 - 待发消息直接存入 `messages`，用部分索引恢复任务。受理按会话排队：同一会话按调用顺序暂存、落盘和发送，其他会话不必等待大文件复制。数据库仍只有一个业务写入者。网络错误采用退避并复用原 `client_message_id`，自动重试上限 6 次。
 - 回执缺失、身份或序号不匹配时，先定向校准该会话。若尚未确认且此前没有重试，最多再用原键发送一次；持续异常转为 `failed`，错误码为 `bad_receipt`，后续消息继续。手动重试用 `client.messages.retry(localId)`，不要重新调用 `send`。已由同步或实时回显确认的行不会被迟到的失败回退。
 
@@ -480,6 +481,10 @@ dependencies {
 
 ### TypeScript 与原生边界
 
+**隔离迁移实例（不替代账号管理器）。** 从主入口导入 `createMigrationClient({ serverId, serverUrl, userId, host, online })`。仅传入独占、按账号隔离的目标库宿主，不能指向旧客户端库。启动使用专用 `migration.start` 帧，旧内核不支持时停止，不得降级为普通启动。在线实例先用宿主认证查询本人身份，离线实例只用于已隔离目标的复核。若目标库已有草稿、待发或待确认已读，会返回 `migration_local_work`，不能以清理队列绕过。
+
+迁移实例不启动实时连接、自动补发和已读同步，禁止普通业务写入，允许明确的本地缓存更新。调用 `sync({ conversationIds })` 定向校准（每批最多 100 个），再用 `conversations.get`、`messages.list/get` 和 `storage.getUsage` 复核。`cacheAttachment({ conversationId, messageId, fileId })` 仅在线使用，重新核对可见消息的直接引用，复用 SDK 附件下载及缓存逻辑。权限未知、回查失败时不得用旧文件填充。禁止的命令返回 `migration_restricted`。无论成功失败均须 `close()`，实例不能转为普通客户端。旧任务冻结、凭据唯一所有者、持久化交接和后续普通实例启动由应用负责。
+
 移动端多账号从 `@magicchat/client-sdk/mobile` 导入 `createAccountManager`，应用只创建一个管理器：
 
 ```typescript
@@ -510,7 +515,9 @@ await client.start()
 
 两端会先发 `ready`，再由 `start()` 初始化业务状态。原生引擎 `setForeground(false/true)` 会协调上报和联网暂停、恢复；若宿主需要后台保持连接，则用 `client.device.setForeground` 并独立管理网络状态，不要重复驱动两种生命周期入口。退出登录调用 `logout()`；仅结束实例使用 `close()`。不要向业务层开放原生 IO 结果帧的写入权限。
 
-0.12.0 的原生引擎用 `ready.value.closeAck = true` 声明支持关闭回执。调用原生 `close()` 后仍须转发最后的 `{"t":"closed"}`，收到后才移除监听。`nativeMobileHost` 会等待该回执；提前解绑会使关闭无法完成。重开同一账号前必须等待上一实例的 `client.close()`。旧桥没有声明该能力时，SDK 只等待桥本身的关闭操作。
+原生引擎用 `ready.value.closeAck = true` 声明支持关闭回执。调用原生 `close()` 后仍须转发最后的 `{"t":"closed"}`，收到后才移除监听。即使投递失败也不能提前解绑。`nativeMobileHost` 同时等待关闭调用和回执，超过 35 秒以 `sdk_close_unconfirmed` 拒绝，不能视为账号锁已释放。旧桥未声明该能力时只等待桥自身关闭。重开同一账号前必须等待上一实例关闭成功。
+
+原生引擎终止时通道在清空订阅前发出 `sync.failed`（`scope: "engine"`）。移动账号管理器在此事件、历史隔离失败或撤权标记写入失败时收回当前实例，不将故障误判为用户注销。通过管理器将离线恢复的同一账号切回在线时，先验证本人身份，再启动联网。注销本机凭据清理失败会返回 `local_logout_unconfirmed`，不应提示已完成本机退出。
 
 ### 从源码重建
 
@@ -598,6 +605,9 @@ await client.messages.sendVoice({ conversationId, source: voiceSource, contentTy
 - 发送前将用户选择的文件复制到账号私有目录。只有暂存和待发送消息都持久化完成，才返回 `pending`。重启时使用原副本和原 `client_message_id`，重试不依赖原始路径。独立 `upload` 只在线执行。文件、视频、语音确认后可将等长上传副本转成缓存；图片可能由服务端转码，按返回的 ID 重新获取实际版本。
 
 ### 7.3 缓存、权限与容量
+
+- `client.storage.getUsage({ signal }?)` 返回本账号的 `history`、`avatars` 和 `attachments` 分项，每项为 `{ count, sizeBytes }`。历史只估算本地已确认消息的 JSON 字节，不包含 SQLite 索引、空闲页、草稿或待发记录。分批读取期间数据可能变化，不作为精确磁盘用量。
+- `client.storage.clearAttachments(kind)` 按 `image / video / voice / file / other` 分项清理，返回 `{ removed, skipped }`。统计和清理均按文件 ID 去重，按最近的有效直接消息引用归类；没有直接引用的文件归入 `other`。清理沿用草稿、待发、下载任务和已持有句柄的保护，非法类别不会退化为全部清理。此接口需要新版内核；普通清理和头像接口不变。
 
 - 先查缓存，缺失才向 `POST /api/client/temporary-files/read-urls` 批量申请短期地址（单次最多 100 个 ID）。个别 ID 不存在时拆批隔离；签名失效时可重新取址一次。对象存储下载不携带业务认证头或 Cookie。Web 端需要对象存储允许对应来源跨域读取。
 - 流式写入 .part 临时文件，校验实际字节数，再由宿主提交正式文件并登记 SQLite。启动时清理孤立临时文件，保留未完成发送的暂存副本。**不为附件计算内容哈希**，能发现截断和大小变化，不能发现等长内容被替换。

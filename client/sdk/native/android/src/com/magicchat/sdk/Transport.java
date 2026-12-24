@@ -21,6 +21,11 @@ final class Transport {
     private volatile boolean signedOut;
     private volatile JSONObject session;
 
+    static OkHttpClient newClient() {
+        return new OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+                .callTimeout(25, TimeUnit.SECONDS).build();
+    }
+
     Transport(String base, String userId, SessionVault vault, OkHttpClient net, AtomicBoolean closed) {
         this.base = base;
         this.userId = userId;
@@ -37,6 +42,11 @@ final class Transport {
     Request socketRequest() throws Exception {
         verify();
         return builder("/v2/ws", session).build();
+    }
+
+    Request speechRequest() throws Exception {
+        verify();
+        return builder("/asr/realtime", session).build();
     }
 
     void disconnected() {
@@ -56,7 +66,7 @@ final class Transport {
         return fetch(path, args.getString("method"), body, true);
     }
 
-    private String logout() throws Exception {
+    String logout() throws Exception {
         synchronized (vault) {
             try {
                 if (session.has("refresh_token")) {

@@ -42,6 +42,7 @@ impl Client {
             .set(input["now"].as_i64().unwrap_or(self.now.get()));
         let key = input["id"].as_u64().unwrap_or(0);
         match input["t"].as_str() {
+            Some("socket" | "disconnect" | "transfer") if self.migration.get() => {}
             Some("transfer") => self.file_progress(&input["value"]),
             Some("socket") => {
                 if let Err(code) = self.frame(input["value"].as_str().unwrap_or("")) {
@@ -119,6 +120,9 @@ impl Client {
         }
     }
     async fn effect(&self, op: &str, args: Value) -> Result {
+        if self.migration.get() && !migration::effect(op, &args) {
+            return Err("migration_restricted".into());
+        }
         let key = self.next_id.get() + 1;
         self.next_id.set(key);
         let (tx, rx) = oneshot::channel();

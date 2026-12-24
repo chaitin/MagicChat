@@ -1,4 +1,5 @@
 export { createClient, type Client, type Config } from './client.js'
+export { createMigrationClient } from './migration.js'
 export {
   SDKError,
   errorInfo,
@@ -14,6 +15,7 @@ export type { Host, Channel } from './common/channel.js'
 export type { SendStatusChanged } from './common/events.js'
 export { readMessageBody, type MessageBody } from './messages.js'
 export type { BusinessRequest } from './business.js'
+export type { AccountStorageUsage, StorageUsage, CachedAttachmentKind } from './storage.js'
 export type { AvatarKind, LocalAvatar, AvatarOptions } from './avatars.js'
 export type { Conversation, ConversationQuery, UnreadSummary } from './conversations.js'
 export type {

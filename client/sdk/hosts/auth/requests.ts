@@ -1,6 +1,12 @@
 import { AuthError, capability, type Server, type Session } from './types.js'
 import { token, user } from './validation.js'
 
+function badResponse(issue: NonNullable<AuthError['responseIssue']>) {
+  const error = new AuthError('bad_response')
+  error.responseIssue = issue
+  return error
+}
+
 // 部分移动宿主只提供 AbortController，没有 AbortSignal.timeout / any。
 export function deadline(ms: number, parent?: AbortSignal) {
   const controller = new AbortController()
@@ -30,6 +36,10 @@ export async function authRequest(
   if (native) Object.assign(headers, capability)
   if (bearer) headers.Authorization = 'Bearer ' + token(bearer)
   if (body) headers['Content-Type'] = 'application/json'
+  // RN 的 whatwg-fetch 会把 GET 的 cache: no-store 改写为 ?_=时间戳。
+  // 本人复核与原生传输使用同一路径，用请求头要求不缓存且不复用旧响应。
+  const nativeIdentity = native && path === '/me' && !body
+  if (nativeIdentity) headers['Cache-Control'] = 'no-cache, no-store'
   const timeout = deadline(20000, signal)
   try {
     if (timeout.signal.aborted) throw new AuthError('cancelled')
@@ -38,7 +48,7 @@ export async function authRequest(
       headers,
       body: body ? JSON.stringify(body) : undefined,
       credentials: native ? 'omit' : 'include',
-      cache: 'no-store',
+      cache: nativeIdentity ? undefined : 'no-store',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
       signal: timeout.signal,
@@ -64,7 +74,7 @@ export async function authRequest(
       for (const char of raw) {
         const cp = char.codePointAt(0)!
         size += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4
-        if (size > 131072) throw new AuthError('bad_response')
+        if (size > 131072) throw badResponse('size')
       }
     } else {
       const decoder = new TextDecoder()
@@ -73,7 +83,7 @@ export async function authRequest(
           const { done, value } = await reader.read()
           if (done) break
           size += value.byteLength
-          if (size > 131072) throw new AuthError('bad_response')
+          if (size > 131072) throw badResponse('size')
           raw += decoder.decode(value, { stream: true })
         }
       } finally {
@@ -81,13 +91,19 @@ export async function authRequest(
       }
       raw += decoder.decode()
     }
-    const envelope = JSON.parse(raw)
+    let envelope
+    try {
+      // 缓冲式 text() 在部分原生宿主上会保留 UTF-8 BOM。
+      envelope = JSON.parse(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw)
+    } catch {
+      throw badResponse('json')
+    }
     if (!response.ok || envelope?.success !== true) {
       const code = envelope?.error?.code
       throw new AuthError(typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : 'auth_failed')
     }
     if (!envelope.data || typeof envelope.data !== 'object' || Array.isArray(envelope.data))
-      throw new AuthError('bad_response')
+      throw badResponse('data')
     return envelope.data
   } catch (e) {
     if (e instanceof AuthError) throw e
@@ -117,6 +133,11 @@ export async function revokeSession(server: Server, session: Session) {
 }
 export async function getIdentity(server: Server, session?: Session, signal?: AbortSignal) {
   const data = await authRequest(server, '/me', !!session, undefined, session?.token, signal)
-  const me = user(data.user)
-  return { ...server, userId: me.id, user: me }
+  try {
+    const me = user(data.user)
+    return { ...server, userId: me.id, user: me }
+  } catch (error) {
+    if (error instanceof AuthError && error.code === 'bad_response') error.responseIssue = 'me_id'
+    throw error
+  }
 }
