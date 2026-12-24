@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(UIKit) && canImport(SDWebImageWebPCoder)
+import ImageIO
+import UIKit
+import SDWebImageWebPCoder
+#endif
 
 // 只把元数据交给 WASM。文件内容直接在 URLSession 和应用沙箱之间传输。
 struct AttachmentUpload: Decodable, Sendable {
@@ -74,6 +79,41 @@ struct AttachmentOperation: Decodable, Sendable {
     let limit: Int64?
     let url: URL?
     let sizeBytes: Int64?
+    let maxEdge: Int?
+    let quality: Int?
+
+    #if canImport(UIKit) && canImport(SDWebImageWebPCoder)
+    private static let canResize = true
+
+    func avatarThumbnail(in folder: URL) throws -> Int {
+        let path = folder.appendingPathComponent(fileId + ".part")
+        guard let maxEdge, let quality, let sizeBytes,
+              let source = CGImageSourceCreateWithURL(path as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(source) == 1,
+              let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = info[kCGImagePropertyPixelWidth] as? Int,
+              let height = info[kCGImagePropertyPixelHeight] as? Int,
+              max(width, height) > maxEdge else { return 0 }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              max(thumb.width, thumb.height) <= maxEdge,
+              let data = SDImageWebPCoder.shared.encodedData(with: UIImage(cgImage: thumb), format: .webP,
+                  options: [.encodeCompressionQuality: Double(quality) / 100]),
+              data.count >= 12, Int64(data.count) < sizeBytes,
+              data.starts(with: "RIFF".utf8), data[8..<12].elementsEqual("WEBP".utf8) else { return 0 }
+        try Task.checkCancellation()
+        try data.write(to: path, options: .atomic)
+        return data.count
+    }
+    #else
+    // 无 UIKit 或 WebP 编码器的独立宿主保持原来的缓存契约。
+    private static let canResize = false
+    #endif
 
     func stage(in folder:URL) throws -> Int64 {
         guard let source, let limit else {throw TransportError("invalid_source")}
@@ -113,7 +153,8 @@ struct AttachmentOperation: Decodable, Sendable {
             let handle=try FileHandle(forReadingFrom:path)
             defer { try? handle.close() }
             let header=try handle.read(upToCount:16) ?? Data()
-            return ["header":header.map { Int($0) },"sizeBytes":actual,"contentType":res.mimeType?.lowercased() ?? ""] as [String:Any]
+            return ["header":header.map { Int($0) },"sizeBytes":actual,"contentType":res.mimeType?.lowercased() ?? "",
+                    "canResize": Self.canResize] as [String:Any]
         }
         return NSNull()
     }

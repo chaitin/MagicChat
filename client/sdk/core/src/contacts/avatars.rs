@@ -1,10 +1,11 @@
 mod download;
+mod svg;
 use super::*;
 use profiles::{kind_of, Key};
 use store::sql;
 
 const TTL: i64 = 86400000;
-const MAX_BYTES: i64 = 5 * 1024 * 1024;
+const MAX_BYTES: i64 = 10 * 1024 * 1024;
 const CACHE_BYTES: i64 = 64 * 1024 * 1024;
 #[derive(Clone)]
 struct Entry {
@@ -47,7 +48,7 @@ fn immutable_avatar(source: &str) -> bool {
 fn kind(key: Key) -> &'static str {
     key.0.trim_end_matches('s')
 }
-fn validate(meta: &Value) -> Result<(String, i64)> {
+fn identify(meta: &Value) -> Result<(String, i64)> {
     let size = seq(&meta["sizeBytes"])?;
     if !(1..=MAX_BYTES).contains(&size) {
         return Err("invalid_size".into());
@@ -70,9 +71,30 @@ fn validate(meta: &Value) -> Result<(String, i64)> {
         _ if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") => "image/webp",
         _ if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") => "image/gif",
         _ if b.get(4..12) == Some(b"ftypavif") || b.get(4..12) == Some(b"ftypavis") => "image/avif",
+        // 这里只识别候选文件，完整静态 SVG 校验在 commit 前执行。
+        _ if size <= svg::MAX_BYTES
+            && b.strip_prefix(b"\xef\xbb\xbf")
+                .unwrap_or(&b)
+                .trim_ascii_start()
+                .first()
+                .is_none_or(|c| *c == b'<') =>
+        {
+            "image/svg+xml"
+        }
         _ => return Err("invalid_avatar".into()),
     };
-    if meta["contentType"] != mime {
+    // 旧头像可能在存储时标错图片类型；只在支持的图片类型之间容错，缓存以文件头为准。
+    if !matches!(
+        meta["contentType"].as_str(),
+        Some(
+            "image/png"
+                | "image/jpeg"
+                | "image/webp"
+                | "image/gif"
+                | "image/avif"
+                | "image/svg+xml"
+        )
+    ) {
         return Err("invalid_avatar".into());
     }
     Ok((mime.to_owned(), size))
@@ -184,7 +206,7 @@ impl Client {
         let info = self
             .io(
                 "files",
-                json!({"action":"stat","items":[{"fileId":e.file,"sizeBytes":e.size}],"open":true}),
+                json!({"action":"stat","items":[{"fileId":e.file,"sizeBytes":e.size,"contentType":e.mime}],"open":true}),
             )
             .await?;
         if self
@@ -346,10 +368,15 @@ fn immutable_paths() {
 }
 
 #[test]
-fn reject_disguised_avatar() {
+fn avatar_requires_image_response_and_known_signature() {
     let mut data =
         json!({"header":[137,80,78,71,13,10,26,10],"sizeBytes":20,"contentType":"image/png"});
-    assert!(validate(&data).is_ok());
+    assert!(identify(&data).is_ok());
     data["contentType"] = json!("image/webp");
-    assert!(validate(&data).is_err());
+    assert_eq!(identify(&data).unwrap().0, "image/png");
+    data["contentType"] = json!("text/html");
+    assert!(identify(&data).is_err());
+    data["contentType"] = json!("image/png");
+    data["header"] = json!(b"not an image");
+    assert!(identify(&data).is_err());
 }

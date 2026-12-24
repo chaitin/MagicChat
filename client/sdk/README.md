@@ -196,7 +196,9 @@ const usage = await client.avatars.getUsage()
 - 修改时至少传一个字段。昵称去除首尾空白后最多 256 个字符；内置头像路径为 `/assets/avatars/builtin/01.webp` 至 `64.webp`。自定义头像由宿主裁剪为 256×256 WebP，最大 1 MiB；服务端验证实际格式和尺寸。操作须联网，禁止编辑时原样报告 `nickname_editing_disabled`。返回值是服务端确认的本人资料，成功后更新联系人快照并发出 `account.changed`。桌面账号管理器同步更新加密摘要，重新读取 `current()` 或 `list()` 可见。若远端成功后本地资料写入失败，会发出 `sync.failed`；不要因此重复上传。
 - `avatars.get(kind, id)` 按当前账号和实体资料中的头像地址获取文件，不接受调用方指定下载 URL。成功返回 `{ kind, id, localUri, contentType, sizeBytes }`。无头像返回 `null`；`cacheOnly: true` 只读本地，未缓存返回 `null`。离线有缓存时可用，普通请求离线未命中报 `offline`。`refresh: true` 在线时重新校准来源并下载。群无自定义头像时由宿主决定是否组合成员头像，SDK 不绘图。
 - 同一实体的并发请求共享下载，来源变化或失权时旧文件失效，旧下载不能覆盖新图。`avatar.changed` 通知对应的 `kind` 和 `id`。缓存命中时检查存在性和大小，超过 24 小时联网时重新获取。Web 的 Blob URL 只在当前实例和缓存有效期内使用，不要持久化本地 URI。
-- 仅访问公开资源，不附带 Cookie 或 Bearer，不跟随重定向。生产环境使用 HTTPS；跨域 Web 资源须允许 CORS。下载上限 5 MiB，核对响应类型与 PNG、JPEG、WebP、GIF、AVIF 文件头；不执行 SVG 或 HTML。每账号最多 1024 项和 64 MiB，按缓存写入时间淘汰。`avatars.remove(kind, id)` 移除单项，`avatars.clearCache()` 清理头像；不会清理聊天附件或更改服务端头像。
+- 仅访问公开资源，不附带 Cookie 或 Bearer，不跟随重定向。生产环境使用 HTTPS；跨域 Web 资源须允许 CORS。单张头像下载上限 10 MiB，静态 SVG 另限 256 KiB，响应须声明受支持的图片类型，返回和缓存的 `contentType` 按文件内容识别，允许支持的类型之间错标（如声明为 PNG 的 GIF），不接受 HTML。每账号最多 1024 项和 64 MiB，按缓存写入时间淘汰。`avatars.remove(kind, id)` 移除单项，`avatars.clearCache()` 清理头像；不会清理聊天附件或更改服务端头像。
+- PNG、JPEG、WebP、GIF、AVIF 以文件头识别。静态 SVG 仅支持受限的 UTF-8 图形子集（最多 256 KiB、2048 个节点、32 层）；提交前校验完整临时文件，不接收脚本、外部引用、实体、动画、嵌入图片和样式表。自定义文件宿主需通过 `avatarPart` 提供下载临时文件的 Blob 才能支持 SVG。
+- Android 和带 SDWebImageWebPCoder 的 iOS 宿主仅在首次下载或重新获取时尝试将大静态头像缩到最长边 256 px，并以质量 85 编码 WebP。压缩失败或未变小时沿用原件，不改变头像来源、版本和账户隔离策略。返回的格式与大小反映实际缓存文件。动图和 SVG 不转码；不改变 Web 和桌面宿主的缓存行为。
 
 ### 桌面端或 Node.js：自行管理凭据
 

@@ -31,9 +31,13 @@ export async function webFiles(account: string): Promise<Files> {
       throw error
     }
   }
-  async function inspect(id: string, withUri: boolean) {
+  async function inspect(id: string, withUri: boolean, contentType?: string) {
     const file = await read(checkKey(id))
-    if (withUri && !uris.has(id)) uris.set(id, URL.createObjectURL(file))
+    if (withUri && !uris.has(id)) {
+      // OPFS 文件没有扩展名；SVG 的 Blob URL 必须用内核校验过的类型。
+      const blob = contentType ? file.slice(0, file.size, contentType) : file
+      uris.set(id, URL.createObjectURL(blob))
+    }
     return { sizeBytes: file.size, localUri: withUri ? uris.get(id) : undefined }
   }
   return {
@@ -49,9 +53,9 @@ export async function webFiles(account: string): Promise<Files> {
     },
     async stat(items, withUri) {
       return Promise.all(
-        items.map(async ({ fileId }) => {
+        items.map(async ({ fileId, contentType }) => {
           try {
-            return await inspect(fileId, withUri)
+            return await inspect(fileId, withUri, contentType)
           } catch (error) {
             if (error instanceof DOMException && error.name === 'NotFoundError') {
               release(fileId)
@@ -85,8 +89,9 @@ export async function webFiles(account: string): Promise<Files> {
       return file.slice(0, file.size, type)
     },
     write: (id, stream, signal) => write(temp(id, false), stream, signal),
+    avatarPart: (id) => read(temp(id, false)),
     discard: (id, staged) => discard(temp(id, staged)),
-    async commit(id, source, staged, size) {
+    async commit(id, source, staged, size, contentType) {
       const intermediate = temp(source, staged)
       const file = await read(intermediate)
       if (file.size !== size) throw new TransportError('size_mismatch')
@@ -102,7 +107,7 @@ export async function webFiles(account: string): Promise<Files> {
         await write(id, file.stream())
         await discard(intermediate)
       }
-      return inspect(id, true)
+      return inspect(id, true, contentType)
     },
   }
 }

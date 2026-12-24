@@ -172,6 +172,9 @@ public final class Engine: @unchecked Sendable {
         let base = serverBase
         transfer(file.fileId, id) {
             if file.action == "stage" { return try file.stage(in: folder) }
+            #if canImport(UIKit) && canImport(SDWebImageWebPCoder)
+            if file.action == "avatarThumbnail" { return try file.avatarThumbnail(in: folder) }
+            #endif
             return try await file.download(in: folder, progress: observer, base: base)
         }
     }

@@ -11,6 +11,7 @@ export interface Upload {
 export interface LocalItem {
   fileId: string
   sizeBytes: number
+  contentType?: string
 }
 export interface FileStat {
   sizeBytes: number
@@ -18,9 +19,10 @@ export interface FileStat {
 }
 export type FileOperation =
   | { action: 'avatar'; fileId: string; url: string; limit: number }
+  | ({ action: 'avatarText' } & LocalItem)
   | ({ action: 'download'; url: string } & LocalItem)
   | { action: 'cancel' | 'release'; fileId: string }
-  | { action: 'commit'; fileId: string; source: string; staged: boolean; sizeBytes: number }
+  | ({ action: 'commit'; source: string; staged: boolean } & LocalItem)
   | { action: 'discard'; fileId: string; staged: boolean }
   | { action: 'stage'; fileId: string; source: string; limit: number }
   | { action: 'sweep'; uploads: string[]; cached: string[] }
@@ -31,8 +33,9 @@ export interface Files {
   remove(ids: string[]): Promise<void>
   stage(key: string, source: string, limit: number): Promise<number>
   staged(key: string, type: string): Promise<Blob>
+  avatarPart?(key: string): Promise<Blob>
   write(id: string, stream: ReadableStream<Uint8Array>, signal: AbortSignal): Promise<void>
-  commit(id: string, source: string, staged: boolean, size: number): Promise<FileStat>
+  commit(id: string, source: string, staged: boolean, size: number, contentType?: string): Promise<FileStat>
   discard(id: string, staged: boolean): Promise<void>
   sweep?(uploads: string[], cached: string[]): Promise<void>
   release?(id: string): void
@@ -52,12 +55,7 @@ export function fileRuntime(files: Files | undefined, send: (frame: Frame) => vo
       endpoint.origin === new URL(serverUrl).origin &&
       endpoint.protocol === 'http:' &&
       ['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)
-    if (
-      (endpoint.protocol !== 'https:' && !local) ||
-      endpoint.username ||
-      endpoint.password ||
-      endpoint.hash
-    )
+    if ((endpoint.protocol !== 'https:' && !local) || endpoint.username || endpoint.password || endpoint.hash)
       throw new TransportError('invalid_url')
     const abort = new AbortController()
     active.set(fileId, abort)
@@ -99,12 +97,7 @@ export function fileRuntime(files: Files | undefined, send: (frame: Frame) => vo
       active.delete(fileId)
     }
   }
-  function progress(
-    transferId: string,
-    direction: 'upload' | 'download',
-    bytes: number,
-    totalBytes: number,
-  ) {
+  function progress(transferId: string, direction: 'upload' | 'download', bytes: number, totalBytes: number) {
     send({ t: 'transfer', value: { transferId, direction, bytes, totalBytes } })
   }
   async function download({ fileId, sizeBytes, url }: LocalItem & { url: string }) {
@@ -161,13 +154,23 @@ export function fileRuntime(files: Files | undefined, send: (frame: Frame) => vo
       switch (args.action) {
         case 'avatar':
           return avatar(args)
+        case 'avatarText': {
+          if (!files.avatarPart) throw new TransportError('unsupported_host')
+          const file = await files.avatarPart(checkKey(args.fileId))
+          if (file.size !== args.sizeBytes || file.size > 256 * 1024) throw new TransportError('invalid_size')
+          try {
+            return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(await file.arrayBuffer())
+          } catch {
+            throw new TransportError('invalid_avatar')
+          }
+        }
         case 'download':
           return download(args)
         case 'cancel':
           active.get(args.fileId)?.abort()
           return null
         case 'commit':
-          return files.commit(args.fileId, args.source, args.staged, args.sizeBytes)
+          return files.commit(args.fileId, args.source, args.staged, args.sizeBytes, args.contentType)
         case 'discard':
           return files.discard(args.fileId, args.staged)
         case 'stage':

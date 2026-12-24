@@ -203,6 +203,8 @@ public final class Engine implements AutoCloseable {
                 try {
                     if (call != null) {
                         done(id, files.download(call, args), null);
+                    } else if (action.equals("avatarThumbnail")) {
+                        done(id, files.avatarThumbnail(args), null);
                     } else if (action.equals("stage"))
                         done(id, files.stage(args), null);
                     else

@@ -25,6 +25,11 @@ const server = createServer(async (req, res) => {
     avatarRequests++
     assert.equal(req.headers.cookie, undefined)
     assert.equal(req.headers.authorization, undefined)
+    if (avatarRequests === 2) {
+      res.setHeader('content-type', 'image/svg+xml')
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="12"/></svg>')
+      return
+    }
     res.setHeader('content-type', 'image/webp')
     res.end(Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64'))
     return
@@ -202,9 +207,15 @@ try {
       await c.contacts.refresh()
       const users = await c.contacts.listUsers()
       if (users[0]?.id !== currentUser || users[0]?.pending) throw new Error('目录未正确同步')
-      const avatar = await c.avatars.get('user', currentUser)
-      if (!avatar?.localUri.startsWith('blob:') || avatar.contentType !== 'image/webp')
+      const initial = await c.avatars.get('user', currentUser)
+      if (!initial?.localUri.startsWith('blob:') || initial.contentType !== 'image/webp')
         throw new Error('头像未正确缓存')
+      const avatar = await c.avatars.get('user', currentUser, { refresh: true })
+      if (avatar.contentType !== 'image/svg+xml') throw new Error('未按实际类型保存 SVG 头像')
+      const photo = new Image()
+      photo.src = avatar.localUri
+      await photo.decode()
+      if (photo.naturalWidth !== 32) throw new Error('SVG 头像未解码')
       const file = await c.attachments.get(fileId)
       const first = await (await fetch(file.localUri)).text()
       const upload = await c.attachments.upload({ source: new File(['web'], 'example.txt') })
@@ -213,7 +224,8 @@ try {
       await offline.start()
       if ((await offline.contacts.listUsers())[0]?.id !== currentUser) throw new Error('目录未持久化')
       const restored = await offline.avatars.get('user', currentUser)
-      if ((await (await fetch(restored.localUri)).arrayBuffer()).byteLength !== avatar.sizeBytes)
+      const cachedAvatar = await (await fetch(restored.localUri)).blob()
+      if (cachedAvatar.type !== 'image/svg+xml' || cachedAvatar.size !== avatar.sizeBytes)
         throw new Error('离线头像内容不一致')
       await offline.avatars.clearCache()
       if ((await offline.avatars.get('user', currentUser, { cacheOnly: true })) !== null)
@@ -233,7 +245,7 @@ try {
   )
   assert.deepEqual(cached, ['hello', 'hello', 'web'])
   assert.equal(fileRequests, 1)
-  assert.equal(avatarRequests, 1)
+  assert.equal(avatarRequests, 2)
   assert.equal(deviceRequests, 0)
   requests = 0
   currentUser = crypto.randomUUID()

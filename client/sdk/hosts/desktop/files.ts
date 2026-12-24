@@ -35,6 +35,7 @@ export async function nodeFiles(directory: string, key: string): Promise<Files> 
       return info.size
     },
     staged: (id, type) => openAsBlob(temp(id, true), { type }),
+    avatarPart: (id) => openAsBlob(temp(id, false)),
     async commit(id, source, staged, size) {
       const from = temp(source, staged),
         dest = path(id)

@@ -80,6 +80,19 @@ impl Machine {
                     out.push(packet);
                     continue;
                 }
+                // 动图不交给平台单帧解码器。只有静态图才由现有后台文件队列尝试压缩。
+                if local_file && packet["args"]["action"] == "avatarThumbnail" {
+                    if self
+                        .files
+                        .as_deref()
+                        .is_some_and(|dir| files::static_avatar(dir, &packet["args"]))
+                    {
+                        out.push(packet);
+                    } else {
+                        inputs.push_back(json!({"t":"done","id":packet["id"],"value":null}));
+                    }
+                    continue;
+                }
                 let result = if local_file {
                     files::execute(self.files.as_deref().ok_or("folder")?, &packet["args"])
                 } else {

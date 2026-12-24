@@ -122,6 +122,7 @@ final class AttachmentIO {
                                       .trim()
                                       .toLowerCase(java.util.Locale.ROOT);
                 return new JSONObject()
+                        .put("canResize", true)
                         .put("sizeBytes", size)
                         .put("header", header)
                         .put("contentType", mime);
@@ -135,6 +136,11 @@ final class AttachmentIO {
         } finally {
             jobs.remove(id, call);
         }
+    }
+    long avatarThumbnail(JSONObject args) throws Exception {
+        String id = args.getString("fileId");
+        return AvatarThumbnail.create(path(id, ".part"), path(id, ".thumb"), args.getInt("maxEdge"),
+                args.getInt("quality"));
     }
     RequestBody multipart(JSONObject upload) throws Exception {
         String key = upload.getString("key");

@@ -9,38 +9,86 @@ impl Client {
         )?;
         let ticket = self.avatars.queue.borrow_mut().enter(self.priority)?;
         ticket.await.map_err(|_| "closed")?;
-        let downloaded = if self.valid_job(key, request) {
-            self.io(
-                "files",
-                json!({"action":"avatar","fileId":file,"url":source,"limit":MAX_BYTES}),
-            )
-            .await
-        } else {
-            Err("stale_avatar".into())
-        };
+        // 下载和缩放共用同一并发配额，处理图片时不占用数据库写锁。
+        let prepared = self.prepare_avatar(key, source, request, &file).await;
         self.avatars.queue.borrow_mut().leave(self.priority);
-        let result = self
-            .commit_avatar(key, source, request, &file, downloaded)
-            .await;
+        let result = match prepared {
+            Ok((mime, size)) => {
+                self.commit_avatar(key, source, request, &file, mime, size)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
         if result.is_err() {
             let _ = self.discard(&file, false).await;
             let _ = self.erase_avatars(vec![file]).await;
         }
         result
     }
+    async fn prepare_avatar(
+        &self,
+        key: Key,
+        source: &str,
+        request: u64,
+        file: &str,
+    ) -> Result<(String, i64)> {
+        if !self.valid_job(key, request) {
+            return Err("stale_avatar".into());
+        }
+        let downloaded = self
+            .io(
+                "files",
+                json!({"action":"avatar","fileId":file,"url":source,"limit":MAX_BYTES}),
+            )
+            .await?;
+        let (mime, size) = identify(&downloaded)?;
+        if mime == "image/svg+xml" {
+            let text = self
+                .io(
+                    "files",
+                    json!({"action":"avatarText","fileId":file,"sizeBytes":size}),
+                )
+                .await?;
+            let xml = text.as_str().ok_or("invalid_avatar")?;
+            if xml.len() as i64 != size || !svg::safe(xml) {
+                return Err("invalid_avatar".into());
+            }
+        } else if downloaded["canResize"] == true
+            && mime != "image/gif"
+            && self.valid_job(key, request)
+        {
+            // 原生端仅在转换成功且体积更小时原子替换临时文件；否则原文件仍可提交。
+            let reduced = self
+                .io(
+                    "files",
+                    json!({
+                        "action":"avatarThumbnail", "fileId":file, "contentType":mime,
+                        "sizeBytes":size, "maxEdge":256, "quality":85
+                    }),
+                )
+                .await;
+            if let Ok(value) = reduced {
+                if let Some(bytes) = value.as_i64().filter(|n| (1..size).contains(n)) {
+                    return Ok(("image/webp".into(), bytes));
+                }
+            }
+        }
+        Ok((mime, size))
+    }
+
     async fn commit_avatar(
         &self,
         key: Key,
         source: &str,
         request: u64,
         file: &str,
-        downloaded: Result,
+        mime: String,
+        size: i64,
     ) -> Result {
-        let (mime, size) = validate(&downloaded?)?;
         if !self.valid_job(key, request) {
             return Err("stale_avatar".into());
         }
-        let info=self.io("files",json!({"action":"commit","source":file,"fileId":file,"staged":false,"sizeBytes":size})).await?;
+        let info=self.io("files",json!({"action":"commit","source":file,"fileId":file,"staged":false,"sizeBytes":size,"contentType":mime})).await?;
         let _guard = self.writer().await;
         if !self.valid_job(key, request) {
             return Err("stale_avatar".into());

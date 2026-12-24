@@ -10,6 +10,11 @@ import { desktopHost } from '../dist/hosts/desktop.js'
 import { DatabaseSync, backup } from 'node:sqlite'
 import { readdirSync } from 'node:fs'
 const uid = () => crypto.randomUUID()
+const svg =
+  '\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n' +
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><title>头像</title>' +
+  '<defs><linearGradient id="a"><stop offset="0" stop-color="#07C160"/></linearGradient></defs>' +
+  '<circle cx="16" cy="16" r="16" fill="url(#a)"/></svg>'
 const image = Buffer.alloc(30)
 image.write('RIFF')
 image.writeUInt32LE(22, 4)
@@ -17,7 +22,7 @@ image.write('WEBPVP8X', 8)
 image.writeUInt32LE(10, 16)
 image[24] = 255
 image[27] = 255
-async function setup(t) {
+async function setup(t, svgBody = svg) {
   const directory = mkdtempSync(join(tmpdir(), 'sdk-avatars-')),
     user = uid(),
     group = uid(),
@@ -47,6 +52,16 @@ async function setup(t) {
       if (path.endsWith('bad.webp')) {
         res.setHeader('Content-Type', 'image/webp')
         res.end('<html>不是图片</html>')
+        return
+      }
+      if (path.endsWith('mislabeled.gif')) {
+        res.setHeader('Content-Type', 'image/png')
+        res.end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64'))
+        return
+      }
+      if (path.endsWith('.svg')) {
+        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8')
+        res.end(svgBody)
         return
       }
       if (path.endsWith('redirect.webp')) {
@@ -257,6 +272,54 @@ test('群换图失败保留旧文件，离线可读，成功后替换，撤权�
   rows.delete(group)
   await next.contacts.getGroup(group, { refresh: true })
   assert.equal((await next.avatars.getUsage()).count, 0)
+})
+
+test('真实 GIF 即使标成 PNG 也按 GIF 缓存，离线重开不重新下载', async (t) => {
+  const { start, user, rows, requests } = await setup(t)
+  rows.get(user).avatar = '/assets/mislabeled.gif'
+  const c = await start()
+  const loaded = await c.avatars.get('user', user)
+  assert.equal(loaded.contentType, 'image/gif')
+  assert.equal(readFileSync(new URL(loaded.localUri)).subarray(0, 6).toString(), 'GIF89a')
+  await c.close()
+  const offline = await start(false)
+  assert.deepEqual(await offline.avatars.get('user', user, { cacheOnly: true }), loaded)
+  assert.equal(requests.length, 1)
+})
+
+test('完整静态 SVG 通过原头像缓存，在同账号离线复用，不发送凭据', async (t) => {
+  const { start, user, rows, requests } = await setup(t)
+  rows.get(user).avatar = '/assets/avatar.svg'
+  const c = await start()
+  const avatar = await c.avatars.get('user', user)
+  assert.equal(avatar.contentType, 'image/svg+xml')
+  assert.equal(readFileSync(new URL(avatar.localUri), 'utf8'), svg)
+  assert.equal(avatar.sizeBytes, Buffer.byteLength(svg))
+  await c.close()
+  const offline = await start(false)
+  assert.deepEqual(await offline.avatars.get('user', user), avatar)
+  const other = await start(false, 'two')
+  assert.equal(await other.avatars.get('user', user, { cacheOnly: true }), null)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].headers.authorization, undefined)
+  assert.equal(requests[0].headers.cookie, undefined)
+})
+
+test('不可信 SVG、非法 UTF-8 和超限 SVG 不能提交到头像缓存', async (t) => {
+  for (const data of [
+    svg.replace('</svg>', ' '.repeat(32768) + '<script>bad()</script></svg>'),
+    '<svg><image href="https://example.test/private"/></svg>',
+    Buffer.concat([Buffer.from('<svg><title>'), Buffer.from([255]), Buffer.from('</title></svg>')]),
+    svg + ' '.repeat(256 * 1024),
+  ]) {
+    const { start, user, rows } = await setup(t, data)
+    rows.get(user).avatar = '/assets/invalid.svg'
+    const c = await start()
+    await assert.rejects(c.avatars.get('user', user), { code: 'invalid_avatar' })
+    assert.equal(await c.avatars.get('user', user, { cacheOnly: true }), null)
+    assert.equal((await c.avatars.getUsage()).count, 0)
+    await c.close()
+  }
 })
 
 test('拒绝错误文件内容、重定向和非网络 URL', async (t) => {
