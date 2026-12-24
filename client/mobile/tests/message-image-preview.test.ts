@@ -19,7 +19,7 @@ const code = ts.transpileModule(
   { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }
 ).outputText
 
-function renderer() {
+function renderer(transientThumbnails = false) {
   let cursor = 0
   let slots: any[] = []
   const hookSlots = new Map<Function, any[]>()
@@ -34,6 +34,9 @@ function renderer() {
     },
     Pressable: "Pressable",
     Image: "Image",
+    useMessageRendering: () => ({ transientThumbnails }),
+    Platform: { OS: "android" },
+    PreviewImage: "PreviewImage",
     useRef(value: unknown) {
       const index = cursor++
       slots[index] ??= { current: value }
@@ -164,6 +167,22 @@ test("原生图片加载成功和失败后均可预览，解码缓存和错误�
   assert.equal(mask.props.pointerEvents, "none")
   node.props.onPress()
   assert.equal(opened, 2)
+})
+
+test("Android 独立包的临时缩略图不沿用旧解码标记，加载后可点击且不写入公共缓存", () => {
+  const view = renderer(true)
+  let opened = 0
+  const props = { ...properties, uri, onPress: () => { opened++ } }
+  view.decoded.add(uri)
+  let node = view.render(view.components.LoadedMessageImage, props)
+  assert.equal(node.props.children[0].props.style.opacity, 0)
+  view.decoded.clear()
+  node.props.children[0].props.onLoad()
+  node = view.render(view.components.LoadedMessageImage, props)
+  assert.equal(node.props.children[0].props.style.opacity, 1)
+  assert.equal(view.decoded.size, 0)
+  node.props.onPress()
+  assert.equal(opened, 1)
 })
 
 test("已解码的缓存图片首帧仍可显示并打开预览", () => {

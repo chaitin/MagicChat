@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Image as PreviewImage, type ImageRef } from "expo-image"
+import { measureMobilePerf } from "@/diagnostics/mobile-perf"
+import { trackResource } from "@/diagnostics/mobile-memory"
+import type { ClientContacts, ClientConversation, ClientUser } from "@/core/models"
+import {
+  createHistoryPresenter,
+  collectMessageUserIds,
+  createMessageMentionLabelResolver,
+} from "@/domain/messages/message-presenter"
+import type { SDKClient, SDKSession } from "@/adapters/sdk/contracts"
+import { observeHistory, visibleHistoryTargets, type HistorySnapshot } from "./history"
+import { historyPageSource } from "./history-page-source"
+import { observeLocated, type LocatedWindow } from "./message-search"
+import { topicSource } from "@/features/conversation/topic/topic-actions"
+
+const emptyContacts: ClientContacts = { apps: [], users: [], groups: [] }
+
+export function useVisibleHistory(messages: HistorySnapshot["messages"]) {
+  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set())
+  const filter = useMemo(() => visibleHistoryTargets(messages), [messages])
+  const update = useCallback(
+    (ids: ReadonlySet<string>) => {
+      setVisible((previous) => filter(previous, ids))
+    },
+    [filter],
+  )
+  return { visible, update }
+}
+
+type ProfileScope = {
+  account: Pick<SDKSession["account"], "userId" | "user">
+  client: { contacts: Pick<SDKClient["contacts"], "getUsers" | "getApps"> }
+}
+export type HistoryScope = ProfileScope & {
+  client: Pick<SDKClient, "subscribe"> & { messages: Pick<SDKClient["messages"], "list" | "locate"> }
+}
+
+export function useSDKHistory(
+  { client, account }: HistoryScope,
+  conversation: ClientConversation,
+  anchor = "",
+) {
+  const [page, setPage] = useState<{ anchor: string; snapshot: HistorySnapshot; window?: LocatedWindow }>()
+  const snapshot = page?.anchor === anchor ? page.snapshot : null
+  const rowCount = snapshot?.messages.length ?? 0
+  useEffect(() => trackResource("historyRows", rowCount), [rowCount])
+  // 缩略图只在当前会话内存中保留。SDK 确认或移除任务后，随下次快照释放引用。
+  const [previews, setPreviews] = useState(() => new Map<number, ImageRef>())
+  async function rememberPreview(localId: number, uri: string) {
+    const preview = await PreviewImage.loadAsync(uri, { maxWidth: 360, maxHeight: 450 })
+    setPreviews((current) => {
+      const next = new Map(current)
+      next.set(localId, preview)
+      if (next.size > 12) next.delete(next.keys().next().value!)
+      return next
+    })
+  }
+  const outbox = useMemo(
+    () =>
+      (snapshot?.outbox ?? []).map((item) =>
+        item.message.body.type === "image" ? { ...item, imagePreview: previews.get(item.localId) } : item,
+      ),
+    [snapshot?.outbox, previews],
+  )
+  const window = page?.anchor === anchor ? page.window : undefined
+  const [attempt, setAttempt] = useState(0)
+  const reader = useRef<ReturnType<typeof observeHistory> | null>(null)
+  const located = useRef<ReturnType<typeof observeLocated> | null>(null)
+  const parent = conversation.topic?.parentConversationId
+  useEffect(() => {
+    if (anchor) {
+      const sub = observeLocated(client, conversation.id, parent, anchor, (value) => {
+        if (value === undefined) {
+          setPage(undefined)
+          return
+        }
+        setPage({
+          anchor,
+          window: value ?? undefined,
+          snapshot: {
+            messages: value?.messages ?? [],
+            outbox: [],
+            isLoading: false,
+            error: value ? null : Error("无法定位，请检查网络或确认原消息仍可见。"),
+            isFetchingOlder: value?.loading === "older",
+            hasOlder: !!value?.older,
+            olderCursor: value?.messages.at(-1)?.seq,
+            olderError: value?.failed === "older" ? Error("加载更早消息失败") : null,
+          },
+        })
+      })
+      located.current = sub
+      return () => {
+        located.current = null
+        sub.close()
+      }
+    }
+    const source = historyPageSource(client, conversation.id, parent)
+    const subscription = observeHistory(source, conversation.id, account.userId, (snapshot) => {
+      setPage({ anchor, snapshot })
+      setPreviews((current) => {
+        if (!current.size) return current
+        const ids = new Set(snapshot.outbox.map((item) => item.localId))
+        const kept = new Map([...current].filter(([id]) => ids.has(id)))
+        return kept.size === current.size ? current : kept
+      })
+    })
+    reader.current = subscription
+    return () => {
+      reader.current = null
+      subscription.close()
+    }
+  }, [client, account.userId, conversation.id, parent, anchor, attempt])
+
+  const display = useMemo(() => {
+    const source = topicSource(snapshot?.sourceMessage, conversation.topic)
+    return snapshot && source ? { ...snapshot, messages: [...snapshot.messages, source] } : snapshot
+  }, [snapshot, conversation.topic])
+  const presentation = useHistoryPresentation({ client, account }, conversation, display)
+  return {
+    ...presentation,
+    confirmed: snapshot?.messages ?? [],
+    outbox,
+    rememberPreview,
+    isLoading: !snapshot || snapshot.isLoading,
+    error: snapshot?.error ?? null,
+    olderError: snapshot?.olderError ?? null,
+    isFetchingOlder: !!snapshot?.isFetchingOlder,
+    hasOlder: !!snapshot?.hasOlder,
+    olderCursor: snapshot?.olderCursor,
+    pagingWindow: window
+      ? {
+          more: window.newer,
+          loading: !!window.loading,
+          failed: window.failed === "newer",
+          gap: window.gap,
+          onNewer: () => void located.current?.more("newer"),
+        }
+      : undefined,
+    onLoadOlder: () => {
+      if (anchor) void located.current?.more("older")
+      else reader.current?.older()
+    },
+    fetchOlder: async () => {
+      if (anchor) {
+        const next = await located.current?.more("older")
+        return { isError: !next || !!next.failed, messages: next?.messages ?? [], more: !!next?.older }
+      }
+      return reader.current?.fetchOlder() ?? { isError: true, messages: [], more: false }
+    },
+    onRetry: () => {
+      setPage(undefined)
+      setAttempt((value) => value + 1)
+    },
+  }
+}
+
+export function useHistoryPresentation(
+  { client, account }: ProfileScope,
+  conversation: ClientConversation,
+  snapshot: Pick<HistorySnapshot, "outbox" | "messages"> | null,
+) {
+  const [contacts, setContacts] = useState(emptyContacts)
+  const currentUser = useMemo<ClientUser>(
+    () => ({
+      id: account.userId,
+      name: account.user.name,
+      avatar: account.user.avatar,
+      nickname: account.user.nickname,
+      email: "",
+      phone: "",
+      status: "active",
+      lastOnlineAt: null,
+      createdAt: "",
+    }),
+    [account.userId, account.user.name, account.user.nickname, account.user.avatar],
+  )
+
+  // 只按已加载消息涉及的身份向 SDK 批量取资料，不启动旧的通讯录同步。
+  const profileIds = useMemo(() => {
+    const messages = snapshot?.messages ?? []
+    const users = collectMessageUserIds(messages).filter((id) => id !== account.userId)
+    const apps = new Set<string>()
+    for (const m of messages) {
+      if (m.sender.type === "app") apps.add(m.sender.id)
+      if (m.replyTo?.sender.type === "app") apps.add(m.replyTo.sender.id)
+    }
+    return JSON.stringify([users.sort(), Array.from(apps).sort()])
+  }, [snapshot?.messages, account.userId])
+  useEffect(() => {
+    let active = true
+    const [userIds, appIds] = JSON.parse(profileIds) as [string[], string[]]
+    void Promise.all([
+      userIds.length ? client.contacts.getUsers(userIds).catch(() => []) : [],
+      appIds.length ? client.contacts.getApps(appIds).catch(() => []) : [],
+    ]).then(([users, apps]) => {
+      if (!active) return
+      setContacts({
+        groups: [],
+        users: users.flatMap((u) =>
+          u
+            ? [
+                {
+                  type: "user" as const,
+                  id: u.id,
+                  name: u.name,
+                  nickname: u.nickname ?? "",
+                  avatar: u.avatar ?? "",
+                  email: "",
+                  phone: "",
+                  lastOnlineAt: null,
+                  online: false,
+                },
+              ]
+            : [],
+        ),
+        apps: apps.flatMap((a) =>
+          a
+            ? [
+                {
+                  type: "app" as const,
+                  id: a.id,
+                  name: a.name,
+                  avatar: a.avatar ?? "",
+                  description: "",
+                  creatorUserId: null,
+                  online: false,
+                },
+              ]
+            : [],
+        ),
+      })
+    })
+    return () => {
+      active = false
+    }
+  }, [client, profileIds])
+
+  const resolveMentionLabel = useMemo(
+    () => createMessageMentionLabelResolver({ contacts, conversation, currentUser }),
+    [contacts, conversation, currentUser],
+  )
+  const rows = snapshot?.messages
+  const pending = snapshot?.outbox
+  const present = useMemo(
+    () => createHistoryPresenter({ contacts, conversation, currentUser, resolveMentionLabel }),
+    [contacts, conversation, currentUser, resolveMentionLabel],
+  )
+  const messages = useMemo(
+    () =>
+      measureMobilePerf("conversation.present_ms", () =>
+        present(rows && pending?.length ? [...pending.map((item) => item.message), ...rows] : (rows ?? [])),
+      ),
+    [present, rows, pending],
+  )
+  return { messages, resolveMentionLabel }
+}

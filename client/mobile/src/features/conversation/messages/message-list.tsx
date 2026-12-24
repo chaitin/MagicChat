@@ -1,8 +1,10 @@
-import { ArrowDown } from "lucide-react-native"
+import { ArrowDown, Circle, CircleCheck } from "lucide-react-native"
+import type { ImageRef } from "expo-image"
 import type { OptimisticMessage } from "@/features/conversation/optimistic-message-model"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   FlatList,
+  Pressable,
   StyleSheet,
   View,
   type NativeScrollEvent,
@@ -10,11 +12,12 @@ import {
   type ViewToken,
 } from "react-native"
 import { Text } from "@/components/mi-sans-text"
-import { measureMobilePerf, recordMobilePerf } from "@/diagnostics/mobile-perf"
+import { measureMobilePerf, recordMobilePerf, startHistoryTiming } from "@/diagnostics/mobile-perf"
 
 import { ContentState } from "@/components/feedback/content-state"
 import { AppButton } from "@/components/forms/app-button"
 import { MessageBubble } from "@/features/conversation/messages/message-bubble"
+import { createMessageListBuilder, type MessageListItem } from "./message-list-items"
 import { useMessageHistoryPagination } from "./use-message-history-pagination"
 import type { EntityReference } from "@/domain/entities/entity-profile"
 import type {
@@ -22,15 +25,27 @@ import type {
   PresentedMessage,
 } from "@/domain/messages/message-presenter"
 import {
+  formatClientMessageBodySummary,
   formatMessageTimeMarker,
-  shouldShowMessageTimeMarker,
 } from "@/domain/messages/message-presenter"
 import type { ServerTarget } from "@/core/server-target"
 import type { ClientVideoMessageBody } from "@/core/models"
-import type { ResourceLoadState } from "@/data/resources"
+import type { ResourceLoadState } from "@/core/resource-models"
 import { XGUIButton, XGUILoadmore, useXGUITheme } from "@/xgui"
 
+const noResources: ReadonlyMap<string, ResourceLoadState> = new Map()
+
 export function MessageList({
+  compactRenderWindow = false,
+  measureHistory = false,
+  readOnly = false,
+  useTextActionSheet = false,
+  allowMedia = false,
+  allowHistoryNavigation = false,
+  pagingWindow,
+  onReturnToLatest,
+  selection,
+  onVisibleMessageIdsChange,
   canAddReaction,
   canCreateTopic,
   canRespondToChoice,
@@ -52,6 +67,7 @@ export function MessageList({
   onLoadOlder,
   onMessageLongPress,
   onLocateReplyMessage,
+  onOpenRecord,
   onRetry,
   onRetryMessage,
   optimisticMessages,
@@ -59,6 +75,7 @@ export function MessageList({
   onResourcePress,
   onRespondChoice,
   onSetReaction,
+  onReactionUsers,
   onVoiceResourcePress,
   onVideoPress,
   onMentionPress,
@@ -67,6 +84,20 @@ export function MessageList({
   resourceStates,
   server,
 }: {
+  readOnly?: boolean
+  measureHistory?: boolean
+  compactRenderWindow?: boolean
+  useTextActionSheet?: boolean
+  allowMedia?: boolean
+  allowHistoryNavigation?: boolean
+  pagingWindow?: { more: boolean; loading: boolean; failed: boolean; gap?: boolean; onNewer: () => void }
+  onReturnToLatest?: () => void
+  selection?: {
+    eligible: ReadonlySet<string>
+    selected: ReadonlySet<string>
+    toggle: (id: string) => void
+  }
+  onVisibleMessageIdsChange?: (ids: ReadonlySet<string>) => void
   canAddReaction: boolean
   canCreateTopic: boolean
   canRespondToChoice: boolean
@@ -81,7 +112,7 @@ export function MessageList({
   isFetchingOlder: boolean
   isLoading: boolean
   messages: PresentedMessage[]
-  optimisticMessages: OptimisticMessage[]
+  optimisticMessages: (Pick<OptimisticMessage, "message" | "status"> & { imagePreview?: ImageRef })[]
   onAvatarLongPress?: (sender: EntityReference) => void
   onAvatarPress: (sender: EntityReference) => void
   onContentTouch: () => void
@@ -89,8 +120,9 @@ export function MessageList({
   onLoadOlder: () => void
   onMessageLongPress: (message: PresentedMessage) => void
   onLocateReplyMessage?: (message: PresentedMessage) => void
+  onOpenRecord?: (messageId: string) => void
   onRetry: () => void
-  onRetryMessage: (clientMessageId: string) => void
+  onRetryMessage?: (clientMessageId: string) => void
   onResourceError: (fileId: string) => void
   onResourcePress: (fileId: string) => void
   onRespondChoice?: (messageId: string, optionIds: string[]) => Promise<void>
@@ -99,6 +131,7 @@ export function MessageList({
     text: string,
     reacted: boolean
   ) => Promise<void>
+  onReactionUsers?: (id: string, text: string) => void
   onVoiceResourcePress: (fileId: string) => void
   onVideoPress: (video: ClientVideoMessageBody) => void
   onMentionPress: (target: EntityReference) => void
@@ -112,9 +145,10 @@ export function MessageList({
     () => [styles.list, { backgroundColor: colors.background0 }],
     [colors.background0]
   )
+  const buildMessageListItems = useMemo(() => createMessageListBuilder(compactRenderWindow), [compactRenderWindow])
   const listItems = useMemo(
     () => measureMobilePerf("conversation.build_items_ms", () => buildMessageListItems(messages)),
-    [messages]
+    [buildMessageListItems, messages]
   )
   useEffect(() => {
     recordMobilePerf("conversation.list_commit")
@@ -153,10 +187,11 @@ export function MessageList({
         if (token.isViewable && token.item.type === "message") visible.add(token.item.message.id)
       }
       visibleMessageIdsRef.current = visible
+      onVisibleMessageIdsChange?.(visible)
       const pendingMessageId = pendingFocusedMessageIdRef.current
       if (pendingMessageId && visible.has(pendingMessageId)) completeMessageFocus(pendingMessageId)
     },
-    [completeMessageFocus]
+    [completeMessageFocus, onVisibleMessageIdsChange]
   )
   const [pendingNewMessageCount, setPendingNewMessageCount] = useState(0)
 
@@ -190,7 +225,7 @@ export function MessageList({
 
     const newestMessageId = messages[0]?.id ?? null
     const previousNewestMessageId = previousNewestMessageIdRef.current
-    if (newestMessageId && newestMessageId !== previousNewestMessageId) {
+    if (!pagingWindow && newestMessageId && newestMessageId !== previousNewestMessageId) {
       const newMessages = getNewMessages(
         messages,
         previousNewestMessageId,
@@ -211,7 +246,7 @@ export function MessageList({
 
     previousNewestMessageIdRef.current = newestMessageId
     previousMessagesLengthRef.current = messages.length
-  }, [conversationId, initialMessageId, isLoading, messages])
+  }, [conversationId, initialMessageId, isLoading, messages, pagingWindow])
 
   useEffect(() => {
     focusedMessageIdRef.current = ""
@@ -256,6 +291,22 @@ export function MessageList({
     []
   )
 
+  const pageTimer = useRef<ReturnType<typeof startHistoryTiming>>(undefined)
+  useEffect(() => {
+    if (!pageTimer.current) return
+    if (!measureHistory || error || olderError || isLoading) pageTimer.current = undefined
+    else if (!isFetchingOlder) {
+      pageTimer.current(conversationId, olderCursor, messages)
+      pageTimer.current = undefined
+    }
+  }, [measureHistory, conversationId, olderCursor, messages, isLoading, isFetchingOlder, olderError, error])
+  const requestHistory = useCallback(() => {
+    const oldest = messages.at(-1)
+    if (measureHistory && oldest && olderCursor !== undefined) {
+      pageTimer.current = startHistoryTiming(conversationId, olderCursor, oldest.id)
+    }
+    onLoadOlder()
+  }, [measureHistory, conversationId, olderCursor, messages, onLoadOlder])
   const { updateMetrics, onReachOlder, onRetryOlder } = useMessageHistoryPagination({
     conversationId,
     cursor: olderCursor,
@@ -263,7 +314,7 @@ export function MessageList({
     isLoading,
     isFetchingOlder,
     error: olderError,
-    onLoadOlder,
+    onLoadOlder: measureHistory ? requestHistory : onLoadOlder,
   })
 
   const handleScroll = useCallback(
@@ -331,6 +382,7 @@ export function MessageList({
           >
             重试
           </AppButton>
+          {onReturnToLatest ? <AppButton accessibilityLabel="回到最新" onPress={onReturnToLatest} theme="gray" variant="outlined" width="100%">回到最新</AppButton> : null}
         </View>
       </ContentState>
     )
@@ -346,11 +398,20 @@ export function MessageList({
         ref={listRef}
         contentContainerStyle={styles.content}
         data={listItems}
+        windowSize={compactRenderWindow ? 5 : undefined}
+        maxToRenderPerBatch={compactRenderWindow ? 6 : undefined}
         inverted
         ItemSeparatorComponent={MessageItemSeparator}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         keyExtractor={messageItemKeyExtractor}
+        ListHeaderComponent={pagingWindow?.more ? (
+          <View style={{ alignItems: "center", paddingVertical: 12 }}>
+            <AppButton accessibilityLabel="加载更新消息" disabled={pagingWindow.loading} onPress={pagingWindow.onNewer} theme="gray" variant="outlined">
+              {pagingWindow.loading ? "正在加载…" : pagingWindow.failed ? "重试加载更新消息" : "加载更新消息"}
+            </AppButton>
+          </View>
+        ) : null}
         ListFooterComponent={
           <>
             {isFetchingOlder ? (
@@ -385,14 +446,17 @@ export function MessageList({
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onTouchStart={onContentTouch}
         onViewableItemsChanged={handleViewableItemsChanged}
-        renderItem={({ item }) =>
-          item.type === "time" ? (
+        renderItem={({ item }) => {
+          if (item.type === "time") return (
             <MessageTimeMarker
               color={colors.textPlaceholder}
               createdAt={item.createdAt}
             />
-          ) : (
+          )
+          const navigable = allowHistoryNavigation && Boolean(item.message.replyTo || item.message.topic)
+          const bubble = (
             <MessageBubble
+              compact={compactRenderWindow}
               canAddReaction={
                 canAddReaction && item.message.virtualType !== "topic_source"
               }
@@ -406,11 +470,15 @@ export function MessageList({
               highlighted={item.message.id === highlightedMessageId && highlightedMessageId === initialMessageId}
               highlightRequestKey={focusRequestKey}
               message={item.message}
-              messageActionsEnabled={item.message.virtualType !== "topic_source"}
+              messageActionsEnabled={(!readOnly || navigable) && item.message.virtualType !== "topic_source" && !optimisticById.has(item.message.id)}
+              nativeActionsEnabled={!readOnly && !selection}
+              useTextActionSheet={useTextActionSheet}
+              readOnlyCopy={readOnly && !!pagingWindow && !onReturnToLatest}
               optimisticClientMessageId={
                 optimisticById.get(item.message.id)?.message.clientMessageId
               }
               optimisticStatus={optimisticById.get(item.message.id)?.status}
+              imagePreview={optimisticById.get(item.message.id)?.imagePreview}
               onRetryMessage={onRetryMessage}
               onAvatarLongPress={onAvatarLongPress}
               onAvatarPress={onAvatarPress}
@@ -422,6 +490,7 @@ export function MessageList({
                   : onMessageLongPress
               }
               onLocateReplyMessage={item.message.virtualType === "topic_source" ? undefined : onLocateReplyMessage}
+              onOpenRecord={onOpenRecord}
               onOpenTopic={onOpenTopic}
               onResourceError={onResourceError}
               onResourcePress={onResourcePress}
@@ -435,24 +504,61 @@ export function MessageList({
                   ? undefined
                   : onSetReaction
               }
+              onReactionUsers={item.message.virtualType ? undefined : onReactionUsers}
               onVoiceResourcePress={onVoiceResourcePress}
               onVideoPress={onVideoPress}
               resolveMentionLabel={resolveMentionLabel}
-              resourceStates={resourceStates}
+              resourceStates={compactRenderWindow && !("fileId" in item.message.body) ? noResources : resourceStates}
               server={server}
             />
           )
-        }
+          if (selection) {
+            const { id } = item.message
+            const selectable = selection.eligible.has(id)
+            const checked = selection.selected.has(id)
+            const Icon = checked ? CircleCheck : Circle
+            return (
+              <Pressable
+                accessibilityRole="checkbox"
+                accessibilityLabel={formatClientMessageBodySummary(item.message.body, resolveMentionLabel)}
+                accessibilityState={{ checked, disabled: !selectable }}
+                disabled={!selectable}
+                onPress={() => selection.toggle(id)}
+                style={{ flexDirection: "row", alignItems: "center", paddingLeft: 12 }}
+              >
+                {selectable ? <Icon size={20} color={checked ? colors.brand : colors.foreground3} /> : <View style={{width: 20}} />}
+                <View style={{ flex: 1 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  {bubble}
+                </View>
+              </Pressable>
+            )
+          }
+          const media = allowMedia && ["image", "voice", "file", "video"].includes(item.message.body.type)
+          if (!readOnly || allowHistoryNavigation || media || (onOpenRecord && item.message.body.type === "forward_bundle") || (onRetryMessage && optimisticById.get(item.message.id)?.status === "failed")) return bubble
+          return (
+            <View
+              accessible
+              accessibilityRole="text"
+              accessibilityLabel={[item.message.author, formatClientMessageBodySummary(item.message.body, resolveMentionLabel)].filter(Boolean).join("：")}
+              pointerEvents="none"
+              testID="readonly-message-bubble"
+            >
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                {bubble}
+              </View>
+            </View>
+          )
+        }}
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         style={listStyle}
         viewabilityConfig={viewabilityConfig}
       />
 
-      {pendingNewMessageCount > 0 ? (
+      {pendingNewMessageCount > 0 || (onReturnToLatest && !selection) ? (
         <View style={{ bottom: 18, justifyContent: "center", left: 0, position: "absolute", right: 0, flexDirection: "row" }}>
           <XGUIButton
-            onPress={handleJumpToLatest}
+            onPress={onReturnToLatest ?? handleJumpToLatest}
             size="mini"
             style={[
               styles.newMessagesButton,
@@ -465,7 +571,7 @@ export function MessageList({
               <Text
                 style={[styles.newMessagesText, { color: colors.textOnColor }]}
               >
-                {`${pendingNewMessageCount} 条新消息`}
+                {onReturnToLatest ? (pagingWindow?.gap ? "上下文不完整 · 回到最新" : "回到最新") : `${pendingNewMessageCount} 条新消息`}
               </Text>
             </View>
           </XGUIButton>
@@ -490,43 +596,6 @@ function messageItemKeyExtractor(item: MessageListItem) {
 
 type PendingScroll = {
   animated: boolean
-}
-
-type MessageListItem =
-  | {
-      key: string
-      message: PresentedMessage
-      type: "message"
-    }
-  | {
-      createdAt: string
-      key: string
-      type: "time"
-    }
-
-function buildMessageListItems(messages: PresentedMessage[]): MessageListItem[] {
-  const items: MessageListItem[] = []
-
-  for (let index = 0; index < messages.length; index += 1) {
-    const message = messages[index]
-    if (!message) continue
-
-    items.push({ key: `message:${message.id}`, message, type: "message" })
-
-    const olderMessage = messages[index + 1]
-    if (
-      olderMessage &&
-      shouldShowMessageTimeMarker(olderMessage.createdAt, message.createdAt)
-    ) {
-      items.push({
-        createdAt: message.createdAt,
-        key: `time:${olderMessage.id}:${message.id}`,
-        type: "time",
-      })
-    }
-  }
-
-  return items
 }
 
 function MessageTimeMarker({

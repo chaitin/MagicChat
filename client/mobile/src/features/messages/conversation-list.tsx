@@ -29,31 +29,23 @@ import {
 import { ConversationPreferenceIndicators } from "@/features/messages/conversation-preference-indicators"
 import {
   XGUIFilledSearchBar,
+  XGUIButton,
   XGUIListCountFooter,
   useXGUITheme,
 } from "@/xgui"
 
 const ROW_HEIGHT = PixelRatio.roundToNearestPixel(64)
 
-export function ConversationList({
-  errorMessage,
-  hasKeyword,
-  isLoading,
-  items,
-  onConversationDelete,
-  onConversationLongPress,
-  onConversationMutedChange,
-  onConversationPinnedChange,
-  onConversationPress,
-  onConversationPressIn,
-  onSearchPress,
-  scrollToUnreadRequest = 0,
-  server,
-}: {
+type ListProps = {
   errorMessage?: string
   hasKeyword: boolean
   isLoading: boolean
   items: ConversationListItemModel[]
+  scrollToUnreadRequest?: number
+  server: ServerTarget
+  onRefresh?: () => void
+  refreshing?: boolean
+  onLoadMore?: () => void
   onConversationDelete: (item: ConversationListItemModel) => void
   onConversationLongPress: (item: ConversationListItemModel) => void
   onConversationMutedChange: (
@@ -65,11 +57,13 @@ export function ConversationList({
     pinned: boolean
   ) => void
   onConversationPress: (conversationId: string) => void
-  onConversationPressIn: (conversationId: string) => void
-  onSearchPress: () => void
-  scrollToUnreadRequest?: number
-  server: ServerTarget
-}) {
+  onConversationPressIn?: (conversationId: string) => void
+  onSearchPress?: () => void
+  searchPlaceholder?: string
+}
+
+export function ConversationList(props: ListProps) {
+  const { errorMessage, hasKeyword, isLoading, items, scrollToUnreadRequest = 0, server } = props
   const listRef = useRef<FlatList<ConversationListItemModel>>(null)
   useEffect(() => {
     recordMobilePerf("messages.list_commit")
@@ -103,6 +97,8 @@ export function ConversationList({
       }
       // Let the first local preview read finish before mounting expensive row components.
       data={isLoading ? [] : items}
+      onRefresh={props.onRefresh}
+      refreshing={props.refreshing ?? false}
       maxToRenderPerBatch={4}
       windowSize={5}
       keyboardDismissMode="on-drag"
@@ -112,16 +108,23 @@ export function ConversationList({
         <ContentState loading={isLoading} message={isLoading ? "正在加载会话" : hasKeyword ? "没有匹配的会话" : "暂无会话"} />
       }
       ListFooterComponent={
-        !isLoading && items.length > 0 ? (
+        props.onLoadMore ? (
+          <View style={{ padding: 16 }}>
+            <XGUIButton variant="secondary" disabled={props.refreshing} onPress={props.onLoadMore}>
+              加载更多会话
+            </XGUIButton>
+          </View>
+        ) : !isLoading && items.length > 0 ? (
           <XGUIListCountFooter count={items.length} noun="对话" />
         ) : null
       }
       ListHeaderComponent={
         <View>
-          <XGUIFilledSearchBar
-            accessibilityLabel="搜索消息、联系人和项目"
-            onPress={onSearchPress}
-          />
+          {props.onSearchPress ? <XGUIFilledSearchBar
+            accessibilityLabel={props.searchPlaceholder ?? "搜索消息、联系人和项目"}
+            placeholder={props.searchPlaceholder}
+            onPress={props.onSearchPress}
+          /> : null}
           <InlineError message={errorMessage} />
         </View>
       }
@@ -151,14 +154,14 @@ export function ConversationList({
         <ConversationListItem
           item={item}
           last={false}
-          onDelete={() => onConversationDelete(item)}
-          onLongPress={() => onConversationLongPress(item)}
-          onMutedChange={(muted) => onConversationMutedChange(item, muted)}
-          onPinnedChange={(pinned) => onConversationPinnedChange(item, pinned)}
-          onPress={() => onConversationPress(item.conversation.id)}
+          onDelete={() => props.onConversationDelete(item)}
+          onLongPress={() => props.onConversationLongPress(item)}
+          onMutedChange={(muted) => props.onConversationMutedChange(item, muted)}
+          onPinnedChange={(pinned) => props.onConversationPinnedChange(item, pinned)}
+          onPress={() => props.onConversationPress(item.conversation.id)}
           onPressIn={() => {
             openSwipeableRef.current?.close()
-            onConversationPressIn(item.conversation.id)
+            props.onConversationPressIn?.(item.conversation.id)
           }}
           onSwipeableClose={(swipeable) => {
             if (openSwipeableRef.current === swipeable) {
@@ -252,6 +255,56 @@ function ConversationListItem({
         },
       ]}
     >
+      <ConversationRowContent item={item} server={server} last={last} rowBackground={rowBackground} />
+    </Pressable>
+  )
+
+  if (!swipable) {
+    return content
+  }
+
+  return (
+    <ReanimatedSwipeable
+      friction={2}
+      onSwipeableClose={() => {
+        if (swipeableRef.current) onSwipeableClose(swipeableRef.current)
+      }}
+      onSwipeableWillOpen={() => {
+        if (swipeableRef.current) onSwipeableWillOpen(swipeableRef.current)
+      }}
+      overshootRight={false}
+      ref={swipeableRef}
+      renderRightActions={() => (
+        <ConversationSwipeActions
+          item={item}
+          onDelete={() => {
+            swipeableRef.current?.close()
+            onDelete()
+          }}
+          onMutedChange={(muted) => {
+            swipeableRef.current?.close()
+            onMutedChange(muted)
+          }}
+          onPinnedChange={(pinned) => {
+            swipeableRef.current?.close()
+            onPinnedChange(pinned)
+          }}
+        />
+      )}
+      rightThreshold={40}
+    >
+      {content}
+    </ReanimatedSwipeable>
+  )
+}
+
+type RowProps = { item: ConversationListItemModel; server: ServerTarget }
+
+function ConversationRowContent({ item, server, last, rowBackground }: RowProps & { last: boolean; rowBackground: string }) {
+  const { colors } = useXGUITheme()
+  const { conversation } = item
+  return (
+    <>
       <View style={[styles.avatar, item.nested && styles.topicAvatar]}>
         {item.nested ? (
           <View accessible={false} pointerEvents="none" style={styles.topicArrow}>
@@ -298,45 +351,7 @@ function ConversationListItem({
           ]}
         />
       ) : null}
-    </Pressable>
-  )
-
-  if (!swipable) {
-    return content
-  }
-
-  return (
-    <ReanimatedSwipeable
-      friction={2}
-      onSwipeableClose={() => {
-        if (swipeableRef.current) onSwipeableClose(swipeableRef.current)
-      }}
-      onSwipeableWillOpen={() => {
-        if (swipeableRef.current) onSwipeableWillOpen(swipeableRef.current)
-      }}
-      overshootRight={false}
-      ref={swipeableRef}
-      renderRightActions={() => (
-        <ConversationSwipeActions
-          item={item}
-          onDelete={() => {
-            swipeableRef.current?.close()
-            onDelete()
-          }}
-          onMutedChange={(muted) => {
-            swipeableRef.current?.close()
-            onMutedChange(muted)
-          }}
-          onPinnedChange={(pinned) => {
-            swipeableRef.current?.close()
-            onPinnedChange(pinned)
-          }}
-        />
-      )}
-      rightThreshold={40}
-    >
-      {content}
-    </ReanimatedSwipeable>
+    </>
   )
 }
 
@@ -403,8 +418,6 @@ function SwipeAction({
 }
 
 async function performLongPressHaptic() {
-  if (Platform.OS === "web") return
-
   try {
     if (Platform.OS === "android") {
       await Haptics.performAndroidHapticsAsync(

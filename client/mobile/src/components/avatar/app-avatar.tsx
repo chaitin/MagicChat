@@ -6,17 +6,10 @@ import IconRobotFace from "@tabler/icons-react-native/IconRobotFace"
 import IconUser from "@tabler/icons-react-native/IconUser"
 // eslint-disable-next-line import/no-unresolved
 import IconUsers from "@tabler/icons-react-native/IconUsers"
-import { useMemo, type ComponentType } from "react"
+import { useContext, useEffect, useMemo, useState, type ComponentType } from "react"
+import { AvatarDetails, AvatarSource, ScopedAvatarImage } from "./avatar-source"
 import { PixelRatio, View } from "react-native"
-import { SvgXml } from "react-native-svg"
-
-import { CachedAvatarImage } from "@/components/avatar/cached-avatar-image"
-import { buildGroupAvatarSvg } from "@/components/avatar/group-avatar-svg"
-import {
-  CompositeImage,
-  GroupAvatarGenerator,
-  useGroupAvatarComposite,
-} from "@/components/avatar/group-avatar-composite"
+import { ProjectCover } from "./avatar-layers"
 import {
   AVATAR_FALLBACK_ICON_STROKE_WIDTH,
   getAvatarFallbackColor,
@@ -45,6 +38,8 @@ const icons: Record<AppAvatarType, AvatarIcon> = {
 }
 
 export type AppAvatarProps = {
+  reuseInChat?: boolean
+  entityId?: string
   accessibilityLabel?: string
   avatar?: string | null
   members?: AvatarMember[]
@@ -56,6 +51,8 @@ export type AppAvatarProps = {
 }
 
 export function AppAvatar({
+  reuseInChat = false,
+  entityId,
   accessibilityLabel,
   avatar,
   members = [],
@@ -65,7 +62,8 @@ export function AppAvatar({
   square = false,
   type,
 }: AppAvatarProps) {
-  const { colorScheme, colors } = useXGUITheme()
+  const { colors } = useXGUITheme()
+  const load = useContext(AvatarSource)
   const resolvedSize = typeof size === "number" ? size : AVATAR_TOKEN_SIZES[size]
   const radius = square
     ? 0
@@ -93,36 +91,34 @@ export function AppAvatar({
       }}
     >
       {entries.length && type === "group" && !avatar ? (
-        <CompositeGroupAvatar entries={entries} server={server} size={resolvedSize} theme={colorScheme} />
+        <MemberGrid entries={entries} server={server} size={resolvedSize} />
       ) : (
-        <Fallback size={resolvedSize} type={type} />
+        load && type === "group" && !avatar && entityId ? (
+          <ScopedGroup key={entityId} id={entityId} size={resolvedSize} server={server} />
+        ) : <Fallback size={resolvedSize} type={type} />
       )}
-      {avatar ? <CachedAvatarImage avatar={avatar} server={server} /> : null}
+      {avatar && type === "project" && !entityId ? (
+        <ProjectCover avatar={avatar} server={server} />
+      ) : avatar && load && entityId ? (
+        <ScopedAvatarImage
+          key={JSON.stringify([server.id, server.url, type, entityId, avatar])}
+          load={load} id={entityId} kind={type === "project" ? "user" : type} server={server}
+          chatVersion={reuseInChat ? avatar : undefined}
+        />
+      ) : null}
     </View>
   )
 }
 
-function CompositeGroupAvatar({ entries, server, size, theme }: { entries: AvatarMember[]; server: ServerTarget; size: number; theme: "light" | "dark" }) {
-  const { colors } = useXGUITheme()
-  const tokens = useMemo(
-    () => ({ background1: colors.background1, fallbackBackground: colors.indigo, textOnColor: colors.textOnColor }),
-    [colors.background1, colors.indigo, colors.textOnColor]
-  )
-  const composite = useGroupAvatarComposite({ entries, server, theme, tokens })
-  const backgroundXml = useMemo(
-    () => buildGroupAvatarSvg(entries.map((member) => ({ type: member.type === "app" ? "app" : "user" })), theme),
-    [entries, theme]
-  )
-  const background = <SvgXml height={size} width={size} xml={backgroundXml} />
-  return (
-    <>
-      {composite.generate && composite.generationSnapshot ? <GroupAvatarGenerator complete={composite.complete} entries={entries} fail={composite.fail} identity={composite.identity} key={composite.identity} server={server} size={size} snapshot={composite.generationSnapshot} theme={theme} tokens={tokens} /> : null}
-      {composite.resource ? (
-        <CompositeImage fallback={background} key={composite.resource.uri} onError={composite.invalidate} uri={composite.resource.uri} />
-      ) : background}
-      <MemberGrid entries={entries} server={server} size={size} />
-    </>
-  )
+function ScopedGroup({ id, size, server }: { id: string; size: number; server: ServerTarget }) {
+  const source = useContext(AvatarDetails)
+  const [tiles, setTiles] = useState<AvatarMember[]>([])
+  // 只保留实际参与拼图的成员，不能让每个群头像常驻整份群成员表。
+  useEffect(() => source?.watchMembers(id, (rows) => {
+    setTiles(selectGroupAvatarMembers(rows))
+  }), [source, id])
+  if (!tiles.length) return <Fallback size={size} type="group" />
+  return <MemberGrid entries={tiles} server={server} size={size} />
 }
 
 function Fallback({ size, type }: { size: number; type: AppAvatarType }) {
@@ -173,7 +169,7 @@ function MemberGrid({
     >
       {entries.map((member, index) => (
         <View key={`${member.name}-${index}`} style={{ ...tiles[index], overflow: "hidden", position: "absolute" }}>
-          {member.avatar ? <CachedAvatarImage avatar={member.avatar} server={server} /> : null}
+          <AppAvatar avatar={member.avatar} entityId={member.id} server={server} size={tiles[index].width} square type={member.type ?? "user"} />
         </View>
       ))}
     </View>

@@ -10,6 +10,7 @@ import { useXGUITheme } from "@/xgui"
 
 export function ContactDirectoryAvatar({
   avatar,
+  entityId,
   members,
   name,
   online,
@@ -18,6 +19,7 @@ export function ContactDirectoryAvatar({
   type,
 }: {
   avatar: string
+  entityId?: string
   members?: GroupAvatarMember[]
   name: string
   online?: boolean
@@ -32,13 +34,14 @@ export function ContactDirectoryAvatar({
       {type === "group" ? (
         <GroupAvatar
           avatar={avatar}
+          entityId={entityId}
           members={members}
           name={name}
           server={server}
           size={size}
         />
       ) : (
-        <AppAvatar accessibilityLabel={name} avatar={avatar} server={server} size={size} type={type} />
+        <AppAvatar accessibilityLabel={name} avatar={avatar} entityId={entityId} server={server} size={size} type={type} />
       )}
 
       {online !== undefined ? (

@@ -38,6 +38,7 @@ export function TopicReplyPreview({
                   <View key={reply.id} style={styles.reply}>
                     <TopicReplyAvatar
                       avatar={reply.avatar}
+                      sender={reply.sender}
                       name={reply.author}
                       server={server}
                     />
@@ -90,12 +91,14 @@ const styles = StyleSheet.create({
 
 function TopicReplyAvatar({
   avatar,
+  sender,
   name,
   server,
 }: {
   avatar: string
+  sender: { type: "user" | "app"; id: string }
   name: string
   server: ServerTarget
 }) {
-  return <AppAvatar accessibilityLabel={name} avatar={avatar} server={server} size={20} type="user" />
+  return <AppAvatar accessibilityLabel={name} avatar={avatar} entityId={sender.id} server={server} size={20} type={sender.type} />
 }

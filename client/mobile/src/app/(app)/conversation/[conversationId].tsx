@@ -1,1 +1,4 @@
-export { ConversationScreen as default } from "@/features/conversation/conversation-screen"
+import { SDKConversationRoute } from "@/navigation/conversation-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(SDKConversationRoute)

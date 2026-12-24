@@ -1,1 +1,4 @@
-export { MeScreen as default } from "@/features/me/me-screen"
+import { SDKSettings } from "@/features/me/sdk-settings"
+import { signedInAccountRoute } from "@/navigation/runtime-route"
+
+export default signedInAccountRoute(SDKSettings)

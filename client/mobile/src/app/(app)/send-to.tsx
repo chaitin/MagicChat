@@ -1,1 +1,4 @@
-export { SendToScreen as default } from "@/features/send-to/send-to-screen"
+import { LivePageScreen } from "@/navigation/session-page"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(() => <LivePageScreen kind="send-to" />)

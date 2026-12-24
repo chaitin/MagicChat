@@ -179,8 +179,6 @@ function SwipeAction({
 }
 
 async function performLongPressHaptic() {
-  if (Platform.OS === "web") return
-
   try {
     if (Platform.OS === "android") {
       await Haptics.performAndroidHapticsAsync(

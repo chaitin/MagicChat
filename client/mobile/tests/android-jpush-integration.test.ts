@@ -138,17 +138,7 @@ allprojects { repositories { mavenCentral() } }
   )
 })
 
-test("Android remote push never consumes an Expo or FCM token", async () => {
-  const [lifecycle, provider] = await Promise.all([
-    readFile(
-      new URL("../src/notifications/push-lifecycle.ts", import.meta.url),
-      "utf8"
-    ),
-    readFile(
-      new URL("../src/providers/push-provider.tsx", import.meta.url),
-      "utf8"
-    ),
-  ])
-  assert.match(lifecycle, /readJPushRegistrationID\(true\)/)
-  assert.doesNotMatch(provider, /token\.type === "android"/)
+test("移动 SDK 不装配旧远程推送运行时", async () => {
+  const entry = await readFile(new URL("../src/providers/app-providers.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(entry, /PushProvider|PushCoordinator|expo-notifications/)
 })

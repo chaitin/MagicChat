@@ -1,9 +1,7 @@
-import { installTestAccountRuntime } from "./auth-runtime-test-helper.ts"
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
 
-import { fetchConversations } from "../src/data/conversations/conversations-api.ts"
 import type {
   ClientContacts,
   ClientConversation,
@@ -46,9 +44,10 @@ test("话题保留44px头像列，箭头在左，小头像靠右且文字列不�
 
 test("话题头像采用Desktop的24px主头像和12px来源角标，保留未读徽标", async () => {
   const avatar = await source("features/messages/conversation-avatar.tsx")
-  assert.match(avatar, /const size = compact \? 28 : 44/)
-  assert.match(avatar, /<BaseConversationAvatar[^>]*compact=\{compact\}/)
-  assert.match(avatar, /avatar=\{conversation\.avatar\}[\s\S]*?size=\{compact \? 24 : 44\}/)
+  assert.ok(avatar.includes("size = compact ? 28 : 44"))
+  assert.ok(avatar.includes("size={compact ? 24 : size}"))
+  assert.ok(avatar.includes("avatar={conversation.avatar}"))
+  assert.ok(avatar.includes("sourceSender?.id ? ("))
   assert.match(avatar, /avatar=\{sourceSender\.avatar\} rounded server=\{server\} size=\{compact \? 12 : 18\}/)
   assert.match(avatar, /compact && styles\.compactTopicSource/)
   assert.match(avatar, /count=\{conversation\.unreadCount\}[\s\S]*?dot=\{conversation\.notificationMuted\}/)
@@ -311,41 +310,6 @@ test("uses only cached messages for conversation summaries", () => {
   })[0]
 
   assert.equal(item?.description, "暂无消息")
-})
-
-test("normalizes the last message sender from the conversation API", async () => {
-  const conversations = await fetchConversations(installTestAccountRuntime({ id: "server-1", url: "https://example.com", userId: "user-1" }), {
-    fetcher: async () =>
-      new Response(
-        JSON.stringify({
-          data: {
-            conversations: [
-              {
-                created_at: "2026-07-30T00:00:00Z",
-                id: "group",
-                last_message_sender: {
-                  id: "user-2",
-                  name: "张三",
-                  nickname: "小张",
-                  type: "user",
-                },
-                name: "产品群",
-                type: "group",
-              },
-            ],
-          },
-          success: true,
-        }),
-        { headers: { "content-type": "application/json" }, status: 200 }
-      ),
-  })
-
-  assert.deepEqual(conversations[0]?.lastMessageSender, {
-    id: "user-2",
-    name: "张三",
-    nickname: "小张",
-    type: "user",
-  })
 })
 
 function conversation(

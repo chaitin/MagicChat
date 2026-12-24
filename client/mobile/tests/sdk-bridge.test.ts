@@ -1,0 +1,183 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createBridge, type SDKModule } from "../modules/magicchat-sdk/bridge.ts"
+import { ASRRealtimeClient } from "../src/realtime/asr-realtime-client.ts"
+
+const target = {
+  serverId: "test",
+  serverUrl: "https://example.test",
+  userId: "00000000-0000-4000-8000-000000000001",
+}
+
+function fixture() {
+  const listeners = new Set<(event: { id: string; frame: string }) => void>()
+  const calls: string[] = []
+  const ids: string[] = []
+  const native: SDKModule = {
+    accountKey: async () => "a".repeat(64),
+    listAccounts: async () => "[]",
+    loadAccount: async () => null,
+    saveAccount: async () => {},
+    removeAccount: async () => {},
+    addListener(_, listener) {
+      listeners.add(listener)
+      return { remove: () => listeners.delete(listener) }
+    },
+    async openEngine(id) {
+      ids.push(id)
+    },
+    async post(_, frame) {
+      calls.push(frame)
+    },
+    async close(id) {
+      calls.push("close:" + id)
+    },
+    async release(id) {
+      calls.push("release:" + id)
+    },
+  }
+  function emit(id: string, frame: string) {
+    for (const f of listeners) f({ id, frame })
+  }
+  return { native, bridge: createBridge(native), emit, calls, ids, listeners }
+}
+
+test("关闭等原生回执、消息有序，重开同一账号不会接收旧事件", async () => {
+  const { bridge, emit, calls, ids, listeners } = fixture()
+  const first: string[] = [],
+    second: string[] = []
+  const a = bridge.openEngine(target, null, (frame) => first.push(frame))
+  a.post("1")
+  a.post("2")
+  const closing = a.close()
+  assert.equal(closing, a.close())
+  a.post("3")
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(calls, ["1", "2", "close:" + ids[0]])
+  const closed = '{"t":"closed"}'
+  emit(ids[0], closed)
+  await closing
+  const b = bridge.openEngine(target, null, (frame) => second.push(frame))
+  emit(ids[0], "旧消息")
+  emit(ids[1], "新消息")
+  assert.deepEqual(first, [closed])
+  assert.deepEqual(second, ["新消息"])
+  const end = b.close()
+  emit(ids[1], closed)
+  await end
+  assert.equal(listeners.size, 0)
+})
+
+test("打开失败时不泄漏原生异常内容，清理监听器并停止投递", async () => {
+  const { native, bridge, listeners, calls } = fixture()
+  native.openEngine = async () => {
+    throw Error("原生私有错误")
+  }
+  const events: string[] = []
+  const engine = bridge.openEngine(target, null, (raw) => events.push(raw))
+  engine.post("不应发出")
+  await engine.close()
+  assert.deepEqual(
+    events.map((raw) => JSON.parse(raw)),
+    [{ t: "fatal", error: "mobile_failure" }],
+  )
+  assert.equal(listeners.size, 0)
+  assert.equal(calls.length, 1)
+})
+
+test("投递失败后仍等原生关闭回执，期间不再传递业务事件", async () => {
+  const { native, bridge, emit, ids, calls, listeners } = fixture()
+  const events: string[] = []
+  native.post = async () => {
+    throw Error("模拟投递失败")
+  }
+  const engine = bridge.openEngine(target, null, (raw) => events.push(JSON.parse(raw).t))
+  emit(ids[0], '{"t":"ready","value":{"closeAck":true}}')
+  engine.post("1")
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(calls, ["close:" + ids[0]])
+  assert.equal(listeners.size, 1)
+  emit(ids[0], '{"t":"event"}')
+  emit(ids[0], '{"t":"closed"}')
+  await engine.close()
+  assert.deepEqual(events, ["ready", "fatal", "closed"])
+  assert.equal(listeners.size, 0)
+})
+
+test("关闭失败或回执丢失都拒绝交接，不允许打开下一个引擎", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  for (const reject of [false, true]) {
+    const { native, bridge, listeners } = fixture()
+    if (reject)
+      native.close = async () => {
+        throw Error("失败")
+      }
+    const engine = bridge.openEngine(target, null, () => {})
+    const rejected = assert.rejects(engine.close(), /sdk_close_unconfirmed/)
+    await new Promise((r) => setImmediate(r))
+    if (!reject) t.mock.timers.tick(30001)
+    await rejected
+    assert.equal(listeners.size, 0)
+    assert.throws(() => bridge.openEngine(target, null, () => {}), /sdk_close_unconfirmed/)
+  }
+})
+
+test("旧包不启用识别，原生通道只接受本实例的音频及一次提交，同账号重开后旧录音不可用", async () => {
+  const { native, bridge } = fixture()
+  const listeners = new Map<string, Parameters<SDKModule["addListener"]>[1]>()
+  native.addListener = (name, fn) => {
+    listeners.set(name, fn)
+    return {
+      remove() {
+        listeners.delete(name)
+      },
+    }
+  }
+  const engine = bridge.openEngine(target, null, () => {})
+  assert.equal(bridge.speechFactory(target), undefined)
+  let id = "",
+    stream = ""
+  const frames: number[][] = []
+  native.openSpeech = async (engineId, streamId) => {
+    id = engineId
+    stream = streamId
+  }
+  native.writeSpeech = async (engineId, streamId, data) => {
+    assert.equal(engineId, id)
+    assert.equal(streamId, stream)
+    frames.push([...data])
+  }
+  native.closeSpeech = async () => {}
+  const createSocket = bridge.speechFactory(target)!
+  assert.equal(bridge.speechFactory({ ...target, serverId: "other" }), undefined)
+  const result: string[] = []
+  const client = new ASRRealtimeClient({
+    url: "wss://example.test/api/client/asr/realtime",
+    createSocket,
+    onCompleted: (value) => result.push(value),
+  })
+  const ready = client.connect()
+  const emit = listeners.get("onSpeech")!
+  emit({ id, stream: "old", frame: '{"type":"ready"}' })
+  assert.equal(client.getState(), "connecting")
+  emit({ id, stream, frame: '{"type":"ready"}' })
+  await ready
+  client.sendAudio(new Uint8Array([1, 0, 2, 0]).buffer)
+  client.commit()
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(frames, [[1, 0, 2, 0], []])
+  emit({ id, stream, frame: '{"type":"completed","text":"测试"}' })
+  emit({ id, stream, frame: '{"type":"completed","text":"迟到"}' })
+  assert.deepEqual(result, ["测试"])
+  const closing = engine.close()
+  listeners.get("onFrame")!({ id, frame: '{ "t" : "closed" }' })
+  await closing
+  const next = bridge.openEngine(target, null, () => {})
+  assert.throws(createSocket, /已失效/)
+  const newSocket = bridge.speechFactory(target)!()
+  newSocket.close()
+  const end = next.close()
+  listeners.get("onFrame")!({ id, frame: '{"t":"closed"}' })
+  await end
+  assert.equal(listeners.size, 0)
+})

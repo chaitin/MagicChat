@@ -8,7 +8,7 @@ import type { ResolvedResource } from "@/core/resource-models"
 const FLAG_GRANT_READ_URI_PERMISSION = 1
 
 export async function openResourceExternally(resource: ResolvedResource) {
-  if (Platform.OS === "web" || !resource.uri.startsWith("file:")) {
+  if (!resource.uri.startsWith("file:")) {
     await Linking.openURL(resource.uri)
     return
   }

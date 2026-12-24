@@ -61,6 +61,7 @@ export type PresentedMessage = {
     archived: boolean
     conversationId: string
     recentReplies: {
+      sender: { type: "user" | "app"; id: string }
       author: string
       avatar: string
       id: string
@@ -77,19 +78,30 @@ const messageTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
   minute: "2-digit",
 })
 
-export function buildPresentedMessages({
-  contacts,
-  conversation,
-  currentUser,
-  messages,
-  resolveMentionLabel,
-}: {
+type PresentationContext = {
   contacts: ClientContacts
   conversation: ClientConversation
   currentUser: ClientUser
-  messages: ClientMessage[]
   resolveMentionLabel: MessageMentionLabelResolver
-}): PresentedMessage[] {
+}
+
+export function buildPresentedMessages(input: PresentationContext & { messages: ClientMessage[] }) {
+  return presentMessages(input, input.messages)
+}
+
+type PresentationCache = WeakMap<ClientMessage, { reply?: ClientMessage; row: PresentedMessage }>
+
+// 每个会话和资料快照独占一个弱缓存。引用的原消息可能在后续翻页才出现，或被撤回。
+export function createHistoryPresenter(context: PresentationContext) {
+  const cache: PresentationCache = new WeakMap()
+  return (messages: ClientMessage[]) => presentMessages(context, messages, cache)
+}
+
+function presentMessages(
+  { contacts, conversation, currentUser, resolveMentionLabel }: PresentationContext,
+  messages: ClientMessage[],
+  cache?: PresentationCache
+): PresentedMessage[] {
   const usersById = new Map(
     contacts.users.map((user) => [user.id.toLowerCase(), user] as const)
   )
@@ -99,17 +111,18 @@ export function buildPresentedMessages({
   const messagesById = new Map(messages.map((message) => [message.id, message]))
 
   return messages.map((message) => {
+    const replyMessage = message.replyToMessageId
+      ? messagesById.get(message.replyToMessageId)
+      : undefined
+    const previous = cache?.get(message)
+    if (previous && previous.reply === replyMessage) return previous.row
     const role =
       message.body.type === "system_event" || message.sender.type === "system"
         ? "system"
         : message.sender.type === "user" && message.sender.id === currentUser.id
           ? "me"
           : "other"
-    const replyMessage = message.replyToMessageId
-      ? messagesById.get(message.replyToMessageId)
-      : undefined
-
-    return {
+    const row: PresentedMessage = {
       author: getMessageAuthor(
         message,
         conversation,
@@ -185,6 +198,7 @@ export function buildPresentedMessages({
             archived: message.topic.archived,
             conversationId: message.topic.conversationId,
             recentReplies: message.topic.recentReplies.map((reply) => ({
+              sender: reply.sender,
               author: getTopicReplyAuthor(
                 reply.sender,
                 conversation,
@@ -210,6 +224,8 @@ export function buildPresentedMessages({
         : undefined,
       virtualType: message.virtualType,
     }
+    cache?.set(message, { reply: replyMessage, row })
+    return row
   })
 }
 
@@ -324,6 +340,8 @@ function canRevokeMessage(
     return false
   }
 
+  // SDK 的会话卡片不含群成员名单，管理权限以当前账号的同步状态为准。
+  if (conversation.canModerateMessages !== undefined) return conversation.canModerateMessages
   const currentMember = conversation.members?.find(
     (member) => member.id === currentUserId
   )
@@ -514,6 +532,7 @@ function collectBodyResources(
   body: ClientMessageBody,
   resources: Map<string, AttachmentResourceReference>
 ) {
+  if ("fileId" in body && !body.fileId) return
   if (body.type === "file") {
     resources.set(body.fileId, {
       expectedSizeBytes: body.sizeBytes,

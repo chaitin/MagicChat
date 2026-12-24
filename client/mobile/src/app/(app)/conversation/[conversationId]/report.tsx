@@ -1,3 +1,4 @@
-import { ConversationReportScreen } from "@/features/conversation-report/conversation-report-screen"
+import { SDKConversationRoute } from "@/navigation/conversation-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
 
-export default ConversationReportScreen
+export default sessionRoute(({ session }) => <SDKConversationRoute session={session} report />)

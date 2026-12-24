@@ -1,6 +1,11 @@
 {
   "name": "magicchat-mobile",
   "main": "expo-router/entry",
+  "expo": {
+    "autolinking": {
+      "android": { "exclude": ["magicchat-jpush-registration", "expo-notifications"] }
+    }
+  },
   "version": "2.9.2",
   "engines": {
     "node": ">=22 <26"
@@ -9,7 +14,6 @@
     "@hugeicons/core-free-icons": "4.3.2",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@tabler/icons-react-native": "^3.46.0",
-    "@tanstack/react-query": "^5.101.2",
     "expo": "~57.0.7",
     "expo-application": "~57.0.2",
     "expo-asset": "~57.0.6",
@@ -35,14 +39,12 @@
     "expo-secure-store": "~57.0.1",
     "expo-sharing": "~57.0.6",
     "expo-splash-screen": "~57.0.4",
-    "expo-sqlite": "~57.0.1",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.1",
     "expo-video": "~57.0.3",
     "lucide-react-native": "^1.24.0",
     "markdown-it": "^14.3.0",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
     "react-native": "0.86.0",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-reanimated": "4.5.0",
@@ -50,7 +52,6 @@
     "react-native-screens": "4.25.2",
     "react-native-svg": "15.15.4",
     "react-native-view-shot": "5.1.0",
-    "react-native-web": "~0.21.0",
     "react-native-webview": "13.16.1",
     "react-native-worklets": "0.10.0"
   },
@@ -61,14 +62,17 @@
     "babel-preset-expo": "~57.0.2",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~57.0.0",
+    "react-dom": "19.2.3",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
     "test": "node --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs --test tests/*.test.ts",
+    "migration:preflight": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs scripts/migration/main.mjs preflight",
+    "migration:check-native": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs scripts/migration/check-native.mjs",
+    "migration:rehearse": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs scripts/migration/main.mjs rehearse",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit"
   },

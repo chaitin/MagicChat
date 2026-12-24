@@ -11,7 +11,7 @@ import {
 } from "expo-audio"
 import { File } from "expo-file-system"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Platform } from "react-native"
+import { AppState, Platform } from "react-native"
 
 import type { PreparedClientVoiceMessage } from "@/data/messages/message-upload"
 import {
@@ -23,6 +23,7 @@ import { stopActiveVoicePlayback } from "@/features/conversation/voice/voice-mes
 import {
   ASRRealtimeClient,
   buildASRWebSocketUrl,
+  type ASRSocket,
 } from "@/realtime/asr-realtime-client"
 
 export const VOICE_MESSAGE_MAX_BYTES = 1 * 1024 * 1024
@@ -66,9 +67,13 @@ export type VoiceMessageRecorderStatus =
   | "recorded"
 
 export function useVoiceMessageRecorder({
+  createSpeechSocket,
+  transcriptionEnabled = true,
   onTranscript,
   serverUrl,
 }: {
+  transcriptionEnabled?: boolean
+  createSpeechSocket?: () => ASRSocket
   onTranscript?: (text: string) => void
   serverUrl: string
 }) {
@@ -282,7 +287,9 @@ export function useVoiceMessageRecorder({
   }
 
   function startASR() {
+    if (createSpeechSocket && AppState.currentState !== "active") return
     const asrClient = new ASRRealtimeClient({
+      createSocket: createSpeechSocket,
       onCompleted: (text) => {
         if (asrClientRef.current !== asrClient) return
         asrClientRef.current = null
@@ -293,7 +300,7 @@ export function useVoiceMessageRecorder({
         if (mountedRef.current) onTranscriptRef.current?.(text)
         publishPendingRecording()
       },
-      onError: (message) => failASR(asrClient, message),
+      onError: (message) => failASR(asrClient, createSpeechSocket ? "语音转写未完成" : message),
       onTranscript: (text) => {
         if (asrClientRef.current === asrClient && mountedRef.current) {
           onTranscriptRef.current?.(text)
@@ -554,7 +561,7 @@ export function useVoiceMessageRecorder({
       }, VOICE_MESSAGE_MAX_DURATION_MS)
 
       try {
-        startASR()
+        if (transcriptionEnabled) startASR()
       } catch (caughtError: unknown) {
         if (mountedRef.current) {
           setTranscriptionError(getASRErrorMessage(caughtError))
@@ -628,6 +635,17 @@ export function useVoiceMessageRecorder({
   function isRecordingActive() {
     return statusRef.current === "recording"
   }
+
+  useEffect(() => {
+    if (!createSpeechSocket) return
+    const sub = AppState.addEventListener("change", state => {
+      if (state === "active" || !asrPendingRef.current) return
+      closeASR()
+      setTranscriptionError("已停止后台转写")
+      publishPendingRecording()
+    })
+    return () => sub.remove()
+  }, [createSpeechSocket, closeASR, publishPendingRecording])
 
   useEffect(() => {
     mountedRef.current = true

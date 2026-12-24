@@ -4,7 +4,6 @@ import { useEffect, useState, type ReactNode } from "react"
 import {
   Image,
   Modal,
-  Platform,
   Pressable,
   StyleSheet,
   View,
@@ -24,7 +23,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { SvgUri, SvgXml } from "react-native-svg"
+import { SvgXml } from "react-native-svg"
 
 import { XGUILoadingIcon } from "@/xgui/components/xgui-loading-icon"
 
@@ -272,7 +271,7 @@ function GalleryImage({
   const [xml, setXml] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!svg || Platform.OS === "web") return
+    if (!svg) return
     let active = true
     new File(source.uri).text().then(
       (value) => {
@@ -289,11 +288,7 @@ function GalleryImage({
 
   if (svg) {
     const props = { height: "100%" as const, width: "100%" as const }
-    return Platform.OS === "web" ? (
-      <SvgUri uri={source.uri} {...props} />
-    ) : xml ? (
-      <SvgXml xml={xml} {...props} />
-    ) : null
+    return xml ? <SvgXml xml={xml} {...props} /> : null
   }
   return (
     <Image

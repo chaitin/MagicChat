@@ -1,14 +1,19 @@
 import { useXGUIToast } from "@/xgui"
 import { ImpactFeedbackStyle, impactAsync } from "expo-haptics"
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Keyboard } from "react-native"
 
 import type { PreparedClientVoiceMessage } from "@/data/messages/message-upload"
 import { useVoiceMessageRecorder } from "@/features/conversation/voice/use-voice-message-recorder"
+import type { ASRSocket } from "@/realtime/asr-realtime-client"
 
 const VOICE_PREWARM_DELAY_MS = 300
 
 export function useComposerVoice({
+  suspended = false,
+  initialVoiceMode = false,
+  createSpeechSocket,
+  transcriptionEnabled = true,
   disabled,
   onBeforeModeToggle,
   onReturnToText,
@@ -16,6 +21,10 @@ export function useComposerVoice({
   onSendVoice,
   serverUrl,
 }: {
+  transcriptionEnabled?: boolean
+  initialVoiceMode?: boolean
+  suspended?: boolean
+  createSpeechSocket?: () => ASRSocket
   disabled: boolean
   onBeforeModeToggle: () => void
   onReturnToText: () => void
@@ -26,6 +35,8 @@ export function useComposerVoice({
   const toast = useXGUIToast()
   const [transcript, setTranscript] = useState("")
   const recorder = useVoiceMessageRecorder({
+    createSpeechSocket,
+    transcriptionEnabled,
     onTranscript: setTranscript,
     serverUrl,
   })
@@ -34,8 +45,11 @@ export function useComposerVoice({
   const prewarmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const recordingRef = useRef<PreparedClientVoiceMessage | null>(null)
   const uploadInFlightRef = useRef(false)
-  const [mode, setMode] = useState(false)
+  const [mode, setMode] = useState(initialVoiceMode)
   const [gestureActive, setGestureActive] = useState(false)
+  const paused = useRef(suspended)
+  if (suspended && gestureActive) setGestureActive(false)
+  if (suspended && transcript) setTranscript("")
   const interactionActive =
     recorder.status === "requesting" ||
     recorder.status === "recording" ||
@@ -82,6 +96,15 @@ export function useComposerVoice({
     dialogClosingRef.current = false
   }, [])
 
+  const resetRecording = recorder.resetRecording
+  useLayoutEffect(() => {
+    paused.current = suspended
+    if (!suspended) return
+    cancelScheduledPrewarm()
+    // 只保留语音面板模式，返回时不能自动重启麦克风或转写，也不能清理正在投递的文件。
+    if (mode && !uploadInFlightRef.current) resetRecording()
+  }, [suspended, mode, resetRecording, cancelScheduledPrewarm])
+
   const leaveMode = useCallback(() => {
     cancelScheduledPrewarm()
     setMode(false)
@@ -97,7 +120,7 @@ export function useComposerVoice({
     prewarmTimerRef.current = setTimeout(() => {
       prewarmTimerRef.current = null
       dialogClosingRef.current = false
-      if (mountedRef.current && mode) {
+      if (mountedRef.current && !paused.current && mode) {
         void recorder.prepareRecording()
       }
     }, VOICE_PREWARM_DELAY_MS)
@@ -126,7 +149,7 @@ export function useComposerVoice({
   ])
 
   const pressIn = useCallback(() => {
-    if (interactionDisabled || !mode) return
+    if (paused.current || interactionDisabled || !mode) return
     cancelScheduledPrewarm()
     setGestureActive(true)
     setTranscript("")
@@ -135,14 +158,14 @@ export function useComposerVoice({
   }, [cancelScheduledPrewarm, interactionDisabled, mode, recorder])
 
   const pressOut = useCallback(() => {
-    if (!mode) return
+    if (paused.current || !mode) return
     setGestureActive(false)
     void recorder.stopRecording()
   }, [mode, recorder])
 
   const confirm = useCallback(async () => {
     const recording = recorder.recording
-    if (!recording || disabled) return
+    if (!recording || disabled || uploadInFlightRef.current) return
 
     uploadInFlightRef.current = true
     try {

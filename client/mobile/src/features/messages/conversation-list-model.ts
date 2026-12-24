@@ -5,6 +5,7 @@ import type {
 } from "@/core/models"
 import { flattenVisibleConversations } from "@/domain/conversations/conversation-order"
 import { getContactDisplayName } from "@/domain/contacts/contact-display"
+import { createActivityTimeFormatter } from "@/domain/time/activity-time"
 import type { MessageMentionLabelResolver } from "@/domain/messages/message-mentions"
 import { formatClientMessageBodySummary } from "@/domain/messages/message-presenter"
 
@@ -42,6 +43,7 @@ export function buildConversationListItems({
     now: now.getTime(),
   })
 
+  const formatTime = createActivityTimeFormatter(now)
   const items = rows.map(({ conversation, nested, pinnedBackground }) => {
     const messageDescription = formatConversationDescription(
       conversation,
@@ -58,10 +60,7 @@ export function buildConversationListItems({
     return {
       conversation,
       description,
-      lastMessageTime: formatActivityTime(
-        conversation.lastMessageAt ?? conversation.createdAt,
-        now
-      ),
+      lastMessageTime: formatTime(conversation.lastMessageAt ?? conversation.createdAt),
       nested,
       pinnedBackground,
       unreadAlertLabel,
@@ -92,7 +91,7 @@ export function buildConversationListItems({
   return items.filter(({ conversation }) => includedIds.has(conversation.id))
 }
 
-function getConversationListRows({
+export function getConversationListRows({
   activeConversationId,
   conversations,
   now,
@@ -287,38 +286,4 @@ function getLastMessageSenderName(
 
   const senderLabels = sender.type === "app" ? labels.appLabels : labels.userLabels
   return senderLabels.get(sender.id.toLowerCase()) ?? ""
-}
-
-function formatActivityTime(activityAt: string | null, now: Date) {
-  if (!activityAt) {
-    return ""
-  }
-
-  const date = new Date(activityAt)
-
-  if (Number.isNaN(date.getTime())) {
-    return ""
-  }
-
-  if (!isSameLocalDay(date, now)) {
-    return `${padDatePart(date.getMonth() + 1)}-${padDatePart(date.getDate())}`
-  }
-
-  return new Intl.DateTimeFormat("zh-CN", {
-    hour: "2-digit",
-    hour12: false,
-    minute: "2-digit",
-  }).format(date)
-}
-
-function isSameLocalDay(date: Date, otherDate: Date) {
-  return (
-    date.getFullYear() === otherDate.getFullYear() &&
-    date.getMonth() === otherDate.getMonth() &&
-    date.getDate() === otherDate.getDate()
-  )
-}
-
-function padDatePart(value: number) {
-  return String(value).padStart(2, "0")
 }

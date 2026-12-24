@@ -42,7 +42,7 @@ test("所有代码字形沿用启动加载机制，Emoji仍单独加载，界面
     assert.ok(layout.includes(`${key}: require("../../assets/fonts/jetbrains-mono/JetBrainsMono-${face}.ttf")`))
   }
   assert.match(layout, /JiyingEmoji: require/)
-  assert.match(layout, /fontsReady \? <Stack/)
+  assert.match(layout, /!fontsReady\) return null[\s\S]*?<Stack/)
   const text = readFileSync(new URL("src/components/mi-sans-text.tsx", root), "utf8")
   assert.doesNotMatch(text, /JetBrainsMono/)
   assert.match(text, /fontFamily: "JiyingEmoji"/)

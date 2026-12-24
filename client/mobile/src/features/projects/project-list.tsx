@@ -26,6 +26,7 @@ export function ProjectList({
   isLoadingMore,
   isRefreshing,
   onLoadMore,
+  onOpen,
   onRefresh,
   sections,
   server,
@@ -37,6 +38,7 @@ export function ProjectList({
   isLoadingMore: boolean
   isRefreshing: boolean
   onLoadMore: () => void
+  onOpen?: (project: ClientProjectSummary) => void
   onRefresh: () => void
   sections: ProjectListSection[]
   server: ServerTarget
@@ -97,6 +99,7 @@ export function ProjectList({
           currentUser={currentUser}
           last={index === projects.length - 1}
           onPress={() => {
+            if (onOpen) return onOpen(item)
             toast.show({
               duration: 1_000,
               message: "暂不支持查看",

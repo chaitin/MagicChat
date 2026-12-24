@@ -1,14 +1,17 @@
 import { cardSummary } from "../../../../../shared/card-summary"
 import { cardDisplayTitle } from "../../../../../shared/card-title"
 import * as Clipboard from "expo-clipboard"
+import { Image as PreviewImage, type ImageRef } from "expo-image"
+import { Image as ImageIcon } from "lucide-react-native"
 import { parseContactLink } from "../../../../../shared/contact-links"
 import { parseTaskLink } from "../../../../../shared/task-links"
 import { memo, useRef, useState } from "react"
 import { Alert, Image, Linking, Pressable, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
+import { useMessageRendering } from "./rendering-policy"
 
 import type { ClientMessageBody, ClientVideoMessageBody } from "@/core/models"
-import type { ResourceLoadState } from "@/data/resources"
+import type { ResourceLoadState } from "@/core/resource-models"
 import {
   forgetLoadedAttachmentImage,
   hasLoadedAttachmentImage,
@@ -33,12 +36,15 @@ import { useXGUITheme, useXGUIToast } from "@/xgui"
 
 export const MessageBody = memo(function MessageBody({
   body,
+  imagePreview,
+  useTextActionSheet = false,
   bubbleTone,
   currentUserId,
   flushImage,
   onImagePress,
   onMentionPress,
   onMessageLongPress,
+  onOpenRecord,
   onResourceError,
   onResourcePress,
   onVoiceResourcePress,
@@ -49,12 +55,15 @@ export const MessageBody = memo(function MessageBody({
   serverUrl,
 }: {
   body: ClientMessageBody
+  imagePreview?: ImageRef
+  useTextActionSheet?: boolean
   bubbleTone: "mine" | "other"
   currentUserId: string
   flushImage: boolean
   onImagePress: (fileId: string) => void
   onMentionPress: (target: EntityReference) => void
   onMessageLongPress: () => void
+  onOpenRecord?: () => void
   onResourceError: (fileId: string) => void
   onResourcePress: (fileId: string) => void
   onVoiceResourcePress: (fileId: string) => void
@@ -66,35 +75,41 @@ export const MessageBody = memo(function MessageBody({
 }) {
   const { colors } = useXGUITheme()
   const toast = useXGUIToast()
-  const retriedImageIds = useRef(new Set<string>())
+  const { compactText } = useMessageRendering()
+  const retriedImageIds = useRef<Set<string> | null>(null)
   const didLongPressResourceRef = useRef(false)
 
   if (body.type === "text") {
+    // 普通正文由外层 Text 直接处理 Emoji；只有可能含链接或提及的内容才需要拆成可点击片段。
+    const plain = compactText && !body.content.includes("{(@") && !/https?:\/\//i.test(body.content)
     return (
       <CollapsibleMessageContent
+        compact={compactText}
         tone={bubbleTone}
         variant="text"
       >
-        <Text selectable style={{ color: colors.textPrimary, fontSize: 15, lineHeight: 23 }}>
-          <MessageMentionText
+        <Text selectable={!useTextActionSheet} onLongPress={useTextActionSheet ? onMessageLongPress : undefined} style={{ color: colors.textPrimary, fontSize: 15, lineHeight: 23 }}>
+          {plain ? body.content : <MessageMentionText
             content={body.content}
             currentUserId={currentUserId}
             onMentionPress={onMentionPress}
             resolveMentionLabel={resolveMentionLabel}
-          />
+          />}
         </Text>
       </CollapsibleMessageContent>
     )
   }
 
   if (body.type === "markdown") {
-    return (
+    const markdown = (
       <CollapsibleMessageContent
+        compact={compactText}
         tone={bubbleTone}
         variant="markdown"
       >
         <MarkdownMessage
           content={body.content}
+          selectable={!useTextActionSheet}
           currentUserId={currentUserId}
           onMentionPress={onMentionPress}
           resolveMentionLabel={resolveMentionLabel}
@@ -102,6 +117,7 @@ export const MessageBody = memo(function MessageBody({
         />
       </CollapsibleMessageContent>
     )
+    return useTextActionSheet ? <Pressable onLongPress={onMessageLongPress}>{markdown}</Pressable> : markdown
   }
 
   if (body.type === "link") {
@@ -141,7 +157,7 @@ export const MessageBody = memo(function MessageBody({
   }
 
   if (body.type === "file") {
-    const state = resourceStates.get(body.fileId)
+    const state = body.fileId ? resourceStates.get(body.fileId) : undefined
     const isLoading = state?.status === "loading"
     const isDownloaded = state?.status === "ready" && Boolean(state.resource)
     return (
@@ -162,7 +178,7 @@ export const MessageBody = memo(function MessageBody({
             {isLoading ? "下载中" : formatFileSize(body.sizeBytes)}
           </Text>
         </View>
-        <MessageActionButton
+        {body.fileId ? <MessageActionButton
           accessibilityLabel={isLoading ? `正在下载文件 ${body.name}` : isDownloaded ? `打开文件 ${body.name}` : `下载并打开文件 ${body.name}`}
           kind={isLoading ? "loading" : isDownloaded ? "open" : "download"}
           disabled={isLoading}
@@ -180,18 +196,28 @@ export const MessageBody = memo(function MessageBody({
           onPressIn={() => {
             didLongPressResourceRef.current = false
           }}
-        />
+        /> : null}
       </Pressable>
     )
   }
 
   if (body.type === "image") {
-    const state = resourceStates.get(body.fileId)
-    const size = getImageDisplaySize(body.width, body.height)
-    const image = (
+    const state = body.fileId ? resourceStates.get(body.fileId) : undefined
+    const size = getImageDisplaySize(body.width ?? imagePreview?.width, body.height ?? imagePreview?.height)
+    const image = !body.fileId ? (
+      <View accessible accessibilityRole="image" accessibilityLabel="待发图片"
+        style={{ ...size, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 7, backgroundColor: colors.background4 }}>
+        {imagePreview ? (
+          <PreviewImage source={imagePreview} cachePolicy="none" contentFit="cover" style={size} />
+        ) : (
+          <ImageIcon color={colors.background2} size={28} />
+        )}
+      </View>
+    ) : (
       <MessageImageThumbnail
         captioned={Boolean(body.caption)}
         onError={() => {
+          retriedImageIds.current ??= new Set<string>()
           if (retriedImageIds.current.has(body.fileId)) return
           retriedImageIds.current.add(body.fileId)
           onResourceError(body.fileId)
@@ -237,7 +263,7 @@ export const MessageBody = memo(function MessageBody({
     const video = (
       <MessageVideo
         onLongPress={onMessageLongPress}
-        onPress={() => onVideoPress(body)}
+        onPress={body.fileId ? () => onVideoPress(body) : undefined}
         roundedBottom={roundVideoBottom}
       />
     )
@@ -271,7 +297,7 @@ export const MessageBody = memo(function MessageBody({
   }
 
   if (body.type === "voice") {
-    const state = resourceStates.get(body.fileId)
+    const state = body.fileId ? resourceStates.get(body.fileId) : undefined
     return (
       <VoiceMessagePlayer
         durationMS={body.durationMS}
@@ -286,13 +312,10 @@ export const MessageBody = memo(function MessageBody({
   }
 
   if (body.type === "forward_bundle") {
-    return (
-      <ForwardBundleBody
-        body={body}
-        onLongPress={onMessageLongPress}
-        resolveMentionLabel={resolveMentionLabel}
-      />
-    )
+    const props = { body, onLongPress: onMessageLongPress, resolveMentionLabel }
+    return onOpenRecord
+      ? <ForwardBundleContent {...props} openRecord={onOpenRecord} />
+      : <ForwardBundleBody {...props} />
   }
 
   if (body.type === "revoked") {
@@ -330,6 +353,7 @@ function MessageImageThumbnail({
   state: ResourceLoadState | undefined
 }) {
   const resource = state?.resource
+  const { transientThumbnails } = useMessageRendering()
 
   if (!resource) {
     return (
@@ -345,6 +369,7 @@ function MessageImageThumbnail({
 
   return (
     <LoadedMessageImage
+      key={transientThumbnails ? resource.uri : undefined}
       captioned={captioned}
       onError={onError}
       onLongPress={onLongPress}
@@ -371,9 +396,21 @@ function LoadedMessageImage({
   uri: string
 }) {
   const didLongPressRef = useRef(false)
+  // 临时缩略图不进入第二份解码缓存，原图预览仍由图库负责。
+  const { transientThumbnails: temporary } = useMessageRendering()
   const [status, setStatus] = useState<"error" | "loading" | "ready">(
-    () => (hasLoadedAttachmentImage(uri) ? "ready" : "loading")
+    () => (!temporary && hasLoadedAttachmentImage(uri) ? "ready" : "loading")
   )
+  const style = { height: size.height, opacity: status === "ready" ? 1 : 0, width: size.width }
+  function failed() {
+    if (!temporary) forgetLoadedAttachmentImage(uri)
+    setStatus("error")
+    onError()
+  }
+  function loaded() {
+    if (!temporary) markAttachmentImageLoaded(uri)
+    setStatus("ready")
+  }
 
   return (
     <Pressable
@@ -403,23 +440,28 @@ function LoadedMessageImage({
         width: size.width,
       }}
     >
-      <Image
-        onError={() => {
-          forgetLoadedAttachmentImage(uri)
-          setStatus("error")
-          onError()
-        }}
-        onLoad={() => {
-          markAttachmentImageLoaded(uri)
-          setStatus("ready")
-        }}
-        onLoadStart={() => {
-          if (!hasLoadedAttachmentImage(uri)) setStatus("loading")
-        }}
-        resizeMode="cover"
-        source={{ uri }}
-        style={{ height: size.height, opacity: status === "ready" ? 1 : 0, width: size.width }}
-      />
+      {temporary ? (
+        <PreviewImage
+          source={{ uri }}
+          cachePolicy="none"
+          contentFit="cover"
+          allowDownscaling
+          onLoad={loaded}
+          onError={failed}
+          style={style}
+        />
+      ) : (
+        <Image
+          onError={failed}
+          onLoad={loaded}
+          onLoadStart={() => {
+            if (!hasLoadedAttachmentImage(uri)) setStatus("loading")
+          }}
+          resizeMode="cover"
+          source={{ uri }}
+          style={style}
+        />
+      )}
       {status !== "ready" ? (
         <MessageImageStatus
           absolute
@@ -651,17 +693,21 @@ function MessageLinkCard({
   )
 }
 
-function ForwardBundleBody({
-  body,
-  onLongPress,
-  resolveMentionLabel,
-}: {
+type BundleProps = {
   body: Extract<ClientMessageBody, { type: "forward_bundle" }>
   onLongPress: () => void
   resolveMentionLabel: MessageMentionLabelResolver
+}
+
+function ForwardBundleBody(props: BundleProps) {
+  const openRecord = useOpenChatRecord()
+  return <ForwardBundleContent {...props} openRecord={openRecord} />
+}
+
+function ForwardBundleContent({ body, onLongPress, resolveMentionLabel, openRecord }: BundleProps & {
+  openRecord: (body: BundleProps["body"]) => void
 }) {
   const { colors } = useXGUITheme()
-  const openRecord = useOpenChatRecord()
   const didLongPressRef = useRef(false)
   const firstItem = body.items[0]
   const firstSummary = firstItem

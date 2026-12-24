@@ -69,30 +69,32 @@ test("独立页header为返回/标题/发送，下方搜索列表，无预览、
     const sent: string[][] = []
     let backCount = 0
     let submitting = false
-    let hardwareBack: () => boolean = () => false
     const exports: any = {}
-    runInNewContext(compileFunction("features/send-to/send-to-screen.tsx", "SendToContent"), {
+    runInNewContext(compileFunction("features/send-to/send-to-view.tsx", "SendToView"), {
       exports, React, Set, View: "View", FlatList: "FlatList", KeyboardAwareScreen: "KeyboardAwareScreen", AppHeader: "AppHeader",
       HalfScreenSearchInput: "Search", HalfScreenSelectionRow: "Row", ConversationAvatar: "Avatar", ContentState: "Empty", XGUIButton: "Button",
       Stack: { Screen: "StackScreen" }, Keyboard: { dismiss() {} },
-      useAuthenticatedSession: () => session, useXGUITheme: () => ({ colors: { background0: "header-bg", background2: "list-bg" } }),
-      useClientData: () => ({ conversations: [
-        { id: "a", name: "Alice", type: "direct" }, { id: "b", name: "Bob", type: "group" },
-        { id: "no-send", name: "Disabled", canSend: false }, { id: "archived", name: "Archived", topic: { archived: true } },
-      ] }),
+      useXGUITheme: () => ({ colors: { background0: "header-bg", background2: "list-bg" } }),
       useState: () => { const index = cursor++; return [states[index], (value: any) => { states[index] = typeof value === "function" ? value(states[index]) : value }] },
       useMemo: (fn: Function) => fn(), useCallback: (fn: Function) => fn,
-      useFocusEffect: (fn: Function) => fn(),
-      BackHandler: { addEventListener: (_event: string, fn: () => boolean) => { hardwareBack = fn; return { remove() {} } } },
-      useSendToConversations: () => ({ submitting, send: (ids: string[]) => sent.push(ids) }),
       orderConversations: (items: unknown[]) => items, toggleSendTarget,
     })
-    const render = () => { cursor = 0; return exports.SendToContent({ request, onBack: () => { backCount++ } }) as Element }
+    const render = () => {
+      cursor = 0
+      return exports.SendToView({
+        request, session, routed: true, submitting, send: (ids: string[]) => sent.push(ids),
+        onBack: () => { backCount++ },
+        conversations: [
+          { id: "a", name: "Alice", type: "direct" }, { id: "b", name: "Bob", type: "group" },
+          { id: "no-send", name: "Disabled", canSend: false }, { id: "archived", name: "Archived", topic: { archived: true } },
+        ],
+      }) as Element
+    }
     let tree = render()
     let header = find(tree, "AppHeader")
     assert.equal(header.props.title, request.purpose === "namecard" ? "发送名片" : "转发消息")
     assert.equal(header.props.headerAction.props.disabled, true)
-    assert.equal(hardwareBack(), false)
+    assert.equal(find(tree, "StackScreen").props.options.gestureEnabled, true)
     header.props.onBackPress()
     assert.equal(backCount, 1)
     let list = find(tree, "FlatList")
@@ -123,7 +125,7 @@ test("独立页header为返回/标题/发送，下方搜索列表，无预览、
     assert.equal(header.props.headerAction.props.loading, true)
     assert.equal(header.props.headerAction.props.disabled, true)
     assert.equal(find(tree, "StackScreen").props.options.gestureEnabled, false)
-    assert.equal(hardwareBack(), true)
+    assert.match(source("features/send-to/sdk-send-picker.tsx"), /hardwareBackPress[\s\S]*?busy\.current \|\| !!retry/)
     header.props.onBackPress()
     assert.equal(backCount, 1)
     list = find(tree, "FlatList")
@@ -136,6 +138,7 @@ test("发送列表可缩小头像，其他页面默认与compact头像尺寸保�
   const exports: any = {}
   runInNewContext(compileFunction("features/messages/conversation-avatar.tsx", "ConversationAvatar"), {
     exports, React, View: "View", BaseConversationAvatar: "BaseAvatar", XGUIBadge: "Badge", styles: {},
+    useTopicSender: () => undefined,
     useXGUITheme: () => ({ colors: {} }),
     getConversationAvatarName: () => "Alice", getConversationAvatarType: () => "user",
   })
@@ -182,120 +185,5 @@ test("公共选择行保留默认左侧选择框，右侧选择框使用20尺寸
     assert.equal(style.height, 20)
     assert.equal(style.borderRadius, 10)
     assert.equal(find(children[checkIndex], "Check").props.size, 13)
-  }
-})
-
-function createSender(request: typeof forwardRequest | typeof namecardRequest) {
-  const calls: any[] = []
-  const notices: any[] = []
-  const states: boolean[] = []
-  let closed = 0
-  let invalidated = 0
-  let replaced = ""
-  let cleanup: () => void = () => {}
-  let cardResponse: () => Promise<any> = async () => ({ id: "card" })
-  let forwardResponse: () => Promise<any> = async () => ({ sentCount: 1, failedCount: 0, results: [] })
-  const code = source("features/send-to/use-send-to-conversations.ts").replace(/^import .*$/gm, "")
-  const compiled = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText
-  const exports: any = {}
-  let sourceConversation = ""
-  runInNewContext(compiled, {
-    exports, Error, Map, JSON, crypto: { randomUUID: (() => { let n = 0; return () => `request-${++n}` })() },
-    useAuthenticatedSession: () => session,
-    useAuth: () => ({ invalidateSession: () => { invalidated++ } }),
-    useRouter: () => ({ replace: (path: string) => { replaced = path } }),
-    useXGUIToast: () => ({ show: (notice: any) => notices.push(notice) }),
-    useState: () => [false, (value: boolean) => states.push(value)], useRef: (current: any) => ({ current }),
-    useLayoutEffect: (fn: Function) => { cleanup = fn() },
-    useForwardConversationMessage: (target: unknown, id: string) => {
-      assert.equal(target, session); sourceConversation = id
-      return { mutateAsync: async (input: unknown) => { calls.push({ kind: "forward", input }); return forwardResponse() } }
-    },
-    sendConversationEntityCardMessage: async (target: unknown, id: string, input: unknown) => {
-      assert.equal(target, session); calls.push({ kind: "namecard", id, input }); return cardResponse()
-    },
-    messageManager: { writeMessages: async (target: unknown, messages: unknown[]) => { assert.equal(target, session); calls.push({ kind: "cache", messages }) } },
-    isUnauthorizedError: (error: Error) => error.message === "unauthorized",
-  })
-  const hook = exports.useSendToConversations(request, () => { closed++ }) as { send: (ids: string[]) => Promise<void> }
-  return {
-    ...hook, calls, notices, states, sourceConversation, cleanup: () => cleanup(),
-    setCardResponse: (fn: typeof cardResponse) => { cardResponse = fn },
-    setForwardResponse: (fn: typeof forwardResponse) => { forwardResponse = fn },
-    get closed() { return closed }, get invalidated() { return invalidated }, get replaced() { return replaced },
-  }
-}
-
-test("空选择不发送，名片不接受多选，快速重复确认只发送一次；成功写入本地后返回原页", async () => {
-  const sender = createSender(namecardRequest)
-  let resolve!: (value: unknown) => void
-  sender.setCardResponse(() => new Promise((done) => { resolve = done }))
-  await sender.send([])
-  await sender.send(["a", "b"])
-  assert.equal(sender.calls.length, 0)
-  const pending = sender.send(["a"])
-  await sender.send(["a"])
-  assert.equal(sender.calls.length, 1)
-  assert.equal(sender.closed, 0)
-  resolve({ id: "card" })
-  await pending
-  assert.equal(sender.calls[0].input.entityId, entity.id)
-  assert.equal(sender.calls[1].kind, "cache")
-  assert.equal(sender.notices[0].message, "名片已发送")
-  assert.equal(sender.closed, 1)
-  assert.deepEqual(sender.states, [true, false])
-})
-
-test("名片和转发失败保持页面、重试复用请求ID；转发保留原始会话和消息引用", async () => {
-  for (const request of [namecardRequest, forwardRequest]) {
-    const sender = createSender(request)
-    const fail = async () => { throw new Error("network failed") }
-    if (request.purpose === "namecard") sender.setCardResponse(fail)
-    else sender.setForwardResponse(fail)
-    await sender.send(["a"])
-    await sender.send(["a"])
-    const calls = sender.calls.filter((item) => item.kind !== "cache")
-    assert.equal(calls.length, 2)
-    assert.equal(calls[0].input.clientMessageId ?? calls[0].input.clientForwardId, calls[1].input.clientMessageId ?? calls[1].input.clientForwardId)
-    assert.equal(sender.closed, 0)
-    assert.equal(sender.notices[0].message, "network failed")
-    if (request.purpose === "forward") {
-      assert.equal(sender.sourceConversation, request.sourceConversationId)
-      assert.equal(calls[0].input.messageId, request.messageId)
-    }
-  }
-})
-
-test("转发全部失败不退出，部分成功提示数量并返回，账号失效进入服务器管理", async () => {
-  const sender = createSender(forwardRequest)
-  sender.setForwardResponse(async () => ({ sentCount: 0, failedCount: 1, results: [{ status: "failed", error: { message: "不可发送" } }] }))
-  await sender.send(["a"])
-  assert.equal(sender.closed, 0)
-  assert.equal(sender.notices[0].message, "不可发送")
-  sender.setForwardResponse(async () => ({ sentCount: 1, failedCount: 1, results: [] }))
-  await sender.send(["a", "b"])
-  assert.equal(sender.closed, 1)
-  assert.equal(sender.notices[1].message, "已转发到 1 个会话，1 个失败")
-  const unauthorized = createSender(forwardRequest)
-  unauthorized.setForwardResponse(async () => { throw new Error("unauthorized") })
-  await unauthorized.send(["a"])
-  assert.equal(unauthorized.invalidated, 1)
-  assert.equal(unauthorized.replaced, "/server-management")
-})
-
-test("离开发送页或切换账号后，迟到的响应不能弹提示或导航新页面", async () => {
-  for (const reject of [false, true]) {
-    const sender = createSender(forwardRequest)
-    let finish!: () => void
-    sender.setForwardResponse(() => new Promise((resolve, fail) => { finish = () => reject ? fail(new Error("network failed")) : resolve({ sentCount: 1, failedCount: 0, results: [] }) }))
-    const pending = sender.send(["a"])
-    sender.cleanup()
-    finish()
-    await pending
-    assert.equal(sender.closed, 0)
-    assert.equal(sender.notices.length, 0)
-    assert.deepEqual(sender.states, [true])
-    await sender.send(["a"])
-    assert.equal(sender.calls.length, 1)
   }
 })

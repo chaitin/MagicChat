@@ -99,6 +99,29 @@ test("联系人摘要优先级和应用空说明均为单行", () => {
     ),
   )
 })
+test("普通卡片保留原版宽度、间距、文字样式，长按不误触导航", () => {
+  let opened = 0, menus = 0
+  const root = render("https://example.test", "普通说明", () => opened++, () => menus++)
+  assert.equal(root.props.style.width, "100%")
+  assert.equal(root.props.style.gap, 8)
+  assert.equal(root.props.style.flexDirection, "column")
+  const all = nodes(root)
+  assert.ok(!all.some(node => node.type === "Icon"))
+  const [title, description] = all.filter(node => node.type === "Text")
+  assert.equal(title.props.numberOfLines, undefined)
+  assert.deepEqual({ ...title.props.style }, { color: "#111", fontSize: 15, fontWeight: "500", lineHeight: 23 })
+  assert.equal(description.props.numberOfLines, 3)
+  assert.equal(description.props.style.color, "#888")
+  root.props.onPressIn()
+  root.props.onLongPress()
+  root.props.onPress()
+  assert.equal(menus, 1)
+  assert.equal(opened, 0)
+  root.props.onPressIn()
+  root.props.onPress()
+  assert.equal(opened, 1)
+})
+
 test("长按菜单不误触导航，普通卡片仍显示三行", () => {
   let presses = 0,
     longs = 0

@@ -45,11 +45,11 @@ const user = (id: string, name: string, nickname = "") => ({
 })
 
 test("创建群聊和邀请成员共用右侧选择行，32头像且保留昵称、在线状态与点击行为", () => {
-  const component = load("features/conversation-details/contact-multi-select-screen.tsx", {}, ["ContactSelectionRow"])
+  const component = load("features/conversation-details/contact-multi-select-view.tsx", {}, ["ContactSelectionRow"])
   for (const selected of [false, true]) {
     let clicked = 0
     const row: Element = component.ContactSelectionRow({
-      user: user("alice", "Alice", "Alicia"), selected, onPress: () => { clicked++ },
+      user: user("alice", "Alice", "Alicia"), server: session, selected, onPress: () => { clicked++ },
     })
     assert.equal(row.type, "SelectionRow")
     assert.equal(row.props.checkbox, true)
@@ -71,21 +71,20 @@ test("创建与邀请保留初选、多选、搜索和排除本人/已有群成�
     let submitting = false
     let cancelled = 0
     const completed: string[][] = []
-    const component = load("features/conversation-details/contact-multi-select-screen.tsx", {
+    const component = load("features/conversation-details/contact-multi-select-view.tsx", {
       useState: (initial: any) => {
         const index = cursor++
         if (!(index in states)) states[index] = typeof initial === "function" ? initial() : initial
         return [states[index], (next: any) => { states[index] = typeof next === "function" ? next(states[index]) : next }]
       },
       useMemo: (fn: Function) => fn(),
-      useClientData: () => ({
-        isReady: true, contactsError: null,
-        contacts: { apps: [], groups: [], users: [user("SELF", "Self"), user("MEMBER", "Member"), user("alice", "Alice"), user("bob", "Bob")] },
-      }),
+
     })
     const render = (): Element => {
       cursor = 0
-      return component.ContactMultiSelectScreen({
+      return component.ContactMultiSelectView({
+        isReady: true, contactsError: false, server: session, currentUserId: session.userId,
+        contacts: { apps: [], groups: [], users: [user("SELF", "Self"), user("MEMBER", "Member"), user("alice", "Alice"), user("bob", "Bob")] },
         title, excludedUserIds: ["member"], initialSelectedUserIds: ["ALICE", "self", "member"], submitting,
         onCancel: () => { cancelled++ }, onComplete: (ids: string[]) => completed.push(ids),
       })
@@ -132,7 +131,9 @@ test("联系人头像仅在显式指定时缩小，其他联系人页面保持�
   }
 })
 
-test("创建群聊与邀请群成员入口都使用统一的联系人选择页", () => {
-  assert.match(source("features/conversation-details/create-group-conversation-screen.tsx"), /<ContactMultiSelectScreen[\s\S]*initialSelectedUserIds=\{initialUserIds\}/)
-  assert.match(source("features/conversation-details/add-group-members-screen.tsx"), /<ContactMultiSelectScreen[\s\S]*excludedUserIds=\{existingUserIds\}/)
+test("群聊创建与邀请共用 SDK 联系人选择页", () => {
+  const screen = source("features/contacts/directory/directory-screen.tsx")
+  assert.match(screen, /<ContactMultiSelectView/)
+  assert.match(screen, /picker === "create" \? initialSelectedUserIds : undefined/)
+  assert.match(screen, /picker === "invite"/)
 })

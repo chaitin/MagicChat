@@ -12,7 +12,7 @@ export function buildImagePreviewGallery(
   const imagesByMessageId = new Map<string, ImagePreviewGalleryItem>()
 
   for (const message of messages) {
-    if (message.body.type !== "image") continue
+    if (message.body.type !== "image" || !message.body.fileId) continue
     imagesByMessageId.set(message.id, {
       fileId: message.body.fileId,
       messageId: message.id,

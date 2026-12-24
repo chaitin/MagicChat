@@ -48,6 +48,39 @@ function message(role: string, type = "text") {
 }
 const props = { currentUserId: "me", server: { url: "https://example.test" }, resourceStates: new Map(), resolveMentionLabel: () => undefined }
 
+test("待发与失败视频使用同一视频气泡，失败重试原任务，确认后才允许播放", () => {
+  const render = bubbleRenderer()
+  const hooks = {
+    memo: (component: unknown) => component, useRef: (current: unknown) => ({ current }),
+    useXGUITheme: () => ({ colors: {} }), useXGUIToast: () => ({}),
+    useMessageRendering: () => ({ compactText: true }),
+    View: "View", Text: "Text", Pressable: "Pressable", MessageVideo: "Video",
+  }
+  const body = load("message-body.tsx", hooks).MessageBody
+  const video = load("message-video.tsx", { ...hooks, Play: "Play", StyleSheet: { create: (value: unknown) => value } }).MessageVideo
+  const retried: string[] = []
+  const played: string[] = []
+  for (const status of ["sending", "failed", undefined]) {
+    const tree: Element = render({
+      ...props, message: { ...message("me"), body: {type:"video", fileId: status ? "" : "remote"} },
+      optimisticStatus: status, optimisticClientMessageId: "original-task",
+      onRetryMessage: (id: string) => retried.push(id), onVideoPress: (item: {fileId:string}) => played.push(item.fileId),
+    })
+    const card = body(find(tree, "MessageBody")!.props)
+    assert.equal(card.type, "Video")
+    const button = video(card.props)
+    assert.equal(button.props.style[0].aspectRatio, 16 / 9)
+    assert.equal(button.props.disabled, Boolean(status))
+    button.props.onPress()
+    assert.equal(Boolean(find(tree, "Loading")), status === "sending")
+    const failure = find(tree, "Error")
+    assert.equal(Boolean(failure), status === "failed")
+    if (failure) parentOf(tree,failure)!.props.onPress()
+  }
+  assert.deepEqual(retried,["original-task"])
+  assert.deepEqual(played,["remote"])
+})
+
 test("普通、图片及结构化气泡只在气泡外侧绘制轮廓，头像和名称所在整行不再铺色", () => {
   const render = bubbleRenderer()
   for (const role of ["me", "other"]) {

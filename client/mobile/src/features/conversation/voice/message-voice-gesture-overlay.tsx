@@ -8,12 +8,14 @@ import type { VoiceMessageRecorderStatus } from "@/features/conversation/voice/u
 const RECORDING_ARC_VISIBLE_HEIGHT = 108
 
 export function MessageVoiceGestureOverlay({
+  transcriptionEnabled = true,
   active,
   elapsedMS,
   screenWidth,
   status,
   transcript,
 }: {
+  transcriptionEnabled?: boolean
   active: boolean
   elapsedMS: number
   screenWidth: number
@@ -30,7 +32,7 @@ export function MessageVoiceGestureOverlay({
             {formatRecordingDuration(elapsedMS)}
           </Text>
           <Text numberOfLines={8} style={{ color: "white", fontSize: 16, fontWeight: "600", lineHeight: 33, maxWidth: 560, textAlign: "center" }}>
-            {getTranscriptText(status, transcript)}
+            {transcriptionEnabled ? getTranscriptText(status, transcript) : "正在录音"}
           </Text>
         </View>
 

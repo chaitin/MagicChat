@@ -289,6 +289,9 @@ static UIMenu *MagicChatCreateMessageSelectionMenu(
   if ([context[@"canRevoke"] boolValue]) {
     [children addObject:MagicChatCreateMessageAction(@"撤回", @"revoke", messageId)];
   }
+  if ([[NSBundle mainBundle].bundleIdentifier isEqualToString:@"cloud.baizhi.chat.sdkdebug"]) {
+    [children addObject:MagicChatCreateMessageAction(@"更多", @"more", messageId)];
+  }
 
   return [UIMenu menuWithTitle:@"" children:children];
 }
@@ -324,8 +327,24 @@ static UIMenu *MagicChatCreateMessageSelectionMenu(
 #endif
 `
 
+// 已预构建的独立包也需要升级；不改正式包的菜单和 Android 系统选区复制。
+function addSdkSelectionActions(source) {
+  if (!/^package cloud[.]baizhi[.]chat[.]sdkdebug$/m.test(source) || source.includes("MESSAGE_ACTION_MORE")) return source
+  const additions = [
+    ['        MESSAGE_ACTION_FORWARD -> "forward"', '        MESSAGE_ACTION_MORE -> "more"'],
+    ["    const val MESSAGE_ACTION_REVOKE = 0x4D430003", "    const val MESSAGE_ACTION_MORE = 0x4D430004"],
+    ["    addMessageSelectionMenuItem(menu, MESSAGE_ACTION_FORWARD, 2, R.string.message_action_forward)",
+      '    menu.add(Menu.NONE, MESSAGE_ACTION_MORE, 4, "更多").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)'],
+  ]
+  for (const [anchor, line] of additions) {
+    if (!source.includes(anchor)) throw new Error("独立包的文字菜单版本不匹配，请重新预构建")
+    source = source.replace(anchor, [anchor,line].join(String.fromCharCode(10)))
+  }
+  return source
+}
+
 function addMessageSelectionActivityCode(source) {
-  if (source.includes(ACTIVITY_MARKER)) return source
+  if (source.includes(ACTIVITY_MARKER)) return addSdkSelectionActions(source)
 
   const bundleImport = "import android.os.Bundle"
   const activityDeclaration = "class MainActivity : ReactActivity() {"
@@ -348,7 +367,7 @@ function addMessageSelectionActivityCode(source) {
   )
 
   const insertionIndex = result.lastIndexOf("\n}")
-  return `${result.slice(0, insertionIndex)}${activityMembers}${result.slice(insertionIndex)}`
+  return addSdkSelectionActions(result.slice(0, insertionIndex) + activityMembers + result.slice(insertionIndex))
 }
 
 function addMessageSelectionStrings(resources) {

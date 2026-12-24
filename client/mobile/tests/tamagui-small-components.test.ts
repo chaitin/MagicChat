@@ -6,7 +6,7 @@ const source = (path: string) => readFile(new URL(`../src/${path}`, import.meta.
 
 const migratedFiles = [
   "components/avatar/app-avatar.tsx",
-  "components/avatar/cached-avatar-image.tsx",
+  "components/avatar/avatar-source.tsx",
   "components/avatar/group-avatar.tsx",
   "components/buttons/compact-icon-button.tsx",
   "components/buttons/native-icon-button.tsx",
@@ -20,16 +20,19 @@ const migratedFiles = [
   "components/lists/list-item-content.tsx",
   "components/navigation/app-header.tsx",
   "components/navigation/page-header.tsx",
-  "features/accounts/account-management-screen.tsx",
-  "features/auth/login-form.tsx",
+  "features/accounts/sdk-account-screens.tsx",
+  "features/accounts/account-management-view.tsx",
+  "features/auth/login-form-fields.tsx",
   "features/auth/login-method-tabs.tsx",
-  "features/auth/login-screen.tsx",
+  "features/auth/sdk-login-form.tsx",
+  "features/auth/login-view.tsx",
   "features/contacts/contact-directory-avatar.tsx",
-  "features/conversation-details/group-conversation-edit-screen.tsx",
+  "features/contacts/directory/directory-screen.tsx",
+  "features/conversation-details/group-edit-form.tsx",
   "features/conversation/composer/composer-accessory-panel.tsx",
   "features/conversation/composer/message-composer.tsx",
   "features/conversation/composer/message-reply-preview.tsx",
-  "features/conversation/conversation-screen.tsx",
+  "features/conversation/history/conversation-timeline.tsx",
   "features/conversation/messages/collapsible-message-content.tsx",
   "features/conversation/messages/markdown-message.tsx",
   "features/conversation/messages/message-body.tsx",
@@ -39,19 +42,25 @@ const migratedFiles = [
   "features/conversation/messages/message-choice.tsx",
   "features/conversation/messages/message-mention-text.tsx",
   "features/conversation/messages/message-reactions.tsx",
-  "features/conversation-report/conversation-report-screen.tsx",
+  "features/conversation-details/direct-controls.tsx",
+  "features/conversation-report/conversation-report-form.tsx",
   "features/conversation/topic/topic-archive-dialog.tsx",
   "features/conversation/topic/topic-reply-preview.tsx",
-  "features/image-preview/image-preview-screen.tsx",
-  "features/me/account-deactivation-screen.tsx",
-  "features/me/profile-nickname-screen.tsx",
-  "features/me/profile-screen.tsx",
-  "features/me/me-screen.tsx",
+  "features/conversation/attachments/attachment-preview.tsx",
+  "features/image-preview/image-preview-view.tsx",
+  "features/accounts/sdk-deactivation-screen.tsx",
+  "features/me/account-deactivation-form.tsx",
+  "features/me/sdk-self-profile.tsx",
+  "features/me/profile-nickname-form.tsx",
+  "features/accounts/sdk-account-list.tsx",
+  "features/me/profile-view.tsx",
+  "features/me/sdk-settings.tsx",
   "features/messages/conversation-avatar.tsx",
   "features/messages/conversation-list.tsx",
   "features/messages/conversation-preference-indicators.tsx",
   "features/projects/project-list.tsx",
-  "features/search/search-screen.tsx",
+  "features/search/sdk-message-search.tsx",
+  "features/search/search-view.tsx",
   "features/servers/server-editor-screen.tsx",
   "features/servers/server-management-screen.tsx",
   "features/updates/app-update-dialog.tsx",
@@ -73,11 +82,11 @@ test("小组件不再直接依赖 Tamagui", async () => {
 test("键盘布局保留安全区、滚动分支及各表单的原生间距", async () => {
   const layout = await source("components/layout/keyboard-aware-screen.tsx")
   const [login, group, report, deactivation, nickname, server] = await Promise.all([
-    source("features/auth/login-screen.tsx"),
-    source("features/conversation-details/group-conversation-edit-screen.tsx"),
-    source("features/conversation-report/conversation-report-screen.tsx"),
-    source("features/me/account-deactivation-screen.tsx"),
-    source("features/me/profile-nickname-screen.tsx"),
+    source("features/auth/login-view.tsx"),
+    source("features/conversation-details/group-edit-form.tsx"),
+    source("features/conversation-report/conversation-report-form.tsx"),
+    source("features/me/account-deactivation-form.tsx"),
+    source("features/me/profile-nickname-form.tsx"),
     source("features/servers/server-editor-screen.tsx"),
   ])
   assert.match(layout, /<SafeAreaView edges=\{edges\} style=\{styles\.fill\}>/)
@@ -113,7 +122,8 @@ test("头像外层保留尺寸、裁切、圆角与群头像图层", async () =>
   assert.match(avatar, /size = "\$4"/)
   assert.match(avatar, /rounded[\s\S]*?resolvedSize \/ 2/)
   assert.match(avatar, /borderRadius: radius,[\s\S]*?height: resolvedSize,[\s\S]*?overflow: "hidden",[\s\S]*?width: resolvedSize/)
-  assert.match(avatar, /<CompositeGroupAvatar[\s\S]*?<CachedAvatarImage/)
+  assert.match(avatar, /<MemberGrid[\s\S]*?<ScopedGroup/)
+  assert.match(avatar, /<ProjectCover[\s\S]*?<ScopedAvatarImage/)
   assert.match(group, /size\?: AppAvatarProps\["size"\]/)
 })
 
@@ -138,11 +148,12 @@ test("列表文字保留紧凑尺寸、单行截断与副标题插槽", async ()
   assert.match(list, /\{subtitleLeading\}[\s\S]*?\{subtitleTrailing\}/)
 })
 
-test("头像缓存图片继续保留重试、裁切及 SVG 路径", async () => {
-  const avatar = await source("components/avatar/cached-avatar-image.tsx")
-  assert.match(avatar, /<NativeImage[\s\S]*?key=\{revision\}[\s\S]*?onError=\{\(\) => void handleError\(\)\}[\s\S]*?resizeMode="cover"[\s\S]*?source=\{\{ uri \}\}[\s\S]*?style=\{StyleSheet\.absoluteFill\}/)
-  assert.match(avatar, /if \(svg\) return \([\s\S]*?<RetryableSvgImage/)
-  assert.match(avatar, /if \(failed\) return null/)
+test("两端头像按当前 SDK 实例获取，保留重试与裁切", async () => {
+  const avatar = await source("components/avatar/avatar-source.tsx")
+  assert.match(avatar, /load\(\{ id: scope, url \}, \{ id, type: kind \}, cancel.signal, retry/)
+  assert.match(avatar, /setRetry\(true\)/)
+  assert.match(avatar, /contentFit="cover"/)
+  assert.match(avatar, /resizeMode="cover"/)
 })
 
 test("通讯录头像保留尺寸与在线圆点位置", async () => {
@@ -154,7 +165,7 @@ test("通讯录头像保留尺寸与在线圆点位置", async () => {
 
 test("编辑页保留安全区、居中宽度与输入焦点行为", async () => {
   const [group, server] = await Promise.all([
-    source("features/conversation-details/group-conversation-edit-screen.tsx"),
+    source("features/conversation-details/group-edit-form.tsx"),
     source("features/servers/server-editor-screen.tsx"),
   ])
   for (const screen of [group, server]) {
@@ -176,8 +187,8 @@ test("会话列表未读提醒保留主题色和字体规格", async () => {
 test("项目刷新颜色和举报、注销布局继续使用 XGUI 主题", async () => {
   const [projects, report, deactivation] = await Promise.all([
     source("features/projects/project-list.tsx"),
-    source("features/conversation-report/conversation-report-screen.tsx"),
-    source("features/me/account-deactivation-screen.tsx"),
+    source("features/conversation-report/conversation-report-form.tsx"),
+    source("features/me/account-deactivation-form.tsx"),
   ])
   assert.match(projects, /colors=\{\[colors\.brand\]\}/)
   assert.match(projects, /tintColor=\{colors\.brand\}/)
@@ -189,8 +200,8 @@ test("项目刷新颜色和举报、注销布局继续使用 XGUI 主题", async
 
 test("登录和账号管理保留表单间距、错误提示及账号按钮布局", async () => {
   const [login, accounts] = await Promise.all([
-    source("features/auth/login-form.tsx"),
-    source("features/accounts/account-management-screen.tsx"),
+    source("features/auth/login-form-fields.tsx"),
+    source("features/accounts/account-management-view.tsx"),
   ])
   assert.match(login, /<View style=\{\{ gap: 7 \}\}>/)
   assert.equal(login.match(/<View style=\{\{ gap: 18 \}\}>/g)?.length, 2)
@@ -201,12 +212,14 @@ test("登录和账号管理保留表单间距、错误提示及账号按钮布�
 
 test("图片预览与展开消息保留加载和展开布局", async () => {
   const [image, collapsed] = await Promise.all([
-    source("features/image-preview/image-preview-screen.tsx"),
+    source("features/image-preview/image-preview-view.tsx"),
     source("features/conversation/messages/collapsible-message-content.tsx"),
   ])
   assert.match(image, /screen: \{ backgroundColor: "#000", flex: 1 \}/)
   assert.match(image, /loading: \{[\s\S]*?bottom: 0,[\s\S]*?position: "absolute",[\s\S]*?top: 0/)
-  assert.match(image, /onPress=\{\(\) => void handleRetry\(\)\}/)
+  const screen = await source("features/conversation/attachments/attachment-preview.tsx")
+  assert.match(screen, /<ImagePreviewView[\s\S]*?onRetry=\{[\s\S]*?ensure\(ref\)/)
+  assert.match(image, /<XGUIButton\s+onPress=\{onRetry\}[\s\S]*?重新加载/)
   assert.match(collapsed, /<View pointerEvents="none" style=\{styles\.expandLabel\}>/)
   assert.match(collapsed, /gap: 2,[\s\S]*?height: EXPAND_LABEL_HEIGHT/)
 })
@@ -239,16 +252,17 @@ test("提及点击及选择题长按交互仍由原生组件承接", async () =>
 })
 
 test("个人信息与会话页保留头像布局、键盘偏移和话题关闭提示", async () => {
-  const [profile, conversation] = await Promise.all([
-    source("features/me/profile-screen.tsx"),
-    source("features/conversation/conversation-screen.tsx"),
+  const [profile, conversation, layout] = await Promise.all([
+    source("features/me/profile-view.tsx"),
+    source("features/conversation/history/conversation-timeline.tsx"),
+    source("features/conversation/conversation-view.tsx"),
   ])
   assert.match(profile, /avatarTrailing: \{ alignItems: "center", flexDirection: "row", gap: 13 \}/)
   assert.match(profile, /setAvatarSheetOpen\(true\)/)
-  assert.match(conversation, /keyboardVerticalOffset=\{insets\.top \+ APP_HEADER_HEIGHT\}/)
-  assert.match(conversation, /paddingBottom: insets\.bottom/)
+  assert.match(layout, /keyboardVerticalOffset=\{insets\.top \+ APP_HEADER_HEIGHT\}/)
+  assert.match(layout, /paddingBottom: insets\.bottom/)
   assert.match(conversation, /onContentTouch=\{\(\) => \{[\s\S]*?Keyboard\.dismiss\(\)/)
-  assert.match(conversation, /话题已关闭，无法继续发言/)
+  assert.match(await source("features/conversation/topic/use-topic-access.tsx"), /话题已关闭，无法继续发言/)
 })
 
 test("全局头部保留安全区、标题及左右按钮规格", async () => {
@@ -273,12 +287,12 @@ test("编辑页公共头部保留安全区、标题和左右操作区域", async
 })
 
 test("登录页保留原 Logo、字体与服务器连接行为", async () => {
-  const login = await source("features/auth/login-screen.tsx")
+  const login = await source("features/auth/login-view.tsx")
   assert.match(login, /source=\{require\("\.\.\/\.\.\/\.\.\/assets\/images\/icon\.png"\)\}/)
   assert.match(login, /logo: \{ borderRadius: 10, height: 52, width: 52 \}/)
   assert.match(login, /body: \{ flexGrow: 1, gap: 48, justifyContent: "center" \}/)
   assert.match(login, /appName: \{ fontSize: 16, fontWeight: "600", lineHeight: 27 \}/)
-  assert.match(login, /connectionFailed=\{connectionFailed\}[\s\S]*?onRetryConnection=\{\(\) => void handleRetryConnection\(\)\}/)
+  assert.match(await source("features/auth/sdk-login-form.tsx"), /connectionFailed=\{connectionFailed\}[\s\S]*?onRetryConnection=\{\(\) => onRetryConnection\?\.\(\)\}/)
 })
 
 test("服务器列表保留空白收起侧滑、列表宽度与底部更新入口", async () => {
@@ -319,7 +333,7 @@ test("原生覆盖层保持录音触摸穿透、层级和退场回调", async ()
     source("xgui/components/xgui-overlay-host.tsx"),
     source("features/conversation/voice/message-voice-gesture-overlay.tsx"),
     source("xgui/components/xgui-picker.tsx"),
-    source("providers/app-providers.tsx"),
+    source("providers/sdk-workspace.tsx"),
   ])
   assert.match(host, /sort\(\(a, b\) => a\.priority - b\.priority\)/)
   assert.match(host, /pointerEvents="box-none"/)
@@ -327,7 +341,7 @@ test("原生覆盖层保持录音触摸穿透、层级和退场回调", async ()
   assert.match(voice, /<XGUIOverlay priority=\{100_000\}>[\s\S]*?pointerEvents="none"/)
   assert.match(picker, /if \(action\) requestAnimationFrame\(action\)/)
   assert.match(picker, /BackHandler\.addEventListener\("hardwareBackPress"/)
-  assert.match(providers, /<XGUIOverlayHost>\{children\}<\/XGUIOverlayHost>/)
+  assert.match(providers, /<XGUIOverlayHost key=\{workspace.generation\}>[\s\S]*?\{children\}[\s\S]*?<\/XGUIOverlayHost>/)
 })
 
 test("关闭话题期间保持确认框且禁用所有操作", async () => {

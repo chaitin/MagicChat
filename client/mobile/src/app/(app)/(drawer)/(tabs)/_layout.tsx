@@ -19,16 +19,15 @@ import IconZoomScanFilled from "@tabler/icons-react-native/IconZoomScanFilled"
 import IconSettings from "@tabler/icons-react-native/IconSettings"
 // eslint-disable-next-line import/no-unresolved
 import IconSettingsFilled from "@tabler/icons-react-native/IconSettingsFilled"
-// eslint-disable-next-line import/no-unresolved
 import { Tabs as RouterTabs, type Href, useRouter } from "expo-router"
-import { useRef, useState, type ComponentProps } from "react"
+import { useEffect, useRef, useState, type ComponentProps } from "react"
+import { useSessionScope } from "@/providers/sdk-workspace"
 import type { View } from "react-native"
 
 import { AppHeader } from "@/components/navigation/app-header"
 import { notifyMessagesTabReselected } from "@/features/messages/messages-tab-reselect"
 import { formatUnreadCount } from "@/features/messages/conversation-list-model"
 import { buildCreateGroupConversationHref } from "@/navigation/conversations"
-import { useClientConversations } from "@/providers/client-data-provider"
 import {
   XGUIPopoverMenu,
   XGUITabbar,
@@ -64,15 +63,14 @@ type AppTabBarProps = Parameters<
 >[0]
 
 export default function AppTabsLayout() {
-  const { conversations } = useClientConversations()
+  const client = useSessionScope()?.session?.client
+  const [unread, setUnread] = useState(0)
+  useEffect(() => client?.conversations.watchUnreadSummary(summary => setUnread(summary.unmuted)), [client])
+  return <AppTabs unreadMessageCount={unread} />
+}
+
+function AppTabs({ unreadMessageCount }: { unreadMessageCount: number }) {
   const { colors } = useXGUITheme()
-  const unreadMessageCount = conversations.reduce(
-    (total, conversation) =>
-      conversation.notificationMuted
-        ? total
-        : total + conversation.unreadCount,
-    0
-  )
   const messageTitle =
     unreadMessageCount > 0
       ? `消息 (${formatUnreadCount(unreadMessageCount)})`
@@ -80,6 +78,7 @@ export default function AppTabsLayout() {
 
   return (
     <RouterTabs
+      initialRouteName="messages"
       tabBar={(props) => (
         <AppTabBar {...props} unreadMessageCount={unreadMessageCount} />
       )}

@@ -1,4 +1,4 @@
-import { useMemo } from "react"
+import { useMemo, type ReactElement } from "react"
 import { SectionList, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 
@@ -14,6 +14,7 @@ import { getContactDisplayName } from "@/domain/contacts/contact-display"
 import { ContactDirectoryAvatar } from "@/features/contacts/contact-directory-avatar"
 import { ConversationAvatar } from "@/features/messages/conversation-avatar"
 import { ProjectAvatar } from "@/features/projects/project-avatar"
+import { useLivePresence } from "@/features/contacts/live-presence"
 import type { GlobalSearchResult } from "@/features/search/search-model"
 import { XGUIListItem, useXGUITheme } from "@/xgui"
 
@@ -24,11 +25,17 @@ type SearchResultSection = {
 
 export function SearchResultList({
   currentUser,
+  footer,
+  onProjectPress,
+  showPresence = true,
   onResultPress,
   results,
   server,
 }: {
   currentUser: ClientUser | null
+  footer?: ReactElement | null
+  onProjectPress?: (id: string) => void
+  showPresence?: boolean
   onResultPress: (result: GlobalSearchResult) => void
   results: GlobalSearchResult[]
   server: ServerTarget
@@ -38,8 +45,12 @@ export function SearchResultList({
     () =>
       [
         {
-          data: results.filter((result) => result.type === "conversation"),
+          data: results.filter((result) => result.type === "conversation" && !result.message),
           title: "会话",
+        },
+        {
+          data: results.filter((result) => result.type === "conversation" && result.message),
+          title: "聊天记录",
         },
         {
           data: results.filter((result) => result.type === "contact"),
@@ -63,6 +74,7 @@ export function SearchResultList({
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
       keyExtractor={(result) => result.key}
+      ListFooterComponent={footer}
       ListEmptyComponent={<ContentState message="没有匹配的结果" />}
       renderSectionHeader={({ section }) => (
         <View
@@ -79,6 +91,8 @@ export function SearchResultList({
       renderItem={({ index, item }) => (
         <SearchResultItem
           currentUser={currentUser}
+          showPresence={showPresence}
+          onProjectPress={onProjectPress}
           onPress={() => onResultPress(item)}
           result={item}
           separator={index > 0}
@@ -93,6 +107,8 @@ export function SearchResultList({
 }
 
 function SearchResultItem({
+  onProjectPress,
+  showPresence,
   currentUser,
   onPress,
   result,
@@ -101,16 +117,20 @@ function SearchResultItem({
 }: {
   currentUser: ClientUser | null
   onPress: () => void
+  onProjectPress?: (id: string) => void
+  showPresence: boolean
   result: GlobalSearchResult
   separator: boolean
   server: ServerTarget
 }) {
+  const peer = result.type === "contact" && !showPresence ? result.contact : null
+  const liveOnline = useLivePresence(peer?.type ?? "group", peer?.id ?? "")
   if (result.type === "conversation") {
     const { conversation } = result
     return (
       <XGUIListItem
-        accessibilityLabel={`打开会话 ${conversation.name}`}
-        description={getConversationSubtitle(conversation)}
+        accessibilityLabel={result.message ? "定位聊天记录 " + conversation.name : `打开会话 ${conversation.name}`}
+        description={result.message?.summary ?? getConversationSubtitle(conversation)}
         leading={
           <ConversationAvatar
             conversation={conversation}
@@ -135,10 +155,11 @@ function SearchResultItem({
         description={getContactSubtitle(contact)}
         leading={
           <ContactDirectoryAvatar
+            entityId={contact.id}
             avatar={contact.avatar}
             members={contact.type === "group" ? contact.avatarMembers : undefined}
             name={displayName}
-            online={contact.type === "group" ? undefined : contact.online}
+            online={contact.type === "group" ? undefined : showPresence ? contact.online : liveOnline}
             server={server}
             type={contact.type}
           />
@@ -163,6 +184,7 @@ function SearchResultItem({
       }
       separator={separator}
       title={result.project.name}
+      onPress={onProjectPress ? () => onProjectPress(result.project.id) : undefined}
     />
   )
 }
@@ -180,7 +202,7 @@ function getConversationSubtitle(conversation: {
 function getContactSubtitle(
   contact: ContactApp | ContactGroup | ContactUser
 ) {
-  if (contact.type === "user") return `联系人 · ${contact.email}`
+  if (contact.type === "user") return contact.email ? "联系人 · " + contact.email : "联系人"
   if (contact.type === "app") {
     return `应用 · ${contact.description.trim() || "智能应用"}`
   }

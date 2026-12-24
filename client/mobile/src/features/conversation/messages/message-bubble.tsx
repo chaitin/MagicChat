@@ -2,6 +2,7 @@
 // eslint-disable-next-line import/no-unresolved
 import IconAlertCircleFilled from "@tabler/icons-react-native/IconAlertCircleFilled"
 import { memo, useRef } from "react"
+import type { ImageRef } from "expo-image"
 import { Pressable, View, type GestureResponderEvent } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 
@@ -9,7 +10,7 @@ import { AppAvatar } from "@/components/avatar/app-avatar"
 import type { EntityReference } from "@/domain/entities/entity-profile"
 import type { ServerTarget } from "@/core/server-target"
 import type { ClientVideoMessageBody } from "@/core/models"
-import type { ResourceLoadState } from "@/data/resources"
+import type { ResourceLoadState } from "@/core/resource-models"
 import { MessageBody } from "@/features/conversation/messages/message-body"
 import { MessageChoice } from "@/features/conversation/messages/message-choice"
 import { MessageHighlightOutline } from "@/features/conversation/messages/message-highlight-outline"
@@ -23,12 +24,16 @@ import {
 import { XGUILoadingIcon, useXGUITheme } from "@/xgui"
 
 export const MessageBubble = memo(function MessageBubble({
+  compact = false,
   currentUserId,
   avatarType,
   highlighted = false,
   highlightRequestKey = 0,
   message,
   messageActionsEnabled = true,
+  nativeActionsEnabled = true,
+  readOnlyCopy = false,
+  useTextActionSheet = false,
   canAddReaction,
   canCreateTopic,
   canRespondToChoice,
@@ -38,14 +43,17 @@ export const MessageBubble = memo(function MessageBubble({
   onMentionPress,
   onMessageLongPress,
   onLocateReplyMessage,
+  onOpenRecord,
   onOpenTopic,
   onResourceError,
   onRetryMessage,
   optimisticClientMessageId,
   optimisticStatus,
+  imagePreview,
   onResourcePress,
   onRespondChoice,
   onSetReaction,
+  onReactionUsers,
   onVoiceResourcePress,
   onVideoPress,
   resolveMentionLabel,
@@ -53,6 +61,7 @@ export const MessageBubble = memo(function MessageBubble({
   server,
 }: {
   avatarType?: "app" | "user"
+  compact?: boolean
   canAddReaction: boolean
   canCreateTopic: boolean
   canRespondToChoice: boolean
@@ -61,16 +70,21 @@ export const MessageBubble = memo(function MessageBubble({
   highlightRequestKey?: number
   message: PresentedMessage
   messageActionsEnabled?: boolean
+  nativeActionsEnabled?: boolean
+  readOnlyCopy?: boolean
+  useTextActionSheet?: boolean
   onAvatarLongPress?: (sender: EntityReference) => void
   onAvatarPress: (sender: EntityReference) => void
   onImagePress: (fileId: string, messageId: string) => void
   onMentionPress: (target: EntityReference) => void
   onMessageLongPress: (message: PresentedMessage) => void
   onLocateReplyMessage?: (message: PresentedMessage) => void
+  onOpenRecord?: (messageId: string) => void
   onOpenTopic: (conversationId: string) => void
   onRetryMessage?: (clientMessageId: string) => void
   optimisticClientMessageId?: string
   optimisticStatus?: "sending" | "failed"
+  imagePreview?: ImageRef
   onResourceError: (fileId: string) => void
   onResourcePress: (fileId: string) => void
   onRespondChoice?: (messageId: string, optionIds: string[]) => Promise<void>
@@ -79,6 +93,7 @@ export const MessageBubble = memo(function MessageBubble({
     text: string,
     reacted: boolean
   ) => Promise<void>
+  onReactionUsers?: (id: string, text: string) => void
   onVoiceResourcePress: (fileId: string) => void
   onVideoPress: (video: ClientVideoMessageBody) => void
   resolveMentionLabel: MessageMentionLabelResolver
@@ -117,7 +132,7 @@ export const MessageBubble = memo(function MessageBubble({
     message.body.type === "text" || message.body.type === "markdown"
   const allowsTopicCreation = canCreateTopic && !message.topic
   const messageSelectionNativeId =
-    allowsTextSelection && messageActionsEnabled
+    allowsTextSelection && messageActionsEnabled && nativeActionsEnabled && !useTextActionSheet
       ? `magicchat-message:${message.canRevoke ? "1" : "0"}:${allowsTopicCreation ? "1" : "0"}:${message.id}`
       : undefined
   const sender = message.sender
@@ -172,6 +187,7 @@ export const MessageBubble = memo(function MessageBubble({
       style={{ height: 36, width: 36 }}
     >
       <MessageAvatar
+        entityId={sender.id}
         avatar={message.avatar}
         name={fromMe ? "我" : message.author}
         server={server}
@@ -187,18 +203,21 @@ export const MessageBubble = memo(function MessageBubble({
     />
   )
 
+  const author = (
+    <Text numberOfLines={1}
+      onLongPress={onReactionUsers && nativeActionsEnabled && messageActionsEnabled && allowsTextSelection ? () => onMessageLongPress(message) : undefined}
+      style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 20 }}>
+      {message.author}
+    </Text>
+  )
   return (
     <View style={{ alignItems: "flex-start", flexDirection: "row", gap: 7, justifyContent: fromMe ? "flex-end" : "flex-start", paddingHorizontal: 13 }}>
       {!fromMe ? avatar : null}
       <View style={{ alignItems: fromMe ? "flex-end" : "flex-start", gap: 2, maxWidth: "82%", width: structuredBubbleWidth }}>
-        <View style={{ alignItems: "center", flexDirection: "row", gap: 7 }}>
-          <Text numberOfLines={1} style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 20 }}>
-            {message.author}
-          </Text>
-        </View>
+        {compact ? author : <View style={{ alignItems: "center", flexDirection: "row", gap: 7 }}>{author}</View>}
 
         <View
-          collapsable={false}
+          collapsable={compact && !messageSelectionNativeId && !optimisticStatus && !highlighted}
           nativeID={messageSelectionNativeId}
           style={{
             maxWidth: "100%",
@@ -300,6 +319,9 @@ export const MessageBubble = memo(function MessageBubble({
             ) : (
               <MessageBody
                 body={message.body}
+                imagePreview={imagePreview}
+                onOpenRecord={onOpenRecord ? () => onOpenRecord(message.id) : undefined}
+                useTextActionSheet={readOnlyCopy || (useTextActionSheet && messageActionsEnabled)}
                 bubbleTone={fromMe ? "mine" : "other"}
                 currentUserId={currentUserId}
                 flushImage={flushImageBubble}
@@ -319,6 +341,7 @@ export const MessageBubble = memo(function MessageBubble({
             {message.reactions.length > 0 ? (
               <View style={{ marginBottom: flushImageBubble ? 7 : undefined, marginTop: 7, paddingHorizontal: flushImageBubble ? 7 : undefined }}>
                 <MessageReactionChips
+                  onViewUsers={onReactionUsers ? text=>onReactionUsers(message.id,text) : undefined}
                   align={fromMe ? "end" : "start"}
                   canAdd={
                     canAddReaction && message.body.type !== "revoked"
@@ -370,14 +393,16 @@ export const MessageBubble = memo(function MessageBubble({
 
 function MessageAvatar({
   avatar,
+  entityId,
   name,
   server,
   type,
 }: {
   avatar: string
+  entityId?: string
   name: string
   server: ServerTarget
   type: "app" | "user"
 }) {
-  return <AppAvatar accessibilityLabel={name} avatar={avatar} server={server} size="$3" type={type} />
+  return <AppAvatar accessibilityLabel={name} avatar={avatar} entityId={entityId} server={server} size="$3" type={type} reuseInChat />
 }

@@ -82,16 +82,15 @@ test("引用展示模型保留快照和本地回退的原消息ID", () => {
 })
 
 test("引用点击发出独立定位请求，同一原消息再次点击递增请求键", () => {
-  let request: { scope: string; messageId: string; requestKey: number } | null = null
-  let dismisses = 0
-  const locate = callback("conversation-screen.tsx", "handleLocateReplyMessage", {
-    messageLocationScope: "account:room", Keyboard: { dismiss() { dismisses++ } },
-    setReplyLocation: (update: (current: typeof request) => typeof request) => { request = update(request) },
+  let state = { id: "", request: 0 }
+  const locate = callback("history/use-chat-window.ts", "locate", {
+    anchor: "", setLocation: (fn: (previous: typeof state) => typeof state) => { state = fn(state) },
   })
-  locate({ replyTo: { id: "original" } })
-  locate({ replyTo: { id: "original" } })
-  assert.deepEqual(request, { scope: "account:room", messageId: "original", requestKey: 2 })
-  assert.equal(dismisses, 2)
+  locate("original")
+  locate("original")
+  assert.deepEqual(state, { id: "original", request: 2 })
+  const view = readFileSync(new URL(root + "history/conversation-timeline.tsx", import.meta.url), "utf8")
+  assert.match(view, /onLocateReplyMessage=[\s\S]*?Keyboard\.dismiss\(\)[\s\S]*?locate\(replyTo\.id\)/)
 })
 
 test("引用短按定位，长按保留消息操作且不误触定位", () => {
@@ -167,8 +166,8 @@ test("会话失焦时清空目标，旧失败不会重试或继续加载", async
   await flush()
   assert.equal(hook.requests.length, 1)
   assert.equal(hook.timers.size, 0)
-  const screen = readFileSync(new URL(`${root}conversation-screen.tsx`, import.meta.url), "utf8")
-  assert.match(screen, /targetMessageId: isFocused \? targetMessageId : ""/)
+  const screen = readFileSync(new URL(`${root}history/use-chat-window.ts`, import.meta.url), "utf8")
+  assert.match(screen, /targetMessageId: routeActive && !anchor \? location.id : ""/)
 })
 
 test("网络失败按既有退避重试，卸载后旧定时器不更新状态", async () => {
@@ -187,7 +186,7 @@ test("网络失败按既有退避重试，卸载后旧定时器不更新状态",
 
 test("原消息已可见时仍居中并重新高亮，未可见时等待视图可见回调", () => {
   for (const visible of [false, true]) {
-    const scrolls: unknown[] = [], completed: string[] = [], frames: Array<() => void> = []
+    const scrolls: unknown[] = [], completed: string[] = [], frames: (() => void)[] = []
     const pending = { current: "" }
     const effect = callback("messages/message-list.tsx", "focusEffect", {
       initialMessageId: "original", focusedMessageIdRef: { current: "" },
@@ -212,9 +211,14 @@ test("原消息进入可见区后高亮两秒", () => {
     setHighlightedMessageId: (id: string) => highlighted.push(id), highlightTimerRef: { current: undefined }, clearTimeout() {},
     setTimeout(run: () => void, delay: number) { timers.push({ run, delay }); return 1 },
   })
-  const visible = callback("messages/message-list.tsx", "handleViewableItemsChanged", { pendingFocusedMessageIdRef: pending, visibleMessageIdsRef: { current: new Set() }, completeMessageFocus: complete })
+  const reports: string[][] = []
+  const visible = callback("messages/message-list.tsx", "handleViewableItemsChanged", {
+    pendingFocusedMessageIdRef: pending, visibleMessageIdsRef: { current: new Set() }, completeMessageFocus: complete,
+    onVisibleMessageIdsChange: (ids: Set<string>) => reports.push(Array.from(ids)),
+  })
   visible({ viewableItems: [{ isViewable: true, item: { type: "message", message: { id: "original" } } }] })
   assert.deepEqual(highlighted, ["original"])
+  assert.deepEqual(reports, [["original"]])
   assert.equal(timers[0].delay, 2000)
   timers[0].run()
   assert.deepEqual(highlighted, ["original", ""])

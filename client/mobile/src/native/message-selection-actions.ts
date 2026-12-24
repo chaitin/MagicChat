@@ -7,6 +7,7 @@ export type MessageSelectionAction =
   | "copy"
   | "create_topic"
   | "forward"
+  | "more"
   | "reply"
   | "revoke"
 

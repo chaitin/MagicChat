@@ -1,6 +1,6 @@
 import { ChevronDown } from "lucide-react-native"
 import { type ReactNode, useId, useState } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native"
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
 
 import { Text } from "@/components/mi-sans-text"
@@ -21,15 +21,17 @@ const BUBBLE_HORIZONTAL_PADDING = 12
 
 export function CollapsibleMessageContent({
   children,
+  compact = false,
   tone,
   variant,
 }: {
   children: ReactNode
+  compact?: boolean
   tone: "mine" | "other"
   variant: CollapsibleMessageVariant
 }) {
   const { colors } = useXGUITheme()
-  const gradientId = useId().replace(/[^a-zA-Z0-9_-]/g, "")
+  const id = useId()
   const [contentHeight, setContentHeight] = useState<number | null>(null)
   const [expanded, setExpanded] = useState(false)
   const { collapsed, viewportHeight } = getCollapsibleMessageLayout({
@@ -37,6 +39,18 @@ export function CollapsibleMessageContent({
     expanded,
     variant,
   })
+  function measure(event: LayoutChangeEvent) {
+    const nextHeight = event.nativeEvent.layout.height
+    // 正常高度由原生布局直接决定。只在确实溢出时挂载裁切层，不能用字数猜测行数。
+    if (compact && contentHeight === null && !getCollapsibleMessageLayout({
+      contentHeight: nextHeight, expanded: false, variant,
+    }).canExpand) return
+    setContentHeight(current => current === null || nextHeight > current ? nextHeight : current)
+  }
+  if (compact && variant === "text" && contentHeight === null) {
+    return <View onLayout={measure} style={styles.container}>{children}</View>
+  }
+  const gradientId = collapsed ? id.replace(/[^a-zA-Z0-9_-]/g, "") : ""
   const visibleContentHeight =
     collapsed && viewportHeight !== null
       ? Math.max(0, viewportHeight - EXPAND_ACTION_LAYOUT_HEIGHT)
@@ -51,15 +65,7 @@ export function CollapsibleMessageContent({
       style={styles.container}
     >
       <View style={[styles.contentViewport, viewportStyle]}>
-        <View
-          onLayout={(event) => {
-            const nextHeight = event.nativeEvent.layout.height
-            setContentHeight((current) =>
-              current === null || nextHeight > current ? nextHeight : current
-            )
-          }}
-          style={styles.content}
-        >
+        <View onLayout={measure} style={styles.content}>
           {children}
         </View>
         {collapsed ? (

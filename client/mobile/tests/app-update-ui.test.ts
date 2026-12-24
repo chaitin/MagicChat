@@ -14,7 +14,7 @@ test("更新下载使用 XGUI Dialog 并保留进度和取消", async () => {
 
 test("检查更新保留模态 Loading，Toast Modal 使用完整窗口坐标", async () => {
   const [meScreen, serverScreen, toast] = await Promise.all([
-    source("src/features/me/me-screen.tsx"),
+    source("src/features/me/settings-view.tsx"),
     source("src/features/servers/server-management-screen.tsx"),
     source("src/xgui/components/xgui-toast.tsx"),
   ])

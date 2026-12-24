@@ -1,4 +1,3 @@
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query"
 import { useMemo, useState } from "react"
 import { FlatList, Keyboard, Pressable, StyleSheet } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -29,7 +28,6 @@ export function MentionPickerSheet({
   open: boolean
   server: ServerTarget
 }) {
-  const queryClient = useQueryClient()
   const { colors } = useXGUITheme()
   const [keyword, setKeyword] = useState("")
   const [multiSelect, setMultiSelect] = useState(false)
@@ -40,7 +38,7 @@ export function MentionPickerSheet({
     return candidates.filter(
       (candidate) =>
         candidate.label.toLocaleLowerCase().includes(normalizedKeyword) ||
-        candidate.description.toLocaleLowerCase().includes(normalizedKeyword)
+        candidate.description.toLocaleLowerCase().includes(normalizedKeyword),
     )
   }, [candidates, keyword])
 
@@ -71,116 +69,86 @@ export function MentionPickerSheet({
 
   function submitMultiple() {
     if (selectedKeys.size === 0) return
-    onSelectMultiple(
-      candidates.filter((candidate) => selectedKeys.has(candidateKey(candidate)))
-    )
+    onSelectMultiple(candidates.filter((candidate) => selectedKeys.has(candidateKey(candidate))))
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <XGUIHalfScreenDialog
-        closeButtonPosition="left"
-        headerAction={
-          multiSelect ? (
-            <XGUIButton
-              accessibilityLabel="完成选择"
-              disabled={selectedKeys.size === 0}
-              onPress={submitMultiple}
-              size="mini"
-              style={styles.completeButton}
-              textStyle={styles.primaryButtonText}
-            >
-              {selectedKeys.size > 0 ? `完成(${selectedKeys.size})` : "完成"}
-            </XGUIButton>
-          ) : (
-            <Pressable
-              accessibilityLabel="进入多选模式"
-              hitSlop={8}
-              onPress={() => setMultiSelect(true)}
-              style={({ pressed }) => [
-                styles.headerButton,
-                pressed ? styles.headerButtonPressed : null,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.headerButtonText,
-                  { color: colors.textPrimary },
-                ]}
-              >
-                多选
-              </Text>
-            </Pressable>
-          )
-        }
-        headerLeading={
-          multiSelect ? (
-            <Pressable
-              accessibilityLabel="退出多选模式"
-              hitSlop={8}
-              onPress={cancelMultiSelect}
-              style={({ pressed }) => [
-                styles.headerButton,
-                pressed ? styles.headerButtonPressed : null,
-              ]}
-            >
-              <Text
-                style={[styles.headerButtonText, { color: colors.textPrimary }]}
-              >
-                取消
-              </Text>
-            </Pressable>
-          ) : undefined
-        }
-        onAnimationComplete={onAnimationComplete}
-        onOpenChange={handleOpenChange}
-        open={open}
-        title="选择提醒的人"
-        waitForKeyboardToHide={false}
-      >
-        <HalfScreenSearchInput
-          onChangeText={setKeyword}
-          placeholder="搜索成员"
-          value={keyword}
-        />
-        <FlatList
-          contentContainerStyle={styles.content}
-          data={visibleCandidates}
-          initialNumToRender={12}
-          keyboardShouldPersistTaps="always"
-          keyExtractor={candidateKey}
-          maxToRenderPerBatch={12}
-          renderItem={({ item: candidate }) => {
-            const selected = selectedKeys.has(candidateKey(candidate))
-            return (
-              <HalfScreenSelectionRow
+    <XGUIHalfScreenDialog
+      closeButtonPosition="left"
+      headerAction={
+        multiSelect ? (
+          <XGUIButton
+            accessibilityLabel="完成选择"
+            disabled={selectedKeys.size === 0}
+            onPress={submitMultiple}
+            size="mini"
+            style={styles.completeButton}
+            textStyle={styles.primaryButtonText}
+          >
+            {selectedKeys.size > 0 ? `完成(${selectedKeys.size})` : "完成"}
+          </XGUIButton>
+        ) : (
+          <Pressable
+            accessibilityLabel="进入多选模式"
+            hitSlop={8}
+            onPress={() => setMultiSelect(true)}
+            style={({ pressed }) => [styles.headerButton, pressed ? styles.headerButtonPressed : null]}
+          >
+            <Text style={[styles.headerButtonText, { color: colors.textPrimary }]}>多选</Text>
+          </Pressable>
+        )
+      }
+      headerLeading={
+        multiSelect ? (
+          <Pressable
+            accessibilityLabel="退出多选模式"
+            hitSlop={8}
+            onPress={cancelMultiSelect}
+            style={({ pressed }) => [styles.headerButton, pressed ? styles.headerButtonPressed : null]}
+          >
+            <Text style={[styles.headerButtonText, { color: colors.textPrimary }]}>取消</Text>
+          </Pressable>
+        ) : undefined
+      }
+      onAnimationComplete={onAnimationComplete}
+      onOpenChange={handleOpenChange}
+      open={open}
+      title="选择提醒的人"
+      waitForKeyboardToHide={false}
+    >
+      <HalfScreenSearchInput onChangeText={setKeyword} placeholder="搜索成员" value={keyword} />
+      <FlatList
+        contentContainerStyle={styles.content}
+        data={visibleCandidates}
+        initialNumToRender={12}
+        keyboardShouldPersistTaps="always"
+        keyExtractor={candidateKey}
+        maxToRenderPerBatch={12}
+        renderItem={({ item: candidate }) => {
+          const selected = selectedKeys.has(candidateKey(candidate))
+          return (
+            <HalfScreenSelectionRow
               accessibilityLabel={`提醒 ${candidate.label}`}
               checkbox={multiSelect}
               leading={
                 <AppAvatar
                   accessibilityLabel={candidate.label}
-                  avatar={
-                    candidate.targetType === "all" ? "" : candidate.avatar
-                  }
+                  entityId={candidate.id}
+                  avatar={candidate.targetType === "all" ? "" : candidate.avatar}
                   server={server}
                   size="$3"
-                  type={
-                    candidate.targetType === "all" ? "group" : "user"
-                  }
+                  type={candidate.targetType === "all" ? "group" : candidate.targetType}
                 />
               }
-              onPress={() =>
-                multiSelect ? toggleCandidate(candidate) : onSelect(candidate)
-              }
+              onPress={() => (multiSelect ? toggleCandidate(candidate) : onSelect(candidate))}
               selected={selected}
               title={candidate.label}
-              />
-            )
-          }}
-          showsVerticalScrollIndicator={false}
-        />
-      </XGUIHalfScreenDialog>
-    </QueryClientProvider>
+            />
+          )
+        }}
+        showsVerticalScrollIndicator={false}
+      />
+    </XGUIHalfScreenDialog>
   )
 }
 

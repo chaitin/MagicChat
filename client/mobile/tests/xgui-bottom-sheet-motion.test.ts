@@ -23,7 +23,7 @@ test("选择器与半屏弹层均使用原生覆盖层和动画", async () => {
   assert.match(picker, /onPress=\{cancel\}/)
   assert.doesNotMatch(picker, /from "tamagui"|<Sheet\b/)
 
-  assert.match(halfScreen, /<XGUIOverlay>/)
+  assert.match(halfScreen, /<XGUIOverlay onRequestClose=\{requestClose\}>/)
   assert.match(halfScreen, /Animated\.sequence\(\[/)
   assert.match(halfScreen, /Animated\.spring\(panelTranslateY/)
   assert.match(halfScreen, /toValue: -8/)
@@ -94,7 +94,7 @@ test("ActionSheet 延迟动作在关闭动画完成后执行并阻止重复提�
 
   assert.match(sheet, /actionLockedRef\.current/)
   assert.match(sheet, /const deferUntilClosed =\s+action\.deferUntilClosed === true/)
-  assert.match(sheet, /<XGUIOverlay>/)
+  assert.match(sheet, /<XGUIOverlay onRequestClose={requestClose}>/)
   assert.match(sheet, /new Animated\.Value\(windowHeight\)/)
   assert.match(sheet, /useState\(presentationOpen\)/)
   assert.match(sheet, /panelTranslateY\.stopAnimation\(\)/)
@@ -148,7 +148,7 @@ test("上传确认保留展示数据直到退场完成", async () => {
 test("会话置顶与免打扰不在退场期间重复显示加载层", async () => {
   const [sheet, screen, list] = await Promise.all([
     source("src/features/messages/conversation-action-sheet.tsx"),
-    source("src/features/messages/messages-screen.tsx"),
+    source("src/features/messages/sdk-messages-screen.tsx"),
     source("src/features/messages/conversation-list.tsx"),
   ])
 
@@ -161,8 +161,8 @@ test("会话置顶与免打扰不在退场期间重复显示加载层", async ()
 
 test("主题、提醒、退出与注销继续接入公共弹层", async () => {
   const [me, profile, mention] = await Promise.all([
-    source("src/features/me/me-screen.tsx"),
-    source("src/features/me/profile-screen.tsx"),
+    source("src/features/me/settings-view.tsx"),
+    source("src/features/me/profile-view.tsx"),
     source("src/features/conversation/composer/mention-picker-sheet.tsx"),
   ])
 
@@ -174,7 +174,7 @@ test("主题、提醒、退出与注销继续接入公共弹层", async () => {
 })
 
 test("转发候选列表和头像在独立页面直接显示", async () => {
-  const forward = await source("src/features/send-to/send-to-screen.tsx")
+  const forward = await source("src/features/send-to/send-to-view.tsx")
 
   assert.match(forward, /<FlatList/)
   assert.match(forward, /<ConversationAvatar/)
@@ -182,11 +182,13 @@ test("转发候选列表和头像在独立页面直接显示", async () => {
 })
 
 test("聊天内容空白点击关闭键盘且转发等待前一弹层退场后进入独立页",  async () => {
-  const conversation = await source("src/features/conversation/conversation-screen.tsx")
+  const conversation = await source("src/features/conversation/history/conversation-timeline.tsx")
+  const actions = await source("src/features/conversation/messages/use-sdk-message-actions.tsx")
+  const screen = await source("src/features/conversation/sdk-conversation-screen.tsx")
 
   assert.match(conversation, /onContentTouch=\{\(\) => \{/)
   assert.match(conversation, /Keyboard\.dismiss\(\)/)
-  assert.match(conversation, /router.push\(buildSendTargetHref\(session, generation/)
+  assert.match(screen, /<SDKSendPicker/)
   assert.doesNotMatch(conversation, /ForwardMessageSheet|forwardSheetOpen/)
-  assert.match(conversation, /deferUntilClosed: true,\s+label: "转发"/)
+  assert.match(actions, /label: "转发",\s*deferUntilClosed: true,[\s\S]*?setForward\(/)
 })

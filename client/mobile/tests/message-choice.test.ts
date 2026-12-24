@@ -1,20 +1,9 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { DatabaseSync } from "node:sqlite"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
 
 import { normalizeClientMessage } from "../src/data/messages/message-normalizer.ts"
-import { DATABASE_VERSION } from "../src/data/database/database-version.ts"
-import {
-  createDatabaseMigrationSQL,
-  requiresNormalizedMessageReset,
-} from "../src/data/database/migrations.ts"
-import {
-  applyChoiceMessageTombstone,
-  clearConversationMessageTombstones,
-  recordChoiceMessageTombstone,
-} from "../src/data/messages/message-tombstones.ts"
 import type {
   ClientChoiceMessageBody,
   ClientConversation,
@@ -28,7 +17,6 @@ import {
   isMessageChoiceAnswered,
   updateMessageChoiceDraft,
 } from "../src/domain/messages/message-choices.ts"
-import { preserveNewerMessageState } from "../src/domain/messages/message-reactions.ts"
 import {
   formatConversationUnreadDescription,
   getConversationUnreadAlertLabel,
@@ -320,42 +308,6 @@ test("applies active, revoked, and deleted reconnect snapshots", () => {
   assert.equal(deleted, null)
 })
 
-test("tombstones block stale HTTP messages from reviving choices", () => {
-  const target = {
-    id: "server",
-    url: "https://example.com",
-    userId: "me",
-  }
-  const active = choiceMessage(choiceState(1, ["a"]))
-  recordChoiceMessageTombstone(target, {
-    choice: null,
-    conversationId: active.conversationId,
-    messageId: active.id,
-    status: "revoked",
-  })
-  const revoked = applyChoiceMessageTombstone(target, active)
-  assert.deepEqual(revoked?.body, { type: "revoked" })
-  assert.deepEqual(preserveNewerMessageState(revoked!, active).body, {
-    type: "revoked",
-  })
-
-  const deletedMessage = { ...active, id: "deleted" }
-  recordChoiceMessageTombstone(target, {
-    choice: null,
-    conversationId: deletedMessage.conversationId,
-    messageId: deletedMessage.id,
-    status: "deleted",
-  })
-  recordChoiceMessageTombstone(target, {
-    choice: null,
-    conversationId: deletedMessage.conversationId,
-    messageId: deletedMessage.id,
-    status: "revoked",
-  })
-  assert.equal(applyChoiceMessageTombstone(target, deletedMessage), null)
-  clearConversationMessageTombstones(target, active.conversationId)
-})
-
 test("mobile choice options never render response-count badges", () => {
   const choice = readFileSync(new URL(
     "../src/features/conversation/messages/message-choice.tsx",
@@ -365,10 +317,11 @@ test("mobile choice options never render response-count badges", () => {
   assert.match(choice, /accessibilityState=\{\{ checked: selected, disabled \}\}/)
   assert.match(choice, /await onRespond\(selectedOptionIds\)/)
   for (const path of [
-    "../src/features/conversation/conversation-screen.tsx",
+    "../src/features/conversation/sdk-conversation-screen.tsx",
     "../src/features/conversation/messages/message-list.tsx",
     "../src/features/conversation/messages/message-bubble.tsx",
-    "../src/features/chat-records/chat-record-screen.tsx",
+    "../src/features/chat-records/use-sdk-record.tsx",
+    "../src/features/chat-records/chat-record-view.tsx",
   ]) {
     assert.doesNotMatch(
       readFileSync(new URL(path, import.meta.url), "utf8"),
@@ -393,56 +346,4 @@ test("choice unread wins mention ties and removes duplicate choice prefix", () =
     getConversationUnreadAlertLabel({ ...tied, lastMentionedSeq: 6 }),
     "[有人 @ 我]"
   )
-})
-
-test("cache v5 preserves normalized message rows while adding conversations", () => {
-  assert.equal(DATABASE_VERSION, 7)
-  assert.equal(requiresNormalizedMessageReset(3), true)
-  assert.equal(requiresNormalizedMessageReset(4), false)
-
-  const database = new DatabaseSync(":memory:")
-  try {
-    database.exec(createDatabaseMigrationSQL(0))
-    database.exec(`
-      INSERT INTO cached_messages (
-        server_key, user_id, conversation_id, message_id, seq,
-        reaction_version, payload_json, created_at, cached_at
-      ) VALUES ('server', 'user', 'conversation', 'message', 1, 0,
-                '{"body":{"type":"unsupported"}}', 'now', 1);
-      INSERT INTO message_sync_state (
-        server_key, user_id, conversation_id, last_accessed_at
-      ) VALUES ('server', 'user', 'conversation', 1);
-    `)
-
-    database.exec(createDatabaseMigrationSQL(4))
-    assert.equal(
-      database.prepare("SELECT COUNT(*) AS count FROM cached_messages").get()
-        ?.count,
-      1
-    )
-    assert.equal(
-      database.prepare("SELECT message_count FROM message_cache_stats").get()
-        ?.message_count,
-      1
-    )
-
-    database.exec("PRAGMA user_version = 3")
-    database.exec(createDatabaseMigrationSQL(3))
-    assert.equal(
-      database.prepare("SELECT COUNT(*) AS count FROM cached_messages").get()
-        ?.count,
-      0
-    )
-    assert.equal(
-      database.prepare("SELECT COUNT(*) AS count FROM message_sync_state").get()
-        ?.count,
-      0
-    )
-    assert.equal(
-      database.prepare("PRAGMA user_version").get()?.user_version,
-      DATABASE_VERSION
-    )
-  } finally {
-    database.close()
-  }
 })

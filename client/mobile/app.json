@@ -33,10 +33,7 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": {
-      "output": "static",
-      "favicon": "./assets/images/favicon.png"
-    },
+    "platforms": ["ios", "android"],
     "plugins": [
       "expo-router",
       [
@@ -48,6 +45,7 @@
       "./plugins/with-message-selection-menu",
       "./plugins/with-inline-view-text",
       "./plugins/with-animated-webp",
+      "./plugins/with-android-sdk-targets",
       "./plugins/with-android-drawable-log-filter",
       "./plugins/with-pnpm-autolinking-cache",
       "./plugins/with-jpush-vendor-channels",

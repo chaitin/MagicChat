@@ -46,6 +46,7 @@ type PushCoordinatorOptions = {
 export class PushCoordinator {
   private readonly clearTimer: NonNullable<PushCoordinatorOptions["clearTimer"]>
   private enabled = false
+  private frozen = false
   private generation = 0
   private readonly listeners = new Set<() => void>()
   private readonly operations: PushCoordinatorOperations
@@ -86,6 +87,7 @@ export class PushCoordinator {
     enabled: boolean
     identity: PushAccountIdentity | null
   }) {
+    if (this.frozen) return false
     const unchanged =
       this.enabled === enabled && identitiesEqual(this.identity, identity)
     if (unchanged) return false
@@ -107,7 +109,18 @@ export class PushCoordinator {
     this.configure({ enabled: false, identity: null })
   }
 
+  freezeForMigration() {
+    this.frozen = true
+    this.enabled = false
+    this.identity = null
+    this.pendingDeviceToken = ""
+    this.cancelScheduledOperation()
+    this.setState("idle")
+    return this.queue.run(async () => {})
+  }
+
   triggerSynchronization(deviceToken?: string) {
+    if (this.frozen) return
     const normalizedToken = deviceToken?.trim()
     if (normalizedToken) this.pendingDeviceToken = normalizedToken
     if (!this.enabled) return
@@ -116,14 +129,17 @@ export class PushCoordinator {
   }
 
   getInstallationId(identity: PushAccountIdentity) {
+    if (this.frozen) return Promise.reject(Error("旧推送已冻结"))
     return this.queue.run(() => this.operations.getInstallationId(identity))
   }
 
   queueRevocation(identity: PushAccountIdentity, privateRevoked = false) {
+    if (this.frozen) return Promise.reject(Error("旧推送已冻结"))
     return this.queue.run(() => this.operations.queueRevocation(identity, privateRevoked))
   }
 
   deactivate(identity?: PushAccountIdentity) {
+    if (this.frozen) return Promise.reject(Error("旧推送已冻结"))
     return this.queue.run(() => this.operations.deactivate(identity))
   }
 
@@ -142,17 +158,21 @@ export class PushCoordinator {
   }
 
   private startSynchronization(identity: PushAccountIdentity, previous: PushAccountIdentity | null = null) {
+    if (this.frozen) return
     const generation = ++this.generation
     const deviceToken = this.pendingDeviceToken
     this.setState("synchronizing")
     void this.queue
       .run(() =>
         (async () => {
+          if (this.frozen) return false
           if (previous && !identitiesEqual(previous, identity)) {
             try { await this.operations.deactivate(previous) }
             catch { await this.operations.queueRevocation(previous) }
           }
+          if (this.frozen) return false
           await this.operations.flushPendingRevocation().catch(() => undefined)
+          if (this.frozen) return false
           return this.operations.synchronize(identity, {
             deviceToken: deviceToken || undefined,
           })
@@ -182,9 +202,10 @@ export class PushCoordinator {
   }
 
   private startPendingRevocationFlush() {
+    if (this.frozen) return
     const generation = ++this.generation
     void this.queue
-      .run(() => this.operations.flushPendingRevocation())
+      .run(async () => { if (!this.frozen) await this.operations.flushPendingRevocation() })
       .then(() => {
         if (!this.isCurrent(generation, null)) return
         this.retryAttempt = 0

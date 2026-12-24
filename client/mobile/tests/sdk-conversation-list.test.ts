@@ -1,0 +1,391 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { ConversationSnapshot } from "../src/adapters/sdk/contracts.ts"
+import { sdkAvatarServer } from "../src/adapters/sdk/target.ts"
+import {
+  observeActiveCard,
+  sdkConversationItems,
+} from "../src/features/messages/sdk-conversation-model.ts"
+import { openDirectoryChat } from "../src/features/contacts/directory/directory-actions.ts"
+import {
+  archiveTopic,
+  createTopic,
+  participateTopic,
+  readTopic,
+  topicSource,
+} from "../src/features/conversation/topic/topic-actions.ts"
+
+test("查看和创建话题不替用户参与；显式参与前复核父会话、来源和归档状态", async () => {
+  const parent = row("p", { type: "group" })
+  const topic = row("t", {
+    type: "topic",
+    parentId: "p",
+    source_message_id: "m",
+    source_message_seq: 7,
+    canSend: true,
+    participating: false,
+    archived: false,
+  })
+  const writes: string[] = []
+  const api = {
+    conversations: {
+      async get(id: string) {
+        return id === "p" ? parent : topic
+      },
+    },
+    topics: {
+      async create() {
+        writes.push("create")
+        return { conversation: { id: "t" } }
+      },
+      async get() {
+        return {
+          canArchive: !topic.archived,
+          canParticipate: true,
+          conversation: {
+            id: "t",
+            can_send: true,
+            topic: {
+              archived: !!topic.archived,
+              participating: !!topic.participating,
+              parent_conversation_id: "p",
+              source_message_id: "m",
+            },
+          },
+        }
+      },
+      async participate() {
+        writes.push("participate")
+        topic.participating = true
+      },
+    },
+  }
+  const card = await readTopic(api, "p", "m", "t")
+  let archived = 0
+  const archive = {
+    ...api.topics,
+    async archive(id: string) {
+      archived++
+      return { conversation: { id, topic: { archived: true } } }
+    },
+  }
+  await assert.rejects(
+    archiveTopic(
+      {
+        ...archive,
+        async get() {
+          return { ...(await archive.get()), canArchive: false }
+        },
+      },
+      card,
+      () => true,
+    ),
+    /archive_denied/,
+  )
+  assert.equal(await archiveTopic(archive, card, () => false), false)
+  assert.equal(await archiveTopic(archive, card, () => true), true)
+  assert.equal(archived, 1)
+  assert.equal(card.topic?.participating, false)
+  await assert.rejects(readTopic(api, "wrong", "m", "t"), /invalid_topic/)
+  await assert.rejects(readTopic(api, "p", "wrong", "t"), /invalid_topic/)
+  const raw = {
+    id: "m",
+    conversation_id: "p",
+    seq: 7,
+    created_at: "2026-12-01T00:00:00Z",
+    sender: { id: "u", type: "user" },
+    body: { type: "text", content: "原消息" },
+  }
+  assert.equal(topicSource(raw, card.topic)?.virtualType, "topic_source")
+  assert.equal(topicSource({ ...raw, conversation_id: "other" }, card.topic), undefined)
+  assert.equal(topicSource({ ...raw, revoked_at: "now" }, card.topic), undefined)
+  assert.equal((await createTopic(api, "p", "m", () => true))?.id, "t")
+  topic.archived = true
+  await assert.rejects(
+    participateTopic(api, card, () => true),
+    /invalid_topic/,
+  )
+  topic.archived = false
+  let active = true
+  const pending = participateTopic(api, card, () => active)
+  active = false
+  await pending
+  assert.deepEqual(writes, ["create"])
+  assert.equal((await participateTopic(api, card, () => true))?.topic?.participating, true)
+  await participateTopic(api, card, () => true)
+  assert.deepEqual(writes, ["create", "participate"])
+})
+
+test("发起私聊按服务端会话 ID 读回，不能把联系人 ID 当会话 ID，页面关闭后不再导航", async () => {
+  const contact = {
+    type: "user" as const,
+    id: "peer",
+    name: "成员",
+    nickname: "",
+    avatar: "",
+    displayName: "成员",
+    email: "",
+    phone: "",
+  }
+  const calls: unknown[] = []
+  const api = {
+    async create(input: unknown) {
+      calls.push(input)
+      return { id: "direct-room", syncPending: true }
+    },
+    async get(id: string, options?: unknown) {
+      calls.push([id, options])
+      return row(id)
+    },
+    async restore() {
+      assert.fail()
+    },
+  }
+  const opened = await openDirectoryChat(api, "me", contact, () => true)
+  assert.equal(opened?.id, "direct-room")
+  assert.deepEqual(calls, [{ type: "direct", userId: "peer" }, ["direct-room", { refresh: true }]])
+  await assert.rejects(
+    openDirectoryChat(api, "peer", contact, () => true),
+    /self/,
+  )
+  let active = true
+  const pending = openDirectoryChat(api, "me", contact, () => active)
+  active = false
+  assert.equal(await pending, null)
+  assert.equal(calls.length, 3)
+})
+
+test("建群去除本人及重复联系人，远端成功但本地查询失败不重放；已隐藏群只恢复原会话", async () => {
+  const calls: unknown[] = []
+  const api = {
+    async create(input: unknown) {
+      calls.push(input)
+      return { id: "created", syncPending: true }
+    },
+    async get(id: string) {
+      return id === "created" ? null : row(id, { type: "group", hidden: calls.length === 1 })
+    },
+    async restore(id: string) {
+      calls.push(id)
+    },
+  }
+  await assert.rejects(
+    openDirectoryChat(api, "me", { type: "create", userIds: ["me", "A", "a"] }, () => true),
+    /group_created/,
+  )
+  assert.deepEqual(calls, [{ type: "group", name: "新建群聊", memberIds: ["a"], appIds: [] }])
+  const group = {
+    type: "group" as const,
+    joined: true,
+    id: "g",
+    avatar: "",
+    avatarMembers: [],
+    displayName: "群聊",
+    memberCount: 2,
+    visibility: "private" as const,
+  }
+  assert.equal((await openDirectoryChat(api, "me", group, () => true))?.id, "g")
+  assert.equal(calls[1], "g")
+  await assert.rejects(
+    openDirectoryChat(api, "me", { ...group, joined: false }, () => true),
+    /not_joined/,
+  )
+  assert.equal(calls.length, 2)
+})
+
+const now = new Date("2026-12-18T09:00:00Z")
+test("列表之外的活动话题仍接收归档；旧响应不能重开已撤权的详情", async () => {
+  const first = Promise.withResolvers<ConversationSnapshot>()
+  let emit!: (event: { name: string; data: unknown }) => void
+  let calls = 0
+  const parent = row("p", { type: "group", canSend: true })
+  const topic = row("t", { type: "topic", parentId: "p", participating: true, canSend: true })
+  const seen: (boolean | null)[] = []
+  const off = observeActiveCard(
+    {
+      subscribe(fn) {
+        emit = fn
+        return () => {}
+      },
+      conversations: {
+        async get(id) {
+          if (id === "p") return parent
+          return ++calls === 1 ? first.promise : { ...topic, archived: true }
+        },
+      },
+    },
+    "t",
+    "p",
+    (c) => seen.push(c?.canSend ?? null),
+  )
+  emit({ name: "conversations.changed", data: { ids: ["t"] } })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(seen, [false])
+  emit({ name: "conversations.changed", data: { removed: ["p"] } })
+  first.resolve(topic)
+  await new Promise((resolve) => setImmediate(resolve))
+  off()
+  assert.deepEqual(seen, [false, null])
+})
+test("网络失败不等同于失权：重连可恢复，撤权后不再读取，也不能发布旧消息", async () => {
+  let emit!: (event: { name: string; data?: unknown }) => void
+  let calls = 0
+  const seen: string[] = []
+  const stop = observeActiveCard(
+    {
+      subscribe(fn) {
+        emit = fn
+        return () => {}
+      },
+      conversations: {
+        async get(id) {
+          if (++calls === 1) throw { code: "network" }
+          if (calls === 3) throw { code: "forbidden" }
+          return row(id)
+        },
+      },
+    },
+    "room",
+    undefined,
+    (card, issue) => seen.push(card?.id ?? issue ?? "不可用"),
+  )
+  await new Promise((resolve) => setImmediate(resolve))
+  for (let i = 0; i < 3; i++) {
+    emit({ name: "connection.changed", data: "ready" })
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  assert.deepEqual(seen, ["network", "room", "不可用"])
+  assert.equal(calls, 3)
+  stop()
+})
+
+test("路由中的话题在父群撤权后立即收回，不接受迟到事件", async () => {
+  for (const name of ["members.revoked", "group.changed"]) {
+    let emit!: (event: { name: string; data?: unknown }) => void
+    const seen: unknown[] = []
+    const stop = observeActiveCard(
+      {
+        subscribe(fn) {
+          emit = fn
+          return () => {}
+        },
+        conversations: {
+          async get(id) {
+            return row(id)
+          },
+        },
+      },
+      "t",
+      "p",
+      (card) => seen.push(card),
+    )
+    emit({ name, data: { groupId: "other", left: true } })
+    assert.equal(seen.length, 0)
+    emit({ name, data: { groupId: "p", left: true } })
+    emit({ name: "connection.changed", data: "ready" })
+    await new Promise((resolve) => setImmediate(resolve))
+    stop()
+    assert.deepEqual(seen, [null])
+  }
+})
+
+function row(id: string, fields: Partial<ConversationSnapshot> = {}): ConversationSnapshot {
+  return {
+    id,
+    type: "direct",
+    name: id,
+    hidden: false,
+    pinned: false,
+    muted: false,
+    mentioned: false,
+    unreadCount: 0,
+    lastMessageSeq: 0,
+    lastReadSeq: 0,
+    createdAt: now.getTime(),
+    parentId: null,
+    isBuiltinAssistant: false,
+    ...fields,
+  }
+}
+const last = {
+  id: "last",
+  type: "text",
+  summary: "测试摘要",
+  senderId: "alice",
+  senderName: "甲",
+  createdAt: now.getTime(),
+  revoked: false,
+}
+
+test("SDK 资料和末条摘要直接驱动会话行，保留未读、免打扰和置顶顺序", () => {
+  const direct = row("peer", {
+    entityProfile: { id: "u", type: "user", nickname: "昵称", name: "甲", avatar: "/a.webp" },
+    lastMessage: last,
+    lastMessageSeq: 1,
+  })
+  const group = row("group", {
+    type: "group",
+    pinned: true,
+    lastMessage: last,
+    lastMessageSeq: 8,
+    lastReadSeq: 5,
+    unreadCount: 3,
+    muted: true,
+    mentioned: true,
+    last_mentioned_seq: 7,
+  })
+  const items = sdkConversationItems([direct, group, row("hidden", { hidden: true })], "alice", now)
+  assert.deepEqual(
+    items.map((i) => i.conversation.id),
+    ["group", "peer"],
+  )
+  assert.equal(items[0].pinnedBackground, true)
+  assert.equal(items[0].description, "我：测试摘要")
+  assert.equal(items[0].unreadAlertLabel, "[有人 @ 我]")
+  assert.equal(items[0].conversation.unreadCount, 3)
+  assert.equal(items[0].conversation.notificationMuted, true)
+  assert.equal(items[1].conversation.name, "昵称")
+  assert.equal(items[1].conversation.avatar, "/a.webp")
+  assert.equal(items[1].description, "测试摘要")
+  assert.ok(items[1].lastMessageTime)
+})
+
+test("话题跟随父会话，排除归档和孤立话题，撤回不暴露旧摘要", () => {
+  const group = row("g", { type: "group", pinned: true, avatar: "/group.webp" })
+  const topic = row("topic", {
+    type: "topic",
+    parentId: "g",
+    participating: true,
+    lastMessageSeq: 1,
+    lastMessage: { ...last, revoked: true },
+  })
+  const items = sdkConversationItems(
+    [
+      topic,
+      group,
+      { ...topic, id: "archived", archived: true },
+      { ...topic, id: "orphan", parentId: "unknown" },
+    ],
+    "bob",
+    now,
+  )
+  assert.equal(items.length, 2)
+  assert.equal(items[1].nested, true)
+  assert.equal(items[1].pinnedBackground, true)
+  assert.equal(items[1].conversation.avatar, "/group.webp")
+  assert.equal(items[1].description, "甲：该消息已被撤回")
+  assert.equal(items[0].description, "暂无消息")
+})
+
+test("公共头像缓存按原生账号键隔离，不回退到可变的服务器选择", () => {
+  const account = {
+    serverId: "sdk-debug:one",
+    serverUrl: "https://example.test",
+    userId: "a",
+    key: "a".repeat(64),
+  }
+  const first = sdkAvatarServer(account)
+  assert.equal(first.url, account.serverUrl)
+  assert.notEqual(first.id, sdkAvatarServer({ ...account, userId: "b", key: "b".repeat(64) }).id)
+  assert.throws(() => sdkAvatarServer({ ...account, serverUrl: "http://example.test" }))
+})

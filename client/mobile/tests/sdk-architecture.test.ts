@@ -1,0 +1,109 @@
+import assert from "node:assert/strict"
+import { readFileSync, readdirSync } from "node:fs"
+import { join, posix } from "node:path"
+import test from "node:test"
+import ts from "typescript"
+
+const root = join(import.meta.dirname, "..")
+const bridge = "modules/magicchat-sdk/"
+const routeOwners = new Set([
+  "src/app/_layout.tsx",
+  "src/app/(app)/_layout.tsx",
+  "src/app/(app)/(drawer)/(tabs)/_layout.tsx",
+  "src/app/index.tsx",
+  "src/app/login.tsx",
+  "src/app/account-management.tsx",
+])
+
+function violation(file: string, specifier: string) {
+  const target = specifier.startsWith(".")
+    ? posix.join(posix.dirname(file), specifier)
+    : posix.normalize(specifier.replace(/^@\//, "src/"))
+  if (file.startsWith(bridge) && target.startsWith("src/")) return "原生桥反向依赖应用"
+  if (target.startsWith("src/features/sdk-debug/") || target.endsWith("/debug-types"))
+    return "已退役的调试业务入口"
+  if (file.startsWith("src/") && !file.startsWith("src/adapters/sdk/")) {
+    if (
+      target.startsWith(bridge) ||
+      target.startsWith("../sdk/") ||
+      target.startsWith("@magicchat/client-sdk")
+    )
+      return "绕过 SDK 适配层"
+  }
+  if (/^src\/(domain|application|adapters)\//.test(file) && target.startsWith("src/features/"))
+    return "基础模块反向依赖页面"
+  if (
+    file.startsWith("src/domain/") &&
+    /^(react(?:-native)?(?:\/|$)|src\/(adapters|providers|application)\/)/.test(target)
+  )
+    return "领域规则依赖运行环境"
+  if (/^src\/(features|components|xgui)\//.test(file) && target.startsWith("src/config/sdk-mode"))
+    return "展示层判断应用版本"
+  const sharedView = /^src\/features\/.*-(?:form|view)\.tsx$/.test(file)
+  if (sharedView && /^src\/providers\/(?:auth|client-data|push|realtime)-provider/.test(target))
+    return "共用视图不能挂载旧版运行时"
+  const sessionFeature =
+    /\/(?:use-)?sdk-[^/]+\.tsx?$/.test(file) ||
+    /^src\/(?:features\/(?:contacts\/directory|conversation\/(?:history|attachments))|navigation\/.*-routes)/.test(
+      file,
+    )
+  if (
+    (sharedView || sessionFeature) &&
+    /^src\/features\/.*-screen(?:\.tsx?)?$/.test(target) &&
+    !/\/(?:sdk-[^/]+|directory)-screen(?:\.tsx?)?$/.test(target)
+  )
+    return "应直接依赖共用视图，不应从旧版业务页面导入"
+  if (file.endsWith("/conversation-timeline.tsx") && /\/(?:use-[^/]+|sdk\/contracts)$/.test(target))
+    return "时间线不能依赖业务 Hook 或 SDK 实例"
+  if (
+    file.startsWith("src/app/") &&
+    !routeOwners.has(file) &&
+    target.startsWith("src/providers/sdk-workspace")
+  )
+    return "业务路由应使用统一分流入口"
+  if (
+    target === "src/adapters/sdk/runtime" &&
+    ![
+      "src/application/session/use-account-owner.ts",
+      "src/application/session/use-session-lifecycle.ts",
+      "src/diagnostics/sdk-panel.tsx",
+    ].includes(file)
+  )
+    return "普通页面不能直接打开运行时"
+}
+
+function problems(path: string, source: string) {
+  return ts.preProcessFile(source, true, true).importedFiles.flatMap(({ fileName }) => {
+    const reason = violation(path, fileName)
+    return reason ? [path + " → " + fileName + "：" + reason] : []
+  })
+}
+
+test("业务、领域、会话和原生桥遵守单向依赖", () => {
+  const files = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).map(
+    (file) => "src/" + file,
+  )
+  files.push(...readdirSync(join(root, bridge)).map((file) => bridge + file))
+  const failures = files
+    .filter((file) => /\.tsx?$/.test(file))
+    .flatMap((file) => problems(file.replaceAll("\\", "/"), readFileSync(join(root, file), "utf8")))
+  assert.deepEqual(failures, [])
+})
+
+test("越界检查能拦下相对路径、别名、类型导入和动态加载", () => {
+  for (const [file, code] of [
+    ["src/domain/chat.ts", 'import type { View } from "react-native"'],
+    ["src/features/chat.tsx", 'import "@/config/sdk-mode"'],
+    ["src/features/me/sdk-settings.tsx", 'import { SettingsView } from "./me-screen"'],
+    ["src/features/me/profile-view.tsx", 'import { useAuth } from "@/providers/auth-provider"'],
+    [
+      "src/features/conversation/history/conversation-timeline.tsx",
+      'import type { useSDKHistory } from "./use-history"',
+    ],
+    ["src/features/chat.tsx", 'import type { Client } from "../../modules/magicchat-sdk/contracts"'],
+    ["src/adapters/sdk/model.ts", 'export { Widget } from "../../features/widget"'],
+    ["src/app/chat.tsx", 'require("@/providers/sdk-workspace")'],
+    [bridge + "bridge.ts", 'import("../../src/realtime/asr-realtime-client")'],
+  ])
+    assert.equal(problems(file, code).length, 1, code)
+})

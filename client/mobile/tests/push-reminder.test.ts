@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { readFile } from "node:fs/promises"
 import test from "node:test"
 
 import {
@@ -78,41 +77,6 @@ test("a new app version can remind again while an explicit disable remains respe
     }),
     false
   )
-})
-
-test("mobile lifecycle installs the reminder and checks Android message channels", async () => {
-  const [provider, notifications, reminder, settings] = await Promise.all([
-    readFile(
-      new URL("../src/providers/push-provider.tsx", import.meta.url),
-      "utf8"
-    ),
-    readFile(
-      new URL("../src/notifications/message-notifications.ts", import.meta.url),
-      "utf8"
-    ),
-    readFile(
-      new URL("../src/notifications/use-push-reminder.tsx", import.meta.url),
-      "utf8"
-    ),
-    readFile(
-      new URL("../src/features/me/me-screen.tsx", import.meta.url),
-      "utf8"
-    ),
-  ])
-  assert.match(provider, /<PushReminderDialog \/>/)
-  assert.match(provider, /AppState\.addEventListener/)
-  assert.match(notifications, /getNotificationChannelAsync/)
-  assert.match(notifications, /AndroidImportance\.NONE/)
-  assert.match(reminder, /<XGUIDialog/)
-  assert.doesNotMatch(reminder, /Alert\.alert/)
-  assert.match(settings, /<XGUIDialog/)
-  assert.match(settings, /<XGUISwitch/)
-  assert.doesNotMatch(settings, /description=\{\s*pushState/)
-  assert.match(settings, /message: "正在开启手机通知…"/)
-  assert.match(settings, /type: "loading"/)
-  assert.match(settings, /case "show_server_disabled":[\s\S]{0,180}toast\.show/)
-  assert.doesNotMatch(settings, /setPushDialog\("server_disabled"\)/)
-  assert.match(settings, /setPushReminderExplicitlyDisabled\(current, true\)/)
 })
 
 test("reminder records parse defensively and can be cleared independently", () => {

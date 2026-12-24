@@ -104,7 +104,7 @@ export function ComposerAccessoryPanel({
   )
 }
 
-function EmojiSection({
+export function EmojiSection({
   disabled,
   label,
   onSelect,

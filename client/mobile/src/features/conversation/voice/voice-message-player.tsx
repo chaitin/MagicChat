@@ -9,7 +9,7 @@ import { Text } from "@/components/mi-sans-text"
 
 import { MessageActionButton } from "@/features/conversation/messages/message-action-button"
 import { MessageContentIcon } from "@/features/conversation/messages/message-content-icon"
-import type { ResourceLoadState } from "@/data/resources"
+import type { ResourceLoadState } from "@/core/resource-models"
 import { formatVoicePlaybackTime } from "@/features/conversation/voice/voice-message-presentation"
 import {
   activateVoicePlayer,
@@ -98,6 +98,7 @@ export function VoiceMessagePlayer({
   }, [player, playerId])
 
   useEffect(() => {
+    if (!fileId) return
     const playbackError = playerStatus.error?.trim() ?? ""
     if (!playbackError) {
       shownPlaybackErrorRef.current = ""
@@ -123,6 +124,7 @@ export function VoiceMessagePlayer({
   )
 
   function handlePress() {
+    if (!fileId) return
     if (didLongPressRef.current) {
       didLongPressRef.current = false
       return
@@ -161,7 +163,7 @@ export function VoiceMessagePlayer({
           {transcript || "暂无文字摘要"}
         </Text>
       </View>
-      <MessageActionButton
+      {fileId ? <MessageActionButton
         accessibilityLabel={isLoading ? "正在加载语音" : playerStatus.playing ? "暂停语音" : "播放语音"}
         kind={isLoading ? "loading" : playerStatus.playing ? "pause" : "play"}
         strokeWidth={isLoading ? 1.5 : 2}
@@ -174,7 +176,7 @@ export function VoiceMessagePlayer({
         onPressIn={() => {
           didLongPressRef.current = false
         }}
-      />
+      /> : null}
     </Pressable>
   )
 }

@@ -7,7 +7,6 @@ import IconRobotFace from "@tabler/icons-react-native/IconRobotFace"
 // eslint-disable-next-line import/no-unresolved
 import IconUserCircle from "@tabler/icons-react-native/IconUserCircle"
 // eslint-disable-next-line import/no-unresolved
-// eslint-disable-next-line import/no-unresolved
 import IconWorldMap from "@tabler/icons-react-native/IconWorldMap"
 import { Pressable, StyleSheet, View } from "react-native"
 

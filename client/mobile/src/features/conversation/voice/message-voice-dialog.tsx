@@ -15,6 +15,7 @@ import {
 } from "@/xgui"
 
 export function MessageVoiceDialog({
+  transcriptionEnabled = true,
   elapsedMS,
   error,
   onCancel,
@@ -27,6 +28,7 @@ export function MessageVoiceDialog({
   transcript,
   transcriptionError,
 }: {
+  transcriptionEnabled?: boolean
   elapsedMS: number
   error: string
   onCancel: () => void
@@ -61,12 +63,12 @@ export function MessageVoiceDialog({
           label: "发送语音",
           onPress: onSendVoice,
         },
-        {
+        ...(transcriptionEnabled ? [{
           closeOnPress: false,
           disabled: !transcript.trim() || sending,
           label: "发送文本",
           onPress: onSendText,
-        },
+        }] : []),
       ]
     : status === "processing" || status === "transcribing"
       ? [
@@ -101,7 +103,7 @@ export function MessageVoiceDialog({
             <Mic color={colors.brand} size={34} strokeWidth={1.7} />
           )}
           <Text style={[styles.status, { color: colors.textSecondary }]}>
-            {getStatusText(status, elapsedMS)}
+            {!transcriptionEnabled && status === "requesting" ? "正在准备麦克风" : getStatusText(status, elapsedMS)}
           </Text>
         </View>
 
@@ -116,7 +118,7 @@ export function MessageVoiceDialog({
           </Text>
         ) : null}
 
-        {status !== "idle" ? (
+        {transcriptionEnabled && status !== "idle" ? (
           <View style={styles.transcriptSection}>
             <Text style={[styles.transcript, { color: colors.textSecondary }]}>
               {getTranscriptText(status, transcript)}

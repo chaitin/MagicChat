@@ -147,6 +147,7 @@ export type ClientConversation = {
   announcement?: string
   avatar: string
   canSend: boolean
+  canModerateMessages?: boolean
   isBuiltinAssistant?: boolean
   createdAt: string
   id: string

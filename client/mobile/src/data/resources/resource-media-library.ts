@@ -1,6 +1,5 @@
 import { File } from "expo-file-system"
 import * as MediaLibrary from "expo-media-library"
-import { Platform } from "react-native"
 
 import type { ResolvedResource } from "@/core/resource-models"
 
@@ -11,10 +10,8 @@ export class MediaLibraryPermissionError extends Error {
   }
 }
 
-export async function saveImageToMediaLibrary(resource: ResolvedResource) {
-  if (Platform.OS === "web") {
-    throw new Error("网页端暂不支持保存到系统相册")
-  }
+export async function saveImageToMediaLibrary(resource: ResolvedResource, signal?: AbortSignal) {
+  if (signal?.aborted) return
 
   const file = new File(resource.uri)
   if (!file.exists) {
@@ -22,11 +19,13 @@ export async function saveImageToMediaLibrary(resource: ResolvedResource) {
   }
 
   const currentPermission = await MediaLibrary.getPermissionsAsync(true)
+  if (signal?.aborted) return
   const permission = currentPermission.granted
     ? currentPermission
     : await MediaLibrary.requestPermissionsAsync(true)
 
   if (!permission.granted) throw new MediaLibraryPermissionError()
+  if (signal?.aborted) return
 
   await MediaLibrary.Asset.create(file.uri)
 }

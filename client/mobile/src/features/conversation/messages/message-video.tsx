@@ -6,15 +6,16 @@ import { useXGUITheme } from "@/xgui"
 
 export function MessageVideo({ onLongPress, onPress, roundedBottom }: {
   onLongPress: () => void
-  onPress: () => void
+  onPress?: () => void
   roundedBottom: boolean
 }) {
   const { colors } = useXGUITheme()
   const didLongPressRef = useRef(false)
   return (
     <Pressable
-      accessibilityLabel="播放视频"
-      accessibilityRole="button"
+      accessibilityLabel={onPress ? "播放视频" : "待发视频"}
+      accessibilityRole={onPress ? "button" : "image"}
+      disabled={!onPress}
       onLongPress={() => {
         didLongPressRef.current = true
         onLongPress()
@@ -24,7 +25,7 @@ export function MessageVideo({ onLongPress, onPress, roundedBottom }: {
           didLongPressRef.current = false
           return
         }
-        onPress()
+        onPress?.()
       }}
       onPressIn={() => { didLongPressRef.current = false }}
       style={[

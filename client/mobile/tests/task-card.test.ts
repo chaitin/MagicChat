@@ -24,6 +24,7 @@ test("移动端新旧任务卡片仅提示暂不支持，名片导航保持不�
   const exports = {} as any
   runInNewContext(code, {
     exports, cardDisplayTitle, parseTaskLink, parseContactLink, MessageLinkCard: "MessageLinkCard",
+    useMessageRendering: () => ({ compactText: false }),
     useXGUITheme: () => ({ colors: {} }),
     useXGUIToast: () => ({ show: (value: any) => messages.push(value) }),
     useRef: (current: any) => ({ current }),
@@ -52,4 +53,5 @@ test("移动端新旧任务卡片仅提示暂不支持，名片导航保持不�
   assert.equal(external.length, 0)
   click("https://example.test")
   assert.deepEqual(external, ["https://example.test"])
+  assert.equal(exports.MessageBody({ body: { type: "card", title: "无链接", description: "", url: " " } }).props.onPress, undefined)
 })

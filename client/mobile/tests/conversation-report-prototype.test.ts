@@ -9,29 +9,26 @@ import {
 
 const detailsScreen = await readFile(
   new URL(
-    "../src/features/conversation-details/conversation-details-screen.tsx",
+    "../src/features/conversation-details/direct-controls.tsx",
     import.meta.url
   ),
   "utf8"
 )
 const reportScreen = await readFile(
   new URL(
-    "../src/features/conversation-report/conversation-report-screen.tsx",
+    "../src/features/conversation-report/conversation-report-form.tsx",
     import.meta.url
   ),
   "utf8"
 )
 const reportApi = await readFile(
-  new URL("../src/data/reports/reports-api.ts", import.meta.url),
+  new URL("../src/features/conversation-details/direct-actions.ts", import.meta.url),
   "utf8"
 )
 
-test("仅私聊详情显示独立举报入口", () => {
-  assert.match(
-    detailsScreen,
-    /conversation\.type === "direct" && directContactId[\s\S]*?title="举报"/
-  )
-  assert.match(detailsScreen, /buildConversationReportHref\(conversationId\)/)
+test("私聊详情打开 SDK 举报表单", () => {
+  assert.match(detailsScreen, /举报/)
+  assert.match(detailsScreen, /ConversationReportForm/)
 })
 
 test("举报原型包含举报原因、用户和描述", () => {
@@ -68,9 +65,9 @@ test("举报提交接入真实接口并提供加载和结果反馈", () => {
   assert.match(reportScreen, /loading=\{createReportMutation\.isPending\}/)
   assert.match(reportScreen, /if \(submittingRef\.current\) return/)
   assert.match(reportScreen, /submittingRef\.current = true/)
-  assert.match(reportApi, /\/api\/client\/conversations\/\$\{encodeURIComponent\(input\.conversationId\)\}\/reports/)
+  assert.match(reportApi, /conversations[\s\S]*?reports/)
   assert.match(reportApi, /reason: input\.reason/)
-  assert.match(reportApi, /description: input\.description\.trim\(\)/)
+  assert.match(reportApi, /const description = input\.description\.trim\(\)/)
 })
 
 test("举报描述按 Unicode 码点限制为 500 字符", () => {

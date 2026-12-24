@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams, useRouter } from "expo-router"
+import { Redirect, useLocalSearchParams, useNavigation, useRouter } from "expo-router"
 import { ChevronLeft } from "lucide-react-native"
 import { useRef, useState } from "react"
 import { View, type TextInput } from "react-native"
@@ -6,8 +6,9 @@ import { View, type TextInput } from "react-native"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
 import { PageHeader } from "@/components/navigation/page-header"
 import type { ServerConfig } from "@/core/server-model"
-import { isValidServerUrl } from "@/core/server-model"
-import { useAuth } from "@/providers/auth-provider"
+import { isValidServerUrl, normalizeServerUrl } from "@/core/server-model"
+import { useAccountControls, type AccountControls } from "@/providers/sdk-workspace"
+import { canChangeServer, validSDKServer } from "@/application/session/account-recovery"
 import { useServers } from "@/providers/server-provider"
 import {
   XGUIInformationBar,
@@ -16,6 +17,7 @@ import {
 } from "@/xgui"
 
 export function ServerEditorScreen() {
+  const sdk = useAccountControls()
   const { serverId: serverIdParam } = useLocalSearchParams<{
     serverId?: string | string[]
   }>()
@@ -32,21 +34,22 @@ export function ServerEditorScreen() {
     return <Redirect href="/server-management" />
   }
 
-  return <ServerEditorForm server={server ?? null} />
+  return sdk ? <ServerEditorForm server={server ?? null} sdk={sdk} /> : null
 }
 
-function ServerEditorForm({ server }: { server: ServerConfig | null }) {
+function ServerEditorForm({ server, sdk }: { server: ServerConfig | null; sdk: AccountControls }) {
   const router = useRouter()
-  const { invalidateSession, session } = useAuth()
+  const navigation = useNavigation()
   const { addServer, updateServer } = useServers()
   const { colors } = useXGUITheme()
   const addressInputRef = useRef<TextInput>(null)
   const isSavingRef = useRef(false)
+  const [saving, setSaving] = useState(false)
   const [name, setName] = useState(server?.name ?? "")
   const [url, setUrl] = useState(server?.url ?? "")
   const [errorMessage, setErrorMessage] = useState("")
   const isEditing = server !== null
-  const saveDisabled = name.trim().length === 0 || url.trim().length === 0
+  const saveDisabled = saving || name.trim().length === 0 || url.trim().length === 0
 
   function returnToServerList() {
     if (router.canGoBack()) {
@@ -59,17 +62,36 @@ function ServerEditorForm({ server }: { server: ServerConfig | null }) {
   async function handleSave() {
     if (isSavingRef.current) return
     isSavingRef.current = true
+    setSaving(true)
     let didSave = false
 
     try {
-      if (!name.trim() || !isValidServerUrl(url)) {
+      if (!name.trim() || !isValidServerUrl(url) || !validSDKServer(url)) {
         setErrorMessage("请填写服务器名称和有效的 HTTPS 地址")
         return
       }
 
+      if (server && normalizeServerUrl(url) !== normalizeServerUrl(server.url)) {
+        if (sdk.busy || !sdk.directory || !(await canChangeServer(sdk.directory, server).catch(() => false))) {
+          setErrorMessage("暂时无法修改地址。如已登录此服务器，请先移除本机保存的登录。")
+          return
+        }
+      }
+      if (!navigation.isFocused()) return
       const result = server
-        ? updateServer(server.id, name, url)
-        : addServer(name, url)
+        ? await updateServer(server.id, name, url)
+        : await addServer(name, url)
+      if (!navigation.isFocused()) return
+
+      if (result.status === "save-failed") {
+        setErrorMessage("服务器配置未保存，请检查本机存储后重新点击保存。")
+        return
+      }
+
+      if (result.status === "unavailable") {
+        setErrorMessage("无法读取原有服务器配置，为避免覆盖，暂不能保存。请重新打开应用后重试。")
+        return
+      }
 
       if (result.status === "duplicate") {
         setErrorMessage("该服务器地址已经存在")
@@ -86,19 +108,13 @@ function ServerEditorForm({ server }: { server: ServerConfig | null }) {
         return
       }
 
-      if (!("server" in result)) return
-
-      if (
-        server &&
-        session?.id === server.id &&
-        server.url !== result.server.url
-      ) {
-        await invalidateSession()
-      }
       didSave = true
       returnToServerList()
     } finally {
-      if (!didSave) isSavingRef.current = false
+      if (!didSave) {
+        isSavingRef.current = false
+        setSaving(false)
+      }
     }
   }
 
@@ -128,6 +144,7 @@ function ServerEditorForm({ server }: { server: ServerConfig | null }) {
         <View style={{ alignSelf: "center", maxWidth: 440, width: "100%" }}>
           <View style={{ borderRadius: 8, overflow: "hidden" }}>
             <XGUIInput
+              disabled={saving}
               autoCapitalize="none"
               label="名称"
               onChangeText={(value) => {
@@ -141,6 +158,7 @@ function ServerEditorForm({ server }: { server: ServerConfig | null }) {
               value={name}
             />
             <XGUIInput
+              disabled={saving}
               autoCapitalize="none"
               autoComplete="url"
               autoCorrect={false}

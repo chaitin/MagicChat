@@ -14,6 +14,7 @@ import {
 export type GlobalSearchResult =
   | {
       conversation: ClientConversation
+      message?: {id: string; summary: string}
       key: string
       type: "conversation"
     }

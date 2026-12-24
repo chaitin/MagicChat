@@ -7,10 +7,6 @@ export function getAvatarFallbackIconSize(size: number) {
   return Math.max(8, Math.min(32, size * AVATAR_FALLBACK_ICON_SCALE))
 }
 
-export function getGroupAvatarFallbackIconSize(size: number) {
-  return size * AVATAR_FALLBACK_ICON_SCALE
-}
-
 export type AvatarMember = {
   avatar: string
   id?: string

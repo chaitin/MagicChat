@@ -1,4 +1,3 @@
-import { useQueryClient } from "@tanstack/react-query"
 import { Redirect, type Href, useLocalSearchParams, useRouter } from "expo-router"
 import { useRef, useState } from "react"
 import {
@@ -13,12 +12,12 @@ import { SafeAreaView } from "react-native-safe-area-context"
 
 import { AppHeader } from "@/components/navigation/app-header"
 import type { ServerConfig } from "@/core/server-model"
-import { queryKeys } from "@/data/query"
 import { ServerListItem } from "@/features/servers/server-list-item"
 import { parseServerManagementMode } from "@/features/accounts/account-management-model"
 import { AppUpdateDialog } from "@/features/updates/app-update-dialog"
 import { useAppUpdate } from "@/features/updates/use-app-update"
-import { useAuth } from "@/providers/auth-provider"
+import { useAccountControls, type AccountControls } from "@/providers/sdk-workspace"
+import { canChangeServer, validSDKServer } from "@/application/session/account-recovery"
 import { useServers } from "@/providers/server-provider"
 import {
   XGUIActionSheet,
@@ -30,11 +29,14 @@ import {
 } from "@/xgui"
 
 export function ServerManagementScreen() {
+  const sdk = useAccountControls()
+  return sdk ? <ServerList sdk={sdk} /> : null
+}
+
+function ServerList({ sdk }: { sdk: AccountControls }) {
   const router = useRouter()
   const params = useLocalSearchParams<{ mode?: string }>()
   const mode = parseServerManagementMode(params.mode)
-  const queryClient = useQueryClient()
-  const { invalidateSession, isAuthenticated, session } = useAuth()
   const {
     recentServerId,
     removeServer,
@@ -50,9 +52,8 @@ export function ServerManagementScreen() {
     useState<ServerConfig | null>(null)
   const [serverToDelete, setServerToDelete] = useState<ServerConfig | null>(null)
   const closeOpenSwipeableRef = useRef<(() => void) | null>(null)
-  const selectionAttemptRef = useRef(0)
 
-  if (isAuthenticated && mode === "default") return <Redirect href="/messages" />
+  if (sdk.session && mode === "default") return <Redirect href="/messages" />
 
   function closeOpenSwipeable() {
     closeOpenSwipeableRef.current?.()
@@ -92,33 +93,28 @@ export function ServerManagementScreen() {
     setServerToDelete(server)
   }
 
-  async function handleSelect(server: ServerConfig) {
-    if (mode === "manage") { handleRequestActions(server); return }
-    const attempt = ++selectionAttemptRef.current
+  function handleSelect(server: ServerConfig) {
+    if (mode === "manage") return handleRequestActions(server)
     closeOpenSwipeable()
-    if (!isAuthenticated) await invalidateSession()
-    if (attempt !== selectionAttemptRef.current) return
-
-    await queryClient.cancelQueries({
-      exact: true,
-      queryKey: queryKeys.appInfo(server),
-    })
-    if (attempt !== selectionAttemptRef.current) return
-
-    queryClient.removeQueries({
-      exact: true,
-      queryKey: queryKeys.appInfo(server),
-    })
+    if (sdk.busy) return
+    if (!validSDKServer(server.url)) {
+      toast.show({ message: "请使用 HTTPS 服务器，先编辑地址再连接。", type: "error" })
+      return
+    }
     selectServer(server.id)
-    if (mode === "add-account") router.push("/login?mode=add-account&returnTo=account-management" as Href)
+    if (mode === "add-account") router.push("/login?mode=add-account" as Href)
     else router.replace("/login")
   }
 
   async function handleDelete(server: ServerConfig) {
-    const deletesSessionServer = session?.id === server.id
-    if (deletesSessionServer && !isAuthenticated) await invalidateSession()
-
-    removeServer(server.id)
+    if (sdk.busy || !sdk.directory || !(await canChangeServer(sdk.directory, server).catch(() => false))) {
+      toast.show({ message: "请稍后重试。如已登录此服务器，请先移除本机保存的登录。", type: "error" })
+      return
+    }
+    if (!(await removeServer(server.id))) {
+      toast.show({ message: "服务器删除未保存，请检查本机存储后重试。", type: "error" })
+      return
+    }
     setServerToDelete(null)
   }
 
@@ -138,6 +134,7 @@ export function ServerManagementScreen() {
   }
 
   function startAvailableUpdate() {
+    if (!sdk.inPlaceUpdates) return appUpdate.cancelUpdate()
     if (appUpdate.platform === "ios") {
       appUpdate.cancelUpdate()
       toast.show({ message: "iOS 暂不支持应用内安装，请联系管理员更新", modal: false, type: "text" })
@@ -193,7 +190,7 @@ export function ServerManagementScreen() {
               </View>
             </View>
             <View style={styles.footer}>
-              {mode === "default" ? (
+              {mode === "default" && sdk.inPlaceUpdates ? (
                 <Pressable
                   accessibilityLabel={`检查更新，当前版本 ${appUpdate.installedVersion.version}`}
                   accessibilityRole="button"

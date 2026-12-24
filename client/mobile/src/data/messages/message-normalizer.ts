@@ -1,4 +1,4 @@
-import { ApiRequestError } from "@/data/api-client"
+import { ApiRequestError } from "@/data/api-error"
 import { normalizeChartMessageBody } from "@/data/messages/chart-message-normalizer"
 import type {
   ClientForwardableMessageBody,

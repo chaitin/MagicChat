@@ -288,7 +288,7 @@ export function XGUIHalfScreenDialog({
   if (!rendered) return null
 
   return (
-    <XGUIOverlay>
+    <XGUIOverlay onRequestClose={requestClose}>
       <View pointerEvents="box-none" style={styles.portal}>
         <Animated.View
           style={[styles.backdrop, { opacity: backdropOpacity }]}

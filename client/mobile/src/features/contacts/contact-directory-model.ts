@@ -32,8 +32,8 @@ export const CONTACT_INDEX_LABELS = [
 ] as const
 
 export type DirectoryItem =
-  | { key: string; type: "user"; value: ContactUser }
-  | { key: string; type: "app"; value: ContactApp }
+  | { key: string; type: "user"; value: ContactUser; subtitle?: string }
+  | { key: string; type: "app"; value: ContactApp; subtitle?: string }
   | { key: string; type: "group"; value: ContactGroup }
 
 export type DirectorySection = {

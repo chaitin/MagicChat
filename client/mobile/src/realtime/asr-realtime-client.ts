@@ -5,7 +5,7 @@ export type ASRRealtimeState =
   | "completed"
   | "failed"
 
-type ASRSocket = Pick<
+export type ASRSocket = Pick<
   WebSocket,
   | "binaryType"
   | "bufferedAmount"
