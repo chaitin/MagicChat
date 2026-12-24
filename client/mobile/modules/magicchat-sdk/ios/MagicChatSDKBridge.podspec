@@ -10,6 +10,7 @@ Pod::Spec.new do |s|
   s.source = { :path => '.' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'
+  s.dependency 'SDWebImageWebPCoder', '~> 0.14.6'
   s.source_files = '*.swift', 'sdk/Sources/MagicChatSDK/**/*.swift'
   s.vendored_frameworks = 'sdk/MagicChatCore.xcframework'
   s.libraries = 'sqlite3'

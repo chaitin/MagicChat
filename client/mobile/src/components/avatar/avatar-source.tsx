@@ -48,7 +48,7 @@ export function ScopedAvatarImage({
   chatVersion?: string
   render: RenderAvatar
 }) {
-  const [uri, setUri] = useState<string>()
+  const [image, setImage] = useState<ResolvedResource | null>(null)
   const [retry, setRetry] = useState(false)
   const { id: scope, url } = server
   const version = Platform.OS === "android" ? chatVersion : undefined
@@ -57,21 +57,22 @@ export function ScopedAvatarImage({
     const cancel = new AbortController()
     void load({ id: scope, url }, { id, type: kind }, cancel.signal, retry, version).then(
       (image) => {
-        if (!cancel.signal.aborted) setUri(image?.uri)
+        if (!cancel.signal.aborted) setImage(image)
       },
       () => {
-        if (!cancel.signal.aborted) setUri(undefined)
+        if (!cancel.signal.aborted) setImage(null)
       },
     )
     return () => cancel.abort()
   }, [load, scope, url, id, kind, retry, version])
-  if (!uri) return render()
+  if (!image) return render()
+  const { uri, mimeType } = image
   function onError() {
-    setUri(undefined)
+    setImage(null)
     setRetry(true)
   }
   // 只给聊天小头像使用 Glide 内存复用。文件由 SDK 按账号隔离、换图更换文件名，不另存磁盘副本。
-  if (Platform.OS === "android") {
+  if (Platform.OS === "android" || mimeType === "image/gif" || mimeType === "image/svg+xml") {
     return render(
       <Thumbnail
         source={{ uri }}

@@ -149,7 +149,7 @@ export function sdkAvatarLoader(
       image.kind !== entity.type ||
       image.id !== entity.id ||
       !image.localUri.startsWith("file:///") ||
-      !["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"].includes(image.contentType)
+      !["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"].includes(image.contentType)
     )
       return null
     return {

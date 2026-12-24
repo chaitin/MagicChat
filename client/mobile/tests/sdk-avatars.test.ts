@@ -157,6 +157,14 @@ test("只按账号内实体读取本地头像，换服、换实例或取消时�
     assert.equal(await load(target, entity, cancel.signal), null)
   assert.equal((await load(server, entity, cancel.signal))?.uri, image.localUri)
   assert.deepEqual(calls, [{ kind: "app", id: entity.id }])
+  image.localUri = "file:///cache/no-extension"
+  for (const type of ["image/svg+xml", "image/gif"]) {
+    image.contentType = type
+    assert.equal((await load(server, entity, cancel.signal))?.mimeType, type)
+  }
+  image.contentType = "text/html"
+  assert.equal(await load(server, entity, cancel.signal), null)
+  image.contentType = "image/webp"
   assert.equal(await load(server, { type: "user", id: entity.id }, cancel.signal), null)
   image.localUri = "https://example.test/unsafe"
   assert.equal(await load(server, entity, cancel.signal), null)

@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/immutability -- Reanimated shared values are intentionally mutated by UI-thread gesture worklets. */
 import { Download } from "lucide-react-native"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode, type Ref } from "react"
 import {
   Image,
   type ImageStyle,
@@ -24,7 +24,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { SvgXml } from "react-native-svg"
+import { SvgXml, type Svg } from "react-native-svg"
 
 import { XGUILoadingIcon } from "@/xgui/components/xgui-loading-icon"
 
@@ -33,6 +33,7 @@ export type XGUIGallerySource = {
   imageStyle?: ImageStyle
   /** Set this when a cached/local URI no longer has the original .svg suffix. */
   svg?: boolean
+  svgRef?: Ref<Svg>
 }
 
 export type XGUIGalleryProps = {
@@ -219,7 +220,7 @@ export function XGUIGallery({
               accessibilityRole="image"
               style={[styles.imageFrame, imageStyle]}
             >
-              <GalleryImage onError={onError} onLoad={onLoad} source={source} />
+              <GalleryImage key={source.uri} onError={onError} onLoad={onLoad} source={source} />
             </Animated.View>
           </GestureDetector>
 
@@ -289,8 +290,12 @@ function GalleryImage({
   }, [source.uri, svg])
 
   if (svg) {
-    const props = { height: "100%" as const, width: "100%" as const }
-    return xml ? <SvgXml xml={xml} {...props} /> : null
+    if (!xml) return null
+    return (
+      <View style={source.imageStyle ?? styles.image}>
+        <SvgXml xml={xml} override={{ width: "100%", height: "100%", ref: source.svgRef }} />
+      </View>
+    )
   }
   return (
     <Image
