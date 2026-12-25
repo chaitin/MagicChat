@@ -3,17 +3,11 @@ import { SectionList, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 
 import { ContentState } from "@/components/feedback/content-state"
-import type {
-  ClientUser,
-  ContactApp,
-  ContactGroup,
-  ContactUser,
-} from "@/core/models"
+import type { ContactApp, ContactGroup, ContactUser } from "@/core/models"
 import type { ServerTarget } from "@/core/server-target"
 import { getContactDisplayName } from "@/domain/contacts/contact-display"
 import { ContactDirectoryAvatar } from "@/features/contacts/contact-directory-avatar"
 import { ConversationAvatar } from "@/features/messages/conversation-avatar"
-import { ProjectAvatar } from "@/features/projects/project-avatar"
 import { useLivePresence } from "@/features/contacts/live-presence"
 import type { GlobalSearchResult } from "@/features/search/search-model"
 import { XGUIListItem, useXGUITheme } from "@/xgui"
@@ -24,17 +18,15 @@ type SearchResultSection = {
 }
 
 export function SearchResultList({
-  currentUser,
   footer,
-  onProjectPress,
+  onEndReached,
   showPresence = true,
   onResultPress,
   results,
   server,
 }: {
-  currentUser: ClientUser | null
   footer?: ReactElement | null
-  onProjectPress?: (id: string) => void
+  onEndReached?: () => void
   showPresence?: boolean
   onResultPress: (result: GlobalSearchResult) => void
   results: GlobalSearchResult[]
@@ -45,20 +37,12 @@ export function SearchResultList({
     () =>
       [
         {
-          data: results.filter((result) => result.type === "conversation" && !result.message),
-          title: "会话",
-        },
-        {
-          data: results.filter((result) => result.type === "conversation" && result.message),
-          title: "聊天记录",
-        },
-        {
           data: results.filter((result) => result.type === "contact"),
-          title: "联系人",
+          title: "通讯录",
         },
         {
-          data: results.filter((result) => result.type === "project"),
-          title: "项目",
+          data: results.filter((result) => result.type === "message"),
+          title: "聊天记录",
         },
       ].filter((section) => section.data.length > 0),
     [results]
@@ -74,6 +58,8 @@ export function SearchResultList({
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
       keyExtractor={(result) => result.key}
+      onEndReached={onEndReached}
+      onEndReachedThreshold={0.1}
       ListFooterComponent={footer}
       ListEmptyComponent={<ContentState message="没有匹配的结果" />}
       renderSectionHeader={({ section }) => (
@@ -90,9 +76,7 @@ export function SearchResultList({
       )}
       renderItem={({ index, item }) => (
         <SearchResultItem
-          currentUser={currentUser}
           showPresence={showPresence}
-          onProjectPress={onProjectPress}
           onPress={() => onResultPress(item)}
           result={item}
           separator={index > 0}
@@ -107,17 +91,13 @@ export function SearchResultList({
 }
 
 function SearchResultItem({
-  onProjectPress,
   showPresence,
-  currentUser,
   onPress,
   result,
   separator,
   server,
 }: {
-  currentUser: ClientUser | null
   onPress: () => void
-  onProjectPress?: (id: string) => void
   showPresence: boolean
   result: GlobalSearchResult
   separator: boolean
@@ -125,12 +105,12 @@ function SearchResultItem({
 }) {
   const peer = result.type === "contact" && !showPresence ? result.contact : null
   const liveOnline = useLivePresence(peer?.type ?? "group", peer?.id ?? "")
-  if (result.type === "conversation") {
+  if (result.type === "message") {
     const { conversation } = result
     return (
       <XGUIListItem
-        accessibilityLabel={result.message ? "定位聊天记录 " + conversation.name : `打开会话 ${conversation.name}`}
-        description={result.message?.summary ?? getConversationSubtitle(conversation)}
+        accessibilityLabel={"定位聊天记录 " + conversation.name}
+        description={result.message.summary}
         leading={
           <ConversationAvatar
             conversation={conversation}
@@ -144,58 +124,27 @@ function SearchResultItem({
     )
   }
 
-  if (result.type === "contact") {
-    const { contact } = result
-    const displayName =
-      contact.type === "user" ? getContactDisplayName(contact) : contact.name
-
-    return (
-      <XGUIListItem
-        accessibilityLabel={`查看${getContactTypeLabel(contact.type)} ${displayName}`}
-        description={getContactSubtitle(contact)}
-        leading={
-          <ContactDirectoryAvatar
-            entityId={contact.id}
-            avatar={contact.avatar}
-            name={displayName}
-            online={contact.type === "group" ? undefined : showPresence ? contact.online : liveOnline}
-            server={server}
-            type={contact.type}
-          />
-        }
-        onPress={onPress}
-        separator={separator}
-        title={displayName}
-      />
-    )
-  }
-
+  const { contact } = result
+  const displayName = contact.type === "user" ? getContactDisplayName(contact) : contact.name
   return (
     <XGUIListItem
-      accessibilityLabel={`项目 ${result.project.name}`}
-      description={`项目 · ${result.project.description.trim() || "暂无说明"}`}
+      accessibilityLabel={`查看${getContactTypeLabel(contact.type)} ${displayName}`}
+      description={getContactSubtitle(contact)}
       leading={
-        <ProjectAvatar
-          currentUser={currentUser}
-          project={result.project}
+        <ContactDirectoryAvatar
+          entityId={contact.id}
+          avatar={contact.avatar}
+          name={displayName}
+          online={contact.type === "group" ? undefined : showPresence ? contact.online : liveOnline}
           server={server}
+          type={contact.type}
         />
       }
+      onPress={onPress}
       separator={separator}
-      title={result.project.name}
-      onPress={onProjectPress ? () => onProjectPress(result.project.id) : undefined}
+      title={displayName}
     />
   )
-}
-
-function getConversationSubtitle(conversation: {
-  memberCount: number
-  type: "app" | "direct" | "group" | "topic"
-}) {
-  if (conversation.type === "app") return "对话 · 应用"
-  if (conversation.type === "direct") return "对话 · 私聊"
-  if (conversation.type === "topic") return "对话 · 话题"
-  return `对话 · ${conversation.memberCount} 人群聊`
 }
 
 function getContactSubtitle(

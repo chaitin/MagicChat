@@ -17,13 +17,11 @@ import { createMessageListBuilder } from "../src/features/conversation/messages/
 import type { PresentedMessage } from "../src/domain/messages/message-presenter.ts"
 import type { SDKMessagePage } from "../src/adapters/sdk/contracts.ts"
 import {
-  findCloudMessages,
   findMessages,
   locateMessage,
   observeLocated,
   type LocatedWindow,
   messageResults,
-  validCloudKeyword,
 } from "../src/features/conversation/history/message-search.ts"
 
 function message(seq: number) {
@@ -57,33 +55,6 @@ test("定位以 SDK 的目标下标核对身份，按聊天列表顺序呈现；
   page.messages[0] = message(2)
   Object.assign(target, { revoked_at: "2026-12-01T00:01:00Z" })
   await assert.rejects(locate())
-})
-
-test("云端关键词按字符限长，只提交关键词并保留可定位的摘要，拒绝串号及撤回结果", async () => {
-  const signal = new AbortController().signal
-  const calls: unknown[] = []
-  const hit = { conversation: { id: "room" }, message: { ...message(3), summary: "匹配摘要" } }
-  const api = {
-    async searchCloud(query: unknown, options?: { signal: AbortSignal }) {
-      calls.push(query)
-      assert.equal(options?.signal, signal)
-      return {
-        items: [
-          hit,
-          { ...hit, conversation: { id: "other" } },
-          { ...hit, message: { ...hit.message, revoked_at: "now" } },
-        ],
-      }
-    },
-  }
-  for (const keyword of [" 字 ", "a".repeat(201)])
-    await assert.rejects(findCloudMessages(api, keyword, signal), /invalid_keyword/)
-  assert.equal(validCloudKeyword("𠀀".repeat(200)), true)
-  assert.deepEqual(await findCloudMessages(api, "  计划 &  ", signal), {
-    next: null,
-    hits: [{ id: "3", conversationId: "room", seq: 3, summary: "匹配摘要" }],
-  })
-  assert.deepEqual(calls, [{ keyword: "计划 &" }])
 })
 
 test("定位窗口依次读取稀疏序号两侧，页内去重，网络错误保留已有历史，撤权拦截迟到页", async () => {

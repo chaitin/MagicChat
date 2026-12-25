@@ -21,9 +21,10 @@ export function SearchView({ keyword, onChange, onCancel, placeholder, children 
     >
       <View style={{ backgroundColor: colors.background0, paddingTop: insets.top }}>
         <XGUIFilledSearchBar
-          accessibilityLabel={placeholder ?? "搜索消息、联系人和项目"}
+          accessibilityLabel={placeholder ?? "搜索通讯录和聊天记录"}
           placeholder={placeholder}
           autoFocus
+          clearable={false}
           onCancel={onCancel}
           onChangeText={onChange}
           value={keyword}

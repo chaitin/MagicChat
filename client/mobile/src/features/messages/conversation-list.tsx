@@ -121,7 +121,7 @@ export function ConversationList(props: ListProps) {
       ListHeaderComponent={
         <View>
           {props.onSearchPress ? <XGUIFilledSearchBar
-            accessibilityLabel={props.searchPlaceholder ?? "搜索消息、联系人和项目"}
+            accessibilityLabel={props.searchPlaceholder ?? "搜索通讯录和聊天记录"}
             placeholder={props.searchPlaceholder}
             onPress={props.onSearchPress}
           /> : null}

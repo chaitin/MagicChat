@@ -26,6 +26,7 @@ type XGUIFilledSearchBarButtonProps = XGUIFilledSearchBarBaseProps & {
 
 type XGUIFilledSearchBarInputProps = XGUIFilledSearchBarBaseProps & {
   autoFocus?: boolean
+  clearable?: boolean
   onCancel: () => void
   onChangeText: (value: string) => void
   onPress?: never
@@ -75,7 +76,7 @@ export function XGUIFilledSearchBar(props: XGUIFilledSearchBarProps) {
             style={[styles.input, { color: colors.textPrimary }]}
             value={props.value}
           />
-          {props.value ? (
+          {props.clearable !== false && props.value ? (
             <Pressable
               accessibilityLabel="清除搜索内容"
               accessibilityRole="button"

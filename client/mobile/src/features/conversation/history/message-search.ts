@@ -6,27 +6,6 @@ import { normalizePage } from "./history"
 type Messages = SDKClient["messages"]
 export type MessageHit = { id: string; conversationId: string; summary: string; seq: number }
 
-export function validCloudKeyword(keyword: string) {
-  const size = Array.from(keyword.trim()).length
-  return size >= 2 && size <= 200
-}
-
-export async function findCloudMessages(
-  api: Pick<Messages, "searchCloud">,
-  keyword: string,
-  signal: AbortSignal,
-) {
-  if (!validCloudKeyword(keyword)) throw Error("invalid_keyword")
-  const page = await api.searchCloud({ keyword: keyword.trim() }, { signal })
-  const hits: MessageHit[] = []
-  for (const { conversation, message } of page.items) {
-    if (message.conversation_id !== conversation.id || message.revoked_at || !message.id || message.seq <= 0)
-      continue
-    hits.push({ id: message.id, conversationId: conversation.id, seq: message.seq, summary: message.summary })
-  }
-  return { hits, next: null }
-}
-
 // 搜索页只保留定位信息和摘要，避免把完整正文、原生文件引用带入导航状态。
 export async function findMessages(
   api: Pick<Messages, "search">,
@@ -34,7 +13,7 @@ export async function findMessages(
   cursor: string | null,
   signal: AbortSignal,
 ) {
-  const page = await api.search({ keyword: keyword.trim(), cursor, limit: 30 }, { signal })
+  const page = await api.search({ keyword: keyword.trim(), cursor, limit: 10 }, { signal })
   const hits: MessageHit[] = []
   for (const row of page.items) {
     const { conversationId, id, seq, summary } = row
@@ -67,7 +46,7 @@ export function messageResults(rows: ConversationSnapshot[], hits: MessageHit[])
     if (seen.has(key)) return []
     seen.add(key)
     return [
-      { type: "conversation" as const, key, conversation: sdkConversationCard(row, parent), message: hit },
+      { type: "message" as const, key, conversation: sdkConversationCard(row, parent), message: hit },
     ]
   })
 }
