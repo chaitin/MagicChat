@@ -1,4 +1,5 @@
 import { useMemo } from "react"
+import { ContentState } from "@/components/feedback/content-state"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
 import type { ClientContacts } from "@/core/models"
 import type { ServerTarget } from "@/core/server-target"
@@ -9,11 +10,15 @@ import { useXGUITheme } from "@/xgui"
 
 export function ContactsView({
   contacts, server, currentUserId, errorMessage, onItemPress, onEntryPress, onSearchPress, showPresence,
+  loading = false, refreshing = false, onRefresh,
 }: {
   contacts: ClientContacts
   server: ServerTarget
   currentUserId: string
   errorMessage?: string
+  loading?: boolean
+  refreshing?: boolean
+  onRefresh?: () => void
   onItemPress: (item: DirectoryItem) => void
   onEntryPress: (category: DirectoryCategory) => void
   onSearchPress: () => void
@@ -70,11 +75,19 @@ export function ContactsView({
     >
       <ContactDirectoryList
         emptyLabel="联系人"
-        errorMessage={errorMessage}
+        emptyState={
+          <ContentState
+            loading={loading && !refreshing}
+            message={errorMessage ?? (loading ? "正在加载通讯录" : "暂无联系人")}
+          />
+        }
+        onRefresh={onRefresh}
+        refreshing={refreshing}
         footerNoun="联系人"
         listHeader={
           <ContactDirectoryHomeHeader
             entries={entries}
+            showCounts={!loading && !errorMessage}
             onEntryPress={onEntryPress}
             onSearchPress={onSearchPress}
           />

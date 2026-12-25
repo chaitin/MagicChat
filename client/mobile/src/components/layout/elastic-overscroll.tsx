@@ -30,8 +30,10 @@ export type ElasticScrollBindings = {
 
 export function ElasticOverscroll({
   children,
+  disableTop = false,
 }: {
   children: (bindings: ElasticScrollBindings) => ReactElement
+  disableTop?: boolean
 }) {
   const offsetY = useSharedValue(0)
   const viewportHeight = useSharedValue(0)
@@ -76,6 +78,11 @@ export function ElasticOverscroll({
         return
       }
       if (Math.abs(dragY) <= 4) return
+      // 顶部下拉交给原生刷新控件，避免刷新时列表再跟着手势位移。
+      if (disableTop && dragY > 0) {
+        stateManager.fail()
+        return
+      }
 
       if (
         canStartElasticOverscroll(dragY, {

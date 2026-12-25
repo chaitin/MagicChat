@@ -36,7 +36,7 @@ type Props = {
 export function SDKMessageSearch(props: Props) {
   const [keyword, setKeyword] = useState("")
   const [cloud, setCloud] = useState(false)
-  const directory = useDirectory(props.session.client.contacts, true, true)
+  const directory = useDirectory(props.session.client.contacts, true, "search")
   const projects = useSDKProjects(props.session.client)
   const query = keyword.trim()
   function close() {

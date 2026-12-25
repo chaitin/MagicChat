@@ -26,10 +26,12 @@ export type ContactDirectoryHomeEntry = {
 
 export function ContactDirectoryHomeHeader({
   entries,
+  showCounts = true,
   onEntryPress,
   onSearchPress,
 }: {
   entries: ContactDirectoryHomeEntry[]
+  showCounts?: boolean
   onEntryPress: (category: DirectoryCategory) => void
   onSearchPress: () => void
 }) {
@@ -77,7 +79,7 @@ export function ContactDirectoryHomeHeader({
               </View>
               <View style={styles.entryContent}>
                 <ListItemContent
-                  subtitle={`${entry.count} 个`}
+                  subtitle={showCounts ? `${entry.count} 个` : ""}
                   title={entry.label}
                 />
               </View>

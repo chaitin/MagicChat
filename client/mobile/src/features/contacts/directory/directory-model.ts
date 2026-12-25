@@ -1,4 +1,5 @@
 import type { ClientContacts, ContactApp, ContactUser } from "@/core/models"
+import { unavailableNetwork } from "@/application/session/accounts"
 import type { EntityProfile, EntityReference } from "@/domain/entities/entity-profile"
 import type { DirectorySection } from "@/features/contacts/contact-directory-model"
 import type {
@@ -67,23 +68,27 @@ export async function hydrateDirectory(
   contacts: ClientContacts,
   signal: AbortSignal,
 ): Promise<ClientContacts> {
-  const details = new Map<string, DirectoryUserProfile>()
+  const users = contacts.users.slice()
+  let changed = false
   for (let offset = 0; offset < contacts.users.length && !signal.aborted; offset += 100) {
     const ids = contacts.users.slice(offset, offset + 100).map((u) => u.id)
-    const rows = await book.getUsers(ids, { signal }).catch(() => [])
+    const rows = await book.getUsers(ids, { signal }).catch((error) => unavailableNetwork(error) ? null : [])
     if (signal.aborted) return contacts
-    for (const row of rows) if (row?.inDirectory === true && ids.includes(row.id)) details.set(row.id, row)
+    // 网络失败时保留这一批已显示的邮箱，明确缺失或失权的资料则必须清空。
+    if (rows === null) continue
+    const details = new Map<string, DirectoryUserProfile>()
+    for (const row of rows) if (row?.inDirectory === true) details.set(row.id, row)
+    for (const [index, id] of ids.entries()) {
+      const user = users[offset + index]
+      const profile = details.get(id)
+      const email = profile?.email?.trim() ?? ""
+      const phone = profile?.phone?.trim() ?? ""
+      if (email === user.email && phone === user.phone) continue
+      users[offset + index] = { ...user, email, phone }
+      changed = true
+    }
   }
-  if (!details.size || signal.aborted) return contacts
-  return {
-    ...contacts,
-    users: contacts.users.map((user) => {
-      const profile = details.get(user.id)
-      return profile
-        ? { ...user, email: profile.email?.trim() ?? "", phone: profile.phone?.trim() ?? "" }
-        : user
-    }),
-  }
+  return changed && !signal.aborted ? { ...contacts, users } : contacts
 }
 
 export function memberSections(rows: DirectoryEntry[], keyword: string): DirectorySection[] {

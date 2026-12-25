@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { UserRoundPlus } from "lucide-react-native"
 import { Pressable, View } from "react-native"
 import { CompactIconButton } from "@/components/buttons/compact-icon-button"
@@ -17,6 +17,17 @@ import { directoryContacts, hydrateDirectory, memberSections } from "./directory
 
 type DirectoryReader = Pick<SDKClient["contacts"], "watch" | "getUsers" | "refresh">
 
+// 只记当前 SDK 实例的成功时间，不额外缓存通讯录或跨登录复用。
+const HOME_REFRESH_INTERVAL_MS = 5 * 60_000
+const lastHomeRefresh = new WeakMap<DirectoryReader, number>()
+
+function recentlyRefreshed(book: DirectoryReader) {
+  const last = lastHomeRefresh.get(book)
+  if (last === undefined) return false
+  const elapsed = Date.now() - last
+  return elapsed >= 0 && elapsed < HOME_REFRESH_INTERVAL_MS
+}
+
 type BrowserProps = {
   session: AccountScope<{ contacts: DirectoryReader }>
   server: ServerTarget
@@ -24,66 +35,122 @@ type BrowserProps = {
   onBack: () => void
 }
 
-export function useDirectory(book: DirectoryReader, enabled: boolean, withContacts = false) {
-  const [contacts, setContacts] = useState<ReturnType<typeof directoryContacts> | null>(null)
-  const [readError, setReadError] = useState("")
-  const [refreshError, setRefreshError] = useState("")
-  const [refreshing, setRefreshing] = useState(true)
-  const [revision, setRevision] = useState(0)
+export function useDirectory(
+  book: DirectoryReader,
+  enabled: boolean,
+  mode: "home" | "search" | "browse" = "browse",
+) {
+  const source = enabled ? book : null
+  const [owner, setOwner] = useState(source)
+  const [snapshot, setSnapshot] = useState<{
+    contacts: ReturnType<typeof directoryContacts> | null
+    state: "waiting" | "ready" | "unavailable"
+  } | null>(null)
+  const [status, setStatus] = useState<"idle" | "enter" | "manual" | "failed">("idle")
+  const inFlight = useRef<Promise<unknown> | null>(null)
+  const skippedEntry = useRef(false)
+  if (owner !== source) {
+    setOwner(source)
+    setSnapshot(null)
+    setStatus("idle")
+  }
+
+  const refresh = useCallback((trigger: "enter" | "manual" = "manual") => {
+    if (!enabled || inFlight.current) return
+    if (mode === "home" && trigger === "enter" && recentlyRefreshed(book)) {
+      skippedEntry.current = true
+      return
+    }
+    skippedEntry.current = false
+    setStatus(trigger)
+    const request = book.refresh()
+    inFlight.current = request
+    function finish(result: "idle" | "failed") {
+      if (inFlight.current !== request) return
+      inFlight.current = null
+      if (result === "idle" && mode === "home") lastHomeRefresh.set(book, Date.now())
+      setStatus(result)
+    }
+    void request.then(() => finish("idle"), () => finish("failed"))
+  }, [book, enabled, mode])
 
   useEffect(() => {
     if (!enabled) return
     let live = true
+    let first = true
     let details: AbortController | undefined
-    // 先订阅已有快照，目录刷新成功会触发 SDK 重读；断网时保留本账号上次成功的目录。
+    let visible: ReturnType<typeof directoryContacts> | undefined
+    // 重新挂载后先等本地快照；如果没有可用名单，不能因为时间戳而一直等待。
+    function missingSnapshot() {
+      if (!skippedEntry.current) return
+      lastHomeRefresh.delete(book)
+      refresh("enter")
+    }
+    // 刷新成功时 SDK 会通知原订阅重读，不需要重新订阅或先清空列表。
     const stop = book.watch(
-      { kind: "all" },
+      mode === "home" ? { kind: "all", initial: "local" } : { kind: "all" },
       (rows) => {
         if (!live) return
         details?.abort()
         const light = directoryContacts(rows)
-        setContacts(light)
-        if (withContacts && light.users.length) {
+        // 仅在同一次首页订阅内沿用仍在名单中的邮箱。移除或待核验的行不会带回旧资料。
+        if (mode === "home" && visible?.users.length && light.users.length) {
+          const emails = new Map(visible.users.map((user) => [user.id, user.email]))
+          for (const user of light.users) user.email = emails.get(user.id) ?? ""
+        }
+        // 本地名单可能只有 ID。刷新成功后的资料由同一订阅稍后交付。
+        const pending = mode === "home" && !light.users.length && rows.some((r) => r.type === "user" && r.pending)
+        if (first && pending) missingSnapshot()
+        const state = pending ? (first ? "waiting" : "unavailable") : "ready"
+        first = false
+        visible = light
+        setSnapshot({ contacts: light, state })
+        if (mode !== "browse" && light.users.length) {
           const request = new AbortController()
           details = request
           void hydrateDirectory(book, light, request.signal).then((value) => {
-            if (live && !request.signal.aborted) setContacts(value)
+            if (!live || request.signal.aborted || value === light) return
+            visible = value
+            setSnapshot({ contacts: value, state })
           })
         }
-        setReadError(rows.some((r) => r.pending) ? "部分资料尚未加载，请稍后刷新。" : "")
       },
       (error) => {
+        if (!live) return
         details?.abort()
-        if (live && (error as { code?: string })?.code !== "directory_not_ready")
-          setReadError("读取通讯录失败，请刷新。")
+        const missing = (error as { code?: string })?.code === "directory_not_ready"
+        if (missing && first) missingSnapshot()
+        // 新账号可能先打开搜索或建群。仅在没有任何目录时初始化一次。
+        if (missing && first && mode !== "home") refresh("enter")
+        const waiting = first && (missing || mode === "home")
+        first = false
+        setSnapshot((previous) => previous?.state === "ready"
+          ? previous
+          : { contacts: previous?.contacts ?? null, state: waiting ? "waiting" : "unavailable" })
       },
     )
-    void book
-      .refresh()
-      .then(
-        () => {
-          if (live) setRefreshError("")
-        },
-        () => {
-          if (live) setRefreshError("刷新失败，请检查网络。已有目录仍可查看。")
-        },
-      )
-      .finally(() => {
-        if (live) setRefreshing(false)
-      })
     return () => {
       live = false
+      inFlight.current = null
+      skippedEntry.current = false
       details?.abort()
       stop()
     }
-  }, [book, revision, enabled, withContacts])
+  }, [book, enabled, mode, refresh])
 
-  const errorMessage = refreshError || readError || undefined
-  function refresh() {
-    setRefreshing(true)
-    setRevision((n) => n + 1)
+  const current = owner === source ? snapshot : null
+  const refreshing = status === "manual" || status === "enter"
+  // 刷新可能先于本地读取失败，首个读取结果到达前不要闪出错误。
+  const loading = !current || (current.state !== "ready" && refreshing) ||
+    (current.state === "waiting" && status !== "failed")
+  return {
+    contacts: current?.contacts ?? null,
+    loading,
+    errorMessage: !loading && current?.state !== "ready" ? "通讯录暂时无法加载" : undefined,
+    refreshing,
+    pulling: status === "manual",
+    refresh,
   }
-  return { contacts, errorMessage, refreshing, refresh }
 }
 
 export function DirectoryBrowser({
@@ -131,7 +198,7 @@ export function DirectoryBrowser({
                 accessibilityLabel="刷新通讯录"
                 disabled={refreshing}
                 hitSlop={{ top: 8, bottom: 8 }}
-                onPress={refresh}
+                onPress={() => refresh()}
               >
                 <Text style={{ color: refreshing ? colors.textSecondary : colors.link }}>
                   {refreshing ? "…" : "刷新"}

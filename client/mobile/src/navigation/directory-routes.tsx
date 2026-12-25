@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams, useRouter, type Href } from "expo-router"
+import { Redirect, useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router"
 import { useCallback } from "react"
 import { ContactsView } from "@/features/contacts/contacts-view"
 import { DirectoryCategoryView } from "@/features/contacts/directory-category-view"
@@ -20,7 +20,16 @@ export function SDKContacts({
 }) {
   const router = useRouter()
   const { category } = useLocalSearchParams<{ category?: string }>()
-  const { contacts, errorMessage } = useDirectory(session.client.contacts, true, !categoryPage)
+  const { contacts, errorMessage, loading, pulling, refresh } = useDirectory(
+    session.client.contacts,
+    true,
+    categoryPage ? "browse" : "home",
+  )
+  useFocusEffect(
+    useCallback(() => {
+      if (!categoryPage) refresh("enter")
+    }, [categoryPage, refresh]),
+  )
   const props = {
     contacts: contacts ?? { users: [], apps: [], groups: [] },
     currentUserId: session.account.userId,
@@ -41,6 +50,9 @@ export function SDKContacts({
       ) : (
         <ContactsView
           {...props}
+          loading={loading}
+          refreshing={pulling}
+          onRefresh={() => refresh()}
           onEntryPress={(value) =>
             router.push({ pathname: "/(app)/contacts/[category]", params: { category: value } } as Href)
           }

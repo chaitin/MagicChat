@@ -36,21 +36,27 @@ type DirectoryListRow = {
 
 export function ContactDirectoryList({
   emptyLabel,
+  emptyState,
   emptyMessageColor,
   errorMessage,
   footerNoun,
   listHeader,
   onItemPress,
+  onRefresh,
+  refreshing = false,
   sections,
   server,
   showPresence = true,
 }: {
   emptyLabel: string
+  emptyState?: ReactElement
   emptyMessageColor?: ComponentProps<typeof ContentState>["messageColor"]
   errorMessage?: string
   footerNoun: string
   listHeader?: ReactElement
   onItemPress: (item: DirectoryItem) => void
+  onRefresh?: () => void
+  refreshing?: boolean
   sections: DirectorySection[]
   server: ServerTarget
   showPresence?: boolean
@@ -69,7 +75,7 @@ export function ContactDirectoryList({
   )
   return (
     <View style={styles.listContainer}>
-      <ElasticOverscroll>
+      <ElasticOverscroll disableTop={!!onRefresh}>
         {(elasticBindings) => <FlatList<DirectoryListRow>
         {...elasticBindings}
         alwaysBounceVertical
@@ -81,6 +87,8 @@ export function ContactDirectoryList({
             : styles.content
         }
         data={rows}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
         getItemLayout={(_data, index) => ({
           index,
           length: styles.row.height,
@@ -89,12 +97,12 @@ export function ContactDirectoryList({
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         keyExtractor={(row) => row.item.key}
-        ListEmptyComponent={
+        ListEmptyComponent={emptyState ?? (
           <ContentState
             message={`没有匹配的${emptyLabel}`}
             messageColor={emptyMessageColor}
           />
-        }
+        )}
         ListFooterComponent={
           rows.length > 0 ? (
             <XGUIListCountFooter count={rows.length} noun={footerNoun} />
@@ -156,7 +164,7 @@ function DirectoryListItem({
     const displayName = getContactDisplayName(item.value)
     accessibilityLabel = `查看联系人 ${displayName}`
     title = displayName
-    subtitle = item.subtitle ?? item.value.email
+    subtitle = item.subtitle ?? (item.value.email || "-")
     avatar = (
       <ContactDirectoryAvatar
         entityId={item.value.id}
