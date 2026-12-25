@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react-native"
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon"
 import { type ReactNode } from "react"
 import { Image, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -17,7 +17,7 @@ export function LoginView({ appInfo, busy, onBack, children }: {
     <View style={[styles.screen, { backgroundColor: colors.background0 }]}>
       <PageHeader
         backDisabled={busy}
-        backIcon={ChevronLeft}
+        backIcon={ArrowLeft01Icon}
         backIconColor={colors.textPrimary}
         background={colors.background0}
         compactIconButtons

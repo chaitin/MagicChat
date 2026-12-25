@@ -163,7 +163,7 @@ test("公共选择行保留默认左侧选择框，右侧选择框使用20尺寸
     exports: styleExports, StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
   })
   runInNewContext(compileFunction("features/conversation/half-screen-selection-controls.tsx", "HalfScreenSelectionRow"), {
-    exports, React, View: "View", Pressable: "Pressable", Text: "Text", Check: "Check", styles: styleExports.styles,
+    exports, React, View: "View", Pressable: "Pressable", Text: "Text", CheckIcon: "Check", AppIcon: "AppIcon", styles: styleExports.styles,
     useXGUITheme: () => ({ colors: { foreground3: "fg-3", brand: "brand" } }), Boolean,
   })
   for (const position of ["start", "end"]) {
@@ -171,7 +171,7 @@ test("公共选择行保留默认左侧选择框，右侧选择框使用20尺寸
     assert.equal(row.props.accessibilityState.checked, true)
     const content: Element = row.children[0]({ pressed: false })
     const children = content.children.filter(Boolean)
-    const checkIndex = children.findIndex((item: Element) => find(item, "Check"))
+    const checkIndex = children.findIndex((item: Element) => find(item, "AppIcon")?.props.icon === "Check")
     const textIndex = children.findIndex((item: Element) => item.type === "Text")
     assert.ok(position === "end" ? checkIndex > textIndex : checkIndex < textIndex)
     assert.equal(Object.assign({}, ...children[checkIndex].props.style).backgroundColor, "brand")
@@ -184,6 +184,6 @@ test("公共选择行保留默认左侧选择框，右侧选择框使用20尺寸
     assert.equal(style.width, 20)
     assert.equal(style.height, 20)
     assert.equal(style.borderRadius, 10)
-    assert.equal(find(children[checkIndex], "Check").props.size, 13)
+    assert.equal(find(children[checkIndex], "AppIcon").props.size, 13)
   }
 })

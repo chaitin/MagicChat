@@ -1,5 +1,5 @@
+import UserAdd01Icon from "@hugeicons/core-free-icons/dist/esm/UserAdd01Icon"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { UserRoundPlus } from "lucide-react-native"
 import { Pressable, View } from "react-native"
 import { CompactIconButton } from "@/components/buttons/compact-icon-button"
 import { ContentState } from "@/components/feedback/content-state"
@@ -187,8 +187,7 @@ export function DirectoryBrowser({
             <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
               <CompactIconButton
                 accessibilityLabel="创建群聊"
-                icon={UserRoundPlus}
-                iconSize={22}
+                icon={UserAdd01Icon}
                 buttonSize={34}
                 disabled={!contacts}
                 onPress={onCreate}

@@ -1,4 +1,6 @@
-import { FileText } from "lucide-react-native"
+import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { useRef, useState } from "react"
 import { Image, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -127,7 +129,7 @@ export function MessageUploadDialog({
               },
             ]}
           >
-            <FileText color={colors.textSecondary} size={24} />
+            <AppIcon icon={File01Icon} color={colors.textSecondary} size={iconSizes.list} />
             <View style={styles.fileText}>
               <Text
                 numberOfLines={1}

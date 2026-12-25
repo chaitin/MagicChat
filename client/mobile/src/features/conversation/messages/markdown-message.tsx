@@ -1,5 +1,6 @@
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { useRouter } from "expo-router"
-import { Check } from "lucide-react-native"
 import MarkdownIt from "markdown-it"
 import type Token from "markdown-it/lib/token.mjs"
 import { memo, useMemo, useState, type ReactNode } from "react"
@@ -317,7 +318,7 @@ function renderList(
                 pointerEvents="none"
                 style={{ alignItems: "center", backgroundColor: task.checked ? context.foregroundColor : "transparent", borderColor: task.checked ? context.foregroundColor : context.borderColor, borderRadius: 4, borderWidth: 1, flexShrink: 0, height: 16, justifyContent: "center", marginTop: 2, width: 16 }}
               >
-                {task.checked ? <Check color={context.backgroundColor} size={14} strokeWidth={2} /> : null}
+                {task.checked ? <AppIcon icon={CheckIcon} color={context.backgroundColor} size={14} strokeWidth={2} /> : null}
               </View>
             ) : (
               <Text style={[styles.text, { color: context.textColor, marginRight: 4, position: "absolute", right: "100%", textAlign: "right", top: 0 }]}>

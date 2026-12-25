@@ -1,15 +1,17 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconDatabase from "@tabler/icons-react-native/IconDatabase"
-// eslint-disable-next-line import/no-unresolved
-import IconMessages from "@tabler/icons-react-native/IconMessages"
-// eslint-disable-next-line import/no-unresolved
-import IconPhoto from "@tabler/icons-react-native/IconPhoto"
-// eslint-disable-next-line import/no-unresolved
-import IconTrash from "@tabler/icons-react-native/IconTrash"
+import Attachment01Icon from "@hugeicons/core-free-icons/dist/esm/Attachment01Icon"
+import Database01Icon from "@hugeicons/core-free-icons/dist/esm/Database01Icon"
+import Delete02Icon from "@hugeicons/core-free-icons/dist/esm/Delete02Icon"
+import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
+import Image01Icon from "@hugeicons/core-free-icons/dist/esm/Image01Icon"
+import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
+import Mic01Icon from "@hugeicons/core-free-icons/dist/esm/Mic01Icon"
+import UserCircleIcon from "@hugeicons/core-free-icons/dist/esm/UserCircleIcon"
+import Video01Icon from "@hugeicons/core-free-icons/dist/esm/Video01Icon"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { RefreshControl, ScrollView, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import type { XGUIColors } from "@/xgui/theme/colors"
 import { AppHeader } from "@/components/navigation/app-header"
 import {
   formatStorageSize,
@@ -20,6 +22,16 @@ import {
 import { XGUIActionSheet, XGUIList, XGUIListItem, useXGUITheme, useXGUIToast } from "@/xgui"
 
 type Request<Part extends string> = StorageAction<Part> & { owner: StorageService<Part> }
+
+const categoryIcons: Record<string, [IconData, keyof XGUIColors]> = {
+  history: [MessageMultiple02Icon, "brand"],
+  image: [Image01Icon, "blue"],
+  video: [Video01Icon, "purple"],
+  voice: [Mic01Icon, "orange"],
+  file: [File01Icon, "blue"],
+  other: [Attachment01Icon, "textSecondary"],
+  secondary: [UserCircleIcon, "indigo"],
+}
 
 export function StorageManagementView<Part extends string>({
   service,
@@ -160,24 +172,16 @@ export function StorageManagementView<Part extends string>({
             ) : null}
             <XGUIList size="large">
               {stats?.rows.map(({ label, sizeBytes, count, messages, clear: part }, index) => {
-                const Icon = messages ? IconMessages : IconPhoto
+                const [icon, tone] = categoryIcons[messages ? "history" : (part ?? "other")] ?? categoryIcons.other
                 const actionable = part !== undefined && !!count
-                const description =
-                  count === undefined
-                    ? undefined
-                    : count + (messages ? " 条" : " 项") + (actionable ? " · 点按清理" : "")
                 return (
                   <XGUIListItem
                     key={label}
                     title={label}
                     titleFontSize={16}
-                    description={description}
                     value={formatStorageSize(sizeBytes)}
-                    minHeight={60}
                     separator={index > 0}
-                    icon={({ color, size, strokeWidth }) => (
-                      <Icon color={color} size={size} strokeWidth={strokeWidth} />
-                    )}
+                    icon={({ size }) => <AppIcon icon={icon} color={colors[tone]} size={size} />}
                     disabled={busy || failed}
                     onPress={
                       actionable ? () => confirm({ label, title: "清理" + label, parts: [part] }) : undefined
@@ -185,21 +189,9 @@ export function StorageManagementView<Part extends string>({
                   />
                 )
               })}
-              {stats?.cacheBytes !== undefined ? (
-                <XGUIListItem
-                  separator
-                  minHeight={60}
-                  title="缓存合计"
-                  titleFontSize={16}
-                  value={formatStorageSize(stats.cacheBytes)}
-                />
-              ) : null}
               <XGUIListItem
-                icon={({ color, size, strokeWidth }) => (
-                  <IconDatabase color={color} size={size} strokeWidth={strokeWidth} />
-                )}
-                title={stats?.cacheBytes !== undefined ? "合计（估算）" : "总计"}
-                minHeight={60}
+                icon={({ size }) => <AppIcon icon={Database01Icon} color={colors.brand} size={size} />}
+                title="合计"
                 separator={!!stats}
                 titleFontSize={16}
                 value={stats ? formatStorageSize(stats.totalBytes) : failed ? "暂不可用" : "统计中…"}
@@ -209,12 +201,10 @@ export function StorageManagementView<Part extends string>({
               {service.actions.map((action, index) => (
                 <XGUIListItem
                   key={action.title}
+                  centerContent
                   destructive
                   disabled={busy || failed || !stats || stats.cacheBytes === 0}
-                  icon={({ color, size, strokeWidth }) => (
-                    <IconTrash color={color} size={size} strokeWidth={strokeWidth} />
-                  )}
-                  minHeight={60}
+                  icon={({ color, size }) => <AppIcon icon={Delete02Icon} color={color} size={size} />}
                   separator={index > 0}
                   onPress={() => confirm(action)}
                   title={action.title}
@@ -222,7 +212,6 @@ export function StorageManagementView<Part extends string>({
                 />
               ))}
             </XGUIList>
-            <Text style={[styles.note, { color: colors.textPlaceholder }]}>{service.note}</Text>
           </View>
         </ScrollView>
       </View>

@@ -1,5 +1,5 @@
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon"
 import { useState } from "react"
-import { ChevronLeft } from "lucide-react-native"
 import { View } from "react-native"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
 import { PageHeader } from "@/components/navigation/page-header"
@@ -25,7 +25,7 @@ export function ProfileNicknameForm({ initialNickname, saving, errorMessage, onB
       <PageHeader
         actionDisabled={saving || unchanged}
         actionLabel="保存"
-        backIcon={ChevronLeft}
+        backIcon={ArrowLeft01Icon}
         backIconColor={colors.textPrimary}
         background={colors.background0}
         compactIconButtons

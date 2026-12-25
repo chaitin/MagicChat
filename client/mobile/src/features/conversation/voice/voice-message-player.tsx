@@ -166,7 +166,6 @@ export function VoiceMessagePlayer({
       {fileId ? <MessageActionButton
         accessibilityLabel={isLoading ? "正在加载语音" : playerStatus.playing ? "暂停语音" : "播放语音"}
         kind={isLoading ? "loading" : playerStatus.playing ? "pause" : "play"}
-        strokeWidth={isLoading ? 1.5 : 2}
         disabled={isLoading}
         onLongPress={() => {
           didLongPressRef.current = true

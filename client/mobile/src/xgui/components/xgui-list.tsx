@@ -8,6 +8,7 @@ import {
 import { Text } from "@/components/mi-sans-text"
 
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
+import { iconSizes, iconStroke } from "@/components/icons/icon-metrics"
 
 export type XGUIListVariant = "default" | "form-radio"
 export type XGUIListSize = "default" | "large"
@@ -175,8 +176,8 @@ export function XGUIListItem({
             >
               {icon({
                 color: destructive ? colors.destructive : colors.textSecondary,
-                size: large ? 26 : 24,
-                strokeWidth: 1,
+                size: iconSizes.list,
+                strokeWidth: iconStroke.normal,
               })}
             </View>
           ) : leading ? (

@@ -1,27 +1,18 @@
+import ArrowLeftRightIcon from "@hugeicons/core-free-icons/dist/esm/ArrowLeftRightIcon"
+import ArrowRight01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowRight01Icon"
+import ComputerIcon from "@hugeicons/core-free-icons/dist/esm/ComputerIcon"
+import Database01Icon from "@hugeicons/core-free-icons/dist/esm/Database01Icon"
+import HelpCircleIcon from "@hugeicons/core-free-icons/dist/esm/HelpCircleIcon"
+import InformationCircleIcon from "@hugeicons/core-free-icons/dist/esm/InformationCircleIcon"
+import Logout01Icon from "@hugeicons/core-free-icons/dist/esm/Logout01Icon"
+import Moon02Icon from "@hugeicons/core-free-icons/dist/esm/Moon02Icon"
+import PaintBoardIcon from "@hugeicons/core-free-icons/dist/esm/PaintBoardIcon"
+import RefreshIcon from "@hugeicons/core-free-icons/dist/esm/RefreshIcon"
+import Sun03Icon from "@hugeicons/core-free-icons/dist/esm/Sun03Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { ServerTarget } from "@/core/server-target"
-// eslint-disable-next-line import/no-unresolved
-import IconDatabase from "@tabler/icons-react-native/IconDatabase"
-// eslint-disable-next-line import/no-unresolved
-import IconDeviceDesktop from "@tabler/icons-react-native/IconDeviceDesktop"
-// eslint-disable-next-line import/no-unresolved
-import IconHelpCircle from "@tabler/icons-react-native/IconHelpCircle"
-// eslint-disable-next-line import/no-unresolved
-import IconInfoCircle from "@tabler/icons-react-native/IconInfoCircle"
-// eslint-disable-next-line import/no-unresolved
-import IconLogout from "@tabler/icons-react-native/IconLogout"
-// eslint-disable-next-line import/no-unresolved
-import IconMoon from "@tabler/icons-react-native/IconMoon"
-// eslint-disable-next-line import/no-unresolved
-import IconPalette from "@tabler/icons-react-native/IconPalette"
-// eslint-disable-next-line import/no-unresolved
-import IconRefresh from "@tabler/icons-react-native/IconRefresh"
-// eslint-disable-next-line import/no-unresolved
-import IconSwitchHorizontal from "@tabler/icons-react-native/IconSwitchHorizontal"
-// eslint-disable-next-line import/no-unresolved
-import IconChevronRight from "@tabler/icons-react-native/IconChevronRight"
-// eslint-disable-next-line import/no-unresolved
-import IconSun from "@tabler/icons-react-native/IconSun"
 import { useRouter, type Href } from "expo-router"
 import { Alert, Linking, Pressable, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -35,9 +26,9 @@ import { useAppTheme } from "@/providers/app-theme-provider"
 import { XGUIActionSheet, XGUIList, XGUIListItem, XGUIPicker, useXGUITheme, useXGUIToast, type XGUIPickerItem } from "@/xgui"
 
 const THEME_OPTIONS = [
-  { icon: ({ color, size, strokeWidth }) => <IconDeviceDesktop color={color} size={size} strokeWidth={strokeWidth} />, label: "跟随系统", value: "system" },
-  { icon: ({ color, size, strokeWidth }) => <IconSun color={color} size={size} strokeWidth={strokeWidth} />, label: "浅色主题", value: "light" },
-  { icon: ({ color, size, strokeWidth }) => <IconMoon color={color} size={size} strokeWidth={strokeWidth} />, label: "深色主题", value: "dark" },
+  { icon: ({ color, size, strokeWidth }) => <AppIcon icon={ComputerIcon} color={color} size={size} strokeWidth={strokeWidth} />, label: "跟随系统", value: "system" },
+  { icon: ({ color, size, strokeWidth }) => <AppIcon icon={Sun03Icon} color={color} size={size} strokeWidth={strokeWidth} />, label: "浅色主题", value: "light" },
+  { icon: ({ color, size, strokeWidth }) => <AppIcon icon={Moon02Icon} color={color} size={size} strokeWidth={strokeWidth} />, label: "深色主题", value: "dark" },
 ] satisfies readonly XGUIPickerItem<ThemePreference>[]
 
 const THEME_LABELS: Record<ThemePreference, string> = {
@@ -157,10 +148,10 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
                     {organizationName}
                   </Text>
                 </View>
-                <IconChevronRight
+                <AppIcon
+                  icon={ArrowRight01Icon}
                   color={colors.textPlaceholder}
-                  size={18}
-                  strokeWidth={1}
+                  size={iconSizes.chevron}
                 />
               </View>
             </Pressable>
@@ -169,13 +160,13 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
           <View>
             <XGUIList size="large">
               <XGUIListItem
-                icon={({ size, strokeWidth }) => <IconPalette color={colors.yellow} size={size} strokeWidth={strokeWidth} />}
+                icon={({ size, strokeWidth }) => <AppIcon icon={PaintBoardIcon} color={colors.yellow} size={size} strokeWidth={strokeWidth} />}
                 onPress={openThemePicker}
                 title="外观主题"
                 value={THEME_LABELS[themePreference]}
               />
               <XGUIListItem
-                icon={({ size, strokeWidth }) => <IconDatabase color={colors.blue} size={size} strokeWidth={strokeWidth} />}
+                icon={({ size, strokeWidth }) => <AppIcon icon={Database01Icon} color={colors.blue} size={size} strokeWidth={strokeWidth} />}
                 onPress={() => router.push("/storage" as Href)}
                 separator
                 title="存储空间"
@@ -184,20 +175,20 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
 
             <XGUIList size="large">
               <XGUIListItem
-                icon={({ size, strokeWidth }) => <IconInfoCircle color={colors.brand} size={size} strokeWidth={strokeWidth} />}
+                icon={({ size, strokeWidth }) => <AppIcon icon={InformationCircleIcon} color={colors.brand} size={size} strokeWidth={strokeWidth} />}
                 onPress={openAboutWebsite}
                 title="关于即应"
               />
               <XGUIListItem
                 separator
-                icon={({ size, strokeWidth }) => <IconHelpCircle color={colors.brand} size={size} strokeWidth={strokeWidth} />}
+                icon={({ size, strokeWidth }) => <AppIcon icon={HelpCircleIcon} color={colors.brand} size={size} strokeWidth={strokeWidth} />}
                 onPress={openHelpCenter}
                 title="帮助与反馈"
               />
               <XGUIListItem
                 disabled={appUpdate.status !== "idle"}
                 separator
-                icon={({ size, strokeWidth }) => <IconRefresh color={colors.brand} size={size} strokeWidth={strokeWidth} />}
+                icon={({ size, strokeWidth }) => <AppIcon icon={RefreshIcon} color={colors.brand} size={size} strokeWidth={strokeWidth} />}
                 onPress={
                   appUpdate.status === "idle"
                     ? () => void handleCheckForUpdates()
@@ -212,7 +203,7 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
               <XGUIListItem
                 centerContent
                 destructive
-                icon={({ color, size, strokeWidth }) => <IconSwitchHorizontal color={color} size={size} strokeWidth={strokeWidth} />}
+                icon={({ color, size, strokeWidth }) => <AppIcon icon={ArrowLeftRightIcon} color={color} size={size} strokeWidth={strokeWidth} />}
                 onPress={() => router.push("/account-management" as Href)}
                 title="切换账号"
               />
@@ -222,7 +213,7 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
               <XGUIListItem
                 centerContent
                 destructive
-                icon={({ color, size, strokeWidth }) => <IconLogout color={color} size={size} strokeWidth={strokeWidth} />}
+                icon={({ color, size, strokeWidth }) => <AppIcon icon={Logout01Icon} color={color} size={size} strokeWidth={strokeWidth} />}
                 disabled={isSigningOut}
                 onPress={() => void handleLogout()}
                 title="退出登录"

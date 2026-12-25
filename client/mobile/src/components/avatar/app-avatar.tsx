@@ -1,12 +1,9 @@
-// eslint-disable-next-line import/no-unresolved
-import IconBriefcase from "@tabler/icons-react-native/IconBriefcase"
-// eslint-disable-next-line import/no-unresolved
-import IconRobotFace from "@tabler/icons-react-native/IconRobotFace"
-// eslint-disable-next-line import/no-unresolved
-import IconUser from "@tabler/icons-react-native/IconUser"
-// eslint-disable-next-line import/no-unresolved
-import IconUsers from "@tabler/icons-react-native/IconUsers"
-import { useContext, type ComponentType, type ReactElement } from "react"
+import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
+import Robot01Icon from "@hugeicons/core-free-icons/dist/esm/Robot01Icon"
+import UserIcon from "@hugeicons/core-free-icons/dist/esm/UserIcon"
+import UserMultipleIcon from "@hugeicons/core-free-icons/dist/esm/UserMultipleIcon"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import { useContext, type ReactElement } from "react"
 import { AvatarSource, ScopedAvatarImage } from "./avatar-source"
 import { View } from "react-native"
 import { ProjectCover } from "./avatar-layers"
@@ -20,19 +17,13 @@ import {
 import type { ServerTarget } from "@/core/server-target"
 import { useXGUITheme } from "@/xgui"
 
-type AvatarIcon = ComponentType<{
-  color?: string
-  size?: number
-  strokeWidth?: number
-}>
-
 const AVATAR_TOKEN_SIZES = { "$3": 36, "$4": 44, "$7": 74 } as const
 
-const icons: Record<AppAvatarType, AvatarIcon> = {
-  app: IconRobotFace,
-  group: IconUsers,
-  project: IconBriefcase,
-  user: IconUser,
+const icons: Record<AppAvatarType, IconData> = {
+  app: Robot01Icon,
+  group: UserMultipleIcon,
+  project: Briefcase01Icon,
+  user: UserIcon,
 }
 
 export type AppAvatarProps = {
@@ -60,7 +51,7 @@ export function AppAvatar({
   const load = useContext(AvatarSource)
   const resolvedSize = typeof size === "number" ? size : AVATAR_TOKEN_SIZES[size]
   const radius = rounded ? resolvedSize / 2 : Math.max(4, resolvedSize * 0.12)
-  const Icon = icons[type]
+  const glyph = icons[type]
 
   function render(image?: ReactElement) {
     return (
@@ -79,7 +70,8 @@ export function AppAvatar({
         }}
       >
         {image ?? (
-          <Icon
+          <AppIcon
+            icon={glyph}
             color={colors.textOnColor}
             size={getAvatarFallbackIconSize(resolvedSize)}
             strokeWidth={AVATAR_FALLBACK_ICON_STROKE_WIDTH}

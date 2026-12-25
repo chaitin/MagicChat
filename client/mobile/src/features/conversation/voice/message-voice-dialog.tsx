@@ -1,4 +1,5 @@
-import { Mic } from "lucide-react-native"
+import Mic01Icon from "@hugeicons/core-free-icons/dist/esm/Mic01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { useCallback } from "react"
 import { StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -100,7 +101,7 @@ export function MessageVoiceDialog({
               uri={recording.upload.uri}
             />
           ) : (
-            <Mic color={colors.brand} size={34} strokeWidth={1.7} />
+            <AppIcon icon={Mic01Icon} color={colors.brand} size={34} strokeWidth={1.7} />
           )}
           <Text style={[styles.status, { color: colors.textSecondary }]}>
             {!transcriptionEnabled && status === "requesting" ? "正在准备麦克风" : getStatusText(status, elapsedMS)}

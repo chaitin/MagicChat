@@ -1,30 +1,16 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconBook from "@tabler/icons-react-native/IconBook"
-// eslint-disable-next-line import/no-unresolved
-import IconBookFilled from "@tabler/icons-react-native/IconBookFilled"
-// eslint-disable-next-line import/no-unresolved
-import IconBriefcase from "@tabler/icons-react-native/IconBriefcase"
-// eslint-disable-next-line import/no-unresolved
-import IconBriefcaseFilled from "@tabler/icons-react-native/IconBriefcaseFilled"
-// eslint-disable-next-line import/no-unresolved
-import IconMessageCircle from "@tabler/icons-react-native/IconMessageCircle"
-// eslint-disable-next-line import/no-unresolved
-import IconMessageCircleFilled from "@tabler/icons-react-native/IconMessageCircleFilled"
-// eslint-disable-next-line import/no-unresolved
-import IconCirclePlus from "@tabler/icons-react-native/IconCirclePlus"
-// eslint-disable-next-line import/no-unresolved
-import IconZoomScanFilled from "@tabler/icons-react-native/IconZoomScanFilled"
-// eslint-disable-next-line import/no-unresolved
-import IconSettings from "@tabler/icons-react-native/IconSettings"
-// eslint-disable-next-line import/no-unresolved
-import IconSettingsFilled from "@tabler/icons-react-native/IconSettingsFilled"
+import AddCircleIcon from "@hugeicons/core-free-icons/dist/esm/AddCircleIcon"
+import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
+import BubbleChatIcon from "@hugeicons/core-free-icons/dist/esm/BubbleChatIcon"
+import ScanIcon from "@hugeicons/core-free-icons/dist/esm/ScanIcon"
+import Settings01Icon from "@hugeicons/core-free-icons/dist/esm/Settings01Icon"
+import UserListIcon from "@hugeicons/core-free-icons/dist/esm/UserListIcon"
 import { Tabs as RouterTabs, type Href, useRouter } from "expo-router"
 import { useEffect, useRef, useState, type ComponentProps } from "react"
 import { useSessionScope } from "@/providers/sdk-workspace"
 import type { View } from "react-native"
 
 import { AppHeader } from "@/components/navigation/app-header"
+import { AppIcon } from "@/components/icons/app-icon"
 import { notifyMessagesTabReselected } from "@/features/messages/messages-tab-reselect"
 import { formatUnreadCount } from "@/features/messages/conversation-list-model"
 import { buildCreateGroupConversationHref } from "@/navigation/conversations"
@@ -37,23 +23,19 @@ import {
 
 const TAB_ITEMS = {
   contacts: {
-    activeIcon: IconBookFilled,
-    icon: IconBook,
+    icon: UserListIcon,
     label: "通讯录",
   },
   me: {
-    activeIcon: IconSettingsFilled,
-    icon: IconSettings,
+    icon: Settings01Icon,
     label: "设置",
   },
   messages: {
-    activeIcon: IconMessageCircleFilled,
-    icon: IconMessageCircle,
+    icon: BubbleChatIcon,
     label: "消息",
   },
   projects: {
-    activeIcon: IconBriefcaseFilled,
-    icon: IconBriefcase,
+    icon: Briefcase01Icon,
     label: "办公",
   },
 }
@@ -144,11 +126,10 @@ function AppTabHeader({
         actions={[
           {
             buttonRef: anchorRef,
-            icon: IconCirclePlus,
+            icon: AddCircleIcon,
             iconColor: colors.textPrimary,
             label: "新增",
             onPress: () => setMenuOpen(true),
-            strokeWidth: 1,
           },
         ]}
         title={title}
@@ -158,12 +139,12 @@ function AppTabHeader({
         anchorRef={anchorRef}
         items={[
           {
-            icon: (props) => <IconMessageCircleFilled {...props} />,
+            icon: (props) => <AppIcon icon={BubbleChatIcon} {...props} />,
             label: "发起群聊",
             onPress: () => router.push(buildCreateGroupConversationHref()),
           },
           {
-            icon: (props) => <IconZoomScanFilled {...props} />,
+            icon: (props) => <AppIcon icon={ScanIcon} {...props} />,
             label: "扫一扫",
             onPress: () => {
               setMenuOpen(false)
@@ -217,7 +198,6 @@ function AppTabBar({
         return (
           <XGUITabbarItem
             active={route.name === activeRouteName}
-            activeIcon={item.activeIcon}
             icon={item.icon}
             key={route.key}
             label={item.label}

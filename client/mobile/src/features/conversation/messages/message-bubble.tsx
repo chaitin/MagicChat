@@ -1,6 +1,6 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconAlertCircleFilled from "@tabler/icons-react-native/IconAlertCircleFilled"
+import AlertCircleIcon from "@hugeicons/core-free-icons/dist/esm/AlertCircleIcon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { memo, useRef } from "react"
 import type { ImageRef } from "expo-image"
 import { Pressable, View, type GestureResponderEvent } from "react-native"
@@ -206,7 +206,7 @@ export const MessageBubble = memo(function MessageBubble({
   const author = (
     <Text numberOfLines={1}
       onLongPress={onReactionUsers && nativeActionsEnabled && messageActionsEnabled && allowsTextSelection ? () => onMessageLongPress(message) : undefined}
-      style={{ color: colors.textSecondary, fontSize: 13, lineHeight: 20 }}>
+      style={{ color: colors.textSecondary, fontSize: 12, lineHeight: 16, includeFontPadding: false, marginTop: -2 }}>
       {message.author}
     </Text>
   )
@@ -247,15 +247,17 @@ export const MessageBubble = memo(function MessageBubble({
                   accessibilityRole="button"
                   disabled={!onRetryMessage || !optimisticClientMessageId}
                   hitSlop={8}
+                  style={{ alignItems: "center", height: 20, justifyContent: "center", width: 20 }}
                   onPress={() => {
                     if (optimisticClientMessageId) {
                       onRetryMessage?.(optimisticClientMessageId)
                     }
                   }}
                 >
-                  <IconAlertCircleFilled
+                  <AppIcon
+                    icon={AlertCircleIcon}
                     color={colors.destructive}
-                    size={20}
+                    size={iconSizes.small}
                   />
                 </Pressable>
               )}

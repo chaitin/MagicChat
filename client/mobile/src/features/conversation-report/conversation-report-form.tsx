@@ -1,4 +1,6 @@
-import { ChevronRight } from "lucide-react-native"
+import ArrowRight01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowRight01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { useCallback, useImperativeHandle, useRef, useState, type Ref } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { Text, TextInput } from "@/components/mi-sans-text"
@@ -146,10 +148,10 @@ export function ConversationReportForm({ session, target, conversationId, create
                       >
                         {reasonLabel || "请选择举报原因"}
                       </Text>
-                      <ChevronRight
+                      <AppIcon
+                        icon={ArrowRight01Icon}
                         color={colors.textPlaceholder}
-                        size={20}
-                        strokeWidth={1.5}
+                        size={iconSizes.chevron}
                       />
                       {pressed ? (
                         <View

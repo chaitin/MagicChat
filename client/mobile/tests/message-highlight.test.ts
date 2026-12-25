@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
+import { iconSizes } from "../src/components/icons/icon-metrics.ts"
 
 type Element = { type: string; props: Record<string, any>; children: any[] }
 const React = { createElement: (type: string, props: Record<string, any>, ...children: any[]): Element => ({ type, props: props ?? {}, children }) }
@@ -35,7 +36,7 @@ function bubbleRenderer() {
     useXGUITheme: () => ({ colors: { brand1: "mine-bg", background2: "other-bg", textPlaceholder: "muted", foreground5: "pressed-bg", brand: "brand", separator: "separator" } }),
     View: "View", Text: "Text", Pressable: "Pressable", AppAvatar: "Avatar",
     MessageBody: "MessageBody", MessageChoice: "MessageChoice", MessageHighlightOutline: "Outline",
-    MessageReactionChips: "Reactions", TopicReplyPreview: "Topic", XGUILoadingIcon: "Loading", IconAlertCircleFilled: "Error",
+    MessageReactionChips: "Reactions", TopicReplyPreview: "Topic", XGUILoadingIcon: "Loading", AppIcon: "AppIcon", AlertCircleIcon: "Error", iconSizes,
     formatClientMessageBodySummary: () => "系统消息",
   }).MessageBubble
 }
@@ -57,7 +58,7 @@ test("待发与失败视频使用同一视频气泡，失败重试原任务，�
     View: "View", Text: "Text", Pressable: "Pressable", MessageVideo: "Video",
   }
   const body = load("message-body.tsx", hooks).MessageBody
-  const video = load("message-video.tsx", { ...hooks, Play: "Play", StyleSheet: { create: (value: unknown) => value } }).MessageVideo
+  const video = load("message-video.tsx", { ...hooks, AppIcon: "AppIcon", PlayIcon: "Play", StyleSheet: { create: (value: unknown) => value } }).MessageVideo
   const retried: string[] = []
   const played: string[] = []
   for (const status of ["sending", "failed", undefined]) {
@@ -73,7 +74,8 @@ test("待发与失败视频使用同一视频气泡，失败重试原任务，�
     assert.equal(button.props.disabled, Boolean(status))
     button.props.onPress()
     assert.equal(Boolean(find(tree, "Loading")), status === "sending")
-    const failure = find(tree, "Error")
+    const failure = find(tree, "AppIcon")
+    if (failure) assert.equal(failure.props.icon, "Error")
     assert.equal(Boolean(failure), status === "failed")
     if (failure) parentOf(tree,failure)!.props.onPress()
   }

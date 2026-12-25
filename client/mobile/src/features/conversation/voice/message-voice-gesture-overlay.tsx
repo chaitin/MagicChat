@@ -1,4 +1,5 @@
-import { AudioLines } from "lucide-react-native"
+import AudioWave01Icon from "@hugeicons/core-free-icons/dist/esm/AudioWave01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 import { XGUIOverlay } from "@/xgui/components/xgui-overlay-host"
@@ -53,7 +54,7 @@ function RecordingArc({ screenWidth }: { screenWidth: number }) {
     <>
       <View style={{ backgroundColor: "rgba(242,242,242,0.94)", borderColor: "rgba(255,255,255,0.9)", borderRadius: arcSize / 2, borderWidth: 1, bottom: -(arcSize - RECORDING_ARC_VISIBLE_HEIGHT), height: arcSize, left: (screenWidth - arcSize) / 2, position: "absolute", width: arcSize }} />
       <View style={{ alignItems: "center", bottom: 38, left: 0, position: "absolute", right: 0 }}>
-        <AudioLines color="#232323" size={32} strokeWidth={2} />
+        <AppIcon icon={AudioWave01Icon} color="#232323" size={32} strokeWidth={2} />
       </View>
     </>
   )

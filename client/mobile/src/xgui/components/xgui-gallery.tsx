@@ -1,5 +1,7 @@
+import Download01Icon from "@hugeicons/core-free-icons/dist/esm/Download01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 /* eslint-disable react-hooks/immutability -- Reanimated shared values are intentionally mutated by UI-thread gesture worklets. */
-import { Download } from "lucide-react-native"
 import { useEffect, useState, type ReactNode, type Ref } from "react"
 import {
   Image,
@@ -251,7 +253,7 @@ export function XGUIGallery({
               {saving ? (
                 <XGUILoadingIcon color="#fff" size={18} />
               ) : (
-                <Download color="#fff" size={18} />
+                <AppIcon icon={Download01Icon} color="#fff" size={iconSizes.small} />
               )}
             </Pressable>
           </View>

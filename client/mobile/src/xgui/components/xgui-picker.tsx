@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { XGUIOverlay } from "@/xgui/components/xgui-overlay-host"
 
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
+import { iconSizes, iconStroke } from "@/components/icons/icon-metrics"
 
 export type XGUIPickerValue = string | number
 
@@ -130,8 +131,8 @@ function PickerWheel<T extends XGUIPickerValue>({ items, onSelect, selectedIndex
               {item.icon
                 ? item.icon({
                     color: item.disabled ? colors.textPlaceholder : colors.textPrimary,
-                    size: 22,
-                    strokeWidth: 1,
+                    size: iconSizes.list,
+                    strokeWidth: iconStroke.normal,
                   })
                 : null}
               <Text

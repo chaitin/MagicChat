@@ -109,13 +109,14 @@ for (const mimeType of ["image/webp", "image/gif", "image/svg+xml"]) {
         },
         "expo-image": { Image: "Thumbnail" },
         "@/xgui": { useXGUITheme: () => ({ colors }) },
+        "@/components/icons/app-icon": { AppIcon: "AppIcon" },
         "@/components/avatar/avatar-strategy": strategy,
         "@/diagnostics/mobile-perf": { MOBILE_PERF_ENABLED: false },
         "@/diagnostics/mobile-memory": { trackResource() {} },
         "./avatar-layers": {},
       }
-      for (const name of ["IconBriefcase", "IconRobotFace", "IconUser", "IconUsers"]) {
-        modules["@tabler/icons-react-native/" + name] = { __esModule: true, default: name }
+      for (const name of ["Briefcase01Icon", "Robot01Icon", "UserIcon", "UserMultipleIcon"]) {
+        modules["@hugeicons/core-free-icons/dist/esm/" + name] = { __esModule: true, default: name }
       }
       modules["./avatar-source"] = load("avatar-source.tsx", modules)
       const { AppAvatar } = load("app-avatar.tsx", modules)
@@ -125,17 +126,18 @@ for (const mimeType of ["image/webp", "image/gif", "image/svg+xml"]) {
         entityId: "entity",
         server: { id: "a", url: "https://example.test" },
       }
-      const fallback = group ? "IconUsers" : "IconUser"
+      const fallback = group ? "UserMultipleIcon" : "UserIcon"
       function draw(avatar: string) {
         cursor = 0
         const node = AppAvatar({ ...props, avatar })
         return typeof node.type === "function" ? node.type(node.props) : node
       }
       const empty = draw("")
-      assert.equal(empty.props.children.type, fallback)
+      assert.equal(empty.props.children.type, "AppIcon")
+      assert.equal(empty.props.children.props.icon, fallback)
       assert.equal(empty.props.style.backgroundColor, group ? colors.yellow : colors.indigo)
       assert.equal(reads, 0)
-      assert.equal(draw("avatar.png").props.children.type, fallback)
+      assert.equal(draw("avatar.png").props.children.props.icon, fallback)
       mounted = true
       await Promise.resolve()
       const ready = draw("avatar.png")
@@ -146,7 +148,7 @@ for (const mimeType of ["image/webp", "image/gif", "image/svg+xml"]) {
       if (mimeType === "image/gif") assert.equal(child.props.autoplay, false)
       assert.equal(ready.props.style.backgroundColor, "#CDF3DF")
       ready.props.children.props.onError()
-      assert.equal(draw("avatar.png").props.children.type, fallback)
+      assert.equal(draw("avatar.png").props.children.props.icon, fallback)
     }
   })
 }

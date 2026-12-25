@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
 import test from "node:test"
 import vm from "node:vm"
 import React from "react"
@@ -45,7 +46,8 @@ function fixture() {
   const mentions = load("message-mention-text", overrides)
   const markdown = load("markdown-message", {
     ...overrides,
-    "lucide-react-native": { Check: host },
+    "@/components/icons/app-icon": { AppIcon: host },
+    "@hugeicons/core-free-icons/dist/esm/CheckIcon": CheckIcon,
     "expo-router": { useRouter: () => ({ push() {} }) },
     "@/features/conversation/messages/message-mention-text": mentions,
     "@/navigation/image-preview": { buildUrlImagePreviewHref: () => "" },

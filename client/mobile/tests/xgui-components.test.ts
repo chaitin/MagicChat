@@ -4,81 +4,6 @@ import test from "node:test"
 
 const source = (path: string) => readFile(new URL(`../src/${path}`, import.meta.url), "utf8")
 
-const migratedFiles = [
-  "components/avatar/app-avatar.tsx",
-  "components/avatar/avatar-source.tsx",
-  "components/avatar/group-avatar.tsx",
-  "components/buttons/compact-icon-button.tsx",
-  "components/buttons/native-icon-button.tsx",
-  "components/feedback/content-state.tsx",
-  "components/feedback/inline-error.tsx",
-  "components/forms/app-input.tsx",
-  "components/forms/password-input.tsx",
-  "components/icons/themed-icon.tsx",
-  "components/layout/keyboard-aware-screen.tsx",
-  "components/lists/app-list-item.tsx",
-  "components/lists/list-item-content.tsx",
-  "components/navigation/app-header.tsx",
-  "components/navigation/page-header.tsx",
-  "features/accounts/sdk-account-screens.tsx",
-  "features/accounts/account-management-view.tsx",
-  "features/auth/login-form-fields.tsx",
-  "features/auth/login-method-tabs.tsx",
-  "features/auth/sdk-login-form.tsx",
-  "features/auth/login-view.tsx",
-  "features/contacts/contact-directory-avatar.tsx",
-  "features/contacts/directory/directory-screen.tsx",
-  "features/conversation-details/group-edit-form.tsx",
-  "features/conversation/composer/composer-accessory-panel.tsx",
-  "features/conversation/composer/message-composer.tsx",
-  "features/conversation/composer/message-reply-preview.tsx",
-  "features/conversation/history/conversation-timeline.tsx",
-  "features/conversation/messages/collapsible-message-content.tsx",
-  "features/conversation/messages/markdown-message.tsx",
-  "features/conversation/messages/message-body.tsx",
-  "features/conversation/messages/message-bubble.tsx",
-  "features/conversation/messages/message-chart.tsx",
-  "features/conversation/messages/message-list.tsx",
-  "features/conversation/messages/message-choice.tsx",
-  "features/conversation/messages/message-mention-text.tsx",
-  "features/conversation/messages/message-reactions.tsx",
-  "features/conversation-details/direct-controls.tsx",
-  "features/conversation-report/conversation-report-form.tsx",
-  "features/conversation/topic/topic-archive-dialog.tsx",
-  "features/conversation/topic/topic-reply-preview.tsx",
-  "features/conversation/attachments/attachment-preview.tsx",
-  "features/image-preview/image-preview-view.tsx",
-  "features/accounts/sdk-deactivation-screen.tsx",
-  "features/me/account-deactivation-form.tsx",
-  "features/me/sdk-self-profile.tsx",
-  "features/me/profile-nickname-form.tsx",
-  "features/accounts/sdk-account-list.tsx",
-  "features/me/profile-view.tsx",
-  "features/me/sdk-settings.tsx",
-  "features/messages/conversation-avatar.tsx",
-  "features/messages/conversation-list.tsx",
-  "features/messages/conversation-preference-indicators.tsx",
-  "features/projects/project-list.tsx",
-  "features/search/sdk-message-search.tsx",
-  "features/search/search-view.tsx",
-  "features/servers/server-editor-screen.tsx",
-  "features/servers/server-management-screen.tsx",
-  "features/updates/app-update-dialog.tsx",
-  "features/conversation/voice/message-voice-gesture-overlay.tsx",
-  "features/conversation/voice/voice-message-player.tsx",
-  "providers/app-providers.tsx",
-  "xgui/components/xgui-action-sheet.tsx",
-  "xgui/components/xgui-half-screen-dialog.tsx",
-  "xgui/components/xgui-picker.tsx",
-  "xgui/components/xgui-popover-menu.tsx",
-]
-
-test("小组件不再直接依赖 Tamagui", async () => {
-  for (const file of migratedFiles) {
-    assert.doesNotMatch(await source(file), /from ["']tamagui["']/, file)
-  }
-})
-
 test("键盘布局保留安全区、滚动分支及各表单的原生间距", async () => {
   const layout = await source("components/layout/keyboard-aware-screen.tsx")
   const [login, group, report, deactivation, nickname, server] = await Promise.all([
@@ -138,7 +63,7 @@ test("会话头像保留话题来源定位、未读徽标和列表背景", async
   assert.match(avatar, /accessible accessibilityLabel=\{`话题来源：\$\{sourceSender\.name\}`\}/)
   assert.match(avatar, /conversation\.unreadCount > 0 \? \([\s\S]*?<XGUIBadge/)
   assert.match(list, /surroundingBackground=\{rowBackground\}/)
-  assert.doesNotMatch(search, /surroundingBackground="\$color1"/)
+  assert.doesNotMatch(search, /surroundingBackground="[^"]+"/)
 })
 
 test("列表文字保留紧凑尺寸、单行截断与副标题插槽", async () => {

@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react-native"
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon"
 import { useMemo, useState } from "react"
 import { FlatList, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -101,7 +101,7 @@ export function ContactMultiSelectView({
         actionLabel={
           selectedUsers.length > 0 ? `完成(${selectedUsers.length})` : "完成"
         }
-        backIcon={ChevronLeft}
+        backIcon={ArrowLeft01Icon}
         backIconColor={colors.textPrimary}
         background={colors.background0}
         compactIconButtons

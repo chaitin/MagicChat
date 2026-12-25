@@ -1,9 +1,10 @@
+import AudioWave01Icon from "@hugeicons/core-free-icons/dist/esm/AudioWave01Icon"
+import PauseIcon from "@hugeicons/core-free-icons/dist/esm/PauseIcon"
 import {
   setAudioModeAsync,
   useAudioPlayer,
   useAudioPlayerStatus,
 } from "expo-audio"
-import { AudioLines, Pause } from "lucide-react-native"
 import { useCallback, useEffect, useRef } from "react"
 import { NativeIconButton } from "@/components/buttons/native-icon-button"
 
@@ -104,7 +105,7 @@ export function VoiceRecordingPreviewButton({
       {status.isBuffering ? (
         <XGUILoadingIcon color={colors.textPlaceholder} size={20} />
       ) : (
-        <ThemedIcon icon={status.playing ? Pause : AudioLines} size={30} />
+        <ThemedIcon icon={status.playing ? PauseIcon : AudioWave01Icon} size={30} />
       )}
     </NativeIconButton>
   )

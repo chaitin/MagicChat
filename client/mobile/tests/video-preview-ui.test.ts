@@ -7,6 +7,7 @@ import ts from "typescript"
 import { createAttachmentScope } from "../src/features/conversation/attachments/attachment-scope.ts"
 import { buildImagePreviewGallery } from "../src/features/image-preview/image-preview-gallery.ts"
 import { formatFileSize } from "@/domain/messages/message-presenter"
+import * as iconMetrics from "../src/components/icons/icon-metrics.ts"
 
 function harness(file = "../src/features/video-preview/video-preview-view.tsx", saveSDKImage = async () => {}) {
   let cursor = 0
@@ -71,7 +72,10 @@ function harness(file = "../src/features/video-preview/video-preview-view.tsx", 
         if (!file.endsWith("video-preview-view.tsx")) throw new Error("聊天卡片不能加载播放器")
         return { VideoView: "VideoView", useVideoPlayer: (_uri: string, setup: Function) => { setup(player); return player } }
       }
-      if (name === "lucide-react-native") return { X: "X", Play: "Play" }
+      if (name === "@hugeicons/core-free-icons/dist/esm/PlayIcon") return { __esModule: true, default: "Play" }
+      if (name === "@hugeicons/core-free-icons/dist/esm/Cancel01Icon") return { __esModule: true, default: "Close" }
+      if (name === "@/components/icons/app-icon") return { AppIcon: "AppIcon" }
+      if (name === "@/components/icons/icon-metrics") return iconMetrics
       if (name === "react-native") return {
         AppState: { get currentState() { return environment.appState }, addEventListener: (_name: string, listener: typeof appStateListener) => { appStateListener = listener; return { remove() {} } } },
         Pressable: "Pressable", View: "View",
@@ -180,7 +184,7 @@ test("聊天视频卡片仅显示bg-4和bg-2播放按钮，长按不会误打开
   h.commit()
   assert.equal(h.requests.length, 0)
   assert.equal(node.props.style.at(-1).backgroundColor, "bg-4")
-  const icon = nodes(node).find((item) => item.type === "Play")
+  const icon = nodes(node).find((item) => item.type === "AppIcon" && item.props.icon === "Play")
   assert.equal(icon.props.fill, "bg-2")
   assert.equal(icon.props.size, 28)
   node.props.onPressIn()

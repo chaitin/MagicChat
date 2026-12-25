@@ -1,6 +1,5 @@
-// eslint-disable-next-line import/no-unresolved
-import IconDots from "@tabler/icons-react-native/IconDots"
-import { FolderOpen } from "lucide-react-native"
+import FolderOpenIcon from "@hugeicons/core-free-icons/dist/esm/FolderOpenIcon"
+import MoreHorizontalIcon from "@hugeicons/core-free-icons/dist/esm/MoreHorizontalIcon"
 import { View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
@@ -35,16 +34,15 @@ export function ConversationView({
       <AppHeader
         actions={[
           ...(onFiles
-            ? [{ icon: FolderOpen, iconColor: colors.textPrimary, label: "聊天文件", onPress: onFiles }]
+            ? [{ icon: FolderOpenIcon, iconColor: colors.textPrimary, label: "聊天文件", onPress: onFiles }]
             : []),
           ...(onDetails
             ? [
                 {
-                  icon: IconDots,
+                  icon: MoreHorizontalIcon,
                   iconColor: colors.textPrimary,
                   label: "查看对话详情",
                   onPress: onDetails,
-                  strokeWidth: 2,
                 },
               ]
             : []),

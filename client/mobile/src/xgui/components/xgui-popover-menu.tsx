@@ -25,6 +25,7 @@ import {
   type XGUIPopoverPlacement,
 } from "@/xgui/components/xgui-popover-menu-model"
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
+import { iconSizes, iconStroke } from "@/components/icons/icon-metrics"
 
 export type XGUIPopoverAnchor = {
   measureInWindow: (callback: (x: number, y: number, width: number, height: number) => void) => void
@@ -248,7 +249,7 @@ export function XGUIPopoverMenu({
                     pressed && styles.pressed,
                   ]}
                 >
-                  {item.icon?.({ color, size: 24, strokeWidth: 2 })}
+                  {item.icon?.({ color, size: iconSizes.list, strokeWidth: iconStroke.normal })}
                   <Text numberOfLines={1} style={[styles.label, { color }]}>
                     {item.label}
                   </Text>

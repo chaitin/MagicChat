@@ -1,4 +1,6 @@
-import { ChevronDown } from "lucide-react-native"
+import ArrowDown01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowDown01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { type ReactNode, useId, useState } from "react"
 import { Pressable, StyleSheet, View, type LayoutChangeEvent } from "react-native"
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg"
@@ -114,7 +116,7 @@ export function CollapsibleMessageContent({
           style={[styles.expandAction, { backgroundColor: fadeColor }]}
         >
           <View pointerEvents="none" style={styles.expandLabel}>
-            <ChevronDown color={actionColor} size={14} />
+            <AppIcon icon={ArrowDown01Icon} color={actionColor} size={iconSizes.small} />
             <Text style={[styles.expandText, { color: colors.textPrimary }]}>
               展开
             </Text>

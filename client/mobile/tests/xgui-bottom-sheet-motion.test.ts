@@ -21,7 +21,7 @@ test("选择器与半屏弹层均使用原生覆盖层和动画", async () => {
   assert.match(picker, /Animated\.parallel\(\[/)
   assert.match(picker, /PanResponder\.create/)
   assert.match(picker, /onPress=\{cancel\}/)
-  assert.doesNotMatch(picker, /from "tamagui"|<Sheet\b/)
+  assert.doesNotMatch(picker, /<Sheet\b/)
 
   assert.match(halfScreen, /<XGUIOverlay onRequestClose=\{requestClose\}>/)
   assert.match(halfScreen, /Animated\.sequence\(\[/)

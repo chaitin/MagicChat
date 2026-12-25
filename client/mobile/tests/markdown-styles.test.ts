@@ -44,7 +44,7 @@ function fixture() {
     useWindowDimensions: () => ({ width: viewportWidth, fontScale, scale: 3 }),
     useRouter: () => ({ push: (href: string) => pushes.push(href) }),
     buildUrlImagePreviewHref: (url: string) => `preview:${url}`,
-    View: "View", Text: "Text", ScrollView: "ScrollView", Image: "Image", Pressable: "Pressable", MessageMentionText: "Mentions", Check: "Check",
+    View: "View", Text: "Text", ScrollView: "ScrollView", Image: "Image", Pressable: "Pressable", MessageMentionText: "Mentions", AppIcon: "AppIcon", CheckIcon: "Check",
     StyleSheet: { create: (style: unknown) => style, hairlineWidth: 1 },
     Linking: { openURL: (url: string) => { opened.push(url); return Promise.resolve() } },
   })
@@ -285,7 +285,7 @@ test("Markdown任务列表使用16尺寸只读选择框，勾选、嵌套和内�
       assert.equal(box.props.style.borderRadius, 4)
       const checked = box.props.accessibilityState.checked
       assert.equal(box.props.style.backgroundColor, checked ? xguiColors[scheme].textPrimary : "transparent")
-      assert.equal(findAll(box, "Check").length, checked ? 1 : 0)
+      assert.equal(findAll(box, "AppIcon").filter(icon => icon.props.icon === "Check").length, checked ? 1 : 0)
     }
     assert.ok(findAll(root, "Text").some((text) => flatten(text.props.style).fontWeight === "600"))
     assert.ok(findAll(root, "Text").some((text) => typeof text.props.onPress === "function"))

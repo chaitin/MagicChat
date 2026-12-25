@@ -308,7 +308,7 @@ function ConversationRowContent({ item, server, last, rowBackground }: RowProps 
       <View style={[styles.avatar, item.nested && styles.topicAvatar]}>
         {item.nested ? (
           <View accessible={false} pointerEvents="none" style={styles.topicArrow}>
-            <MessageContentIcon kind="topic-arrow" color={colors.textPlaceholder} size={10} strokeWidth={1.5} />
+            <MessageContentIcon kind="topic-arrow" color={colors.textPlaceholder} size={10} />
           </View>
         ) : null}
         <ConversationAvatar

@@ -1,4 +1,4 @@
-import { MessagesSquare } from "lucide-react-native"
+import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
 import { Pressable, StyleSheet, View } from "react-native"
 
 import { Text } from "@/components/mi-sans-text"
@@ -59,7 +59,7 @@ export function TopicReplyPreview({
 
           <View style={styles.footer}>
             <View style={styles.link}>
-              <ThemedIcon color={colors.link} icon={MessagesSquare} size={16} />
+              <ThemedIcon color={colors.link} icon={MessageMultiple02Icon} />
               <Text style={[styles.footerText, { color: colors.link, fontWeight: "600" }]}>
                 查看话题
               </Text>

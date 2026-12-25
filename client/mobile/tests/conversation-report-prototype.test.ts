@@ -42,7 +42,7 @@ test("举报原型包含举报原因、用户和描述", () => {
     /title="举报用户" variant="form-radio"/
   )
   assert.match(reportScreen, /reasonSelect: \{[\s\S]*?minHeight: 56/)
-  assert.match(reportScreen, /<ChevronRight[\s\S]*?size=\{20\}/)
+  assert.match(reportScreen, /<AppIcon\s+icon=\{ArrowRight01Icon\}[\s\S]*?size=\{iconSizes\.chevron\}/)
   assert.match(reportScreen, /title="举报用户"/)
   assert.match(reportScreen, /accessibilityLabel="举报描述"/)
   assert.match(reportScreen, /descriptionInput: \{[\s\S]*?height: 80/)

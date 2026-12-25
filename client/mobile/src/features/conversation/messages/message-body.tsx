@@ -1,8 +1,9 @@
+import Image01Icon from "@hugeicons/core-free-icons/dist/esm/Image01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { cardSummary } from "../../../../../shared/card-summary"
 import { cardDisplayTitle } from "../../../../../shared/card-title"
 import * as Clipboard from "expo-clipboard"
 import { Image as PreviewImage, type ImageRef } from "expo-image"
-import { Image as ImageIcon } from "lucide-react-native"
 import { parseContactLink } from "../../../../../shared/contact-links"
 import { parseTaskLink } from "../../../../../shared/task-links"
 import { memo, useRef, useState } from "react"
@@ -210,7 +211,7 @@ export const MessageBody = memo(function MessageBody({
         {imagePreview ? (
           <PreviewImage source={imagePreview} cachePolicy="none" contentFit="cover" style={size} />
         ) : (
-          <ImageIcon color={colors.background2} size={28} />
+          <AppIcon icon={Image01Icon} color={colors.background2} size={28} />
         )}
       </View>
     ) : (
@@ -568,7 +569,7 @@ function MessageLinkBody({ title, url, onLongPress, onPress }: {
         onPress={() => void copyLink()}
         style={({ pressed }) => ({ alignItems: "center", height: 24, justifyContent: "center", opacity: pressed ? 0.5 : 1, position: "absolute", right: 0, top: 0, width: 24 })}
       >
-        <MessageContentIcon color={colors.textSecondary} kind="copy" size={14} strokeWidth={1.5} />
+        <MessageContentIcon color={colors.textSecondary} kind="copy" />
       </Pressable>
     </View>
   )
@@ -656,12 +657,7 @@ function MessageLinkCard({
               </Text>
             )}
             {!!details.status && !!details.priority && (
-              <MessageContentIcon
-                kind="dot"
-                color={colors.textSecondary}
-                size={16}
-                strokeWidth={1.5}
-              />
+              <MessageContentIcon kind="dot" color={colors.textSecondary} />
             )}
             {!!details.priority && (
               <Text

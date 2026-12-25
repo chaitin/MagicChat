@@ -13,7 +13,6 @@
   "dependencies": {
     "@hugeicons/core-free-icons": "4.3.2",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@tabler/icons-react-native": "^3.46.0",
     "expo": "~57.0.7",
     "expo-application": "~57.0.2",
     "expo-asset": "~57.0.6",
@@ -42,7 +41,6 @@
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.1",
     "expo-video": "~57.0.3",
-    "lucide-react-native": "^1.24.0",
     "markdown-it": "^14.3.0",
     "react": "19.2.3",
     "react-native": "0.86.0",

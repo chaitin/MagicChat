@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
 import test from "node:test"
 import vm from "node:vm"
 import React from "react"
@@ -69,7 +70,8 @@ const mentions = loadComponent("features/conversation/messages/message-mention-t
 })
 const markdown = loadComponent("features/conversation/messages/markdown-message.tsx", {
   "react-native": native,
-  "lucide-react-native": { Check: host },
+  "@/components/icons/app-icon": { AppIcon: host },
+  "@hugeicons/core-free-icons/dist/esm/CheckIcon": CheckIcon,
   "expo-router": { useRouter: () => ({ push() {} }) },
   "@/components/mi-sans-text": textModule,
   "@/features/conversation/messages/message-mention-text": mentions,

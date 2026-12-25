@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react-native"
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon"
 import { useRef, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -60,7 +60,7 @@ export function GroupEditForm({
       <PageHeader
         actionDisabled={saveDisabled}
         actionLabel="保存"
-        backIcon={ChevronLeft}
+        backIcon={ArrowLeft01Icon}
         backIconColor={colors.textPrimary}
         background={colors.background0}
         compactIconButtons

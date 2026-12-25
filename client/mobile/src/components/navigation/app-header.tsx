@@ -1,4 +1,5 @@
-import { ChevronLeft, Menu } from "lucide-react-native"
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon"
+import Menu01Icon from "@hugeicons/core-free-icons/dist/esm/Menu01Icon"
 import type { ComponentProps, ReactNode, Ref } from "react"
 import { StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -16,7 +17,6 @@ export type HeaderAction = {
   iconColor?: string
   label: string
   onPress: () => void
-  strokeWidth?: number
 }
 
 export function AppHeader({
@@ -46,19 +46,15 @@ export function AppHeader({
           {onBackPress ? (
             <CompactIconButton
               accessibilityLabel="返回"
-              icon={ChevronLeft}
+              icon={ArrowLeft01Icon}
               iconColor={colors.textPrimary}
-              iconSize={26}
               onPress={onBackPress}
-              strokeWidth={1.5}
             />
           ) : onMenuPress ? (
             <CompactIconButton
               accessibilityLabel="打开菜单"
-              icon={Menu}
-              iconSize={26}
+              icon={Menu01Icon}
               onPress={onMenuPress}
-              strokeWidth={1.5}
             />
           ) : null}
           {onBackPress ? backAccessory : null}
@@ -88,10 +84,8 @@ export function AppHeader({
               buttonRef={action.buttonRef}
               icon={action.icon}
               iconColor={action.iconColor}
-              iconSize={26}
               key={action.label}
               onPress={action.onPress}
-              strokeWidth={action.strokeWidth ?? 1.5}
             />
           ))}
         </View>

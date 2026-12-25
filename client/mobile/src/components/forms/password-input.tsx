@@ -1,4 +1,7 @@
-import { Eye, EyeOff } from "lucide-react-native"
+import ViewIcon from "@hugeicons/core-free-icons/dist/esm/ViewIcon"
+import ViewOffIcon from "@hugeicons/core-free-icons/dist/esm/ViewOffIcon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { forwardRef, useEffect, useState } from "react"
 import { Pressable, StyleSheet, View, type TextInput, type TextInputProps } from "react-native"
 
@@ -16,7 +19,7 @@ export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
     const hasPassword =
       typeof inputProps.value === "string" && inputProps.value.length > 0
     const isToggleDisabled = Boolean(disabled) || !hasPassword
-    const ToggleIcon = isPasswordVisible ? EyeOff : Eye
+    const toggleIcon = isPasswordVisible ? ViewOffIcon : ViewIcon
 
     useEffect(() => {
       if (!hasPassword) setIsPasswordVisible(false)
@@ -43,9 +46,10 @@ export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
               pressed && { backgroundColor: colors.background1 },
             ]}
           >
-            <ToggleIcon
+            <AppIcon
+              icon={toggleIcon}
               color={isToggleDisabled ? colors.textPlaceholder : colors.brand}
-              size={18}
+              size={iconSizes.small}
             />
           </Pressable>
         </View>

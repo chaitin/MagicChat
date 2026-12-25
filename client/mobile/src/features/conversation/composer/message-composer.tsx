@@ -1,4 +1,9 @@
-import { CirclePlus, Keyboard as KeyboardIcon, Mic, Smile } from "lucide-react-native"
+import AddCircleIcon from "@hugeicons/core-free-icons/dist/esm/AddCircleIcon"
+import KeyboardIcon from "@hugeicons/core-free-icons/dist/esm/KeyboardIcon"
+import Mic01Icon from "@hugeicons/core-free-icons/dist/esm/Mic01Icon"
+import SmileIcon from "@hugeicons/core-free-icons/dist/esm/SmileIcon"
+import type { IconData } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
 import {
   Keyboard,
@@ -59,7 +64,6 @@ export type ComposerEntryMode = "text" | "voice" | NonNullable<ComposerAccessory
 
 const COMPOSER_CONTROL_HEIGHT = 40
 const COMPOSER_ICON_BUTTON_SIZE = 34
-const COMPOSER_ICON_SIZE = 28
 const COMPOSER_INPUT_GAP = 8
 const COMPOSER_INPUT_HORIZONTAL_PADDING = 13
 const COMPOSER_LINE_HEIGHT = 22
@@ -413,11 +417,10 @@ export const MessageComposer = forwardRef<
               accessibilityLabel={voice.mode ? "切换到文字输入" : "切换到语音输入"}
               buttonSize={COMPOSER_ICON_BUTTON_SIZE}
               disabled={interactionDisabled}
-              icon={voice.mode ? KeyboardIcon : Mic}
+              icon={voice.mode ? KeyboardIcon : Mic01Icon}
               iconColor={colors.textPrimary}
-              iconSize={COMPOSER_ICON_SIZE}
+              iconSize={iconSizes.composer}
               onPress={voice.toggleMode}
-              strokeWidth={1.5}
             />
           }
           recording={
@@ -438,11 +441,10 @@ export const MessageComposer = forwardRef<
               accessibilityLabel="选择表情"
               buttonSize={COMPOSER_ICON_BUTTON_SIZE}
               disabled={interactionDisabled}
-              icon={Smile}
+              icon={SmileIcon}
               iconColor={colors.textPrimary}
-              iconSize={COMPOSER_ICON_SIZE}
+              iconSize={iconSizes.composer}
               onPress={() => handleAccessoryToggle("emoji")}
-              strokeWidth={1.5}
             />
           }
           emptyAction={
@@ -450,12 +452,11 @@ export const MessageComposer = forwardRef<
               accessibilityLabel="添加图片或附件"
               buttonSize={COMPOSER_ICON_BUTTON_SIZE}
               disabled={interactionDisabled}
-              icon={CirclePlus}
+              icon={AddCircleIcon}
               iconColor={colors.textPrimary}
-              iconSize={COMPOSER_ICON_SIZE}
+              iconSize={iconSizes.composer}
               loading={upload.preparing}
               onPress={() => handleAccessoryToggle("attachments")}
-              strokeWidth={1.5}
             />
           }
         />
@@ -520,16 +521,15 @@ export function ComposerEntry({ disabled, onRequest }: {
   onRequest: (mode: ComposerEntryMode) => void
 }) {
   const { colors } = useXGUITheme()
-  const icon = (mode: ComposerEntryMode, label: string, glyph: typeof Mic) => (
+  const icon = (mode: ComposerEntryMode, label: string, glyph: IconData) => (
     <CompactIconButton
       accessibilityLabel={label}
       buttonSize={COMPOSER_ICON_BUTTON_SIZE}
       disabled={disabled}
       icon={glyph}
       iconColor={colors.textPrimary}
-      iconSize={COMPOSER_ICON_SIZE}
+      iconSize={iconSizes.composer}
       onPress={() => onRequest(mode)}
-      strokeWidth={1.5}
     />
   )
   return (
@@ -538,9 +538,9 @@ export function ComposerEntry({ disabled, onRequest }: {
         value=""
         disabled={disabled}
         sending={false}
-        leading={icon("voice", "切换到语音输入", Mic)}
-        trailing={icon("emoji", "选择表情", Smile)}
-        emptyAction={icon("attachments", "添加图片或附件", CirclePlus)}
+        leading={icon("voice", "切换到语音输入", Mic01Icon)}
+        trailing={icon("emoji", "选择表情", SmileIcon)}
+        emptyAction={icon("attachments", "添加图片或附件", AddCircleIcon)}
         entry={
           <Pressable accessibilityRole="button" accessibilityLabel="发消息，当前只读" disabled={disabled}
             onPress={() => onRequest("text")} style={{ flex: 1, justifyContent: "center", paddingHorizontal: COMPOSER_INPUT_HORIZONTAL_PADDING }}>

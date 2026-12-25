@@ -3,14 +3,13 @@ import { Pressable, View } from "react-native"
 import { MessageContentIcon } from "@/features/conversation/messages/message-content-icon"
 import { useXGUITheme } from "@/xgui"
 
-export function MessageActionButton({ accessibilityLabel, kind, disabled = false, onLongPress, onPress, onPressIn, strokeWidth }: {
+export function MessageActionButton({ accessibilityLabel, kind, disabled = false, onLongPress, onPress, onPressIn }: {
   accessibilityLabel: string
   kind: "download" | "open" | "loading" | "play" | "pause"
   disabled?: boolean
   onLongPress: () => void
   onPress: () => void
   onPressIn: () => void
-  strokeWidth?: number
 }) {
   const { colors } = useXGUITheme()
   return (
@@ -29,7 +28,7 @@ export function MessageActionButton({ accessibilityLabel, kind, disabled = false
           {pressed ? (
             <View pointerEvents="none" style={{ position: "absolute", inset: 0, borderRadius: 8, backgroundColor: colors.textPrimary, opacity: 0.05 }} />
           ) : null}
-          <MessageContentIcon color={colors.textPrimary} kind={kind} size={16} strokeWidth={strokeWidth} />
+          <MessageContentIcon color={colors.textPrimary} kind={kind} />
         </>
       )}
     </Pressable>

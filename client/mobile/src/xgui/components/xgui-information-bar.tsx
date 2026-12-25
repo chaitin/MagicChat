@@ -1,3 +1,5 @@
+import AlertCircleIcon from "@hugeicons/core-free-icons/dist/esm/AlertCircleIcon"
+import Cancel01Icon from "@hugeicons/core-free-icons/dist/esm/Cancel01Icon"
 import type { ReactNode } from "react"
 import {
   Pressable,
@@ -7,7 +9,8 @@ import {
   type ViewStyle,
 } from "react-native"
 import { Text } from "@/components/mi-sans-text"
-import Svg, { Path } from "react-native-svg"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 
 import type { XGUIColors } from "@/xgui/theme/colors"
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
@@ -62,7 +65,7 @@ export function XGUIInformationBar({
     >
       {showIcon ? (
         <View style={styles.header}>
-          <WeUIOutlinedWarnIcon color={variantColors.icon} />
+          <AppIcon icon={AlertCircleIcon} color={variantColors.icon} size={iconSizes.small} />
         </View>
       ) : null}
       <Text
@@ -110,7 +113,7 @@ export function XGUIInformationBar({
             >
               {({ pressed }) => (
                 <View style={{ opacity: pressed ? 0.5 : 1 }}>
-                  <WeUICloseThinIcon color={variantColors.foreground} />
+                  <AppIcon icon={Cancel01Icon} color={variantColors.foreground} size={iconSizes.small} />
                 </View>
               )}
             </Pressable>
@@ -164,34 +167,12 @@ function resolveInformationBarColors(
   }
 }
 
-function WeUIOutlinedWarnIcon({ color }: { color: string }) {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12ZM20.8 12C20.8 16.8601 16.8601 20.8 12 20.8C7.13989 20.8 3.2 16.8601 3.2 12C3.2 7.13989 7.13989 3.2 12 3.2C16.8601 3.2 20.8 7.13989 20.8 12ZM12.6592 6.43115L12.5713 13.4917H11.4287L11.3408 6.43115H12.6592ZM11.165 16.2383C11.165 16.707 11.5312 17.0732 12 17.0732C12.4761 17.0732 12.835 16.707 12.835 16.2383C12.835 15.7622 12.4761 15.4033 12 15.4033C11.5312 15.4033 11.165 15.7622 11.165 16.2383Z"
-        fill={color}
-        fillRule="evenodd"
-      />
-    </Svg>
-  )
-}
-
-function WeUICloseThinIcon({ color }: { color: string }) {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M12.25 10.693L6.057 4.5 5 5.557l6.193 6.193L5 17.943 6.057 19l6.193-6.193L18.443 19l1.057-1.057-6.193-6.193L19.5 5.557 18.443 4.5z"
-        fill={color}
-        fillRule="evenodd"
-      />
-    </Svg>
-  )
-}
-
 const styles = StyleSheet.create({
   action: {
+    alignItems: "center",
     justifyContent: "center",
     minHeight: 24,
+    minWidth: 24,
   },
   actionText: {
     fontSize: 14,

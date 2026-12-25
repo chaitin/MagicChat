@@ -1,4 +1,8 @@
-import { Camera, Images, Paperclip } from "lucide-react-native"
+import Attachment01Icon from "@hugeicons/core-free-icons/dist/esm/Attachment01Icon"
+import Camera01Icon from "@hugeicons/core-free-icons/dist/esm/Camera01Icon"
+import ImagesIcon from "@hugeicons/core-free-icons/dist/esm/ImagesIcon"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useEffect, useRef, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, View } from "react-native"
@@ -70,19 +74,19 @@ export function ComposerAccessoryPanel({
         <View style={styles.attachments}>
           <AccessoryAction
             disabled={disabled}
-            icon={Camera}
+            icon={Camera01Icon}
             label="相机"
             onPress={onCameraPress}
           />
           <AccessoryAction
             disabled={disabled}
-            icon={Images}
+            icon={ImagesIcon}
             label="相册"
             onPress={onLibraryPress}
           />
           <AccessoryAction
             disabled={disabled}
-            icon={Paperclip}
+            icon={Attachment01Icon}
             label="附件"
             onPress={onFilePress}
           />
@@ -149,12 +153,11 @@ function AccessoryAction({
   onPress,
 }: {
   disabled: boolean
-  icon: typeof Camera
+  icon: IconData
   label: string
   onPress: () => void
 }) {
   const { colors } = useXGUITheme()
-  const Icon = icon
 
   return (
     <View style={styles.action}>
@@ -170,7 +173,7 @@ function AccessoryAction({
           { backgroundColor: pressed ? colors.background1 : colors.background2 },
         ]}
       >
-        <Icon color={colors.textPrimary} size={28} strokeWidth={1.8} />
+        <AppIcon icon={icon} color={colors.textPrimary} size={iconSizes.accessory} />
       </Pressable>
       <Text style={[styles.actionLabel, { color: colors.textSecondary }]}>
         {label}

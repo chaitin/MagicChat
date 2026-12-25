@@ -1,4 +1,5 @@
-import { Check } from "lucide-react-native"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { useRef, useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -252,7 +253,7 @@ function ChoiceSelectionControl({
       ]}
     >
       {type === "checkbox" ? (
-        <Check color={colors.textOnColor} size={10} strokeWidth={2} />
+        <AppIcon icon={CheckIcon} color={colors.textOnColor} size={10} strokeWidth={2} />
       ) : (
         <View
           style={[styles.radioDot, { backgroundColor: colors.textOnColor }]}

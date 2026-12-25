@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
+import * as iconMetrics from "../src/components/icons/icon-metrics.ts"
 
 const source = readFileSync(new URL(
   "../src/xgui/components/xgui-gallery.tsx", import.meta.url
@@ -73,7 +74,9 @@ function renderer() {
         runOnJS: (callback: Function) => callback,
       }
       if (name === "react-native-safe-area-context") return { useSafeAreaInsets: () => ({ top: 24, bottom: 24 }) }
-      if (name === "lucide-react-native") return { Download: "Download" }
+      if (name === "@hugeicons/core-free-icons/dist/esm/Download01Icon") return { default: "Download" }
+      if (name === "@/components/icons/app-icon") return { AppIcon: "AppIcon" }
+      if (name === "@/components/icons/icon-metrics") return iconMetrics
       if (name === "expo-file-system") return {}
       if (name === "react-native-svg") return {}
       if (name === "@/xgui/components/xgui-loading-icon") return { XGUILoadingIcon: "LoadingIcon" }

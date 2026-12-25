@@ -10,11 +10,16 @@
 - 由 SDK 维护 WebSocket、断线增量同步、历史、草稿和待发队列。
 - 系统推送暂不提供。通知规则与历史集成资料保留，不挂载旧推送控制器。
 - 支持官方服务器和自定义 HTTPS 服务器。
-- Tamagui 2 默认组件与明暗主题
+- XGUI 组件与明暗主题，Hugeicons 图标按需加载。
 
 ## 本地开发
 
 Android 最低版本为 Android 8.0（API 26），仅支持 arm64-v8a 和 x86_64。已有原生工程需重新执行 `pnpm exec expo prebuild --platform android --no-install`，以应用新的版本和 ABI 设置；不要在构建命令中覆盖为 32 位架构。
+
+### 界面组件与图标
+
+- 列表、按钮、输入框和弹层优先复用 [XGUI](src/xgui/index.ts)。页面从 `@/xgui` 导入组件，通过 `useXGUITheme()` 获取当前主题颜色。需要自定义交互时，使用 React Native 原生组件和同一套主题色。
+- 图标使用 [AppIcon](src/components/icons/app-icon.tsx) 和 `react-native-svg` 渲染。按单个模块导入，例如 `import Image01Icon from "@hugeicons/core-free-icons/dist/esm/Image01Icon"`，避免将整个图标库打入安装包。
 
 ### SDK 接入边界
 

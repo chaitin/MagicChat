@@ -1,4 +1,8 @@
-import { LogOut, Minus, Plus, Trash2 } from "lucide-react-native"
+import Delete02Icon from "@hugeicons/core-free-icons/dist/esm/Delete02Icon"
+import Logout01Icon from "@hugeicons/core-free-icons/dist/esm/Logout01Icon"
+import MinusSignIcon from "@hugeicons/core-free-icons/dist/esm/MinusSignIcon"
+import PlusSignIcon from "@hugeicons/core-free-icons/dist/esm/PlusSignIcon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { useState } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -27,9 +31,10 @@ export function GroupExitAction({ isGroupOwner, groupActionPending, runGroupActi
             destructive
             disabled={groupActionPending}
             icon={({ color, size, strokeWidth }) => {
-              const Icon = isGroupOwner ? Trash2 : LogOut
+              const glyph = isGroupOwner ? Delete02Icon : Logout01Icon
               return (
-                <Icon
+                <AppIcon
+                  icon={glyph}
                   color={color}
                   size={size}
                   strokeWidth={strokeWidth}
@@ -251,7 +256,7 @@ function PlaceholderMemberTile({
   onPress?: () => void
 }) {
   const { colors } = useXGUITheme()
-  const Icon = icon === "plus" ? Plus : Minus
+  const glyph = icon === "plus" ? PlusSignIcon : MinusSignIcon
 
   return (
     <Pressable
@@ -268,7 +273,7 @@ function PlaceholderMemberTile({
           },
         ]}
       >
-        <Icon color={colors.textPlaceholder} size={30} strokeWidth={1.5} />
+        <AppIcon icon={glyph} color={colors.textPlaceholder} size={30} strokeWidth={1.5} />
       </View>
       <Text style={[styles.memberName, { color: colors.textSecondary }]}>
         {label}

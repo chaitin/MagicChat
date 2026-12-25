@@ -9,6 +9,7 @@ import ts from "typescript"
 
 import type { ConnectionPhase } from "../src/components/navigation/connection-title.tsx"
 import { connectionPhase } from "../src/application/connectivity/network-recovery.ts"
+import * as iconMetrics from "../src/components/icons/icon-metrics.ts"
 
 type NativeProps = {
   children?: React.ReactNode
@@ -52,11 +53,14 @@ function fixture() {
     react: React, "react/jsx-runtime": jsxRuntime,
     "react-native": { StyleSheet: { create: (styles: unknown) => styles }, View },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 24 }) },
-    "lucide-react-native": { ArrowLeft: Icon, ChevronLeft: Icon, Menu: Icon },
+    "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon": { default: [] },
+    "@hugeicons/core-free-icons/dist/esm/ArrowLeft02Icon": { default: [] },
+    "@hugeicons/core-free-icons/dist/esm/Menu01Icon": { default: [] },
     "@/components/mi-sans-text": { Text },
     "@/components/buttons/compact-icon-button": { CompactIconButton: Button },
     "@/components/navigation/header-button": { HeaderButton: Button },
     "@/components/icons/themed-icon": { ThemedIcon: Icon },
+    "@/components/icons/icon-metrics": iconMetrics,
     "@/xgui": { XGUIButton: Button, useXGUITheme: () => ({ colors: { background0: "#fff", textPrimary: "#111" } }) },
     "@/xgui/components/xgui-loading-icon": {
       XGUILoadingIcon: ({ color, size }: { color: string; size: number }) => React.createElement("i", { "data-spinner": size, "data-color": color }),

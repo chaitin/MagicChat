@@ -19,10 +19,10 @@ export function sdkStorage(
 ): StorageService<Part> {
   return {
     actions: [{ title: "清理全部缓存", label: "全部缓存", parts: ["media", "secondary"] }],
-    note: "仅统计当前账号。聊天记录按已确认消息的内容估算，不含数据库索引。清理仅移除缓存，保留聊天记录、草稿、待发任务和正在使用的附件。已过期的文件清理后可能无法重新下载。",
+    note: "仅统计当前账号。聊天记录只计算已确认消息的内容大小，不含数据库索引。清理仅移除缓存，保留聊天记录、草稿、待发任务和正在使用的附件。已过期的文件清理后可能无法重新下载。",
     async readUsage(signal) {
       const { history, attachments, avatars } = await client.storage.getUsage({ signal })
-      const rows: StorageRow<Part>[] = [{ label: "聊天记录（估算）", ...history, messages: true }]
+      const rows: StorageRow<Part>[] = [{ label: "聊天记录", ...history, messages: true }]
       let cacheBytes = avatars.sizeBytes
       for (const kind of Object.keys(categories) as CachedAttachmentKind[]) {
         const item = attachments[kind]

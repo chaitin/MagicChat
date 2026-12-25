@@ -1,7 +1,6 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconMessageCircle from "@tabler/icons-react-native/IconMessageCircle"
-
+import BubbleChatIcon from "@hugeicons/core-free-icons/dist/esm/BubbleChatIcon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import type { EntityProfile } from "@/domain/entities/entity-profile"
 import { XGUIList, XGUIListItem, useXGUITheme } from "@/xgui"
 
@@ -29,7 +28,7 @@ export function EntityDetailAction({
         accessibilityLabel={title}
         centerContent
         disabled={isPending}
-        leading={joiningGroup ? undefined : <IconMessageCircle color={colors.link} size={26} strokeWidth={1} />}
+        leading={joiningGroup ? undefined : <AppIcon icon={BubbleChatIcon} color={colors.link} size={iconSizes.list} />}
         link
         minHeight={60}
         onPress={onPress}

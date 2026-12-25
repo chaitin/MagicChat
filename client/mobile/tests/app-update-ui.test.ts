@@ -9,7 +9,7 @@ test("更新下载使用 XGUI Dialog 并保留进度和取消", async () => {
   assert.match(dialog, /import \{ XGUIDialog, XGUIProgress, useXGUITheme \} from "@\/xgui"/)
   assert.match(dialog, /<XGUIDialog[\s\S]*?label: "取消下载"[\s\S]*?status === "downloading"/)
   assert.match(dialog, /正在下载安装包[\s\S]*?\{percent\}%[\s\S]*?<XGUIProgress[\s\S]*?value=\{percent\}/)
-  assert.doesNotMatch(dialog, /<Progress|\$color(?:3|10)|import \{[^\n]*(?:Dialog|Progress)[^\n]*\} from "tamagui"|正在打开系统安装器/)
+  assert.doesNotMatch(dialog, /正在打开系统安装器/)
 })
 
 test("检查更新保留模态 Loading，Toast Modal 使用完整窗口坐标", async () => {

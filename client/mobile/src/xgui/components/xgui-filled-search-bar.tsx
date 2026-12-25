@@ -1,3 +1,5 @@
+import CancelCircleIcon from "@hugeicons/core-free-icons/dist/esm/CancelCircleIcon"
+import Search01Icon from "@hugeicons/core-free-icons/dist/esm/Search01Icon"
 import {
   Pressable,
   StyleSheet,
@@ -6,7 +8,8 @@ import {
   type TextInputSubmitEditingEventData,
 } from "react-native"
 import { Text, TextInput } from "@/components/mi-sans-text"
-import Svg, { Path } from "react-native-svg"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
 
@@ -56,7 +59,7 @@ export function XGUIFilledSearchBar(props: XGUIFilledSearchBarProps) {
         ]}
       >
         <View style={[styles.form, styles.editableForm, { backgroundColor: colors.background2 }]}>
-          <WeUISearchIcon color={colors.textPlaceholder} />
+          <AppIcon icon={Search01Icon} color={colors.textPlaceholder} size={iconSizes.small} />
           <TextInput
             accessibilityLabel={props.accessibilityLabel ?? placeholder}
             autoCapitalize="none"
@@ -80,7 +83,7 @@ export function XGUIFilledSearchBar(props: XGUIFilledSearchBarProps) {
               onPress={() => props.onChangeText("")}
               style={styles.clearButton}
             >
-              <WeUIClearIcon color={colors.textPlaceholder} />
+              <AppIcon icon={CancelCircleIcon} color={colors.textPlaceholder} size={iconSizes.small} />
             </Pressable>
           ) : null}
         </View>
@@ -111,35 +114,12 @@ export function XGUIFilledSearchBar(props: XGUIFilledSearchBarProps) {
           },
         ]}
       >
-        <WeUISearchIcon color={colors.textPlaceholder} />
+        <AppIcon icon={Search01Icon} color={colors.textPlaceholder} size={iconSizes.small} />
         <Text style={[styles.label, { color: colors.textPlaceholder }]}>
           {placeholder}
         </Text>
       </Pressable>
     </View>
-  )
-}
-
-function WeUISearchIcon({ color }: { color: string }) {
-  return (
-    <Svg height={24} viewBox="0 0 24 24" width={24}>
-      <Path
-        d="M16.31 15.561l4.114 4.115-.848.848-4.123-4.123a7 7 0 1 1 .857-.84zM16.8 11a5.8 5.8 0 1 0-11.6 0 5.8 5.8 0 0 0 11.6 0z"
-        fill={color}
-        fillRule="evenodd"
-      />
-    </Svg>
-  )
-}
-
-function WeUIClearIcon({ color }: { color: string }) {
-  return (
-    <Svg height={18} viewBox="0 0 24 24" width={18}>
-      <Path
-        d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm3.54 5.75L12 11.29 8.46 7.75l-.71.71L11.29 12l-3.54 3.54.71.71L12 12.71l3.54 3.54.71-.71L12.71 12l3.54-3.54-.71-.71z"
-        fill={color}
-      />
-    </Svg>
   )
 }
 

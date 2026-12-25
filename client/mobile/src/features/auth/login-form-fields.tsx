@@ -1,12 +1,9 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconCheck from "@tabler/icons-react-native/IconCheck"
-// eslint-disable-next-line import/no-unresolved
-import IconEye from "@tabler/icons-react-native/IconEye"
-// eslint-disable-next-line import/no-unresolved
-import IconEyeOff from "@tabler/icons-react-native/IconEyeOff"
-// eslint-disable-next-line import/no-unresolved
-import IconRefresh from "@tabler/icons-react-native/IconRefresh"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
+import RefreshIcon from "@hugeicons/core-free-icons/dist/esm/RefreshIcon"
+import ViewIcon from "@hugeicons/core-free-icons/dist/esm/ViewIcon"
+import ViewOffIcon from "@hugeicons/core-free-icons/dist/esm/ViewOffIcon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { useRef, useState } from "react"
 import { Alert, Linking, Pressable, StyleSheet, View, type TextInput as NativeTextInput } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -138,7 +135,7 @@ export function LoginFormFields({
               {connectionFailed ? (
                 <XGUIInformationBar
                   actionAccessibilityLabel="重新连接服务器"
-                  actionIcon={(color) => <IconRefresh color={color} size={24} strokeWidth={1} />}
+                  actionIcon={(color) => <AppIcon icon={RefreshIcon} color={color} size={iconSizes.small} />}
                   floating={false}
                   message="服务器无法连接"
                   onActionPress={onRetryConnection}
@@ -210,7 +207,7 @@ export function LoginFormFields({
               {connectionFailed ? (
                 <XGUIInformationBar
                   actionAccessibilityLabel="重新连接服务器"
-                  actionIcon={(color) => <IconRefresh color={color} size={24} strokeWidth={1} />}
+                  actionIcon={(color) => <AppIcon icon={RefreshIcon} color={color} size={iconSizes.small} />}
                   floating={false}
                   message="服务器无法连接"
                   onActionPress={onRetryConnection}
@@ -259,7 +256,7 @@ function LegalConsent({
           },
         ]}
       >
-        {accepted ? <IconCheck color={colors.textOnColor} size={11} strokeWidth={3} /> : null}
+        {accepted ? <AppIcon icon={CheckIcon} color={colors.textOnColor} size={11} strokeWidth={3} /> : null}
       </Pressable>
       <Text style={[styles.legalCopy, { color: colors.textSecondary }]}>
         我已阅读并同意
@@ -325,7 +322,7 @@ function PasswordVisibilityAction({
   visible: boolean
 }) {
   const { colors } = useXGUITheme()
-  const Icon = visible ? IconEye : IconEyeOff
+  const glyph = visible ? ViewIcon : ViewOffIcon
 
   return (
     <Pressable
@@ -339,7 +336,7 @@ function PasswordVisibilityAction({
       {({ pressed }) => {
         const color = disabled ? colors.foreground4 : pressed ? colors.textSecondary : colors.textPlaceholder
 
-        return <Icon color={color} size={18} />
+        return <AppIcon icon={glyph} color={color} size={iconSizes.small} />
       }}
     </Pressable>
   )

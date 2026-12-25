@@ -1,5 +1,5 @@
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon"
 import { useEffect, useRef, useState } from "react"
-import { ChevronLeft } from "lucide-react-native"
 import { View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
@@ -62,7 +62,7 @@ export function AccountDeactivationForm({email, send, confirm, onBack, status}: 
 
   return (
     <View style={{ backgroundColor: colors.background0, flex: 1 }}>
-      <PageHeader backDisabled={submitting || sending} backIcon={ChevronLeft} backIconColor={colors.textPrimary} background={colors.background0} compactIconButtons onBackPress={onBack} title="注销账号" titleColor={colors.textPrimary} titleFontSize={16} titleFontWeight="600" />
+      <PageHeader backDisabled={submitting || sending} backIcon={ArrowLeft01Icon} backIconColor={colors.textPrimary} background={colors.background0} compactIconButtons onBackPress={onBack} title="注销账号" titleColor={colors.textPrimary} titleFontSize={16} titleFontWeight="600" />
       <KeyboardAwareScreen contentBackground={colors.background0} contentStyle={{ paddingHorizontal: 18, paddingTop: 18 }} edges={["left", "right", "bottom"]}>
         <View style={{ alignSelf: "center", gap: 18, maxWidth: 440, width: "100%" }}>
           <Text style={{ color: colors.textSecondary, fontSize: 15, lineHeight: 23 }}>验证码将发送至当前账号邮箱：{email}</Text>

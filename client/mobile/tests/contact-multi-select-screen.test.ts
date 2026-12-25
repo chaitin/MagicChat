@@ -20,7 +20,7 @@ function load(file: string, globals: Record<string, unknown>, expose: string[] =
   }).outputText
   const exports: any = {}
   runInNewContext(compiled, {
-    exports, React, Set, View: "View", Text: "Text", FlatList: "FlatList", PageHeader: "PageHeader", ChevronLeft: "Back",
+    exports, React, Set, View: "View", Text: "Text", FlatList: "FlatList", PageHeader: "PageHeader", ArrowLeft01Icon: "Back",
     HalfScreenSearchInput: "Search", HalfScreenSelectionRow: "SelectionRow", ContactDirectoryAvatar: "Avatar",
     StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
     useAuthenticatedSession: () => session,

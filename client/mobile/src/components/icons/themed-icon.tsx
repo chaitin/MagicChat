@@ -1,17 +1,18 @@
-import { type LucideIcon } from "lucide-react-native"
+import { AppIcon, type IconData } from "./app-icon"
+import { iconSizes } from "./icon-metrics"
 
 import { useXGUITheme } from "@/xgui"
 
 export function ThemedIcon({
   color,
-  icon: Icon,
-  size = 20,
+  icon,
+  size = iconSizes.small,
 }: {
   color?: string
-  icon: LucideIcon
+  icon: IconData
   size?: number
 }) {
   const { colors } = useXGUITheme()
 
-  return <Icon color={color ?? colors.textPrimary} size={size} />
+  return <AppIcon icon={icon} color={color ?? colors.textPrimary} size={size} />
 }

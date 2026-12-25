@@ -6,6 +6,7 @@ import ts from "typescript"
 
 const root = join(import.meta.dirname, "..")
 const bridge = "modules/magicchat-sdk/"
+const retiredUI = /^@?tamagui(?:\/|$)/
 const routeOwners = new Set([
   "src/app/_layout.tsx",
   "src/app/(app)/_layout.tsx",
@@ -16,6 +17,7 @@ const routeOwners = new Set([
 ])
 
 function violation(file: string, specifier: string) {
+  if (retiredUI.test(specifier)) return "移动端界面应复用 XGUI 和 React Native 组件"
   const target = specifier.startsWith(".")
     ? posix.join(posix.dirname(file), specifier)
     : posix.normalize(specifier.replace(/^@\//, "src/"))
@@ -78,6 +80,12 @@ function problems(path: string, source: string) {
     return reason ? [path + " → " + fileName + "：" + reason] : []
   })
 }
+
+test("移动端依赖清单不再引入旧组件库", () => {
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+  const packages = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })
+  assert.deepEqual(packages.filter((name) => retiredUI.test(name)), [])
+})
 
 test("业务、领域、会话和原生桥遵守单向依赖", () => {
   const files = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" }).map(

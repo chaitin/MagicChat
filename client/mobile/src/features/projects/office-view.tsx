@@ -1,17 +1,11 @@
-import type { Icon as TablerIcon } from "@tabler/icons-react-native"
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconBriefcase from "@tabler/icons-react-native/IconBriefcase"
-// eslint-disable-next-line import/no-unresolved
-import IconCalendar from "@tabler/icons-react-native/IconCalendar"
-// eslint-disable-next-line import/no-unresolved
-import IconCheckbox from "@tabler/icons-react-native/IconCheckbox"
-// eslint-disable-next-line import/no-unresolved
-import IconChevronRight from "@tabler/icons-react-native/IconChevronRight"
-// eslint-disable-next-line import/no-unresolved
-import IconFileText from "@tabler/icons-react-native/IconFileText"
-// eslint-disable-next-line import/no-unresolved
-import IconTarget from "@tabler/icons-react-native/IconTarget"
+import ArrowRight01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowRight01Icon"
+import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
+import Calendar01Icon from "@hugeicons/core-free-icons/dist/esm/Calendar01Icon"
+import CheckmarkSquare02Icon from "@hugeicons/core-free-icons/dist/esm/CheckmarkSquare02Icon"
+import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
+import Target01Icon from "@hugeicons/core-free-icons/dist/esm/Target01Icon"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { PixelRatio, Pressable, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
@@ -21,17 +15,17 @@ import { useXGUITheme } from "@/xgui"
 export type OfficeEntryKey = "calendar" | "documents" | "goals" | "projects" | "tasks"
 
 type OfficeEntry = {
-  icon: TablerIcon
+  icon: IconData
   key: OfficeEntryKey
   label: string
 }
 
 const OFFICE_ENTRIES: OfficeEntry[] = [
-  { icon: IconBriefcase, key: "projects", label: "项目" },
-  { icon: IconFileText, key: "documents", label: "文档" },
-  { icon: IconCheckbox, key: "tasks", label: "任务" },
-  { icon: IconCalendar, key: "calendar", label: "日历" },
-  { icon: IconTarget, key: "goals", label: "目标" },
+  { icon: Briefcase01Icon, key: "projects", label: "项目" },
+  { icon: File01Icon, key: "documents", label: "文档" },
+  { icon: CheckmarkSquare02Icon, key: "tasks", label: "任务" },
+  { icon: Calendar01Icon, key: "calendar", label: "日历" },
+  { icon: Target01Icon, key: "goals", label: "目标" },
 ]
 const OFFICE_ENTRY_GROUPS = [
   OFFICE_ENTRIES.slice(0, 1),
@@ -57,8 +51,6 @@ export function OfficeView({ onEntry, projectsOnly = false }: {
             style={{ backgroundColor: colors.background2 }}
           >
             {entries.map((entry, index) => {
-              const Icon = entry.icon
-
               return (
                 <Pressable
                   accessibilityLabel={`打开${entry.label}`}
@@ -75,19 +67,19 @@ export function OfficeView({ onEntry, projectsOnly = false }: {
                   ]}
                 >
                   <View style={styles.icon}>
-                    <Icon
+                    <AppIcon
+                      icon={entry.icon}
                       color={getEntryColor(entry.key, colors)}
-                      size={26}
-                      strokeWidth={1}
+                      size={iconSizes.list}
                     />
                   </View>
                   <Text style={[styles.label, { color: colors.textPrimary }]}>
                     {entry.label}
                   </Text>
-                  <IconChevronRight
+                  <AppIcon
+                    icon={ArrowRight01Icon}
                     color={colors.textPlaceholder}
-                    size={18}
-                    strokeWidth={1}
+                    size={iconSizes.chevron}
                   />
                   {index < entries.length - 1 ? (
                     <View

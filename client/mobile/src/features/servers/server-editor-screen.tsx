@@ -1,5 +1,5 @@
+import ArrowLeft01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft01Icon"
 import { Redirect, useLocalSearchParams, useNavigation, useRouter } from "expo-router"
-import { ChevronLeft } from "lucide-react-native"
 import { useRef, useState } from "react"
 import { View, type TextInput } from "react-native"
 
@@ -123,7 +123,7 @@ function ServerEditorForm({ server, sdk }: { server: ServerConfig | null; sdk: A
       <PageHeader
         actionDisabled={saveDisabled}
         actionLabel="保存"
-        backIcon={ChevronLeft}
+        backIcon={ArrowLeft01Icon}
         backIconColor={colors.textPrimary}
         background={colors.background0}
         compactIconButtons

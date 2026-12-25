@@ -1,8 +1,10 @@
+import Cancel01Icon from "@hugeicons/core-free-icons/dist/esm/Cancel01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { useEvent } from "expo"
 import { NavigationBar } from "expo-navigation-bar"
 import { StatusBar } from "expo-status-bar"
 import { useVideoPlayer, VideoView } from "expo-video"
-import { X } from "lucide-react-native"
 import { useEffect, useRef } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -75,7 +77,7 @@ export function VideoPreviewView({state, active, canRetry, retry, close, playbac
         onPress={close}
         style={[styles.close, { top: Math.max(top, 12) }]}
       >
-        <X color="#fff" size={26} />
+        <AppIcon icon={Cancel01Icon} color="#fff" size={iconSizes.navigation} />
       </Pressable>
     </View>
   )

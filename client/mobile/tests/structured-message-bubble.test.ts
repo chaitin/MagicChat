@@ -47,7 +47,7 @@ test("链接标题右侧提供独立复制按钮，复制完整URL并显示结�
   assert.match(link, /<\/Pressable>\s*<Pressable\s*accessibilityLabel="复制链接"/)
   assert.match(link, /accessibilityRole="button"\s*hitSlop=\{10\}\s*onPress=\{\(\) => void copyLink\(\)\}/)
   assert.match(link, /position: "absolute", right: 0, top: 0/)
-  assert.match(link, /kind="copy" size=\{14\} strokeWidth=\{1\.5\}/)
+  assert.match(link, /<MessageContentIcon color=\{colors\.textSecondary\} kind="copy" \/>/)
 })
 
 test("共享图标正确保留Desktop圆形播放按钮的圆环和实心三角", async () => {
@@ -58,8 +58,9 @@ test("共享图标正确保留Desktop圆形播放按钮的圆环和实心三角"
   assert.equal(PlayCircle02Icon[1][1].fill, "currentColor")
   assert.equal(PauseCircleIcon[0][0], "circle")
   const icon = await source("features/conversation/messages/message-content-icon.tsx")
-  assert.match(icon, /tag === "circle" \?[\s\S]*?<Circle/)
-  assert.match(icon, /fill: attributes\.fill === "currentColor" \? color : "none"/)
+  const renderer = await source("components/icons/app-icon.tsx")
+  assert.match(renderer, /tag === "circle" \?[\s\S]*?<Circle/)
+  assert.match(renderer, /fill: attributes\.fill === "currentColor" \? color/)
   for (const name of ["ExternalLinkIcon", "MessageMultiple02Icon", "Volume02Icon", "PlayCircle02Icon", "PauseCircleIcon"]) {
     assert.ok(icon.includes(`from "@hugeicons/core-free-icons/dist/esm/${name}"`))
   }
@@ -78,7 +79,7 @@ test("语音布局和加载/播放/暂停按钮与文件气泡共享按下反馈
   assert.match(voice, /transcript \|\| "暂无文字摘要"/)
   assert.match(voice, /numberOfLines=\{1\}/)
   assert.match(voice, /<MessageActionButton[\s\S]*?kind=\{isLoading \? "loading" : playerStatus\.playing \? "pause" : "play"\}/)
-  assert.match(voice, /strokeWidth=\{isLoading \? 1\.5 : 2\}/)
+  assert.doesNotMatch(voice, /strokeWidth=/)
   assert.match(voice, /disabled=\{isLoading\}/)
   assert.doesNotMatch(voice, /NativeIconButton|AudioLines|XGUILoadingIcon/)
 })

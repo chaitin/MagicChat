@@ -1,5 +1,5 @@
-import type { Icon as TablerIcon } from "@tabler/icons-react-native"
-import type { LucideIcon } from "lucide-react-native"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import type { Ref } from "react"
 import { Pressable, type View } from "react-native"
 
@@ -15,24 +15,21 @@ export function CompactIconButton({
   disabled = false,
   icon,
   iconColor,
-  iconSize = 20,
+  iconSize = iconSizes.navigation,
   loading = false,
   onPress,
-  strokeWidth = 2,
 }: {
   accessibilityLabel: string
   buttonRef?: Ref<View>
   buttonSize?: number
   disabled?: boolean
-  icon: LucideIcon | TablerIcon
+  icon: IconData
   iconColor?: string
   iconSize?: number
   loading?: boolean
   onPress: () => void
-  strokeWidth?: number
 }) {
   const { colorScheme, colors } = useXGUITheme()
-  const Icon = icon
   const resolvedButtonSize = Math.max(buttonSize, iconSize)
 
   return (
@@ -56,7 +53,8 @@ export function CompactIconButton({
         loading ? (
           <XGUILoadingIcon color={colors.textPlaceholder} size={20} />
         ) : (
-          <Icon
+          <AppIcon
+            icon={icon}
             color={
               disabled
                 ? colors.textPlaceholder
@@ -69,7 +67,6 @@ export function CompactIconButton({
             }
             opacity={iconColor && pressed ? 0.5 : 1}
             size={iconSize}
-            strokeWidth={strokeWidth}
           />
         )
       )}

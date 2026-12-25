@@ -1,4 +1,5 @@
-import { Play } from "lucide-react-native"
+import PlayIcon from "@hugeicons/core-free-icons/dist/esm/PlayIcon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { useRef } from "react"
 import { Pressable, StyleSheet } from "react-native"
 
@@ -34,7 +35,7 @@ export function MessageVideo({ onLongPress, onPress, roundedBottom }: {
         { backgroundColor: colors.background4 },
       ]}
     >
-      <Play color={colors.background2} fill={colors.background2} size={28} />
+      <AppIcon icon={PlayIcon} color={colors.background2} fill={colors.background2} size={28} />
     </Pressable>
   )
 }

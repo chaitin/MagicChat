@@ -1,4 +1,5 @@
-import type { Icon as TablerIcon } from "@tabler/icons-react-native"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import { iconSizes, iconStroke } from "@/components/icons/icon-metrics"
 import type { ReactNode } from "react"
 import { Pressable, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -7,17 +8,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { XGUIBadge } from "@/xgui/components/xgui-badge"
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
 
-type XGUITabbarIcon = TablerIcon
-
 export type XGUITabbarProps = {
   children: ReactNode
 }
 
 export type XGUITabbarItemProps = {
   active?: boolean
-  activeIcon: XGUITabbarIcon
   accessibilityLabel?: string
-  icon: XGUITabbarIcon
+  icon: IconData
   label: string
   onPress: () => void
   unreadCount?: number
@@ -46,16 +44,14 @@ export function XGUITabbar({ children }: XGUITabbarProps) {
 
 export function XGUITabbarItem({
   active = false,
-  activeIcon: ActiveIcon,
   accessibilityLabel,
-  icon: Icon,
+  icon,
   label,
   onPress,
   unreadCount = 0,
 }: XGUITabbarItemProps) {
   const { colors } = useXGUITheme()
   const color = active ? colors.brand : colors.textPrimary
-  const LabelIcon = active ? ActiveIcon : Icon
   const resolvedAccessibilityLabel =
     unreadCount > 0
       ? `${accessibilityLabel ?? label}，${unreadCount} 条未读消息`
@@ -70,7 +66,7 @@ export function XGUITabbarItem({
       style={styles.item}
     >
       <View style={styles.icon}>
-        <LabelIcon color={color} size={26} strokeWidth={1} />
+        <AppIcon icon={icon} color={color} size={iconSizes.tab} strokeWidth={active ? iconStroke.activeTab : iconStroke.normal} />
         <XGUIBadge count={unreadCount} style={styles.badge} />
       </View>
       <Text
@@ -94,9 +90,8 @@ const styles = StyleSheet.create({
   },
   icon: {
     alignItems: "center",
-    height: 30,
+    height: 26,
     justifyContent: "center",
-    marginBottom: 0,
     width: 30,
   },
   item: {
@@ -104,7 +99,7 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     paddingBottom: 6,
-    paddingTop: 10,
+    paddingTop: 8,
   },
   label: {
     fontSize: 12,
@@ -113,7 +108,6 @@ const styles = StyleSheet.create({
   },
   tabbar: {
     flexDirection: "row",
-    minHeight: 58,
     position: "relative",
     zIndex: 500,
   },

@@ -1,8 +1,8 @@
+import MoreHorizontalIcon from "@hugeicons/core-free-icons/dist/esm/MoreHorizontalIcon"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Alert, FlatList, Modal, ScrollView, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useRouter } from "expo-router"
-import { Ellipsis } from "lucide-react-native"
 import { buildEntityDetailHref } from "@/navigation/entity-details"
 import {
   buildAddGroupMembersHref,
@@ -228,7 +228,7 @@ function DetailsBody({ session, conversation, onClose, onOpen, inline }: Props) 
       <AppHeader
         title={conversationDetailsTitle(details)}
         onBackPress={onClose}
-        actions={[{ icon: Ellipsis, label: "更多聊天操作", onPress: () => setMore(true) }]}
+        actions={[{ icon: MoreHorizontalIcon, label: "更多聊天操作", onPress: () => setMore(true) }]}
       />
       <XGUIActionSheet
         open={more}

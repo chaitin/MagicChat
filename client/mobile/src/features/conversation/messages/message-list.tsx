@@ -1,4 +1,8 @@
-import { ArrowDown, Circle, CircleCheck } from "lucide-react-native"
+import ArrowDown02Icon from "@hugeicons/core-free-icons/dist/esm/ArrowDown02Icon"
+import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/dist/esm/CheckmarkCircle02Icon"
+import CircleIcon from "@hugeicons/core-free-icons/dist/esm/CircleIcon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import type { ImageRef } from "expo-image"
 import type { OptimisticMessage } from "@/features/conversation/optimistic-message-model"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -516,7 +520,7 @@ export function MessageList({
             const { id } = item.message
             const selectable = selection.eligible.has(id)
             const checked = selection.selected.has(id)
-            const Icon = checked ? CircleCheck : Circle
+            const glyph = checked ? CheckmarkCircle02Icon : CircleIcon
             return (
               <Pressable
                 accessibilityRole="checkbox"
@@ -526,7 +530,7 @@ export function MessageList({
                 onPress={() => selection.toggle(id)}
                 style={{ flexDirection: "row", alignItems: "center", paddingLeft: 12 }}
               >
-                {selectable ? <Icon size={20} color={checked ? colors.brand : colors.foreground3} /> : <View style={{width: 20}} />}
+                {selectable ? <AppIcon icon={glyph} size={20} color={checked ? colors.brand : colors.foreground3} /> : <View style={{width: 20}} />}
                 <View style={{ flex: 1 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                   {bubble}
                 </View>
@@ -567,7 +571,7 @@ export function MessageList({
             variant="secondary"
           >
             <View style={styles.newMessagesContent}>
-              <ArrowDown color={colors.textOnColor} size={18} />
+              <AppIcon icon={ArrowDown02Icon} color={colors.textOnColor} size={iconSizes.small} />
               <Text
                 style={[styles.newMessagesText, { color: colors.textOnColor }]}
               >
