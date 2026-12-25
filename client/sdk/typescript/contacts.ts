@@ -65,7 +65,7 @@ export type ContactWatchQuery =
   | ({ kind: 'apps' } & AppQuery)
   | ({ kind: 'groups' } & GroupQuery)
   | ({ kind: 'members'; groupId: string } & MemberQuery)
-  | ({ kind: 'all' } & ContactQuery)
+  | ({ kind: 'all'; initial?: 'local' } & ContactQuery)
 type Rows<Q extends ContactWatchQuery> = Q['kind'] extends 'users'
   ? UserEntry[]
   : Q['kind'] extends 'groups'
@@ -120,6 +120,12 @@ export function contactsAPI(call: Call, source: EventSource) {
     let members: Set<string> | undefined
     let revoked = false
     let full = true
+    // 首次只交付本账号已恢复的目录；显式刷新后仍按原规则校准资料。
+    const query = { ...q }
+    if (query.kind === 'all' && query.initial === 'local') {
+      full = false
+      delete query.initial
+    }
     const targets = new Map<string, { kind: string; id: string }>()
     const relevant = (e: Event) => {
       if (
@@ -170,7 +176,7 @@ export function contactsAPI(call: Call, source: EventSource) {
         targets.clear()
         revoked = false
         try {
-          return await call<Rows<Q>>('contacts.list', { ...q, ...selected })
+          return await call<Rows<Q>>('contacts.list', { ...query, ...selected })
         } catch (err) {
           const code = (err as { code?: string }).code
           if (q.kind === 'members' && (code === 'not_joined' || code === 'group_unavailable'))

@@ -381,6 +381,8 @@ unwatch(); stopUnread()
 
 需要列出最新通讯录时，先调用 `contacts.refresh()`，再读取列表。启动、重连、目录通知、普通查询和订阅都不请求 ID 列表。并发刷新共享请求。SDK 校验成功后在 SQLite 中原子替换目录，失败保留上次成功的快照。单项资料查询和撤权清理不依赖刷新目录。
 
+需要立即展示已有目录时，可先用 `contacts.watch({ kind: 'all', initial: 'local' }, onRows, onError)` 订阅。首次读取不等待联网校准；尚无本地目录时收到 `directory_not_ready`。调用方显式执行 `contacts.refresh()` 成功后，原订阅会校准资料并返回更新的列表，无需重新订阅。
+
 ```typescript
 const book = client.contacts
 await book.refresh()

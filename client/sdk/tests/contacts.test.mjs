@@ -122,6 +122,40 @@ const roster = (owner, members = []) => ({
   app: { owner: [], admin: [], member: [] },
 })
 
+test('本地优先订阅在联网恢复后先返回缓存，显式刷新一次才校准并更新列表', async (t) => {
+  const id = uid()
+  const records = new Map([[id, { id, name: '旧名', version: 1 }]])
+  const { start, requests } = await fixture(t, ({ path, body }) => {
+    if (path === '/v2/sync/contacts') return { ...directory(), user_ids: [id] }
+    if (path === '/v2/resolve/users') return resolved('users', body.items, records)
+  })
+  const first = await start()
+  await first.contacts.refresh()
+  await first.contacts.listUsers()
+  await first.close()
+
+  records.set(id, { id, name: '新名', version: 2 })
+  const book = (await start()).contacts
+  const counts = () => requests.filter(({ path }) => path === '/v2/sync/contacts' || path === '/v2/resolve/users').length
+  const before = counts()
+  const local = Promise.withResolvers()
+  const updated = Promise.withResolvers()
+  const stop = book.watch(
+    { kind: 'all', initial: 'local' },
+    (rows) => {
+      local.resolve(rows)
+      if (rows[0]?.name === '新名') updated.resolve()
+    },
+    (error) => { local.reject(error); updated.reject(error) },
+  )
+  assert.equal((await local.promise)[0].name, '旧名')
+  assert.equal(counts(), before)
+  await book.refresh()
+  await updated.promise
+  stop()
+  assert.equal(counts(), before + 2)
+})
+
 test('按目录而不是资料缓存列出联系人，群和应用分类、授权降级、搜索和离线恢复', async (t) => {
   const me = uid(),
     user = uid(),
