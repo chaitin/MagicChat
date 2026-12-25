@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from "react"
 import { Alert } from "react-native"
 import { AppHeader } from "@/components/navigation/app-header"
 import { ContentState } from "@/components/feedback/content-state"
-import { useLivePresence } from "@/features/contacts/live-presence"
 import { GroupEditForm } from "@/features/conversation-details/group-edit-form"
 import { EntityDetailAction } from "@/features/entity-details/entity-detail-action"
 import { NamecardItem } from "@/features/entity-details/namecard-item"
@@ -63,7 +62,6 @@ export function Profile({
   const [attempt, setAttempt] = useState(0)
   const { id, type } = page
   const kind = type === "user" || type === "app" ? type : "group"
-  const online = useLivePresence(kind, id)
   const book = session.client.contacts
   useEffect(
     () =>
@@ -135,17 +133,9 @@ export function Profile({
       {profile ? (
         <EntityProfileView
           onAvatarPress={preview.onPress}
-          profile={profile.type === "app" ? { ...profile, online: online ?? null } : profile}
+          profile={profile}
           server={server}
         >
-          {profile.type === "user" ? (
-            <XGUIList>
-              <XGUIListItem
-                title="在线状态"
-                value={online === undefined ? "未知" : online ? "在线" : "离线"}
-              />
-            </XGUIList>
-          ) : null}
           {profile.type === "group" ? (
             <XGUIList>
               <XGUIListItem

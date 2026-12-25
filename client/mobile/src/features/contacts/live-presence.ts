@@ -9,11 +9,11 @@ type Watch = (
 export const PresenceWatch = createContext<Watch | null>(null)
 
 // 只为正在挂载的行订阅。未获取状态时不显示离线标记。
-export function useLivePresence(kind: "user" | "app" | "group", id: string) {
+export function useLivePresence(kind: "user" | "app" | "group" | null, id: string) {
   const watch = useContext(PresenceWatch)
   const [status, setStatus] = useState<{ kind: string; id: string; online: boolean | null }>()
   useEffect(() => {
-    if (!watch || kind === "group") return
+    if (!watch || !kind || kind === "group") return
     let live = true
     const receive = ({ online }: { online: boolean | null }) => {
       if (live) setStatus({ kind, id, online })
