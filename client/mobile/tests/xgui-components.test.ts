@@ -26,11 +26,10 @@ test("键盘布局保留安全区、滚动分支及各表单的原生间距", as
   assert.match(report, /contentStyle=\{\{ paddingHorizontal: 18, paddingVertical: 18 \}\}/)
 })
 
-test("附件面板保留安全区、按钮间距和表情滚动高度", async () => {
+test("附件与表情面板保留底部安全区、按钮间距和点击行为", async () => {
   const accessory = await source("features/conversation/composer/composer-accessory-panel.tsx")
   assert.match(accessory, /marginBottom: -insets\.bottom, paddingBottom: insets\.bottom/)
-  assert.match(accessory, /attachments: \{ flexDirection: "row", flexWrap: "wrap", minHeight: 132, paddingHorizontal: 13, paddingVertical: 18 \}/)
-  assert.match(accessory, /emojiScroll: \{ maxHeight: 184 \}/)
+  assert.match(accessory, /attachments: \{ flexDirection: "row", flexWrap: "wrap", rowGap: 18, paddingHorizontal: 13, paddingVertical: 18 \}/)
   assert.match(accessory, /emojiGrid: \{ flexDirection: "row", flexWrap: "wrap", paddingHorizontal: 13, paddingVertical: 4 \}/)
   assert.match(accessory, /action: \{ alignItems: "center", gap: 7, width: "25%" \}/)
   assert.match(accessory, /disabled=\{disabled\}[\s\S]*?onPress=\{onPress\}/)

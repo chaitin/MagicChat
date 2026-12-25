@@ -41,6 +41,7 @@ type TimelineProps = {
     onReaction: (id: string, text: string) => void
     onLongPress: ListProps["onMessageLongPress"]
     dismissAccessory: () => void
+    isComposerFocused?: () => boolean
     openEntity: (target: EntityReference) => void
     openTopic: (id: string) => void
   }
@@ -76,6 +77,7 @@ export function ConversationTimeline({ page, position, display, events, media, e
       measureHistory={MOBILE_PERF_ENABLED && display.active && !anchor}
       key={anchor || "latest"}
       onReturnToLatest={anchor ? showLatest : undefined}
+      isComposerFocused={anchor ? undefined : events.isComposerFocused}
       initialMessageId={position.id || undefined}
       focusRequestKey={position.request}
       selection={display.selection}

@@ -169,7 +169,7 @@ export function SDKComposer({
           onDraftChange={(value, mentions) => {
             if (interactive.current) editor.current?.edit(value, mentions)
           }}
-          disabled={state.phase !== "ready"}
+          disabled={state.phase === "sending" && !state.sendingText}
           sending={state.phase === "sending"}
           mentionCandidates={candidates}
           replyTarget={replyTarget}

@@ -8,6 +8,7 @@ import type { OptimisticMessage } from "@/features/conversation/optimistic-messa
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   FlatList,
+  Keyboard,
   Pressable,
   StyleSheet,
   View,
@@ -61,6 +62,7 @@ export function MessageList({
   olderError,
   initialMessageId,
   focusRequestKey = 0,
+  isComposerFocused,
   isFetchingOlder,
   isLoading,
   messages,
@@ -113,6 +115,7 @@ export function MessageList({
   olderError: Error | null
   initialMessageId?: string
   focusRequestKey?: number
+  isComposerFocused?: () => boolean
   isFetchingOlder: boolean
   isLoading: boolean
   messages: PresentedMessage[]
@@ -372,6 +375,23 @@ export function MessageList({
     setPendingNewMessageCount(0)
     scheduleScrollToLatest(listRef, pendingScrollRef, true)
   }, [])
+
+  useEffect(() => {
+    if (!isComposerFocused) return
+    // Android 改变输入法高度也会再次发出 keyboardDidShow，只在首次弹起时回到底部。
+    let visible = Keyboard.isVisible()
+    const show = Keyboard.addListener("keyboardDidShow", () => {
+      if (visible) return
+      visible = true
+      if (initialMessageId && focusedMessageIdRef.current !== initialMessageId) return
+      if (isComposerFocused()) handleJumpToLatest()
+    })
+    const hide = Keyboard.addListener("keyboardDidHide", () => { visible = false })
+    return () => {
+      show.remove()
+      hide.remove()
+    }
+  }, [handleJumpToLatest, initialMessageId, isComposerFocused])
 
   if (error && messages.length === 0) {
     return (

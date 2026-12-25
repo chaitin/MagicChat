@@ -238,6 +238,7 @@ export function SDKConversation({
           onReaction: (id, text) => setReaction({ id, text }),
           onLongPress: actions.onLongPress,
           dismissAccessory: actions.dismissAccessory,
+          isComposerFocused: focused && permissions.send ? actions.isComposerFocused : undefined,
           openEntity,
           openTopic: topics.openTopic,
         }}

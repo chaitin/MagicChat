@@ -5,12 +5,45 @@ type Client = SDKClient
 export type TextClient = Pick<Client, "drafts"> & { messages: Pick<Client["messages"], "send"> }
 type ReviewKind = "text" | "media" | "transcript"
 const reviewWarning = "发送结果未确认。请核对本地队列和会话记录，不要重新发送。"
-export type TextState = {
-  value: string
-  mentions?: DraftMention[]
+type Draft = { value: string; mentions?: DraftMention[] }
+export type TextState = Draft & {
   phase: "loading" | "ready" | "sending" | "review" | "unavailable"
+  sendingText?: boolean
+  following?: Draft
   review?: ReviewKind
   warning?: string
+}
+
+function readDraft(draft: Record<string, unknown> | null): Draft {
+  if (draft && typeof draft.text !== "string") throw Error("invalid_draft")
+  const value = typeof draft?.text === "string" ? draft.text : ""
+  const mentions = Array.isArray(draft?.mentions)
+    ? draft.mentions.filter(
+        (m): m is DraftMention =>
+          m &&
+          typeof m.id === "string" &&
+          typeof m.label === "string" &&
+          ["all", "app", "user"].includes(m.targetType) &&
+          Number.isInteger(m.start) &&
+          Number.isInteger(m.end) &&
+          m.start >= 0 &&
+          m.end <= value.length &&
+          value.slice(m.start, m.end) === "@" + m.label,
+      )
+    : []
+  return { value, ...(mentions.length ? { mentions } : {}) }
+}
+
+function draftBody({ value, mentions }: Draft) {
+  return { text: value, ...(mentions?.length ? { mentions } : {}) }
+}
+
+// 明确未受理时保留两段输入，后一段的提及位置跟随前文移动。
+export function restoreDraft(first: Draft, following?: Draft): Draft {
+  if (!following?.value) return { value: first.value, mentions: first.mentions }
+  const offset = first.value.length + 1
+  const shifted = following.mentions?.map((m) => ({ ...m, start: m.start + offset, end: m.end + offset }))
+  return { value: first.value + "\n" + following.value, mentions: [...(first.mentions ?? []), ...(shifted ?? [])] }
 }
 
 // 快速返回同一会话时，新页面要等上一个页面的末次保存完成。不同 Client 不共享草稿。
@@ -74,26 +107,14 @@ function createRoom(client: TextClient, id: string) {
       return
     }
     const draft = await drafts.get(id)
-    if (draft && typeof draft.text !== "string") throw Error("invalid_draft")
-    const value = typeof draft?.text === "string" ? draft.text : ""
-    const mentions = Array.isArray(draft?.mentions)
-      ? draft.mentions.filter(
-          (m): m is DraftMention =>
-            m &&
-            typeof m.id === "string" &&
-            typeof m.label === "string" &&
-            ["all", "app", "user"].includes(m.targetType) &&
-            Number.isInteger(m.start) &&
-            Number.isInteger(m.end) &&
-            m.start >= 0 &&
-            m.end <= value.length &&
-            value.slice(m.start, m.end) === "@" + m.label,
-        )
-      : []
+    const fields = readDraft(draft)
     const review = draft?.review
-    const fields = { value, ...(mentions.length ? { mentions } : {}) }
     if (review === "text" || review === "media" || review === "transcript") {
-      update({ ...fields, phase: "review", review, warning: reviewWarning })
+      const following =
+        review === "text" && draft?.following && typeof draft.following === "object"
+          ? readDraft(draft.following as Record<string, unknown>)
+          : undefined
+      update({ ...fields, phase: "review", review, following, warning: reviewWarning })
     } else update({ ...fields, phase: "ready" })
   }).catch(() => update({ value: "", phase: "unavailable", warning: "无法读取草稿，请重新打开会话。" }))
 
@@ -104,12 +125,8 @@ function createRoom(client: TextClient, id: string) {
     const saved = state
     return ordered(drafts, id, async () => {
       try {
-        if (saved.value) {
-          await drafts.save(id, {
-            text: saved.value,
-            ...(saved.mentions?.length ? { mentions: saved.mentions } : {}),
-          })
-        } else await drafts.clear(id)
+        if (saved.value) await drafts.save(id, draftBody(saved))
+        else await drafts.clear(id)
         unsaved.get(client)?.delete(id)
         if (state === saved && saved.warning) update({ ...state, warning: undefined })
       } catch {
@@ -118,6 +135,11 @@ function createRoom(client: TextClient, id: string) {
     })
   }
   function edit(origin: Listener, value: string, mentions?: DraftMention[]) {
+    if (state.phase === "sending" && state.sendingText) {
+      // 此时磁盘上仍是上一条的核对标记，不能让新输入覆盖它。
+      update({ ...state, value, mentions }, origin)
+      return
+    }
     if (state.phase !== "ready") return
     dirty = true
     update({ value, mentions, phase: "ready" }, origin)
@@ -129,54 +151,62 @@ function createRoom(client: TextClient, id: string) {
     if (phase !== "ready") return
     clearTimeout(timer)
     dirty = false
-    update({ value, mentions, phase: "sending" })
-    const draft = { text: value, ...(mentions?.length ? { mentions } : {}) }
+    const sent = { value, mentions }
+    const text = kind === "text"
+    update(text ? { value: "", phase: "sending", sendingText: true } : { ...sent, phase: "sending" }, origin)
+    function retained(accepted: boolean): Draft {
+      return text && !accepted ? restoreDraft(sent, state) : { value: state.value, mentions: state.mentions }
+    }
     // 先记下待核对状态，防止进程在 SDK 已受理、JS 尚未收到回执之间退出。
     // 附件只保存类型，绝不把本机路径或录音写进草稿。
     return ordered(drafts, id, async () => {
       try {
-        await drafts.save(id, { ...draft, review: kind })
+        await drafts.save(id, { ...draftBody(sent), review: kind })
         unsaved.get(client)?.delete(id)
       } catch {
-        preserve({
-          value,
-          mentions,
-          phase: "ready",
-          warning: "无法保存发送状态，本次没有提交。请检查本机存储。",
-        })
-        return false
-      }
-      try {
-        await dispatch()
-      } catch (error) {
-        if ((error as { outcome?: string })?.outcome === "unknown") {
-          update({ value, mentions, phase: "review", review: kind, warning: reviewWarning })
-          return false
-        }
-        let warning = "消息未受理，已保留输入。"
-        try {
-          if (value) await drafts.save(id, draft)
-          else await drafts.clear(id)
-        } catch {
-          warning += "草稿未保存。"
-          preserve({ value, mentions, phase: "ready", warning })
-          return false
-        }
-        update({ value, mentions, phase: "ready", warning })
-        return false
-      }
-      const retained = kind !== "text" && value ? { value, mentions } : { value: "" }
-      try {
-        if (retained.value) await drafts.save(id, draft)
-        else await drafts.clear(id)
-        update({ ...retained, phase: "ready" }, origin)
-      } catch {
         preserve(
-          { ...retained, phase: "ready", warning: "消息已受理，但草稿清除失败，请勿重复发送。" },
+          { ...retained(false), phase: "ready", warning: "无法保存发送状态，本次没有提交。请检查本机存储。" },
           origin,
         )
+        return false
       }
-      return true
+      let accepted = false
+      try {
+        await dispatch()
+        accepted = true
+      } catch (error) {
+        if ((error as { outcome?: string })?.outcome === "unknown") {
+          const following = text && state.value ? { value: state.value, mentions: state.mentions } : undefined
+          const review: TextState = { ...sent, phase: "review", review: kind, following, warning: reviewWarning }
+          update(review)
+          if (following) {
+            try {
+              await drafts.save(id, { ...draftBody(sent), review: kind, following: draftBody(following) })
+            } catch {
+              preserve({ ...review, warning: reviewWarning + "后续输入未保存。" })
+            }
+          }
+          return false
+        }
+      }
+      const writing = state
+      const draft = retained(accepted)
+      let warning = accepted ? undefined : "消息未受理，已保留输入。"
+      try {
+        if (draft.value) await drafts.save(id, draftBody(draft))
+        else await drafts.clear(id)
+      } catch {
+        warning = accepted ? "消息已受理，但草稿更新失败，请勿重复发送。" : warning + "草稿未保存。"
+        preserve({ ...retained(accepted), phase: "ready", warning }, origin)
+        return accepted
+      }
+      if (state === writing) update({ ...draft, phase: "ready", warning }, origin)
+      else {
+        // 写盘期间又有输入。立即重开也要先读到这份编辑，而不是刚写完的旧值。
+        preserve({ ...retained(accepted), phase: "ready", warning }, origin)
+        void flush()
+      }
+      return accepted
     })
   }
   function send(origin: Listener, replyToMessageId?: string, template?: string) {
@@ -195,15 +225,13 @@ function createRoom(client: TextClient, id: string) {
   async function resolveReview(restore: boolean) {
     if (resolving || state.phase !== "review") return
     resolving = true
-    const value = restore || state.review !== "text" ? state.value : ""
-    const mentions = value ? state.mentions : undefined
+    const draft = restore || state.review !== "text"
+      ? restoreDraft(state, state.following)
+      : state.following ?? { value: "" }
     try {
-      await ordered(drafts, id, () =>
-        value
-          ? drafts.save(id, { text: value, ...(mentions?.length ? { mentions } : {}) })
-          : drafts.clear(id),
-      )
-      update({ value, mentions, phase: "ready" })
+      await ordered(drafts, id, () => draft.value ? drafts.save(id, draftBody(draft)) : drafts.clear(id))
+      unsaved.get(client)?.delete(id)
+      update({ ...draft, phase: "ready" })
     } catch {
       update({ ...state, warning: "核对状态未保存，发送仍已暂停。请检查本机存储。" })
     } finally {

@@ -291,6 +291,96 @@ test("本地受理前保留草稿，重复点击不重复创建任务，受理�
   assert.equal(a.state().value, "")
 })
 
+test("等待文字受理时可输入下一句，重复发送被拦截，旧回执不能清掉新的提及", async () => {
+  const { open, client, sent, rows } = fixture()
+  const editor = open()
+  await editor.ready
+  const gate = Promise.withResolvers<void>()
+  const send = client.messages.send
+  client.messages.send = async (input) => {
+    await gate.promise
+    return send(input)
+  }
+  editor.edit("第一句")
+  const pending = editor.send()
+  const mentions = [{ targetType: "all" as const, id: "all", label: "所有人", start: 0, end: 4 }]
+  editor.edit("@所有人 第二句", mentions)
+  editor.send()
+  gate.resolve()
+  await pending
+  assert.equal(sent.length, 1)
+  assert.equal(editor.state().value, "@所有人 第二句")
+  assert.equal(editor.replacements(), 0, "不能重建当前输入框")
+  await editor.close()
+  assert.deepEqual(rows.get("room"), { text: "@所有人 第二句", mentions })
+  const reopened = open()
+  await reopened.ready
+  await reopened.send()
+  assert.deepEqual(sent[1], { conversationId: "room", body: { type: "text", content: "{(@user/all)} 第二句" } })
+})
+
+test("清除旧草稿的写入尚未结束时继续输入并离开，重开后仍能读到新文字", async () => {
+  const { open, client } = fixture()
+  const editor = open()
+  await editor.ready
+  const clearing = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>()
+  const clear = client.drafts.clear
+  client.drafts.clear = async (id) => {
+    clearing.resolve()
+    await finish.promise
+    await clear(id)
+  }
+  editor.edit("第一句")
+  const pending = editor.send()
+  await clearing.promise
+  editor.edit("第二句")
+  await editor.close()
+  const reopened = open()
+  finish.resolve()
+  await Promise.all([pending, reopened.ready])
+  assert.equal(reopened.state().value, "第二句")
+  await reopened.close()
+})
+
+test("未受理时保留原文和后续输入，提及位置随之移动，当前输入框不重建", async () => {
+  const { open, client, rows } = fixture()
+  client.messages.send = async () => { throw Error("not_accepted") }
+  const editor = open()
+  await editor.ready
+  editor.edit("第一句")
+  const pending = editor.send()
+  editor.edit("@所有人 第二句", [{ targetType: "all", id: "all", label: "所有人", start: 0, end: 4 }])
+  assert.equal(await pending, false)
+  const draft = editor.state()
+  assert.equal(draft.value, "第一句\n@所有人 第二句")
+  assert.equal(createDraftMentionTemplate(draft.value, draft.mentions ?? []), "第一句\n{(@user/all)} 第二句")
+  assert.equal(rows.get("room")?.text, draft.value)
+  assert.equal(editor.replacements(), 0)
+  await editor.close()
+})
+
+test("回执不明时只核对上一句，重开后清除或恢复上一句都保留下一句", async () => {
+  for (const restore of [false, true]) {
+    const { open, client, rows } = fixture()
+    client.messages.send = async () => { throw { outcome: "unknown" } }
+    const editor = open()
+    await editor.ready
+    editor.edit("待核对")
+    const pending = editor.send()
+    editor.edit("下一句")
+    await pending
+    await editor.close()
+    const next = open()
+    await next.ready
+    assert.equal(next.state().phase, "review")
+    assert.equal(next.state().value, "待核对")
+    await next.resolveReview(restore)
+    assert.equal(next.state().value, restore ? "待核对\n下一句" : "下一句")
+    assert.deepEqual(rows.get("room"), { text: next.state().value })
+    await next.close()
+  }
+})
+
 test("发送结果不明不重放；清除失败不把成功受理的消息重新填回输入框", async () => {
   const { open, client, rows } = fixture()
   let calls = 0

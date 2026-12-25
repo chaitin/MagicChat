@@ -4,9 +4,10 @@ import Mic01Icon from "@hugeicons/core-free-icons/dist/esm/Mic01Icon"
 import SmileIcon from "@hugeicons/core-free-icons/dist/esm/SmileIcon"
 import type { IconData } from "@/components/icons/app-icon"
 import { iconSizes } from "@/components/icons/icon-metrics"
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react"
 import {
   Keyboard,
+  LayoutAnimation,
   Platform,
   Pressable,
   StyleSheet,
@@ -14,6 +15,7 @@ import {
   type TextInput as NativeTextInput,
   useWindowDimensions,
 } from "react-native"
+import { useReducedMotion } from "react-native-reanimated"
 import { Text } from "@/components/mi-sans-text"
 
 import { CompactIconButton } from "@/components/buttons/compact-icon-button"
@@ -34,6 +36,7 @@ import {
   type TextSelection,
 } from "@/features/conversation/composer/mention-draft"
 import type { MentionCandidate } from "@/features/conversation/composer/mention-model"
+import { restoreDraft } from "@/features/conversation/composer/text-session"
 import { MentionPickerSheet } from "@/features/conversation/composer/mention-picker-sheet"
 import {
   pickCameraImageMessage,
@@ -57,6 +60,7 @@ import { MediaPermissionSettingsDialog } from "@/components/permissions/media-pe
 export type MessageComposerHandle = {
   dismissAccessory: () => void
   focus: () => void
+  isFocused: () => boolean
   insertMention: (target: MentionSelection) => void
 }
 
@@ -71,6 +75,7 @@ const COMPOSER_MAX_LINES = 4
 const COMPOSER_MAX_CONTROL_HEIGHT = COMPOSER_CONTROL_HEIGHT + COMPOSER_LINE_HEIGHT * (COMPOSER_MAX_LINES - 1)
 const COMPOSER_PANEL_HEIGHT = 58
 const COMPOSER_EXTRA_BOTTOM_PADDING = 4
+const composerLift = { duration: 180, update: { type: LayoutAnimation.Types.easeOut } }
 const COMPOSER_PANEL_VERTICAL_CHROME = COMPOSER_PANEL_HEIGHT - COMPOSER_CONTROL_HEIGHT
 const COMPOSER_TEXT_VERTICAL_CHROME = COMPOSER_CONTROL_HEIGHT - COMPOSER_LINE_HEIGHT
 
@@ -120,6 +125,7 @@ export const MessageComposer = forwardRef<
   ref,
 ) {
   const { colors } = useXGUITheme()
+  const reducedMotion = useReducedMotion()
   const disabled = inputDisabled || suspended
   const [speechEnabled, setSpeechEnabled] = useState(false)
   if (suspended && speechEnabled) setSpeechEnabled(false)
@@ -161,6 +167,10 @@ export const MessageComposer = forwardRef<
   })
   const interactionDisabled = voice.interactionDisabled
 
+  const handleKeyboardShow = useCallback(() => {
+    if (!paused.current && inputRef.current?.isFocused()) setAccessoryMode(null)
+  }, [])
+
   // 原生输入框失焦时可能额外发送一次选区事件，不能用它覆盖用户最后的光标位置。
   useLayoutEffect(() => {
     const wasPaused = paused.current
@@ -186,6 +196,9 @@ export const MessageComposer = forwardRef<
   useImperativeHandle(ref, () => ({
     dismissAccessory() {
       setAccessoryMode(null)
+    },
+    isFocused() {
+      return !paused.current && inputRef.current?.isFocused() === true
     },
     focus() {
       voice.leaveMode()
@@ -216,6 +229,8 @@ export const MessageComposer = forwardRef<
 
   function handleContentChange(value: string) {
     if (paused.current) return
+    // 硬件键盘输入时没有软键盘弹起事件。
+    if (accessoryMode) setAccessoryMode(null)
     onTypingChange?.(Boolean(inputRef.current?.isFocused() && value.trim()))
     const previousValue = contentRef.current
     const nextMentions = syncDraftMentions(mentionsRef.current, previousValue, value)
@@ -329,20 +344,25 @@ export const MessageComposer = forwardRef<
 
     mentionTriggerRef.current = null
     setMentionPickerOpen(false)
-    // 发送时的临时清空不等于用户删除草稿。持久化由发送方在本地受理后处理。
+    // 只清空当前输入，不改变键盘的开合状态。持久化由发送方在本地受理后处理。
     updateDraft("", [], false)
     requestSelection({ end: 0, start: 0 })
-    inputRef.current?.focus()
 
-    if (!(await onSend(message)) && contentRef.current.length === 0) {
-      updateDraft(draftValue, draftMentions, false)
-      requestSelection(draftSelection)
+    if (!(await onSend(message))) {
+      const following = { value: contentRef.current, mentions: mentionsRef.current }
+      const restored = restoreDraft({ value: draftValue, mentions: draftMentions }, following)
+      const end = restored.value.length
+      updateDraft(restored.value, restored.mentions ?? [], false)
+      requestSelection(following.value ? { start: end, end } : draftSelection)
     }
   }
 
   function handleAccessoryToggle(mode: Exclude<ComposerAccessoryMode, null>) {
     if (interactionDisabled) return
 
+    if (Platform.OS === "ios" && !reducedMotion && !accessoryMode && !Keyboard.isVisible()) {
+      LayoutAnimation.configureNext(composerLift)
+    }
     if (mode === "attachments" && accessoryMode !== "attachments") {
       restoreKeyboardAfterMediaPickerRef.current = Keyboard.isVisible()
     }
@@ -408,7 +428,9 @@ export const MessageComposer = forwardRef<
           selection={pendingSelection}
           onChangeText={handleContentChange}
           onSelectionChange={handleSelectionChange}
-          onFocus={() => setAccessoryMode(null)}
+          onFocus={() => {
+            if (Platform.OS === "ios" && Keyboard.isVisible()) setAccessoryMode(null)
+          }}
           onBlur={() => onTypingChange?.(false)}
           onSend={() => void handleSend()}
           recordingActive={voice.interactionActive}
@@ -462,7 +484,9 @@ export const MessageComposer = forwardRef<
         />
         <ComposerAccessoryPanel
           disabled={interactionDisabled}
+          suspended={suspended}
           mode={accessoryMode}
+          onKeyboardShow={handleKeyboardShow}
           onCameraPress={() => void handleUploadPick(pickCameraImageMessage)}
           onEmojiPress={handleEmojiPress}
           onFilePress={() => void handleUploadPick(pickFileMessage)}

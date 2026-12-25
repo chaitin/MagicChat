@@ -52,6 +52,7 @@ export function useMessageActions(
   const attachComposer = useCallback((handle: MessageComposerHandle | null) => {
     composer.current = handle
   }, [])
+  const isComposerFocused = useCallback(() => composer.current?.isFocused() ?? false, [])
   const { messages, confirmed, resolveMentionLabel } = history
   const selecting = !!selected || !!forward
   const eligible = useMemo(
@@ -205,6 +206,7 @@ export function useMessageActions(
   return {
     vote,
     attachComposer,
+    isComposerFocused,
     dismissAccessory: () => composer.current?.dismissAccessory(),
     insertMention: (target: MentionSelection) => {
       if (permissions.send) composer.current?.insertMention(target)

@@ -1,6 +1,6 @@
 import FolderOpenIcon from "@hugeicons/core-free-icons/dist/esm/FolderOpenIcon"
 import MoreHorizontalIcon from "@hugeicons/core-free-icons/dist/esm/MoreHorizontalIcon"
-import { View } from "react-native"
+import { Platform, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
 import { APP_HEADER_HEIGHT, AppHeader } from "@/components/navigation/app-header"
@@ -62,14 +62,19 @@ export function ConversationView({
         title={statusTitle || title}
       />
       <View style={{ backgroundColor: colors.background1, flex: 1, paddingBottom: insets.bottom }}>
-        <KeyboardAwareScreen
-          contentBackground={colors.background0}
-          edges={[]}
-          keyboardVerticalOffset={insets.top + APP_HEADER_HEIGHT}
-          scrollable={false}
-        >
-          {children}
-        </KeyboardAwareScreen>
+        {Platform.OS === "android" ? (
+          // 输入栏按系统键盘的实时高度占位，外层不能再按最终高度缩一次。
+          <View style={{ backgroundColor: colors.background0, flex: 1 }}>{children}</View>
+        ) : (
+          <KeyboardAwareScreen
+            contentBackground={colors.background0}
+            edges={[]}
+            keyboardVerticalOffset={insets.top + APP_HEADER_HEIGHT}
+            scrollable={false}
+          >
+            {children}
+          </KeyboardAwareScreen>
+        )}
       </View>
     </View>
   )
