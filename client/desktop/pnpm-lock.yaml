@@ -12,8 +12,8 @@ importers:
         specifier: ^1.8.0
         version: 1.8.0(@date-fns/tz@1.5.0)(@types/react@19.2.14)(date-fns@4.4.0)(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       '@chaitin/snapkit':
-        specifier: https://github.com/chaitin/SnapKit/releases/download/v0.3.3/chaitin-snapkit-0.3.3.tgz
-        version: https://github.com/chaitin/SnapKit/releases/download/v0.3.3/chaitin-snapkit-0.3.3.tgz
+        specifier: https://github.com/chaitin/SnapKit/releases/download/v0.5.0/chaitin-snapkit-0.5.0.tgz
+        version: https://github.com/chaitin/SnapKit/releases/download/v0.5.0/chaitin-snapkit-0.5.0.tgz
       '@fontsource/jetbrains-mono':
         specifier: ^5.3.0
         version: 5.3.0
@@ -285,9 +285,9 @@ packages:
       '@types/react':
         optional: true
 
-  '@chaitin/snapkit@https://github.com/chaitin/SnapKit/releases/download/v0.3.3/chaitin-snapkit-0.3.3.tgz':
-    resolution: {integrity: sha512-5K7MTHTaaJaTd/LxMuZPXzI4MHIRRKKJIEFvqEDIDqOqRRIPwNum76lDVlJka7UXxLa3u5BS+5Xrb67oEAhoLA==, tarball: https://github.com/chaitin/SnapKit/releases/download/v0.3.3/chaitin-snapkit-0.3.3.tgz}
-    version: 0.3.3
+  '@chaitin/snapkit@https://github.com/chaitin/SnapKit/releases/download/v0.5.0/chaitin-snapkit-0.5.0.tgz':
+    resolution: {integrity: sha512-MxRH9PjM4MA0iqr3/vtE2D6R8581ZiSQCKwNtBKM2K1yriDbYyyIGMvS6/+lCMxyRPzRvkjsQHZkkIW7Gbt78Q==, tarball: https://github.com/chaitin/SnapKit/releases/download/v0.5.0/chaitin-snapkit-0.5.0.tgz}
+    version: 0.5.0
     engines: {node: '>=18'}
     cpu: [x64, arm64]
     os: [darwin, win32, linux]
@@ -3836,7 +3836,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.2.14
 
-  '@chaitin/snapkit@https://github.com/chaitin/SnapKit/releases/download/v0.3.3/chaitin-snapkit-0.3.3.tgz': {}
+  '@chaitin/snapkit@https://github.com/chaitin/SnapKit/releases/download/v0.5.0/chaitin-snapkit-0.5.0.tgz': {}
 
   '@date-fns/tz@1.5.0': {}
 

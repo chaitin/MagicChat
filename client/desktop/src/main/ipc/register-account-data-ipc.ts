@@ -254,24 +254,22 @@ export function registerAccountDataIpc({
       value.targetId,
       "video",
       "invalid_video_selection",
+      value.conversationId,
     )
     if (selected.contentType !== "video/mp4" && selected.contentType !== "video/webm") {
       throw new AuthFailure("invalid_video_selection", "所选视频已失效，请重新选择")
     }
-    await selectedMessageFiles.assertUnchanged(
-      selected,
-      "video_changed",
-      "所选视频已发生变化，请重新选择",
+    const contentType = selected.contentType
+    return selectedMessageFiles.enqueueVideo(selected, (localFileIdentity) =>
+      auth.sendVideoMessage(value, {
+        path: selected.path,
+        localFileIdentity,
+        name: selected.name,
+        sizeBytes: selected.sizeBytes,
+        contentType,
+        temporary: selected.staged === true,
+      }),
     )
-    const messages = await auth.sendVideoMessage(value, {
-      path: selected.path,
-      name: selected.name,
-      sizeBytes: selected.sizeBytes,
-      contentType: selected.contentType,
-      temporary: selected.staged === true,
-    })
-    selectedMessageFiles.consume(value.selectionToken, value.targetId)
-    return messages
   })
   handle(ACCOUNT_DATA_CHANNELS.sendTextMessage, (input) =>
     auth.sendTextMessage(input as SendTextMessageInput),

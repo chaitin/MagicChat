@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
@@ -15,6 +15,8 @@ test("长截图桥接文件和面板源文件都触发重编译，产物不触�
   assert.equal(affectsSnapKitBuild("macos", "scroll.inc"), true)
   assert.equal(affectsSnapKitBuild("macos", "panel.m"), true)
   assert.equal(affectsSnapKitBuild("packages/snapkit", "native/test.node"), false)
+  assert.equal(affectsSnapKitBuild("packages/snapkit", "preview/index.html"), true)
+  assert.equal(affectsSnapKitBuild("packages/snapkit", "preview\\preload.cjs"), true)
   assert.equal(affectsSnapKitBuild("", "target"), false)
 })
 
@@ -32,6 +34,13 @@ test("联调副本从同一份源码加载入口和版本信息，不依赖旧�
   const sdk = await loadLocal({ target, indexPath, libraryPath, label: "test" })
   assert.equal(sdk.version, "0.3.1")
   assert.deepEqual(sdk.createSnapKit(), { version: "0.3.1" })
+  await mkdir(path.join(target, "preview"))
+  await writeFile(path.join(target, "preview", "index.html"), "录屏预览")
+  await loadLocal({ target, indexPath, libraryPath, label: "new" })
+  assert.equal(
+    await readFile(path.join(target, "magicchat-dev", "new", "preview", "index.html"), "utf8"),
+    "录屏预览",
+  )
 })
 
 test("联调只允许未打包的显式启动，不能从参数注入库路径", () => {

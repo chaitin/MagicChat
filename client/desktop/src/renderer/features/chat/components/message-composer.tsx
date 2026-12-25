@@ -23,9 +23,11 @@ import {
   Image01Icon,
   Loading03Icon,
   Mic01Icon,
+  MonitorDotIcon,
   Scissor01Icon,
   SmileIcon,
   SquareMIcon,
+  SquareStopIcon,
   Video01Icon,
 } from "@hugeicons/core-free-icons"
 import type { DesktopMessageReplyTarget } from "../../../../shared/account-data"
@@ -62,6 +64,7 @@ export function MessageComposer({
   builtinAssistantName,
   markdownMode,
   takingScreenshot,
+  recordingScreen,
   selectingFile,
   sendingFile,
   selectingMedia,
@@ -79,6 +82,8 @@ export function MessageComposer({
   onInsertExpression,
   onSelectFile,
   onScreenshot,
+  onRecordScreen,
+  onStopScreenRecording,
   onSelectMedia,
   onSelectChoice,
   onSelectChart,
@@ -94,9 +99,10 @@ export function MessageComposer({
   builtinAssistantName: string | undefined
   markdownMode: boolean
   takingScreenshot: boolean
+  recordingScreen: boolean
   selectingFile: boolean
   sendingFile: boolean
-  selectingMedia: "image" | "video" | null
+  selectingMedia: "image" | "video" | "recording" | null
   sendingMedia: "image" | "video" | null
   importingFile: boolean
   onFiles: (files: File[]) => void
@@ -111,6 +117,8 @@ export function MessageComposer({
   onInsertExpression: (value: string) => void
   onSelectFile: () => void
   onScreenshot: () => void
+  onRecordScreen?: () => void
+  onStopScreenRecording?: () => void
   onSelectMedia: (category: "image" | "video") => void
   onSelectChoice: () => void
   onSelectChart: () => void
@@ -364,7 +372,7 @@ export function MessageComposer({
           </ContextMenuContent>
         </ContextMenu>
         <InputGroupAddon align="block-end" className="justify-between gap-2">
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <Toggle
               type="button"
               size="sm"
@@ -390,10 +398,43 @@ export function MessageComposer({
             <ComposerButton
               label={takingScreenshot ? "正在截图" : "截图"}
               icon={takingScreenshot ? Loading03Icon : Camera01Icon}
-              disabled={takingScreenshot}
+              disabled={takingScreenshot || recordingScreen}
               loading={takingScreenshot}
               onClick={onScreenshot}
             />
+            {onStopScreenRecording ? (
+              <BeButton
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="shrink-0 gap-1 px-2"
+                title="停止录屏并预览，不会自动发送"
+                onClick={onStopScreenRecording}
+              >
+                <HugeiconsIcon icon={SquareStopIcon} aria-hidden />
+                停止录屏
+              </BeButton>
+            ) : (
+              onRecordScreen && (
+                <ComposerButton
+                  label={
+                    recordingScreen ? "正在准备、保存或预览录屏" : "录屏（无声，可另存或发送）"
+                  }
+                  icon={recordingScreen ? Loading03Icon : MonitorDotIcon}
+                  disabled={Boolean(
+                    takingScreenshot ||
+                    recordingScreen ||
+                    selectingFile ||
+                    sendingFile ||
+                    selectingMedia ||
+                    sendingMedia ||
+                    importingFile,
+                  )}
+                  loading={recordingScreen}
+                  onClick={onRecordScreen}
+                />
+              )
+            )}
             <ComposerButton
               label={selectingMedia === "image" ? "正在读取图片" : "插入图片"}
               icon={selectingMedia === "image" ? Loading03Icon : Image01Icon}

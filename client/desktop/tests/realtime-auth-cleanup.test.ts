@@ -82,6 +82,31 @@ test("认证失效返回登录移除当前持久凭据和自动恢复指针，�
   assert.equal(f.controller.active.user, null)
 })
 
+test("注销等待录屏清理完成后再交还账号", async () => {
+  const { controller } = fixture({ state: "ready" })
+  let cleanup!: () => void
+  const pending = new Promise<void>((resolve) => {
+    cleanup = resolve
+  })
+  let revoked = false
+  controller.accountEvents.onAccountInvalidated = () => pending
+  controller.revokeCredential = async () => {
+    revoked = true
+  }
+  controller.active.session = {
+    clearStorageData: async () => {},
+    cookies: { flushStore: async () => {} },
+  }
+  controller.forgetStoredAccount = async () => {}
+  const task = controller.signOut("target")
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(revoked, false)
+  assert.equal(controller.isSigningOut(), true)
+  cleanup()
+  await task
+  assert.equal(revoked, true)
+})
+
 test("退出开始就撤销账号操作，不能等远端凭据撤销返回", async () => {
   const f = fixture({ state: "ready" })
   f.controller.revokeCredential = async () => {

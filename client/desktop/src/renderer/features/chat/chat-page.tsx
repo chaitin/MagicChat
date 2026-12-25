@@ -8,6 +8,7 @@ import {
   type KeyboardEvent,
 } from "react"
 import { FlashIcon, Loading03Icon } from "@hugeicons/core-free-icons"
+import type { ScreenCaptureState } from "../../../shared/desktop"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import { Textarea } from "@/components/ui/textarea"
 import { ContactProfileProvider } from "@/components/avatar/contact-profile-popover"
@@ -148,6 +149,11 @@ export function ChatPage({
   const [replyTarget, setReplyTarget] = useState<DesktopMessageReplyTarget | null>(null)
   const [markdownMode, setMarkdownMode] = useState(false)
   const [takingScreenshot, setTakingScreenshot] = useState(false)
+  const [screenCapture, setScreenCapture] = useState<ScreenCaptureState>({
+    recordingAvailable: false,
+    busy: null,
+  })
+  useEffect(() => window.desktop?.onScreenCaptureChanged(setScreenCapture), [])
   const capturingScreenshotRef = useRef(false)
   const [draftRevision, setDraftRevision] = useState(0)
   const [richDialog, setRichDialog] = useState<"choice" | "chart" | null>(null)
@@ -413,6 +419,20 @@ export function ChatPage({
     }
   }, [showToast])
 
+  const stopScreenRecording = async () => {
+    const token = screenCapture.stopToken
+    if (!token || !window.desktop) return
+    try {
+      // 只请求结束，预览始终由发起录屏的 selectMedia 路径打开。
+      const result = await window.desktop.stopScreenRecording(token)
+      if (!result.ok) {
+        showToast({ status: "error", title: "停止录屏失败", description: result.error.message })
+      }
+    } catch {
+      showToast({ status: "error", title: "停止录屏失败，请使用录屏控制条结束" })
+    }
+  }
+
   const clearReplyTarget = useCallback(() => setReplyTarget(null), [])
 
   const {
@@ -439,6 +459,7 @@ export function ChatPage({
   } = useAttachmentSender({
     targetId,
     selected,
+    chatActive: activeSection === "chat",
     replyToMessageId: replyTarget?.id,
     focusComposer,
     onMessages: applySentMessages,
@@ -1000,7 +1021,20 @@ export function ChatPage({
                       mentionLabelResolver={resolveMentionLabel}
                       builtinAssistantName={builtinAssistantName}
                       markdownMode={markdownMode}
-                      takingScreenshot={takingScreenshot}
+                      takingScreenshot={takingScreenshot || screenCapture.busy === "screenshot"}
+                      recordingScreen={
+                        selectingMedia === "recording" || screenCapture.busy === "recording"
+                      }
+                      onRecordScreen={
+                        screenCapture.recordingAvailable
+                          ? () => void selectMedia("recording")
+                          : undefined
+                      }
+                      onStopScreenRecording={
+                        screenCapture.stopToken && selectingMedia === "recording"
+                          ? () => void stopScreenRecording()
+                          : undefined
+                      }
                       selectingFile={selectingFile}
                       sendingFile={sendingFile}
                       selectingMedia={selectingMedia}

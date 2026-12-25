@@ -3,7 +3,7 @@ packages:
 
 # 该版本只通过 GitHub Release 发布，npm 没有发布时间；用锁文件校验 tarball 的 SHA-512。
 minimumReleaseAgeExclude:
-  - "@chaitin/snapkit@0.3.3"
+  - "@chaitin/snapkit@0.5.0"
 
 allowBuilds:
   electron: true
