@@ -2,7 +2,7 @@ import AddCircleIcon from "@hugeicons/core-free-icons/dist/esm/AddCircleIcon"
 import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
 import BubbleChatIcon from "@hugeicons/core-free-icons/dist/esm/BubbleChatIcon"
 import ScanIcon from "@hugeicons/core-free-icons/dist/esm/ScanIcon"
-import Settings01Icon from "@hugeicons/core-free-icons/dist/esm/Settings01Icon"
+import UserIcon from "@hugeicons/core-free-icons/dist/esm/UserIcon"
 import UserListIcon from "@hugeicons/core-free-icons/dist/esm/UserListIcon"
 import { Tabs as RouterTabs, type Href, useRouter } from "expo-router"
 import { useEffect, useRef, useState, type ComponentProps } from "react"
@@ -27,8 +27,8 @@ const TAB_ITEMS = {
     label: "通讯录",
   },
   me: {
-    icon: Settings01Icon,
-    label: "设置",
+    icon: UserIcon,
+    label: "我",
   },
   messages: {
     icon: BubbleChatIcon,
@@ -97,13 +97,7 @@ function AppTabs({ unreadMessageCount }: { unreadMessageCount: number }) {
           title: "办公",
         }}
       />
-      <RouterTabs.Screen
-        name="me"
-        options={{
-          header: () => <AppHeader title="设置" />,
-          title: "设置",
-        }}
-      />
+      <RouterTabs.Screen name="me" options={{ header: () => <AppHeader title="" /> }} />
     </RouterTabs>
   )
 }

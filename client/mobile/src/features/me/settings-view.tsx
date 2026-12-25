@@ -1,5 +1,6 @@
 import ArrowLeftRightIcon from "@hugeicons/core-free-icons/dist/esm/ArrowLeftRightIcon"
 import ArrowRight01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowRight01Icon"
+import CommandLineIcon from "@hugeicons/core-free-icons/dist/esm/CommandLineIcon"
 import ComputerIcon from "@hugeicons/core-free-icons/dist/esm/ComputerIcon"
 import Database01Icon from "@hugeicons/core-free-icons/dist/esm/Database01Icon"
 import HelpCircleIcon from "@hugeicons/core-free-icons/dist/esm/HelpCircleIcon"
@@ -11,9 +12,9 @@ import RefreshIcon from "@hugeicons/core-free-icons/dist/esm/RefreshIcon"
 import Sun03Icon from "@hugeicons/core-free-icons/dist/esm/Sun03Icon"
 import { AppIcon } from "@/components/icons/app-icon"
 import { iconSizes } from "@/components/icons/icon-metrics"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { ServerTarget } from "@/core/server-target"
-import { useRouter, type Href } from "expo-router"
+import { useFocusEffect, useRouter, type Href } from "expo-router"
 import { Alert, Linking, Pressable, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 import { AppAvatar } from "@/components/avatar/app-avatar"
@@ -57,6 +58,21 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
   const { preference: themePreference, setPreference: setThemePreference } = useAppTheme()
   const [themePickerOpen, setThemePickerOpen] = useState(false)
   const [pendingTheme, setPendingTheme] = useState<ThemePreference>(themePreference)
+  const debugTaps = useRef({ count: 0, lastAt: 0 })
+
+  useFocusEffect(useCallback(() => {
+    debugTaps.current.count = 0
+  }, []))
+
+  function handleDebugPress() {
+    const now = performance.now()
+    const taps = debugTaps.current
+    taps.count = now - taps.lastAt > 1_000 ? 1 : taps.count + 1
+    taps.lastAt = now
+    if (taps.count !== 18) return
+    taps.count = 0
+    router.push("/debug" as Href)
+  }
 
   function openThemePicker() {
     setPendingTheme(themePreference)
@@ -184,6 +200,12 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
                 icon={({ size, strokeWidth }) => <AppIcon icon={HelpCircleIcon} color={colors.brand} size={size} strokeWidth={strokeWidth} />}
                 onPress={openHelpCenter}
                 title="帮助与反馈"
+              />
+              <XGUIListItem
+                separator
+                icon={({ size, strokeWidth }) => <AppIcon icon={CommandLineIcon} color={colors.brand} size={size} strokeWidth={strokeWidth} />}
+                onPress={handleDebugPress}
+                title="调试入口"
               />
               <XGUIListItem
                 disabled={appUpdate.status !== "idle"}

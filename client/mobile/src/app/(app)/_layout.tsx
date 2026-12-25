@@ -35,6 +35,7 @@ export default function AppStackLayout() {
       <Stack.Screen name="qr-result" />
       <Stack.Screen name="qr-webview" />
       <Stack.Screen name="storage" />
+      <Stack.Screen name="debug" />
     </Stack>
   )
 }
