@@ -17,6 +17,7 @@ import { useXGUITheme } from "@/xgui"
 import type { ConversationSnapshot, SDKSession } from "@/adapters/sdk/contracts"
 import { sdkAvatarServer } from "@/adapters/sdk/target"
 import { sdkConversationItems } from "./sdk-conversation-model"
+import { watchDraftPreviews, withDraftPreviews } from "./draft-previews"
 import { sdkFailureMessage } from "@/adapters/sdk/failure"
 import { needsVerification, unavailableNetwork } from "@/application/session/accounts"
 import { DeliveryNotice } from "./delivery-notice"
@@ -50,6 +51,11 @@ export function SDKConversationList({
   const warming = useRef<AbortController | null>(null)
   useEffect(() => () => warming.current?.abort(), [client])
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [drafts, setDrafts] = useState<{
+    client: SDKSession["client"]
+    previews: ReadonlyMap<string, string>
+  } | null>(null)
+  useEffect(() => watchDraftPreviews(client, (previews) => setDrafts({ client, previews })), [client])
   const [now, setNow] = useState(() => new Date())
   const [unread, setUnread] = useState(0)
   const [scrollToUnreadRequest, setScrollToUnreadRequest] = useState(0)
@@ -134,6 +140,10 @@ export function SDKConversationList({
       ),
     [snapshot?.rows, account.userId, now],
   )
+  const displayItems = useMemo(
+    () => withDraftPreviews(items, drafts?.client === client ? drafts.previews : undefined),
+    [client, drafts, items],
+  )
   useEffect(() => {
     if (MOBILE_PERF_ENABLED && tab) recordMobilePerf("messages.commit")
   })
@@ -174,7 +184,7 @@ export function SDKConversationList({
         {...actions.handlers}
         scrollToUnreadRequest={scrollToUnreadRequest}
         onSearchPress={onSearch ?? (() => setSearchOpen(true))}
-        items={items}
+        items={displayItems}
         hasKeyword={false}
         isLoading={!snapshot}
         server={server}

@@ -15,7 +15,7 @@ export type ConversationListItemModel = {
   lastMessageTime: string
   nested: boolean
   pinnedBackground: boolean
-  unreadAlertLabel: "[选择]" | "[有人 @ 我]" | null
+  unreadAlertLabel: "[草稿]" | "[选择]" | "[有人 @ 我]" | null
 }
 
 export function buildConversationListItems({

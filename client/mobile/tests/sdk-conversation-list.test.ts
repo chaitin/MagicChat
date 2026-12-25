@@ -2,6 +2,8 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ConversationSnapshot } from "../src/adapters/sdk/contracts.ts"
 import { sdkAvatarServer } from "../src/adapters/sdk/target.ts"
+import { draftPreview, watchDraftPreviews, withDraftPreviews } from "../src/features/messages/draft-previews.ts"
+import { createTextSession } from "../src/features/conversation/composer/text-session.ts"
 import {
   observeActiveCard,
   sdkConversationItems,
@@ -347,6 +349,115 @@ test("SDK 资料和末条摘要直接驱动会话行，保留未读、免打扰�
   assert.equal(items[1].conversation.avatar, "/a.webp")
   assert.equal(items[1].description, "测试摘要")
   assert.ok(items[1].lastMessageTime)
+})
+
+test("草稿覆盖群聊署名和未读提示，不改动排序、时间、真实摘要和未读数，清空后恢复", () => {
+  const rows = [
+    row("group", { type: "group", pinned: true, lastMessage: last, mentioned: true, unreadCount: 2 }),
+    row("peer", { lastMessage: last, last_choice_seq: 3 }),
+  ]
+  const items = sdkConversationItems(rows, "bob", now)
+  const drafts = new Map([["group", draftPreview({ text: "  @小林\n  明天见  " })], ["peer", "草稿内容"]])
+  const displayed = withDraftPreviews(items, drafts)
+  assert.deepEqual(displayed.map((item) => item.unreadAlertLabel), ["[草稿]", "[草稿]"])
+  assert.equal(displayed[0].description, "@小林 明天见")
+  assert.equal(displayed[0].conversation.unreadCount, 2)
+  assert.equal(displayed[0].conversation.lastMessageSummary, "测试摘要")
+  assert.deepEqual(displayed.map((item) => item.conversation.id), ["group", "peer"])
+  assert.deepEqual(displayed.map((item) => item.lastMessageTime), items.map((item) => item.lastMessageTime))
+  drafts.clear()
+  const restored = withDraftPreviews(items, drafts)
+  assert.equal(restored[0].description, "甲：测试摘要")
+  assert.deepEqual(restored.map((item) => item.unreadAlertLabel), ["[有人 @ 我]", "[选择]"])
+})
+
+test("空白和待核对的文字不标草稿，保留附件发送前的文字，提及和长文本按单行显示", () => {
+  assert.equal(draftPreview(null), "")
+  assert.equal(draftPreview({ text: " \n \t" }), "")
+  assert.equal(draftPreview({ text: "待核对", review: "text" }), "")
+  assert.equal(draftPreview({ text: "保留", review: "media" }), "保留")
+  const id = "550e8400-e29b-41d4-a716-446655440000"
+  assert.equal(draftPreview({
+    text: "{(@user/" + id + ")} {(@user/all)}",
+    mentions: [{ targetType: "user", id, label: "小林" }],
+  }), "@小林 @所有人")
+  assert.equal(draftPreview({ text: "字".repeat(99) + "𠮷多" }), "字".repeat(99) + "𠮷…")
+})
+
+test("冷启动读取已存草稿，离开会话后更新，受理或手动清空后恢复原摘要", async () => {
+  const stored = new Map<string, Record<string, unknown>>([["room", { text: "上次的草稿" }]])
+  let changed = (_id: string) => {}
+  const client = {
+    subscribe(notify: Parameters<Parameters<typeof watchDraftPreviews>[0]["subscribe"]>[0]) {
+      changed = (conversationId) => notify({ name: "draft.changed", data: { conversationId } })
+      return () => { changed = () => {} }
+    },
+    drafts: {
+      async list() { return Object.fromEntries(stored) },
+      async get(id: string) { return stored.get(id) ?? null },
+      async save(id: string, draft: Record<string, unknown>) { stored.set(id, draft); changed(id) },
+      async clear(id: string) { stored.delete(id); changed(id) },
+    },
+    messages: { async send() { return { localId: 1 } } },
+  }
+  const tick = () => new Promise((resolve) => setImmediate(resolve))
+  let preview: string | undefined
+  const stop = watchDraftPreviews(client, (values) => { preview = values.get("room") })
+  await tick()
+  assert.equal(preview, "上次的草稿")
+  const first = createTextSession(client, "room", () => {})
+  await first.ready
+  first.edit("新草稿")
+  await first.close()
+  await tick()
+  assert.equal(preview, "新草稿")
+  const second = createTextSession(client, "room", () => {})
+  await second.ready
+  await second.send()
+  await tick()
+  assert.equal(preview, undefined)
+  second.edit("打算删除的草稿")
+  await second.flush()
+  await tick()
+  assert.equal(preview, "打算删除的草稿")
+  second.edit("")
+  await second.close()
+  await tick()
+  assert.equal(preview, undefined)
+  stop()
+})
+
+test("清空事件优先于迟到的初始列表和旧草稿，退订后不发布上个账号的内容", async () => {
+  const initial = Promise.withResolvers<Record<string, { text: string }>>()
+  const reads: ReturnType<typeof Promise.withResolvers<{ text: string } | null>>[] = []
+  let changed: () => void
+  let previews: ReadonlyMap<string, string> = new Map()
+  const stop = watchDraftPreviews({
+    subscribe(notify) {
+      changed = () => notify({ name: "draft.changed", data: { conversationId: "room" } })
+      return () => {}
+    },
+    drafts: {
+      list: () => initial.promise,
+      get() {
+        const read = Promise.withResolvers<{ text: string } | null>()
+        reads.push(read)
+        return read.promise
+      },
+    },
+  }, (values) => { previews = values })
+  changed!()
+  changed!()
+  reads[1].resolve(null)
+  reads[0].resolve({ text: "旧编辑" })
+  initial.resolve({ room: { text: "上一次缓存" }, other: { text: "其他会话" } })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual([...previews], [["other", "其他会话"]])
+  changed!()
+  stop()
+  reads[2].resolve({ text: "上一账号" })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(previews.has("room"), false)
 })
 
 test("话题跟随父会话，排除归档和孤立话题，撤回不暴露旧摘要", () => {
