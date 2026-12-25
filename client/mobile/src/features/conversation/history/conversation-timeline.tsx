@@ -32,6 +32,7 @@ type TimelineProps = {
   display: Pick<ListProps, "server" | "currentUserId" | "conversationId" | "selection"> & { active: boolean }
   media: {
     states: ListProps["resourceStates"]
+    onImageWindowChange: ListProps["onImageWindowChange"]
     open: (fileId: string, messageId?: string) => void
     invalidate: (fileId: string) => void
   }
@@ -97,6 +98,7 @@ export function ConversationTimeline({ page, position, display, events, media, e
       server={display.server}
       optimisticMessages={page.outbox}
       onVisibleMessageIdsChange={events.onVisible}
+      onImageWindowChange={media.onImageWindowChange}
       resourceStates={media.states}
       canAddReaction={editing?.canAddReaction ?? false}
       onSetReaction={editing?.react}

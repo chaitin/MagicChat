@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { enqueueAttachment } from "../src/features/conversation/attachments/attachment-send.ts"
 import { createAttachmentScope } from "../src/features/conversation/attachments/attachment-scope.ts"
+import { createImageWindow } from "../src/features/conversation/messages/image-window.ts"
 import { sdkStorage } from "../src/features/storage/sdk-storage.ts"
 import { observeFiles, type FileSnapshot } from "../src/features/conversation/attachments/file-records.ts"
 import type {
@@ -12,6 +13,60 @@ import type {
 } from "../src/adapters/sdk/contracts.ts"
 
 const ref = { type: "attachment", kind: "image", fileId: "example" } as const
+
+test("图片按实际视口上下各一屏预加载，短距离往返不重取，跨过边界才归还", async () => {
+  const acquired: string[] = [], released: string[] = []
+  const scope = createAttachmentScope({
+    async acquire(fileId) {
+      acquired.push(fileId)
+      return { fileId, localUri: "file:///fixture/" + fileId, sizeBytes: 1, async release() { released.push(fileId) } }
+    },
+  }, () => {})
+  const pending: Promise<unknown>[] = []
+  let updates = 0
+  const images = createImageWindow((ids) => {
+    updates++
+    scope.keep(ids)
+    for (const fileId of ids) pending.push(scope.ensure({ ...ref, fileId }))
+  })
+  // 视口 [600, 900)，预加载区 [300, 1200)，只露出一部分也要加载。
+  images.measure("a", { fileId: "newer", y: 150, height: 150 })
+  images.measure("b", { fileId: "near", y: 280, height: 170 })
+  images.measure("c", { fileId: "current", y: 650, height: 380 })
+  images.measure("d", { fileId: "older", y: 1199, height: 120 })
+  images.measure("e", { fileId: "far", y: 1200, height: 240 })
+  assert.equal(updates, 0)
+  images.viewport(300, 600)
+  await Promise.all(pending)
+  assert.deepEqual(acquired, ["near", "current", "older"])
+  images.viewport(300, 601)
+  await Promise.all(pending)
+  images.viewport(300, 710)
+  images.viewport(300, 601)
+  assert.equal(updates, 2)
+  assert.deepEqual(released, [])
+  images.viewport(300, 750)
+  await Promise.all(pending)
+  assert.deepEqual(acquired, ["near", "current", "older", "far"])
+  assert.deepEqual(released, ["near"])
+  scope.close()
+  assert.equal(released.length, 4)
+})
+
+test("键盘改变视口、图片重新排版和同图多次引用时，按实际范围增减资源", () => {
+  const windows: string[][] = []
+  const images = createImageWindow(ids => windows.push([...ids]))
+  images.viewport(400, -15)
+  images.measure("a", { fileId: "one", y: 0, height: 190 })
+  images.measure("b", { fileId: "one", y: 220, height: 180 })
+  images.measure("c", { fileId: "two", y: 790, height: 210 })
+  images.remove("a")
+  images.viewport(250)
+  images.measure("c", { fileId: "two", y: 480, height: 210 })
+  images.remove("b")
+  images.remove("c")
+  assert.deepEqual(windows, [["one"], ["one", "two"], ["one"], ["one", "two"], ["two"], []])
+})
 
 test("SDK 缓存清理限定已绑定账号，去重并区分部分失败，不清聊天库", async () => {
   const calls: string[] = []

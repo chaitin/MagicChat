@@ -165,6 +165,7 @@ function WindowContent({
         allowHistoryNavigation
         allowMedia
         onVisibleMessageIdsChange={setVisible}
+        onImageWindowChange={media.onImageWindowChange}
         pagingWindow={{
           more: window.newer,
           loading: !!window.loading,

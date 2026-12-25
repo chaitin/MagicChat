@@ -207,11 +207,11 @@ export const MessageBody = memo(function MessageBody({
     const size = getImageDisplaySize(body.width ?? imagePreview?.width, body.height ?? imagePreview?.height)
     const image = !body.fileId ? (
       <View accessible accessibilityRole="image" accessibilityLabel="待发图片"
-        style={{ ...size, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 7, backgroundColor: colors.background4 }}>
+        style={{ ...size, alignItems: "center", justifyContent: "center", overflow: "hidden", borderRadius: 7, backgroundColor: colors.background1 }}>
         {imagePreview ? (
           <PreviewImage source={imagePreview} cachePolicy="none" contentFit="cover" style={size} />
         ) : (
-          <AppIcon icon={Image01Icon} color={colors.background2} size={28} />
+          <AppIcon icon={Image01Icon} color={colors.textPlaceholder} size={28} />
         )}
       </View>
     ) : (
@@ -371,6 +371,7 @@ function MessageImageThumbnail({
   return (
     <LoadedMessageImage
       key={transientThumbnails ? resource.uri : undefined}
+      cached={state.status === "ready" && resource.source === "cache"}
       captioned={captioned}
       onError={onError}
       onLongPress={onLongPress}
@@ -382,6 +383,7 @@ function MessageImageThumbnail({
 }
 
 function LoadedMessageImage({
+  cached = false,
   captioned,
   onError,
   onLongPress,
@@ -389,6 +391,7 @@ function LoadedMessageImage({
   size,
   uri,
 }: {
+  cached?: boolean
   captioned: boolean
   onError: () => void
   onLongPress: () => void
@@ -402,7 +405,9 @@ function LoadedMessageImage({
   const [status, setStatus] = useState<"error" | "loading" | "ready">(
     () => (!temporary && hasLoadedAttachmentImage(uri) ? "ready" : "loading")
   )
-  const style = { height: size.height, opacity: status === "ready" ? 1 : 0, width: size.width }
+  // SDK 持有的本地文件可直接绘制，不要用灰层盖住已显示的原生图片等 JS 回调。
+  const showImage = status === "ready" || (cached && status === "loading")
+  const style = { height: size.height, opacity: showImage ? 1 : 0, width: size.width }
   function failed() {
     if (!temporary) forgetLoadedAttachmentImage(uri)
     setStatus("error")
@@ -463,7 +468,7 @@ function LoadedMessageImage({
           style={style}
         />
       )}
-      {status !== "ready" ? (
+      {!showImage ? (
         <MessageImageStatus
           absolute
           captioned={captioned}
@@ -513,7 +518,7 @@ function MessageImageStatus({
         didLongPressRef.current = false
       }}
       pointerEvents={absolute ? "none" : "auto"}
-      style={{ alignItems: "center", backgroundColor: colors.background4, borderBottomLeftRadius: captioned ? 0 : 7, borderBottomRightRadius: captioned ? 0 : 7, borderTopLeftRadius: 7, borderTopRightRadius: 7, height: size.height, justifyContent: "center", left: absolute ? 0 : undefined, overflow: "hidden", position: absolute ? "absolute" : "relative", top: absolute ? 0 : undefined, width: size.width }}
+      style={{ alignItems: "center", backgroundColor: colors.background1, borderBottomLeftRadius: captioned ? 0 : 7, borderBottomRightRadius: captioned ? 0 : 7, borderTopLeftRadius: 7, borderTopRightRadius: 7, height: size.height, justifyContent: "center", left: absolute ? 0 : undefined, overflow: "hidden", position: absolute ? "absolute" : "relative", top: absolute ? 0 : undefined, width: size.width }}
     />
   )
 }

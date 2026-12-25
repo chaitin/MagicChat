@@ -5,13 +5,14 @@ import { AppIcon } from "@/components/icons/app-icon"
 import { iconSizes } from "@/components/icons/icon-metrics"
 import type { ImageRef } from "expo-image"
 import type { OptimisticMessage } from "@/features/conversation/optimistic-message-model"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
   FlatList,
   Keyboard,
   Pressable,
   StyleSheet,
   View,
+  type FlatListProps,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ViewToken,
@@ -23,6 +24,7 @@ import { ContentState } from "@/components/feedback/content-state"
 import { AppButton } from "@/components/forms/app-button"
 import { MessageBubble } from "@/features/conversation/messages/message-bubble"
 import { createMessageListBuilder, type MessageListItem } from "./message-list-items"
+import { createImageWindow } from "./image-window"
 import { useMessageHistoryPagination } from "./use-message-history-pagination"
 import type { EntityReference } from "@/domain/entities/entity-profile"
 import type {
@@ -40,6 +42,30 @@ import { XGUIButton, XGUILoadmore, useXGUITheme } from "@/xgui"
 
 const noResources: ReadonlyMap<string, ResourceLoadState> = new Map()
 
+const ImageWindowContext = createContext<ReturnType<typeof createImageWindow> | null>(null)
+type CellProps = React.ComponentProps<NonNullable<FlatListProps<MessageListItem>["CellRendererComponent"]>>
+
+function MessageCell({ item, style, children, onLayout, onFocusCapture }: CellProps) {
+  const images = useContext(ImageWindowContext)
+  const message = item.type === "message" ? item.message : undefined
+  const fileId = message?.body.type === "image" ? message.body.fileId : undefined
+  const id = message?.id
+  useLayoutEffect(() => {
+    if (images && id && fileId) return () => images.remove(id)
+  }, [images, id, fileId])
+
+  // 保留 FlatList 自己的倒序样式、测量与焦点回调，不在气泡内测量相对坐标。
+  const bindings = { style, onFocusCapture, onLayout }
+  if (images && id && fileId) {
+    bindings.onLayout = (event) => {
+      onLayout?.(event)
+      const { y, height } = event.nativeEvent.layout
+      images.measure(id, { fileId, y, height })
+    }
+  }
+  return <View {...bindings}>{children}</View>
+}
+
 export function MessageList({
   compactRenderWindow = false,
   measureHistory = false,
@@ -51,6 +77,7 @@ export function MessageList({
   onReturnToLatest,
   selection,
   onVisibleMessageIdsChange,
+  onImageWindowChange,
   canAddReaction,
   canCreateTopic,
   canRespondToChoice,
@@ -104,6 +131,7 @@ export function MessageList({
     toggle: (id: string) => void
   }
   onVisibleMessageIdsChange?: (ids: ReadonlySet<string>) => void
+  onImageWindowChange?: (fileIds: ReadonlySet<string>) => void
   canAddReaction: boolean
   canCreateTopic: boolean
   canRespondToChoice: boolean
@@ -165,6 +193,7 @@ export function MessageList({
     [optimisticMessages]
   )
   const listRef = useRef<FlatList<MessageListItem>>(null)
+  const images = useMemo(() => onImageWindowChange ? createImageWindow(onImageWindowChange) : null, [onImageWindowChange])
   const nearBottomRef = useRef(true)
   const initializedMessagesRef = useRef(false)
   const previousConversationIdRef = useRef("")
@@ -326,6 +355,7 @@ export function MessageList({
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      images?.viewport(event.nativeEvent.layoutMeasurement.height, event.nativeEvent.contentOffset.y)
       updateMetrics({
         contentHeight: event.nativeEvent.contentSize.height,
         viewportHeight: event.nativeEvent.layoutMeasurement.height,
@@ -340,7 +370,7 @@ export function MessageList({
         )
       }
     },
-    [updateMetrics]
+    [images, updateMetrics]
   )
 
   const handleContentSizeChange = useCallback((_width: number, height: number) => {
@@ -416,10 +446,13 @@ export function MessageList({
     return <View style={{ backgroundColor: colors.background0, flex: 1 }} />
   }
 
-  return (
+  const content = (
     <View style={{ backgroundColor: colors.background0, flex: 1 }}>
       <FlatList
         ref={listRef}
+        CellRendererComponent={images ? MessageCell : undefined}
+        // 保留已挂载的相邻原生图片视图，实际附件仍由三屏范围控制。
+        removeClippedSubviews={images ? false : undefined}
         contentContainerStyle={styles.content}
         data={listItems}
         windowSize={compactRenderWindow ? 5 : undefined}
@@ -462,9 +495,11 @@ export function MessageList({
         maintainVisibleContentPosition={maintainVisibleContentPosition}
         onContentSizeChange={handleContentSizeChange}
         onEndReached={onReachOlder}
-        onLayout={(event) => updateMetrics({
-          viewportHeight: event.nativeEvent.layout.height,
-        })}
+        onLayout={(event) => {
+          const viewportHeight = event.nativeEvent.layout.height
+          images?.viewport(viewportHeight)
+          updateMetrics({ viewportHeight })
+        }}
         onEndReachedThreshold={0.2}
         onScroll={handleScroll}
         onScrollToIndexFailed={handleScrollToIndexFailed}
@@ -603,6 +638,7 @@ export function MessageList({
       ) : null}
     </View>
   )
+  return <ImageWindowContext.Provider value={images}>{content}</ImageWindowContext.Provider>
 }
 
 const maintainVisibleContentPosition = {

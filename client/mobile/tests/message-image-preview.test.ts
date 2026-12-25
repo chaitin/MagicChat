@@ -52,7 +52,7 @@ function renderer(transientThumbnails = false) {
         stateSlots[index] = typeof value === "function" ? value(stateSlots[index]) : value
       }]
     },
-    useXGUITheme: () => ({ colors: { background4: "placeholder" } }),
+    useXGUITheme: () => ({ colors: { background1: "placeholder" } }),
     hasLoadedAttachmentImage: (uri: string) => decoded.has(uri),
     markAttachmentImageLoaded: (uri: string) => decoded.add(uri),
     forgetLoadedAttachmentImage: (uri: string) => decoded.delete(uri),
@@ -183,6 +183,27 @@ test("Android 独立包的临时缩略图不沿用旧解码标记，加载后可
   assert.equal(view.decoded.size, 0)
   node.props.onPress()
   assert.equal(opened, 1)
+})
+
+test("当前会话持有的缓存图片首帧即可绘制，失效后不沿用旧图或公共解码标记", () => {
+  const view = renderer(true)
+  let errors = 0
+  const thumbnail = view.render(view.components.MessageImageThumbnail, {
+    ...properties,
+    onError: () => { errors++ },
+    state: { status: "ready", resource: { uri, source: "cache" } },
+  })
+  const image = view.render(thumbnail.type, thumbnail.props)
+  assert.equal(image.props.children[0].props.style.opacity, 1)
+  assert.equal(image.props.children[1], null)
+  image.props.children[0].props.onError()
+  const failed = view.render(thumbnail.type, thumbnail.props)
+  assert.equal(failed.props.children[0].props.style.opacity, 0)
+  assert.equal(failed.props.children[1].props.error, true)
+  assert.equal(errors, 1)
+  assert.equal(view.decoded.size, 0)
+  const expired = view.render(view.components.MessageImageThumbnail, { ...properties, state: undefined })
+  assert.equal(expired.type, view.components.MessageImageStatus)
 })
 
 test("已解码的缓存图片首帧仍可显示并打开预览", () => {

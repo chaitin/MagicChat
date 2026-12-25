@@ -63,6 +63,7 @@ export function useAttachmentResources(
   visible?: ReadonlySet<string>,
 ) {
   const [states, setStates] = useState(new Map<string, ResourceLoadState>())
+  const [imageWindow, setImageWindow] = useState<ReadonlySet<string>>(() => new Set())
   const [target, setTarget] = useState<{ fileId: string; messageId?: string } | null>(null)
   const [error, setError] = useState("")
   const opened = useRef<string | null>(null)
@@ -119,9 +120,19 @@ export function useAttachmentResources(
       keep.add(body.fileId)
       if (body.type === "image") void resources.ensure(refs.get(body.fileId)!).catch(() => {})
     }
+    // 先处理真正可见的附件。预加载只能扩大图片范围，不推进已读，也不提前加载语音。
+    if (visible) {
+      for (const id of imageWindow) {
+        if (keep.has(id)) continue
+        const ref = refs.get(id)
+        if (ref?.kind !== "image") continue
+        keep.add(id)
+        void resources.ensure(ref).catch(() => {})
+      }
+    }
     if (opened.current && refs.has(opened.current)) keep.add(opened.current)
     resources.keep(keep)
-  }, [messages, visible, refs])
+  }, [messages, visible, refs, imageWindow])
 
   const open = useCallback(
     async (fileId: string, messageId?: string) => {
@@ -163,6 +174,7 @@ export function useAttachmentResources(
     setTarget((previous) => (previous ? { fileId: item.fileId, messageId: item.messageId } : null))
   }, [])
   return {
+    onImageWindowChange: setImageWindow,
     selectImage,
     states,
     error,
