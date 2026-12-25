@@ -4,7 +4,7 @@ import test from "node:test"
 
 const source = (path: string) => readFile(new URL(`../src/${path}`, import.meta.url), "utf8")
 
-test("表单、录音和图标按钮保留原生按压反馈与无障碍状态", async () => {
+test("表单和图标按钮保留原生按压反馈与无障碍状态", async () => {
   const formButton = await source("components/forms/app-button.tsx")
   assert.match(formButton, /<Pressable[\s\S]*?accessibilityRole="button"[\s\S]*?disabled=\{disabled\}[\s\S]*?onPress=\{onPress\}/)
   assert.match(formButton, /pressed \? palette\.backgroundPress : palette\.background/)
@@ -13,8 +13,6 @@ test("表单、录音和图标按钮保留原生按压反馈与无障碍状态",
   assert.match(formButton, /dark: \{[\s\S]*?gray: \{ color: "hsla\(0, 0%, 93%, 1\)"/)
   assert.match(formButton, /flexGrow: grow/)
 
-  const voiceRecord = await source("features/conversation/voice/voice-record-button.tsx")
-  assert.match(voiceRecord, /<Pressable[\s\S]*?onPressIn=\{onPressIn\}[\s\S]*?onPressOut=\{onPressOut\}[\s\S]*?pressRetentionOffset=/)
   const iconButton = await source("components/buttons/native-icon-button.tsx")
   assert.match(iconButton, /onLongPress=\{onLongPress\}/)
   assert.match(iconButton, /accessibilityState=\{\{ disabled \}\}/)

@@ -1,81 +1,82 @@
 import AudioWave01Icon from "@hugeicons/core-free-icons/dist/esm/AudioWave01Icon"
+import { StyleSheet, View, useWindowDimensions } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { AppIcon } from "@/components/icons/app-icon"
-import { StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
+import { useXGUITheme } from "@/xgui"
 import { XGUIOverlay } from "@/xgui/components/xgui-overlay-host"
+import { VOICE_ACTION_BOTTOM, type VoiceAction } from "./voice-gesture"
+import type { VoiceMessageRecorderStatus } from "./use-voice-message-recorder"
 
-import type { VoiceMessageRecorderStatus } from "@/features/conversation/voice/use-voice-message-recorder"
-
-const RECORDING_ARC_VISIBLE_HEIGHT = 108
+const prompts = { voice: "松手发送", cancel: "松手取消", text: "松手转文字" }
 
 export function MessageVoiceGestureOverlay({
-  transcriptionEnabled = true,
-  active,
-  elapsedMS,
-  screenWidth,
+  transcriptionEnabled,
+  target,
   status,
   transcript,
 }: {
-  transcriptionEnabled?: boolean
-  active: boolean
-  elapsedMS: number
-  screenWidth: number
+  transcriptionEnabled: boolean
+  target: VoiceAction | null
   status: VoiceMessageRecorderStatus
   transcript: string
 }) {
-  if (!active) return null
+  const { colors } = useXGUITheme()
+  const { width, height } = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  if (!target) return null
+
+  const arcSize = width * 1.62
+  const cancel = target === "cancel"
+  const preview = transcript.trim() || (status === "requesting" ? "正在准备录音…" : "正在录音…")
+  const actionsBottom = VOICE_ACTION_BOTTOM + insets.bottom
+  const lines = Math.max(1, Math.min(8, Math.floor((height - insets.top - actionsBottom - 190) / 24)))
 
   return (
     <XGUIOverlay priority={100_000}>
-      <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: "rgba(18, 18, 18, 0.74)" }]}>
-        <View style={{ alignItems: "center", flex: 1, justifyContent: "center", paddingBottom: 180, paddingHorizontal: 32 }}>
-          <Text style={{ color: "rgba(255,255,255,0.72)", fontSize: 14, lineHeight: 21, marginBottom: 18 }}>
-            {formatRecordingDuration(elapsedMS)}
-          </Text>
-          <Text numberOfLines={8} style={{ color: "white", fontSize: 16, fontWeight: "600", lineHeight: 33, maxWidth: 560, textAlign: "center" }}>
-            {transcriptionEnabled ? getTranscriptText(status, transcript) : "正在录音"}
-          </Text>
+      <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop]}>
+        <View style={[styles.center, { paddingTop: insets.top, paddingBottom: actionsBottom + 64 }]}>
+          <View style={[styles.bubble, { backgroundColor: cancel ? colors.destructive : colors.brand }]}>
+            <Text numberOfLines={lines} ellipsizeMode="head" style={[styles.transcript, { color: cancel ? "white" : "#161616" }]}>
+              {preview}
+            </Text>
+          </View>
+          <Text style={styles.prompt}>{prompts[target]}</Text>
         </View>
-
-        <RecordingArc screenWidth={screenWidth} />
-
-        <View style={{ alignItems: "center", bottom: 112, left: 0, position: "absolute", right: 0 }}>
-          <Text style={{ color: "white", fontSize: 15, fontWeight: "600", lineHeight: 23 }}>松开结束录音</Text>
+        <View style={[styles.targets, { bottom: actionsBottom }]}>
+          <View style={[styles.target, cancel && { backgroundColor: colors.destructive }]}>
+            <Text style={styles.label}>取消</Text>
+          </View>
+          {transcriptionEnabled ? (
+            <View style={[styles.target, target === "text" && { backgroundColor: colors.brand }]}>
+              <Text style={styles.label}>转文字</Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={[styles.arc, {
+          borderRadius: arcSize / 2,
+          bottom: VOICE_ACTION_BOTTOM - 16 + insets.bottom - arcSize,
+          height: arcSize,
+          left: (width - arcSize) / 2,
+          width: arcSize,
+        }]} />
+        <View style={[styles.wave, { bottom: insets.bottom + 28 }]}>
+          <AppIcon icon={AudioWave01Icon} color="#232323" size={32} strokeWidth={2} />
         </View>
       </View>
     </XGUIOverlay>
   )
 }
 
-function RecordingArc({ screenWidth }: { screenWidth: number }) {
-  const arcSize = screenWidth * 1.62
-
-  return (
-    <>
-      <View style={{ backgroundColor: "rgba(242,242,242,0.94)", borderColor: "rgba(255,255,255,0.9)", borderRadius: arcSize / 2, borderWidth: 1, bottom: -(arcSize - RECORDING_ARC_VISIBLE_HEIGHT), height: arcSize, left: (screenWidth - arcSize) / 2, position: "absolute", width: arcSize }} />
-      <View style={{ alignItems: "center", bottom: 38, left: 0, position: "absolute", right: 0 }}>
-        <AppIcon icon={AudioWave01Icon} color="#232323" size={32} strokeWidth={2} />
-      </View>
-    </>
-  )
-}
-
-function getTranscriptText(
-  status: VoiceMessageRecorderStatus,
-  transcript: string
-) {
-  const content = transcript.trim()
-  if (content) return content
-  if (status === "requesting") return "正在准备录音…"
-  if (status === "processing" || status === "transcribing") {
-    return "正在完成语音识别…"
-  }
-  return "请说话…"
-}
-
-function formatRecordingDuration(durationMS: number) {
-  const totalSeconds = Math.floor(durationMS / 1_000)
-  const minutes = Math.floor(totalSeconds / 60)
-  const seconds = totalSeconds % 60
-  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
-}
+const styles = StyleSheet.create({
+  backdrop: { backgroundColor: "rgba(18,18,18,0.76)", overflow: "hidden" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 },
+  bubble: { borderRadius: 22, maxWidth: 500, paddingHorizontal: 24, paddingVertical: 17 },
+  transcript: { fontSize: 16, lineHeight: 24, fontWeight: "500" },
+  prompt: { marginTop: 14, color: "white", fontSize: 15, lineHeight: 22 },
+  targets: { position: "absolute", left: 12, right: 12, flexDirection: "row", gap: 14 },
+  target: { flex: 1, alignItems: "center", justifyContent: "center", height: 64, borderRadius: 32, backgroundColor: "#606060" },
+  label: { color: "white", fontSize: 16, fontWeight: "600", lineHeight: 24 },
+  arc: { position: "absolute", backgroundColor: "#E3E3E3", borderColor: "#FFFFFF", borderWidth: 1 },
+  wave: { position: "absolute", left: 0, right: 0, alignItems: "center" },
+})

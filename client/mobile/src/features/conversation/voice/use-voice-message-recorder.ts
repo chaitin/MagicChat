@@ -1,10 +1,10 @@
 import {
   AudioQuality,
+  getRecordingPermissionsAsync,
   IOSOutputFormat,
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
-  useAudioRecorderState,
   useAudioStream,
   type AudioStreamBuffer,
   type RecordingOptions,
@@ -32,6 +32,7 @@ export const VOICE_MESSAGE_MAX_DURATION_MS = 60_000
 const VOICE_MESSAGE_MIN_DURATION_MS = 500
 const ASR_CONNECT_TIMEOUT_MS = 10_000
 const ASR_COMPLETION_TIMEOUT_MS = 15_000
+const VOICE_TRANSCRIPT_GRACE_MS = 500
 
 const VOICE_RECORDING_FORMAT = getVoiceRecordingFormat(Platform.OS)
 
@@ -49,7 +50,6 @@ const VOICE_RECORDING_OPTIONS: RecordingOptions = {
     audioQuality: AudioQuality.MEDIUM,
     outputFormat: IOSOutputFormat.MPEG4AAC,
   },
-  isMeteringEnabled: true,
   numberOfChannels: 1,
   sampleRate: Platform.OS === "ios" ? 44_100 : 48_000,
   web: {
@@ -70,43 +70,44 @@ export function useVoiceMessageRecorder({
   createSpeechSocket,
   transcriptionEnabled = true,
   onTranscript,
+  onError,
   serverUrl,
 }: {
   transcriptionEnabled?: boolean
   createSpeechSocket?: () => ASRSocket
   onTranscript?: (text: string) => void
+  onError?: (message: string) => void
   serverUrl: string
 }) {
   const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS)
-  const recorderState = useAudioRecorderState(recorder, 100)
   const mountedRef = useRef(true)
   const operationVersionRef = useRef(0)
   const recorderPreparationRef = useRef<Promise<boolean> | null>(null)
+  const cancellingRef = useRef<Promise<void> | null>(null)
   const startedAtRef = useRef(0)
   const statusRef = useRef<VoiceMessageRecorderStatus>("idle")
   const stopRequestedRef = useRef(false)
   const maxDurationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const recordingRef = useRef<PreparedClientVoiceMessage | null>(null)
+  const finishRef = useRef<((file: PreparedClientVoiceMessage | null) => void) | null>(null)
   const pendingRecordingRef = useRef<PreparedClientVoiceMessage | null>(null)
   const stopRecordingRef = useRef<() => Promise<void>>(async () => undefined)
   const onTranscriptRef = useRef(onTranscript)
+  const onErrorRef = useRef(onError)
+  const finalTranscriptRef = useRef("")
   const asrClientRef = useRef<ASRRealtimeClient | null>(null)
   const asrConnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const asrCompletionTimerRef =
     useRef<ReturnType<typeof setTimeout> | null>(null)
+  const voiceDeadlineRef = useRef(0)
   const asrPendingRef = useRef(false)
   const asrReadyRef = useRef(false)
   const asrCommitRequestedRef = useRef(false)
   const pcmEncoderRef = useRef<PCM16StreamEncoder | null>(null)
   const pcmSourceSampleRateRef = useRef(0)
   const pendingPCMFramesRef = useRef<ArrayBuffer[]>([])
-  const [completedDurationMS, setCompletedDurationMS] = useState(0)
-  const [error, setError] = useState("")
-  const [recording, setRecording] =
-    useState<PreparedClientVoiceMessage | null>(null)
   const [status, setStatusState] =
     useState<VoiceMessageRecorderStatus>("idle")
-  const [transcriptionError, setTranscriptionError] = useState("")
+  const transcriptionError = useRef("")
   const { stream: audioStream } = useAudioStream({
     channels: 1,
     encoding: "float32",
@@ -116,7 +117,8 @@ export function useVoiceMessageRecorder({
 
   useEffect(() => {
     onTranscriptRef.current = onTranscript
-  }, [onTranscript])
+    onErrorRef.current = onError
+  }, [onTranscript, onError])
 
   const setStatus = useCallback((nextStatus: VoiceMessageRecorderStatus) => {
     statusRef.current = nextStatus
@@ -179,41 +181,39 @@ export function useVoiceMessageRecorder({
   }, [clearASRTimers, stopAudioStream])
 
   const discardPreparedRecording = useCallback(() => {
-    if (pendingRecordingRef.current !== recordingRef.current) {
-      pendingRecordingRef.current?.cleanup()
-    }
-    recordingRef.current?.cleanup()
+    pendingRecordingRef.current?.cleanup()
     pendingRecordingRef.current = null
-    recordingRef.current = null
-    if (mountedRef.current) {
-      setCompletedDurationMS(0)
-      setRecording(null)
-    }
+    finishRef.current?.(null)
+    finishRef.current = null
   }, [])
 
   const publishPendingRecording = useCallback(() => {
     const pending = pendingRecordingRef.current
     if (!pending || asrPendingRef.current) return
-
-    pendingRecordingRef.current = null
-    recordingRef.current = pending
-    if (mountedRef.current) {
-      setRecording(pending)
-      setError("")
-    }
     setStatus("recorded")
+    // 自动停录时手指可能仍在屏幕上。只向已松手的那一次请求交付文件。
+    const finish = finishRef.current
+    if (!finish) return
+    finishRef.current = null
+    pendingRecordingRef.current = null
+    // 实时识别只供预览，超时或失败不能把未完成的文字附在语音上。
+    if (finalTranscriptRef.current) pending.transcript = finalTranscriptRef.current
+    finish(pending)
   }, [setStatus])
 
   const fail = useCallback(
     async (caughtError: unknown) => {
       clearMaxDurationTimer()
       closeASR()
+      const version = operationVersionRef.current
       await releaseRecordingMode()
+      if (version !== operationVersionRef.current) return
+      discardPreparedRecording()
       const message = getRecordingErrorMessage(caughtError)
-      if (mountedRef.current) setError(message)
+      if (mountedRef.current) onErrorRef.current?.(message)
       setStatus("idle")
     },
-    [clearMaxDurationTimer, closeASR, releaseRecordingMode, setStatus]
+    [clearMaxDurationTimer, closeASR, discardPreparedRecording, releaseRecordingMode, setStatus]
   )
 
   function failASR(asrClient: ASRRealtimeClient, message: string) {
@@ -229,7 +229,7 @@ export function useVoiceMessageRecorder({
     clearASRTimers()
     stopAudioStream()
     asrClient.close()
-    if (mountedRef.current) setTranscriptionError(message)
+    transcriptionError.current = message
     publishPendingRecording()
   }
 
@@ -259,9 +259,6 @@ export function useVoiceMessageRecorder({
     asrCommitRequestedRef.current = false
     try {
       asrClient.commit()
-      asrCompletionTimerRef.current = setTimeout(() => {
-        failASR(asrClient, "语音识别响应超时")
-      }, ASR_COMPLETION_TIMEOUT_MS)
     } catch (caughtError) {
       failASR(asrClient, getASRErrorMessage(caughtError))
     }
@@ -297,6 +294,9 @@ export function useVoiceMessageRecorder({
         asrReadyRef.current = false
         asrCommitRequestedRef.current = false
         clearASRTimers()
+        if (!voiceDeadlineRef.current || currentTimestampMS() <= voiceDeadlineRef.current) {
+          finalTranscriptRef.current = text.trim()
+        }
         if (mountedRef.current) onTranscriptRef.current?.(text)
         publishPendingRecording()
       },
@@ -340,14 +340,28 @@ export function useVoiceMessageRecorder({
       })
   }
 
-  async function stopRecording() {
+  async function stopRecording(action?: "voice" | "text") {
     if (statusRef.current === "requesting") {
       stopRequestedRef.current = true
       return
     }
+    // 从松手开始计时，和录音文件收尾并行。到时长上限先停录，仍须等用户松手决定去向。
+    const client = asrClientRef.current
+    if (client && asrPendingRef.current && (statusRef.current === "recording" || action === "voice")) {
+      if (action === "voice") voiceDeadlineRef.current = currentTimestampMS() + VOICE_TRANSCRIPT_GRACE_MS
+      if (asrCompletionTimerRef.current !== null) clearTimeout(asrCompletionTimerRef.current)
+      asrCompletionTimerRef.current = setTimeout(() => {
+        if (client !== asrClientRef.current) return
+        if (action === "voice") {
+          closeASR()
+          publishPendingRecording()
+        } else failASR(client, "语音识别响应超时")
+      }, action === "voice" ? VOICE_TRANSCRIPT_GRACE_MS : ASR_COMPLETION_TIMEOUT_MS)
+    }
     if (statusRef.current !== "recording") return
 
     const operationVersion = operationVersionRef.current
+    const heldDuration = currentTimestampMS() - startedAtRef.current
     setStatus("processing")
     clearMaxDurationTimer()
 
@@ -365,10 +379,7 @@ export function useVoiceMessageRecorder({
       await recorder.stop()
       const recorderStatus = recorder.getStatus()
       const uri = recorder.uri ?? recorderStatus.url
-      const measuredDuration = Math.max(
-        recorderStatus.durationMillis,
-        currentTimestampMS() - startedAtRef.current
-      )
+      const measuredDuration = Math.max(recorderStatus.durationMillis, heldDuration)
       const durationMS = Math.min(
         VOICE_MESSAGE_MAX_DURATION_MS,
         Math.round(measuredDuration)
@@ -387,7 +398,7 @@ export function useVoiceMessageRecorder({
         safeDeleteFile(file)
         throw new Error("没有录制到有效的语音内容")
       }
-      if (durationMS < VOICE_MESSAGE_MIN_DURATION_MS) {
+      if (heldDuration < VOICE_MESSAGE_MIN_DURATION_MS || durationMS < VOICE_MESSAGE_MIN_DURATION_MS) {
         safeDeleteFile(file)
         throw new Error("录音时间太短，请重新录制")
       }
@@ -408,17 +419,25 @@ export function useVoiceMessageRecorder({
       }
 
       pendingRecordingRef.current = prepared
-      if (mountedRef.current) setCompletedDurationMS(durationMS)
       if (asrPendingRef.current) setStatus("transcribing")
       publishPendingRecording()
     } catch (caughtError: unknown) {
-      await fail(caughtError)
+      if (operationVersionRef.current === operationVersion) await fail(caughtError)
     }
   }
 
   useEffect(() => {
     stopRecordingRef.current = stopRecording
   })
+
+  function finishRecording(action: "voice" | "text") {
+    if (finishRef.current || statusRef.current === "idle" || statusRef.current === "requesting") return null
+    return new Promise<PreparedClientVoiceMessage | null>((resolve) => {
+      finishRef.current = resolve
+      if (statusRef.current === "recorded") publishPendingRecording()
+      else void stopRecording(action)
+    })
+  }
 
   const discardPreparedNativeRecording = useCallback(async () => {
     const uri = recorder.uri || recorder.getStatus().url
@@ -428,7 +447,8 @@ export function useVoiceMessageRecorder({
       // Stopping a prepared recorder that never started can reject on some
       // devices, but still releases the native recording session.
     }
-    if (uri) safeDeleteFile(new File(uri))
+    const path = uri || recorder.uri
+    if (path) safeDeleteFile(new File(path))
   }, [recorder])
 
   function beginRecorderPreparation() {
@@ -441,17 +461,19 @@ export function useVoiceMessageRecorder({
     clearMaxDurationTimer()
     closeASR()
     discardPreparedRecording()
-    if (mountedRef.current) {
-      setError("")
-      setTranscriptionError("")
-    }
+    transcriptionError.current = ""
 
     const preparation = (async () => {
       try {
         assertVoiceRecordingPlatformSupport()
         stopActiveVoicePlayback()
 
-        const permission = await requestRecordingPermissionsAsync()
+        // Android 重复申请已授予的权限也可能让页面短暂失焦，打断正在按住的录音手势。
+        let permission = await getRecordingPermissionsAsync()
+        if (stopRequestedRef.current || operationVersionRef.current !== operationVersion) return false
+        if (!permission.granted && permission.canAskAgain) {
+          permission = await requestRecordingPermissionsAsync()
+        }
         if (!permission.granted) {
           throw new Error("需要麦克风权限才能发送语音消息")
         }
@@ -512,6 +534,8 @@ export function useVoiceMessageRecorder({
   }
 
   async function ensureRecorderPrepared() {
+    if (cancellingRef.current) await cancellingRef.current
+    if (!mountedRef.current) return false
     const currentRecorderStatus = recorder.getStatus()
     if (
       currentRecorderStatus.canRecord &&
@@ -538,6 +562,9 @@ export function useVoiceMessageRecorder({
       return
     }
 
+    voiceDeadlineRef.current = 0
+    finalTranscriptRef.current = ""
+    transcriptionError.current = ""
     setStatus("requesting")
 
     try {
@@ -564,7 +591,7 @@ export function useVoiceMessageRecorder({
         if (transcriptionEnabled) startASR()
       } catch (caughtError: unknown) {
         if (mountedRef.current) {
-          setTranscriptionError(getASRErrorMessage(caughtError))
+          transcriptionError.current = getASRErrorMessage(caughtError)
         }
       }
 
@@ -587,36 +614,22 @@ export function useVoiceMessageRecorder({
     }
   }
 
-  const resetRecording = useCallback((preservePreparedFile = false) => {
+  const resetRecording = useCallback(() => {
     operationVersionRef.current += 1
     stopRequestedRef.current = true
     clearMaxDurationTimer()
     closeASR()
-    if (
-      statusRef.current === "recording"
-    ) {
-      void recorder.stop().finally(() => releaseRecordingMode())
-    } else if (statusRef.current === "requesting") {
+    const phase = statusRef.current
+    if (!cancellingRef.current && (phase === "recording" || (phase === "idle" && recorder.getStatus().canRecord))) {
+      // 松手取消后可能马上再次按下，先等原录音停止并释放麦克风。
+      cancellingRef.current = discardPreparedNativeRecording()
+        .finally(releaseRecordingMode)
+        .finally(() => { cancellingRef.current = null })
+    } else if (phase === "requesting") {
       void releaseRecordingMode()
-    } else {
-      const recorderStatus = recorder.getStatus()
-      if (recorderStatus.canRecord && !recorderStatus.isRecording) {
-        void discardPreparedNativeRecording().finally(() =>
-          releaseRecordingMode()
-        )
-      }
     }
-    if (preservePreparedFile) {
-      pendingRecordingRef.current = null
-      recordingRef.current = null
-    } else {
-      discardPreparedRecording()
-    }
-    if (mountedRef.current) {
-      setError("")
-      setCompletedDurationMS(0)
-      setTranscriptionError("")
-    }
+    discardPreparedRecording()
+    transcriptionError.current = ""
     setStatus("idle")
   }, [
     clearMaxDurationTimer,
@@ -628,24 +641,9 @@ export function useVoiceMessageRecorder({
     setStatus,
   ])
 
-  const clearError = useCallback(() => {
-    if (mountedRef.current) setError("")
-  }, [])
-
   function isRecordingActive() {
     return statusRef.current === "recording"
   }
-
-  useEffect(() => {
-    if (!createSpeechSocket) return
-    const sub = AppState.addEventListener("change", state => {
-      if (state === "active" || !asrPendingRef.current) return
-      closeASR()
-      setTranscriptionError("已停止后台转写")
-      publishPendingRecording()
-    })
-    return () => sub.remove()
-  }, [createSpeechSocket, closeASR, publishPendingRecording])
 
   useEffect(() => {
     mountedRef.current = true
@@ -655,6 +653,7 @@ export function useVoiceMessageRecorder({
       stopRequestedRef.current = true
       clearMaxDurationTimer()
       closeASR()
+      discardPreparedRecording()
       // useAudioRecorder owns the native shared object's release. Calling
       // recorder methods here races with that cleanup during Fast Refresh and
       // can access an object Expo has already released.
@@ -663,23 +662,17 @@ export function useVoiceMessageRecorder({
   }, [
     clearMaxDurationTimer,
     closeASR,
+    discardPreparedRecording,
     releaseRecordingMode,
   ])
 
   return {
-    clearError,
-    elapsedMS:
-      status === "recording"
-        ? Math.min(VOICE_MESSAGE_MAX_DURATION_MS, recorderState.durationMillis)
-        : (recording?.durationMS ?? completedDurationMS),
-    error,
-    recording,
+    finishRecording,
     prepareRecording,
     resetRecording,
     startRecording,
     status,
-    stopRecording,
-    transcriptionError,
+    transcriptionError: () => transcriptionError.current,
   }
 }
 

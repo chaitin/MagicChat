@@ -46,14 +46,13 @@ import {
 import { MessageUploadDialog } from "@/features/conversation/composer/message-upload-dialog"
 import { useComposerUpload } from "@/features/conversation/composer/use-composer-upload"
 import { MessageVoiceGestureOverlay } from "@/features/conversation/voice/message-voice-gesture-overlay"
-import { MessageVoiceDialog } from "@/features/conversation/voice/message-voice-dialog"
 import {
   MessageReplyPreview,
   type MessageReplyTarget,
 } from "@/features/conversation/composer/message-reply-preview"
 import { useComposerVoice } from "@/features/conversation/voice/use-composer-voice"
 import { VoiceRecordButton } from "@/features/conversation/voice/voice-record-button"
-import { XGUIButton, XGUIInput, XGUISwitch, useXGUITheme } from "@/xgui"
+import { XGUIButton, XGUIInput, useXGUITheme } from "@/xgui"
 import type { ASRSocket } from "@/realtime/asr-realtime-client"
 import { MediaPermissionSettingsDialog } from "@/components/permissions/media-permission-settings-dialog"
 
@@ -89,9 +88,7 @@ export const MessageComposer = forwardRef<
     initialMentions?: DraftMention[]
     onDraftChange?: (value: string, mentions: DraftMention[]) => void
     onTypingChange?: (typing: boolean) => void
-    transcriptionEnabled?: boolean
     createSpeechSocket?: () => ASRSocket
-    onSendTranscript?: (content: string) => Promise<boolean>
     mentionCandidates: MentionCandidate[]
     onClearReply: () => void
     onSend: (content: string) => Promise<boolean>
@@ -110,9 +107,7 @@ export const MessageComposer = forwardRef<
     initialMentions = [],
     onDraftChange,
     onTypingChange,
-    transcriptionEnabled: defaultTranscription = true,
     createSpeechSocket,
-    onSendTranscript,
     mentionCandidates,
     onClearReply,
     onSend,
@@ -127,9 +122,7 @@ export const MessageComposer = forwardRef<
   const { colors } = useXGUITheme()
   const reducedMotion = useReducedMotion()
   const disabled = inputDisabled || suspended
-  const [speechEnabled, setSpeechEnabled] = useState(false)
-  if (suspended && speechEnabled) setSpeechEnabled(false)
-  const transcriptionEnabled = createSpeechSocket ? speechEnabled : defaultTranscription
+  const transcriptionEnabled = !!createSpeechSocket
   const windowDimensions = useWindowDimensions()
   const inputRef = useRef<NativeTextInput>(null)
   const contentRef = useRef(initialContent)
@@ -161,7 +154,14 @@ export const MessageComposer = forwardRef<
       setMentionPickerOpen(false)
     },
     onReturnToText: focusInputAfterRender,
-    onSendText: onSendTranscript ?? onSend,
+    onTranscriptReady: (text) => {
+      if (paused.current || disabled || sending) return
+      const draft = contentRef.current
+      const value = draft + (draft && !/\s$/.test(draft) ? " " : "") + text
+      updateDraft(value, mentionsRef.current)
+      requestSelection({ start: value.length, end: value.length })
+      focusInputAfterRender()
+    },
     onSendVoice,
     serverUrl: server.url,
   })
@@ -412,12 +412,6 @@ export const MessageComposer = forwardRef<
           borderTopWidth: StyleSheet.hairlineWidth,
         }}
       >
-        {createSpeechSocket && voice.mode ? (
-          <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 14, paddingVertical: 6 }}>
-            <Text style={{ flex: 1, color: colors.textSecondary, fontSize: 13 }}>录音时将音频发到服务器转写</Text>
-            <XGUISwitch accessibilityLabel="在线语音转写" value={speechEnabled} disabled={interactionDisabled} onValueChange={setSpeechEnabled} />
-          </View>
-        ) : null}
         {replyTarget ? <MessageReplyPreview onClear={onClearReply} target={replyTarget} /> : null}
         <ComposerInputRow
           autoFocus={!suspended && initialMode === "text"}
@@ -449,9 +443,11 @@ export const MessageComposer = forwardRef<
             voice.mode ? (
               <VoiceRecordButton
                 disabled={disabled || upload.preparing}
-                elapsedMS={voice.elapsedMS}
                 onPressIn={voice.pressIn}
-                onPressOut={voice.pressOut}
+                onMove={voice.move}
+                onRelease={voice.release}
+                transcriptionEnabled={transcriptionEnabled}
+                waitingForText={voice.waitingForText}
                 screenHeight={windowDimensions.height}
                 screenWidth={windowDimensions.width}
                 status={voice.status}
@@ -515,25 +511,9 @@ export const MessageComposer = forwardRef<
       />
       <MessageVoiceGestureOverlay
         transcriptionEnabled={transcriptionEnabled}
-        active={!suspended && voice.gestureActive}
-        elapsedMS={voice.elapsedMS}
-        screenWidth={windowDimensions.width}
+        target={suspended ? null : voice.target}
         status={voice.status}
         transcript={voice.transcript}
-      />
-      <MessageVoiceDialog
-        transcriptionEnabled={transcriptionEnabled}
-        elapsedMS={voice.elapsedMS}
-        error={voice.error}
-        onCancel={voice.cancel}
-        onSendText={() => void voice.sendText()}
-        onSendVoice={() => void voice.confirm()}
-        open={!suspended && voice.dialogOpen}
-        recording={voice.recording}
-        sending={disabled}
-        status={voice.status}
-        transcript={voice.transcript}
-        transcriptionError={voice.transcriptionError}
       />
     </>
   )

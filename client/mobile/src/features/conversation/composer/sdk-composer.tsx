@@ -109,25 +109,14 @@ export function SDKComposer({
     if (!active) void editor.current?.flush()
   }, [active])
 
-  async function sendAttachment(selection: SelectedAttachment | string) {
+  async function sendAttachment(selection: SelectedAttachment) {
     const current = editor.current
     if (!current || !interactive.current || needsVerification(client)) return false
     const replyId = replyTarget?.id
-    const accepted = await current.sendOther(
-      typeof selection === "string" ? "transcript" : "media",
-      async () => {
-        if (typeof selection === "string") {
-          // 发送录音转写不能覆盖用户原先输入的文本草稿。
-          await client.messages.send({
-            conversationId,
-            body: { type: "text", content: selection },
-            ...(replyId ? { replyToMessageId: replyId } : {}),
-          })
-        } else
-          await enqueueAttachment(client.messages, conversationId, selection, replyId, (localId) =>
-            rememberPreview(localId, selection.upload.uri),
-          )
-      },
+    const accepted = await current.sendOther("media", () =>
+      enqueueAttachment(client.messages, conversationId, selection, replyId, (localId) =>
+        rememberPreview(localId, selection.upload.uri),
+      ),
     )
     if (accepted && editor.current === current) {
       if (replyId) clearReply(replyId)
@@ -161,9 +150,7 @@ export function SDKComposer({
           onTypingChange={onTypingChange}
           ref={attachComposer}
           server={server}
-          transcriptionEnabled={false}
           createSpeechSocket={createSpeechSocket}
-          onSendTranscript={sendAttachment}
           initialContent={state.value}
           initialMentions={state.mentions}
           onDraftChange={(value, mentions) => {

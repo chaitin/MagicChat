@@ -1,137 +1,88 @@
 import { useXGUIToast } from "@/xgui"
 import { ImpactFeedbackStyle, impactAsync } from "expo-haptics"
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { Keyboard } from "react-native"
+import { useCallback, useLayoutEffect, useRef, useState } from "react"
+import { AppState, Keyboard } from "react-native"
 
 import type { PreparedClientVoiceMessage } from "@/data/messages/message-upload"
 import { useVoiceMessageRecorder } from "@/features/conversation/voice/use-voice-message-recorder"
 import type { ASRSocket } from "@/realtime/asr-realtime-client"
-
-const VOICE_PREWARM_DELAY_MS = 300
+import type { VoiceAction } from "./voice-gesture"
 
 export function useComposerVoice({
   suspended = false,
   initialVoiceMode = false,
   createSpeechSocket,
-  transcriptionEnabled = true,
+  transcriptionEnabled,
   disabled,
   onBeforeModeToggle,
   onReturnToText,
-  onSendText,
+  onTranscriptReady,
   onSendVoice,
   serverUrl,
 }: {
-  transcriptionEnabled?: boolean
+  transcriptionEnabled: boolean
   initialVoiceMode?: boolean
   suspended?: boolean
   createSpeechSocket?: () => ASRSocket
   disabled: boolean
   onBeforeModeToggle: () => void
   onReturnToText: () => void
-  onSendText: (content: string) => Promise<boolean>
+  onTranscriptReady: (content: string) => void
   onSendVoice: (recording: PreparedClientVoiceMessage) => Promise<boolean>
   serverUrl: string
 }) {
   const toast = useXGUIToast()
   const [transcript, setTranscript] = useState("")
+  const [mode, setMode] = useState(initialVoiceMode)
+  const [target, setTarget] = useState<VoiceAction | null>(null)
+  const [waitingForText, setWaitingForText] = useState(false)
+  // 到达录音时长上限只会停止采集。只有真实松手才允许提交，且每次只能消费一次。
+  const gesture = useRef<{ released: boolean } | null>(null)
+  const clearGesture = useCallback(() => {
+    gesture.current = null
+    setTarget(null)
+    setWaitingForText(false)
+    setTranscript("")
+  }, [])
   const recorder = useVoiceMessageRecorder({
     createSpeechSocket,
     transcriptionEnabled,
     onTranscript: setTranscript,
     serverUrl,
+    onError(message) {
+      clearGesture()
+      toast.show({ message: "无法录音：" + message, modal: false, type: "text", duration: 1_000 })
+    },
   })
-  const dialogClosingRef = useRef(false)
-  const mountedRef = useRef(true)
-  const prewarmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const recordingRef = useRef<PreparedClientVoiceMessage | null>(null)
-  const uploadInFlightRef = useRef(false)
-  const [mode, setMode] = useState(initialVoiceMode)
-  const [gestureActive, setGestureActive] = useState(false)
-  const paused = useRef(suspended)
-  if (suspended && gestureActive) setGestureActive(false)
-  if (suspended && transcript) setTranscript("")
-  const interactionActive =
-    recorder.status === "requesting" ||
-    recorder.status === "recording" ||
-    recorder.status === "processing" ||
-    recorder.status === "transcribing"
-  const dialogOpen =
-    mode &&
-    (recorder.status === "processing" ||
-      recorder.status === "transcribing" ||
-      recorder.status === "recorded")
-  const interactionDisabled = disabled || interactionActive || dialogOpen
+  const { resetRecording, status } = recorder
+  const interactionActive = target !== null || status !== "idle"
+  const interactionDisabled = disabled || interactionActive
 
-  useEffect(() => {
-    recordingRef.current = recorder.recording
-  }, [recorder.recording])
+  const cancel = useCallback(() => {
+    clearGesture()
+    resetRecording()
+  }, [clearGesture, resetRecording])
 
-  useEffect(() => {
-    if (!recorder.error) return
-
-    toast.show({ message: `${"无法录音"}：${recorder.error}`, modal: false, type: "text", duration: 1_000 })
-    recorder.clearError()
-  }, [recorder, toast])
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      if (prewarmTimerRef.current !== null) {
-        clearTimeout(prewarmTimerRef.current)
-        prewarmTimerRef.current = null
-      }
-      if (!uploadInFlightRef.current) {
-        recordingRef.current?.cleanup()
-        recordingRef.current = null
-      }
-    }
-  }, [])
-
-  const cancelScheduledPrewarm = useCallback(() => {
-    if (prewarmTimerRef.current !== null) {
-      clearTimeout(prewarmTimerRef.current)
-      prewarmTimerRef.current = null
-    }
-    dialogClosingRef.current = false
-  }, [])
-
-  const resetRecording = recorder.resetRecording
   useLayoutEffect(() => {
-    paused.current = suspended
-    if (!suspended) return
-    cancelScheduledPrewarm()
-    // 只保留语音面板模式，返回时不能自动重启麦克风或转写，也不能清理正在投递的文件。
-    if (mode && !uploadInFlightRef.current) resetRecording()
-  }, [suspended, mode, resetRecording, cancelScheduledPrewarm])
+    if (!mode || suspended || disabled) return
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") cancel()
+    })
+    return () => {
+      sub.remove()
+      cancel()
+    }
+  }, [mode, suspended, disabled, cancel])
 
   const leaveMode = useCallback(() => {
-    cancelScheduledPrewarm()
+    cancel()
     setMode(false)
-    recorder.resetRecording()
-  }, [cancelScheduledPrewarm, recorder])
+  }, [cancel])
 
-  const resetAndSchedulePrewarm = useCallback((preservePreparedFile = false) => {
-    if (dialogClosingRef.current) return
-
-    dialogClosingRef.current = true
-    setTranscript("")
-    recorder.resetRecording(preservePreparedFile)
-    prewarmTimerRef.current = setTimeout(() => {
-      prewarmTimerRef.current = null
-      dialogClosingRef.current = false
-      if (mountedRef.current && !paused.current && mode) {
-        void recorder.prepareRecording()
-      }
-    }, VOICE_PREWARM_DELAY_MS)
-  }, [mode, recorder])
-
-  const toggleMode = useCallback(() => {
+  function toggleMode() {
     if (interactionDisabled) return
-
-    const nextMode = !mode
     onBeforeModeToggle()
-    if (nextMode) {
+    if (!mode) {
       setMode(true)
       Keyboard.dismiss()
       void recorder.prepareRecording()
@@ -139,83 +90,80 @@ export function useComposerVoice({
       leaveMode()
       onReturnToText()
     }
-  }, [
-    interactionDisabled,
-    leaveMode,
-    mode,
-    onBeforeModeToggle,
-    onReturnToText,
-    recorder,
-  ])
+  }
 
-  const pressIn = useCallback(() => {
-    if (paused.current || interactionDisabled || !mode) return
-    cancelScheduledPrewarm()
-    setGestureActive(true)
+  function pressIn() {
+    if (suspended || interactionDisabled || !mode || gesture.current || AppState.currentState !== "active") return
+    gesture.current = { released: false }
+    setTarget("voice")
     setTranscript("")
-    void impactAsync(ImpactFeedbackStyle.Medium)
+    void impactAsync(ImpactFeedbackStyle.Medium).catch(() => {})
     void recorder.startRecording()
-  }, [cancelScheduledPrewarm, interactionDisabled, mode, recorder])
+  }
 
-  const pressOut = useCallback(() => {
-    if (paused.current || !mode) return
-    setGestureActive(false)
-    void recorder.stopRecording()
-  }, [mode, recorder])
+  function move(action: VoiceAction) {
+    if (gesture.current && !gesture.current.released) setTarget(action)
+  }
 
-  const confirm = useCallback(async () => {
-    const recording = recorder.recording
-    if (!recording || disabled || uploadInFlightRef.current) return
-
-    uploadInFlightRef.current = true
-    try {
-      if (
-        await onSendVoice({
-          ...recording,
-          transcript: transcript.trim(),
-        })
-      ) {
-        resetAndSchedulePrewarm(true)
-      }
-    } finally {
-      uploadInFlightRef.current = false
-      if (!mountedRef.current && recordingRef.current === recording) {
-        recording.cleanup()
-        recordingRef.current = null
-      }
+  async function release(action: VoiceAction) {
+    const current = gesture.current
+    if (!current || current.released) return
+    current.released = true
+    if (action === "cancel" || disabled || suspended || !mode || AppState.currentState !== "active") {
+      cancel()
+      return
     }
-  }, [disabled, onSendVoice, recorder.recording, resetAndSchedulePrewarm, transcript])
-
-  const sendText = useCallback(async () => {
-    const message = transcript.trim()
-    if (recorder.status !== "recorded" || !message || disabled) return
-
-    if (await onSendText(message)) resetAndSchedulePrewarm()
-  }, [disabled, onSendText, recorder.status, resetAndSchedulePrewarm, transcript])
-
-  const cancel = useCallback(() => {
-    setGestureActive(false)
-    resetAndSchedulePrewarm()
-  }, [resetAndSchedulePrewarm])
+    setTarget(null)
+    const result = recorder.finishRecording(action)
+    if (!result) {
+      cancel()
+      toast.show({ message: "录音时间太短，请重新录制", modal: false, type: "text", duration: 1_000 })
+      return
+    }
+    setWaitingForText(action === "text")
+    const recording = await result
+    if (!recording) return
+    if (gesture.current !== current || AppState.currentState !== "active") {
+      recording.cleanup()
+      if (gesture.current === current) cancel()
+      return
+    }
+    if (action === "text") {
+      const text = recording.transcript
+      const error = recorder.transcriptionError()
+      recording.cleanup()
+      cancel()
+      if (text) {
+        setMode(false)
+        onTranscriptReady(text)
+      } else {
+        toast.show({ message: error || "未识别到文字，请重试", modal: false, type: "text", duration: 1_500 })
+      }
+      return
+    }
+    // 受理完成前临时文件由提交方持有。成功后 SDK 入队流程负责清理，失败不重放。
+    try {
+      if (!(await onSendVoice(recording))) recording.cleanup()
+    } catch {
+      recording.cleanup()
+      toast.show({ message: "语音发送结果未确认，请检查会话记录", modal: false, type: "error" })
+    } finally {
+      if (gesture.current === current) cancel()
+    }
+  }
 
   return {
-    cancel,
-    confirm,
-    dialogOpen,
-    elapsedMS: recorder.elapsedMS,
-    error: recorder.error,
-    gestureActive,
     interactionActive,
     interactionDisabled,
     leaveMode,
     mode,
+    move,
     pressIn,
-    pressOut,
-    recording: recorder.recording,
-    sendText,
-    status: recorder.status,
+    release,
+    status,
+    target,
     toggleMode,
     transcript,
-    transcriptionError: recorder.transcriptionError,
+    waitingForText,
   }
 }
