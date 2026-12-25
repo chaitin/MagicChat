@@ -12,7 +12,7 @@ const passthrough = ({ children }: { children: ReactNode }) => children
 const unsupported = () => assert.fail("独立包不能挂载旧账号、连接、业务数据或推送")
 
 // 用真实 React 渲染入口决策，原生控件和网络提供者只作为可观察的边界。
-function screen(
+function screen<T = Record<string, React.ComponentType>>(
   file: string,
   modules: Record<string, unknown>,
   env: Record<string, string> = {},
@@ -27,7 +27,7 @@ function screen(
       jsx: ts.JsxEmit.ReactJSX,
     },
   }).outputText
-  const exports: Record<string, React.ComponentType> = {}
+  const exports = {} as T
   runInNewContext(code, {
     exports,
     __DEV__: dev,
@@ -41,6 +41,36 @@ function screen(
   })
   return exports
 }
+
+test("存储升级只处理检查到的旧数据或断点，退出或检查异常时不执行清理，复核失败不放行", async () => {
+  for (const [initial, active, result, allowed, writes] of [
+    ["ready", true, "ready", true, 0],
+    ["consent", true, "ready", true, 1],
+    ["interrupted", true, "ready", true, 1],
+    ["consent", false, "ready", false, 0],
+    ["blocked", true, "ready", false, 0],
+    ["unknown", true, "ready", false, 0],
+    ["interrupted", true, "blocked", false, 1],
+    ["consent", true, "consent", false, 1],
+  ] as const) {
+    let checked = false, removals = 0
+    const { prepareProductStorage } = screen<typeof import("../src/adapters/sdk/reset.ts")>("adapters/sdk/reset.ts", {
+      "../../../modules/magicchat-sdk": {
+        async prepareProduct(execute: boolean) {
+          if (!execute) {
+            checked = true
+            return initial
+          }
+          assert.ok(checked, "不能跳过检查直接清理")
+          removals++
+          return result
+        },
+      },
+    })
+    assert.equal(await prepareProductStorage(() => active), allowed, initial)
+    assert.equal(removals, writes, initial)
+  }
+})
 
 test("Android 和 iOS 产品与候选先检查重置，未识别的宿主和关闭的调试包都不回退", () => {
   for (const [applicationId, os, dev, candidate, expected] of [
@@ -65,12 +95,12 @@ test("Android 和 iOS 产品与候选先检查重置，未识别的宿主和关�
         }),
         "@/features/bootstrap/sdk-reset-gate": {
           SDKResetGate: ({ children }: { children: ReactNode }) =>
-            admitted ? createElement("div", null, children) : "等待确认",
+            admitted ? createElement("div", null, children) : "等待初始化",
         },
         "react-native": { View: passthrough },
         "react-native-gesture-handler": { GestureHandlerRootView: passthrough },
         "react-native-safe-area-context": { SafeAreaProvider: passthrough },
-        "@/diagnostics/mobile-perf": {},
+        "@/diagnostics/mobile-perf": { startMobilePerfMonitoring() {} },
         "@/providers/app-theme-provider": {
           AppThemeProvider: ({ children }: { children: (s: string) => ReactNode }) => children("light"),
         },
@@ -85,7 +115,7 @@ test("Android 和 iOS 产品与候选先检查重置，未识别的宿主和关�
       { EXPO_PUBLIC_SDK_CANDIDATE: candidate },
       dev,
     )
-    if (expected === "门控独立") assert.equal(renderToStaticMarkup(createElement(AppProviders)), "等待确认")
+    if (expected === "门控独立") assert.equal(renderToStaticMarkup(createElement(AppProviders)), "等待初始化")
     admitted = true
     assert.equal(
       renderToStaticMarkup(createElement(AppProviders)),

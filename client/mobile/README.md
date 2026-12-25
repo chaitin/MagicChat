@@ -27,7 +27,7 @@ Android 最低版本为 Android 8.0（API 26），仅支持 arm64-v8a 和 x86_64
 
 - Android 和 iOS 的正式应用 `cloud.baizhi.chat`、独立候选 `cloud.baizhi.chat.sdkcandidate` 走同一产品路径。候选名称「即应候选版」、链接 `magicchat-sdkcandidate`，不覆盖正式版或只读调试包。
 - `src/config/sdk-mode.ts` 按原生应用身份判断启动方式。业务页只使用 SDK；没有可用 SDK 时不会回退旧认证、旧数据库或另一条长连接。`tests/runtime-imports.test.ts` 分别验证 Android、iOS 路由依赖。
-- 启动时在自动恢复、读取偏好和打开引擎之前检查旧数据。未发现旧数据时直接进入 SDK；发现后须二次确认，取消不删除。清理中断后需再次确认，读写或复核失败时阻断。完成标志在 Android 私有 noBackup 目录及 iOS 排除备份的 Application Support 子目录。
+- 启动时在自动恢复、读取偏好和打开引擎之前检查旧数据。未发现旧数据时直接进入 SDK；发现旧数据时在启动屏期间自动清理，不弹出确认页。清理中断后下次启动自动续做；检查、清理或复核失败时暂停启动并提供重试，不绕过校验。完成标志在 Android 私有 noBackup 目录及 iOS 排除备份的 Application Support 子目录。
 - 清除范围是**本机所有旧版账号**的登录及辅助凭据、旧推送绑定与待处理路由、旧账号和资源索引、`magicchat-messages-v1.db` 及其旁文件、`magicchat-resources-v1` 专用资源目录。保留自定义服务器、主题、推送偏好、无关文件及 SDK 账号私有目录。不会撤销服务器会话，也不代表服务端推送绑定已解除。旧版未发送内容、仅本地历史及过期附件可能永久丢失，正式发布前需另行告知并确认。
 - 登录或切换账号成功后，下次启动默认恢复该账号。正常聊天不再要求逐会话开通，但身份未验证、禁言、撤权和话题限制仍生效。发送、撤回、转发、已读等会产生真实服务器效果。Android 自动链接排除 JPush 和 Expo Notifications，推送暂不提供。
 - 仅在隔离工作区构建候选。按目标平台准备 SDK，设置 `EXPO_PUBLIC_SDK_CANDIDATE=product`，再执行对应的原生预构建和 Release 构建。不得复用正式版原生目录。同包升级、权限及安全存储需在两端分别验收。
