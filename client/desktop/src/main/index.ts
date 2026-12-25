@@ -93,8 +93,10 @@ if (!hasSingleInstanceLock) {
 
 const mainWindowSizeStore = new MainWindowSizeStore(app.getPath("userData"))
 let mainWindow: BrowserWindow | null = null
+let onChatDocumentGone: (() => void) | undefined
 const mainWindowMessages = new MainWindowMessages(() => mainWindow)
 const rendererEventChannels = new Set<string>([
+  DESKTOP_CHANNELS.screenCaptureChanged,
   DESKTOP_CHANNELS.openSettings,
   DESKTOP_CHANNELS.requestSignOut,
   DESKTOP_CHANNELS.requestQuit,
@@ -148,10 +150,14 @@ function createWindow() {
   mainWindowMessages.pause()
   window.webContents.setZoomFactor(contentZoom)
   window.webContents.on("did-start-navigation", (details) => {
-    if (details.isMainFrame && !details.isSameDocument) mainWindowMessages.pause()
+    if (details.isMainFrame && !details.isSameDocument) {
+      mainWindowMessages.pause()
+      onChatDocumentGone?.()
+    }
   })
   window.webContents.on("render-process-gone", (_event, details) => {
     mainWindowMessages.pause()
+    onChatDocumentGone?.()
     console.warn("主窗口渲染进程退出", details.reason, details.exitCode)
   })
   window.webContents.on("did-finish-load", () => {
@@ -191,6 +197,7 @@ function createWindow() {
     clearUnreadAttention()
     mainWindow = null
     mainWindowMessages.pause()
+    onChatDocumentGone?.()
   })
   window.webContents.on("did-start-loading", clearUnreadAttention)
   // did-finish-load can fire while isLoadingMainFrame() is still true.
@@ -460,7 +467,7 @@ void app.whenReady().then(async () => {
         return false
       }
     },
-    onAccountInvalidated: () => screenshotProvider.cancel(),
+    onAccountInvalidated: invalidateCaptures,
     onSyncStateChange: (event) => {
       if (
         event.state === "failed" &&
@@ -468,7 +475,7 @@ void app.whenReady().then(async () => {
         isAuthenticationFailure(event.error.code) &&
         auth.isActiveTarget(event.targetId)
       ) {
-        screenshotProvider.cancel()
+        invalidateCaptures()
       }
       mainWindowMessages.send(ACCOUNT_DATA_CHANNELS.syncStateChanged, event)
     },
@@ -521,8 +528,26 @@ void app.whenReady().then(async () => {
         }
       : undefined,
     // 从 0.3.3 起，macOS 发布包也必须在按键时就建立前台应用和 Space 的焦点基线。
-    { nativeWarmup: process.platform === "darwin" },
+    {
+      nativeWarmup: process.platform === "darwin",
+      onStateChange: (state) =>
+        mainWindowMessages.send(DESKTOP_CHANNELS.screenCaptureChanged, state),
+    },
   )
+  function discardChatRecording() {
+    screenshotProvider.cancelRecording()
+    void selectedMessageFiles.discardRecordings()
+  }
+  async function invalidateCaptures() {
+    await Promise.allSettled([
+      screenshotProvider.cancel(),
+      selectedMessageFiles.discardRecordings(),
+    ])
+  }
+  onChatDocumentGone = () => {
+    activeConversation = null
+    discardChatRecording()
+  }
   const stopDesktopWatch = watchDesktopAvailability(powerMonitor, (unavailable) => {
     desktopUnavailable = unavailable
     if (unavailable) screenshotProvider.cancel()
@@ -575,6 +600,9 @@ void app.whenReady().then(async () => {
       return
     }
     mainWindowMessages.setReady(channel, ready)
+    if (ready && channel === DESKTOP_CHANNELS.screenCaptureChanged) {
+      mainWindowMessages.send(channel, screenshotProvider.state())
+    }
   })
   function windowForControl(event: IpcMainInvokeEvent) {
     const window = BrowserWindow.fromWebContents(event.sender)
@@ -764,7 +792,8 @@ void app.whenReady().then(async () => {
     auth,
     getMainWindow: () => mainWindow,
     onSignOut: () => {
-      screenshotProvider.cancel()
+      activeConversation = null
+      invalidateCaptures()
       clearUnreadAttention()
       taskWindows.closeAll()
     },
@@ -835,6 +864,43 @@ void app.whenReady().then(async () => {
   handleIpc(DESKTOP_CHANNELS.captureScreenshot, async () => {
     await captureScreenshot()
     return null
+  })
+  handleIpc(DESKTOP_CHANNELS.stopScreenRecording, async (token) => {
+    if (typeof token !== "string" || !token) {
+      throw new AuthFailure("invalid_input", "录屏会话无效")
+    }
+    screenshotProvider.stopRecording(token)
+    return null
+  })
+  handleIpc(DESKTOP_CHANNELS.recordScreen, async (input) => {
+    const chat = activeConversation
+    if (
+      !chat ||
+      !isRecord(input) ||
+      input.targetId !== chat.targetId ||
+      input.conversationId !== chat.conversationId
+    ) {
+      throw new AuthFailure("invalid_target", "请在当前对话中发起录屏")
+    }
+    const allowed = () =>
+      !isQuitting &&
+      !auth.isSigningOut() &&
+      auth.isActiveTarget(chat.targetId) &&
+      !desktopUnavailable &&
+      powerMonitor.getSystemIdleState(1) !== "locked" &&
+      activeConversation === chat
+    if (!allowed()) return null
+    const media = await screenshotProvider.record(
+      selectedMessageFiles,
+      chat.targetId,
+      chat.conversationId,
+    )
+    if (media && !allowed()) {
+      await selectedMessageFiles.release(media.token, chat.targetId).catch(() => undefined)
+      return null
+    }
+    if (media) showMainWindow()
+    return media
   })
   handleIpc(DESKTOP_CHANNELS.setTheme, async (input) => {
     const theme = input as ThemePreference
@@ -910,6 +976,12 @@ void app.whenReady().then(async () => {
       throw new AuthFailure("invalid_input", "当前对话参数不正确")
     }
     if (auth.isActiveTarget(input.targetId)) {
+      if (
+        activeConversation?.targetId === input.targetId &&
+        activeConversation.conversationId === input.conversationId
+      )
+        return null
+      discardChatRecording()
       activeConversation = input.conversationId
         ? { targetId: input.targetId, conversationId: input.conversationId }
         : null
@@ -956,15 +1028,34 @@ void app.whenReady().then(async () => {
   createWindow()
   createTray()
   app.on("activate", showMainWindow)
-  app.once("before-quit", () => {
+  let waitingForCleanup = false
+  function beforeQuit(event: Electron.Event) {
+    if (waitingForCleanup) {
+      event.preventDefault()
+      return
+    }
     clearUnreadAttention()
     shortcuts.close()
     stopDesktopWatch()
     stopSnapKitWatch?.()
-    screenshotProvider.close()
+    onChatDocumentGone = undefined
+    const stopping = screenshotProvider.close()
+    const removing = selectedMessageFiles.discardRecordings()
+    if (stopping || removing) {
+      // 清理完成前，重复的退出请求也不能越过等待。
+      event.preventDefault()
+      waitingForCleanup = true
+      void Promise.allSettled([stopping, removing]).then(() => {
+        app.off("before-quit", beforeQuit)
+        app.quit()
+      })
+    } else {
+      app.off("before-quit", beforeQuit)
+    }
     mediaPreview.close()
     auth.close()
-  })
+  }
+  app.on("before-quit", beforeQuit)
 })
 
 function getStorageInfo(): StorageInfo {

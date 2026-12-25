@@ -185,6 +185,7 @@ export class OutgoingMessageRepository {
     conversationId: string
     clientMessageId: string
     filePath: string
+    localFileIdentity?: string
     name: string
     sizeBytes: number
     contentType: string
@@ -267,6 +268,10 @@ export class OutgoingMessageRepository {
       return {
         bodyType,
         filePath,
+        localFileIdentity:
+          typeof payload?.local_file_identity === "string"
+            ? payload.local_file_identity
+            : undefined,
         name:
           typeof body?.name === "string"
             ? body.name
@@ -337,6 +342,8 @@ export class OutgoingMessageRepository {
       category: row.body_type === "image" ? ("image" as const) : ("video" as const),
       contentType,
       filePath,
+      localFileIdentity:
+        typeof payload?.local_file_identity === "string" ? payload.local_file_identity : undefined,
       name:
         typeof body?.name === "string"
           ? body.name
@@ -357,6 +364,7 @@ export class OutgoingMessageRepository {
     conversationId: string
     clientMessageId: string
     filePath: string
+    localFileIdentity?: string
     name: string
     sizeBytes: number
     contentType: string
@@ -391,6 +399,7 @@ export class OutgoingMessageRepository {
       local_file_size: input.sizeBytes,
       local_content_type: input.contentType,
       local_file_temporary: input.temporary === true,
+      local_file_identity: input.localFileIdentity,
     }
     this.upsertMessages([
       {

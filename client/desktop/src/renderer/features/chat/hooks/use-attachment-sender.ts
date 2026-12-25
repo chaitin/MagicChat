@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   DesktopConversation,
   DesktopMessage,
@@ -11,6 +11,7 @@ import { prepareImageMessage, type PreparedImageMessage } from "../image-message
 export function useAttachmentSender({
   targetId,
   selected,
+  chatActive,
   replyToMessageId,
   focusComposer,
   onMessages,
@@ -18,6 +19,7 @@ export function useAttachmentSender({
 }: {
   targetId: string
   selected: DesktopConversation | null
+  chatActive: boolean
   replyToMessageId?: string
   focusComposer: () => void
   onMessages: (conversationId: string, messages: DesktopMessage[]) => void
@@ -33,7 +35,7 @@ export function useAttachmentSender({
     conversationId: string
     conversationName: string
   } | null>(null)
-  const [selectingMedia, setSelectingMedia] = useState<"image" | "video" | null>(null)
+  const [selectingMedia, setSelectingMedia] = useState<"image" | "video" | "recording" | null>(null)
   const [sendingMedia, setSendingMedia] = useState<"image" | "video" | null>(null)
   const [mediaCaption, setMediaCaption] = useState("")
   const [pendingImage, setPendingImage] = useState<{
@@ -46,7 +48,17 @@ export function useAttachmentSender({
     selected: SelectedMessageMedia
     conversationId: string
     conversationName: string
+    recording?: boolean
   } | null>(null)
+
+  // 即使切走后又切回同一对话，也不接收上一次录屏的迟到结果。
+  const chatRevision = useRef(0)
+  useLayoutEffect(() => {
+    setPendingVideo((previous) => (previous?.recording ? null : previous))
+    return () => {
+      chatRevision.current++
+    }
+  }, [targetId, selected?.id, chatActive])
 
   const clearPendingImage = useCallback(() => {
     setPendingImage(null)
@@ -120,15 +132,32 @@ export function useAttachmentSender({
   ])
 
   const selectMedia = useCallback(
-    async (category: "image" | "video") => {
+    async (category: "image" | "video" | "recording") => {
       if (!window.desktop || !selected || selectingMedia || sendingMedia || importingFile) return
+      const isRecording = category === "recording"
+      if (
+        isRecording &&
+        (!chatActive || pendingVideo || pendingImage || pendingFile || selectingFile || sendingFile)
+      )
+        return
+      const revision = chatRevision.current
       setSelectingMedia(category)
       try {
-        const result = await window.desktop.accountData.selectMessageMedia({ targetId, category })
+        const result = isRecording
+          ? await window.desktop.recordScreen({ targetId, conversationId: selected.id })
+          : await window.desktop.accountData.selectMessageMedia({ targetId, category })
+        if (isRecording && revision !== chatRevision.current) {
+          if (result.ok && result.data) {
+            await window.desktop.accountData
+              .releaseMessageFile({ targetId, token: result.data.token })
+              .catch(() => undefined)
+          }
+          return
+        }
         if (!result.ok) {
           showToast({
             status: "error",
-            title: `选择${category === "image" ? "图片" : "视频"}失败`,
+            title: isRecording ? "录屏失败" : `选择${category === "image" ? "图片" : "视频"}失败`,
             description: result.error.message,
           })
           return
@@ -149,19 +178,34 @@ export function useAttachmentSender({
             selected: result.data,
             conversationId: selected.id,
             conversationName: selected.name,
+            recording: isRecording,
           })
         }
       } catch (error) {
         showToast({
           status: "error",
-          title: `${category === "image" ? "读取图片" : "选择视频"}失败`,
+          title: isRecording ? "录屏失败" : `${category === "image" ? "读取图片" : "选择视频"}失败`,
           description: error instanceof Error ? error.message : undefined,
         })
       } finally {
         setSelectingMedia(null)
       }
     },
-    [clearPendingImage, selected, selectingMedia, sendingMedia, importingFile, showToast, targetId],
+    [
+      clearPendingImage,
+      selected,
+      selectingMedia,
+      sendingMedia,
+      importingFile,
+      showToast,
+      targetId,
+      chatActive,
+      pendingVideo,
+      pendingImage,
+      pendingFile,
+      selectingFile,
+      sendingFile,
+    ],
   )
 
   const importFile = useCallback(

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { statSync } from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import test from "node:test"
@@ -28,7 +29,7 @@ function fixtures() {
       return null
     },
   }
-  const sdk = { version: "0.3.3", createSnapKit: () => kit }
+  const sdk = { version: "0.5.0", createSnapKit: () => kit }
   return { kit, sdk, calls }
 }
 
@@ -44,16 +45,40 @@ test("真实加载当前架构的原生绑定，核对 SDK、构建来源与 ABI
   const pinned = require("../package.json").dependencies["@chaitin/snapkit"]
   assert.ok(pinned.endsWith("/v" + sdk.version + "/chaitin-snapkit-" + sdk.version + ".tgz"))
   assert.equal(binding.version(), sdk.version)
-  assert.equal(binding.apiVersion(), 3)
+  assert.equal(binding.apiVersion(), 5)
   assert.equal(binding.buildId(), snapkitBuild.source)
-  for (const method of ["init", "captureWithActions", "cancel", "pumpEvents", "hasPins"]) {
+  for (const method of [
+    "init",
+    "captureWithActions",
+    "cancel",
+    "pumpEvents",
+    "hasPins",
+    "beginRecording",
+    "recordingAvailable",
+  ]) {
     assert.equal(typeof binding.Engine.prototype[method], "function", method)
   }
-  assert.equal(typeof sdk.createSnapKit().capture, "function")
+  const kit = sdk.createSnapKit()
+  assert.equal(typeof kit.capture, "function")
+  assert.equal(typeof kit.capabilities?.().recording, "boolean")
+  assert.equal(typeof kit.startRecording, "function")
+  assert.equal(typeof kit.previewRecording, "function")
+  for (const asset of [
+    "main.cjs",
+    "preload.cjs",
+    "index.html",
+    "preview.css",
+    "preview.js",
+    "export.cjs",
+    "source.cjs",
+    "webm.cjs",
+  ]) {
+    assert.ok(statSync(path.join(root, "preview", asset)).size > 0, asset)
+  }
 })
 
 test("升级兼容版本仍开启中文提示；无普通输出时不重放", async () => {
-  for (const version of ["0.3.3", "0.3.4"]) {
+  for (const version of ["0.3.3", "0.5.0"]) {
     const { kit, sdk, calls } = fixtures()
     kit.capture = async (options) => {
       assert.ok(options?.signal instanceof AbortSignal)
