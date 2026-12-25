@@ -6,7 +6,7 @@ import { isExpiredLogin } from "./login-assistance"
 
 export const autoKey = "@magicchat/sdk/auto-account/v1"
 const disabled = "off"
-type Preferences = {
+export type Preferences = {
   getItem(key: string): Promise<string | null>
   setItem(key: string, value: string): Promise<void>
 }
@@ -26,7 +26,7 @@ export async function disableAutoRestore(storage: Preferences) {
   }
 }
 
-// 开关显示已开启之前，确认原生账号和授权键都能从本机读回。
+// 只记住已核实的当前实例，不按最近使用时间猜测下次启动的账号。
 export async function rememberSession(storage: Preferences, sdk: SDKManager, session: SDKSession) {
   const { account, client } = session
   const saved = await sdk.getSavedAccount(account.key)
@@ -56,7 +56,6 @@ export async function activateWorkspaceAccount({
   server,
   servers,
   action,
-  remember,
   signal,
   wasOffline,
   checkRecovery,
@@ -66,12 +65,11 @@ export async function activateWorkspaceAccount({
   server: ServerConfig
   servers: ServerConfig[]
   action: AccountAction
-  remember?: boolean
   signal: AbortSignal
   wasOffline: boolean
   checkRecovery: (sdk: SDKManager, session: SDKSession) => Promise<void>
 }) {
-  const previousKey = await storage.getItem(autoKey)
+  const previousKey = await automaticAccount(storage)
   if (signal.aborted) throw Error("cancelled")
   const session = await activateAccount(sdk, server, action, signal, wasOffline, true)
   if (signal.aborted) throw Error("cancelled")
@@ -82,10 +80,8 @@ export async function activateWorkspaceAccount({
     await sdk.close()
     throw Error("account_mismatch")
   }
-  // 验证失败可能保留原实例，也可能由 SDK 重开原账号。只在交接成功后按实际账号处理授权。
-  // 未指定偏好时沿用同一账号的授权；显式关闭必须删除并读回验证，即使恢复的是原账号。
-  const automatic = remember !== false && action.type !== "login" && previousKey === session.account.key
-  if (previousKey && !automatic) {
+  // 交接成功后才清除旧目标。即使下一步保存失败，也不能在重启时误进原账号。
+  if (previousKey && previousKey !== session.account.key) {
     try {
       await disableAutoRestore(storage)
     } catch {
@@ -95,10 +91,11 @@ export async function activateWorkspaceAccount({
     }
     if (signal.aborted || sdk.current()?.client !== session.client) throw Error("cancelled")
   }
-  return { session, server: match, automatic }
+  if (previousKey !== session.account.key) await rememberSession(storage, sdk, session)
+  return { session, server: match }
 }
 
-// 自动恢复是显式授权给一个账号的，不能退回到最近使用的另一个账号。
+// 退出、失效和旧版本关闭恢复都会留下停用标记，不能据此改登其他账号。
 export async function resumeWorkspace(
   sdk: SDKManager,
   servers: ServerConfig[],
@@ -143,7 +140,7 @@ export async function endWorkspaceSession(
     await sdk.close()
     return {
       confirmed: false,
-      status: (await cleanup) ? "已关闭并保留登录。" : "连接已关闭，自动恢复设置未能清除，请检查本机存储。",
+      status: (await cleanup) ? "已关闭并保留登录。" : "连接已关闭，未能清除恢复记录，请检查本机存储。",
     }
   }
   try {
@@ -160,7 +157,7 @@ export async function endWorkspaceSession(
   const confirmed = await cleanup
   return {
     confirmed,
-    status: confirmed ? "已退出当前账号。" : "已退出，自动恢复设置清理失败，本机登录已移除。",
+    status: confirmed ? "已退出当前账号。" : "已退出，恢复记录清理失败，本机登录已移除。",
   }
 }
 

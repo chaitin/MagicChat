@@ -1,7 +1,7 @@
 import type { SDKManager, SDKSession } from "@/adapters/sdk/contracts"
 import type { ServerConfig } from "@/core/server-model"
 import { activateAccount, configuredAccounts, needsVerification, serverForAccount } from "./accounts"
-import { endWorkspaceSession } from "./account-recovery"
+import { automaticAccount, disableAutoRestore, endWorkspaceSession, rememberSession, type Preferences } from "./account-recovery"
 
 type Account = SDKSession["account"]
 export type ConfirmExit = (plan: {
@@ -39,7 +39,7 @@ export async function exitAccount({
   confirm,
   signal,
   offline,
-  clearAuto,
+  storage,
   checkRecovery,
 }: {
   sdk: SDKManager
@@ -49,10 +49,13 @@ export async function exitAccount({
   confirm: ConfirmExit
   signal: AbortSignal
   offline: () => boolean
-  clearAuto: (key: string) => Promise<void>
+  storage: Preferences
   checkRecovery: (manager: SDKManager, next: SDKSession) => Promise<void>
 }) {
   const current = session?.account.key === account.key
+  async function clearAuto() {
+    if (current || (await automaticAccount(storage)) === account.key) await disableAutoRestore(storage)
+  }
   const active = () => !signal.aborted && sdk.current()?.client === session?.client
   const online = () => !offline() && (!session || !needsVerification(session.client))
   if (!active() || (!current && !serverForAccount(servers, account))) throw Error("account_changed")
@@ -66,23 +69,23 @@ export async function exitAccount({
   if (!active() || !matches(selected, account)) throw Error("account_changed")
 
   if (action === "remove") {
-    if (current || !session) await clearAuto(account.key)
+    if (current || !session) await clearAuto()
     if (!active()) return
     await sdk.remove(account.key)
     return { status: "仅移除了本机登录，未撤销服务端会话。", closed: current }
   }
   if (!current) {
     if (!canRevoke || !sdk.logoutSaved || !online()) throw Error("saved_logout_unavailable")
-    if (!session) await clearAuto(account.key)
+    if (!session) await clearAuto()
     if (!active()) return
     const revoked = await sdk.logoutSaved(account.key, account.lastUsedAt)
     return { status: revoked ? "" : "已移除本机登录，服务端撤销未确认。", closed: false }
   }
 
-  const result = await endWorkspaceSession(sdk, session, true, () => clearAuto(account.key))
+  const result = await endWorkspaceSession(sdk, session, true, clearAuto)
   const closed = { status: result.status, closed: true }
   if (!result.confirmed || !next || !online() || signal.aborted || sdk.current()) return closed
-  // 一旦登出，不回滚或静默尝试其他账号。绝不把自动恢复授权转给候选。
+  // 仅在用户明确选择「登出并切换」且新账号校验通过后，才记住新账号。
   let activated: SDKSession | undefined
   try {
     const server = serverForAccount(servers, next)
@@ -91,6 +94,7 @@ export async function exitAccount({
     activated = await activateAccount(sdk, server, { type: "authorized", account: next }, signal)
     await checkRecovery(sdk, activated)
     if (signal.aborted || sdk.current()?.client !== activated.client) throw Error("account_changed")
+    await rememberSession(storage, sdk, activated)
     return { ...closed, status: "", server }
   } catch {
     if (activated && sdk.current()?.client === activated.client) await sdk.close()

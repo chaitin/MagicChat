@@ -71,7 +71,7 @@ export function useAccountOwner(servers: ServerConfig[], enabled: boolean) {
       detach.current?.()
       detach.current = null
       bound.current = next
-      publish({ kind: next ? "bound" : "unbound" })
+      if (next) publish({ kind: "bound" })
       setSession(next)
       setGeneration((n) => n + 1)
       if (!next) {
@@ -131,7 +131,6 @@ export function useAccountOwner(servers: ServerConfig[], enabled: boolean) {
       if (restored) {
         await checkRecovery(manager, restored)
         if (boot.signal.aborted) return
-        publish({ kind: "automatic", enabled: true })
         bind(manager)
         if (started !== undefined)
           traceMobileStartup("sdk.restore.ready", { elapsedMs: performance.now() - started })

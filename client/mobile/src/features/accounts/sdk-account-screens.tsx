@@ -5,11 +5,11 @@ import { Text } from "@/components/mi-sans-text"
 import type { ServerConfig } from "@/core/server-model"
 import { LoginView } from "@/features/auth/login-view"
 import { useServers } from "@/providers/server-provider"
-import { XGUISwitch, useXGUITheme, useXGUIToast } from "@/xgui"
+import { useXGUITheme, useXGUIToast } from "@/xgui"
 import type { CodeSender, SDKSession } from "@/adapters/sdk/contracts"
 import { recentLoginEmail } from "@/application/session/login-assistance"
 import { SDKAccountList } from "./sdk-account-list"
-import { confirmAccountExit } from "./confirm-account-exit"
+import { useAccountExitSheet } from "./confirm-account-exit"
 import { configuredAccounts } from "@/application/session/accounts"
 import { accountItems } from "./sdk-account-items"
 import { SDKLoginForm } from "@/features/auth/sdk-login-form"
@@ -55,7 +55,6 @@ export function SDKLoginScreen({
   const [retryAt, setRetryAt] = useState(0)
   const [more, setMore] = useState(false)
   const toast = useXGUIToast()
-  const [remember, setRemember] = useState(sdk.product && !sdk.session)
   const auth = useRef<CodeSender | null>(null)
   const [recent, setRecent] = useState("")
   const hint =
@@ -154,7 +153,7 @@ export function SDKLoginScreen({
             retryAt={retryAt}
             onRequestCode={requestCode}
             onSubmit={(credentials) => {
-              void sdk.activate(server, { type: "login", credentials }, remember)
+              void sdk.activate(server, { type: "login", credentials })
             }}
           />
         )}
@@ -166,32 +165,9 @@ export function SDKLoginScreen({
             {sdk.status}
           </Text>
         ) : null}
-        {!sdk.session && manager && (more || sdk.product) ? (
-          <>
-            <View style={styles.restore}>
-              <Text style={{ flex: 1, color: colors.textSecondary }}>下次启动自动恢复</Text>
-              <XGUISwitch
-                accessibilityLabel="下次启动自动恢复"
-                disabled={busy}
-                value={remember}
-                onValueChange={(value) => {
-                  if (!value) return setRemember(false)
-                  Alert.alert(
-                    "下次启动自动恢复？",
-                    "仅对本页接下来成功登录或恢复的账号生效。启动时会自动联网，可能继续发送已受理的待发消息。",
-                    [
-                      { text: "取消", style: "cancel" },
-                      { text: "允许恢复", onPress: () => setRemember(true) },
-                    ],
-                  )
-                }}
-              />
-            </View>
-          </>
-        ) : null}
         <View style={styles.links}>
           {!sdk.session && manager
-            ? link("恢复最近账号", () => void sdk.activate(server, { type: "recent" }, remember))
+            ? link("恢复最近账号", () => void sdk.activate(server, { type: "recent" }))
             : null}
           {!sdk.session && manager ? link(more ? "收起选项" : "更多选项", () => setMore(!more)) : null}
           {more && !sdk.session && manager
@@ -213,7 +189,6 @@ export function SDKLoginScreen({
 
 const styles = StyleSheet.create({
   form: { gap: 12 },
-  restore: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 8, minHeight: 44 },
   links: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -227,6 +202,7 @@ const styles = StyleSheet.create({
 
 export function SDKAccountsScreen({ sdk }: { sdk: AccountControls }) {
   const { servers } = useServers()
+  const { confirmAccountExit, exitSheet } = useAccountExitSheet()
   const { directory: manager, busy, session } = sdk
   const router = useRouter()
   const back = useAccountBack(busy, session ? "/me" : "/login")
@@ -279,7 +255,7 @@ export function SDKAccountsScreen({ sdk }: { sdk: AccountControls }) {
       accessibilityLabel: name + "，" + item.accessibilityLabel,
     }
   })
-  return (
+  const list = (
     <SDKAccountList
       inline
       items={items}
@@ -310,4 +286,5 @@ export function SDKAccountsScreen({ sdk }: { sdk: AccountControls }) {
       }}
     />
   )
+  return <>{list}{exitSheet}</>
 }

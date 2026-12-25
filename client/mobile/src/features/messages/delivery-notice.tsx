@@ -11,30 +11,21 @@ export function DeliveryNotice() {
   const sdk = useAccountControls()
   const outboxError = useOutboxError()
   const { colors } = useXGUITheme()
-  if (!sdk?.session || (!sdk.localOnly && !outboxError)) return null
+  if (!sdk?.session || !outboxError) return null
   return (
     <View style={{ gap: 6, padding: 10, backgroundColor: colors.background1 }}>
-      {sdk.localOnly ? (
-        <Text accessibilityLiveRegion="polite" style={{ color: colors.textSecondary }}>
-          当前仅查看本地记录，联网后自动验证身份。
-        </Text>
-      ) : null}
-      {outboxError ? (
-        <>
-          <Text accessibilityLiveRegion="polite" style={{ color: colors.destructive }}>
-            待发队列读写失败。请检查存储空间，勿重新发送。恢复存储后请重新打开应用，以恢复原队列。
-            {sdk.status}
-          </Text>
-          <XGUIButton
-            variant="secondary"
-            size="mini"
-            disabled={sdk.busy}
-            onPress={() => void sdk.inspectOutbox()}
-          >
-            检查待发队列
-          </XGUIButton>
-        </>
-      ) : null}
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.destructive }}>
+        待发队列读写失败。请检查存储空间，勿重新发送。恢复存储后请重新打开应用，以恢复原队列。
+        {sdk.status}
+      </Text>
+      <XGUIButton
+        variant="secondary"
+        size="mini"
+        disabled={sdk.busy}
+        onPress={() => void sdk.inspectOutbox()}
+      >
+        检查待发队列
+      </XGUIButton>
     </View>
   )
 }

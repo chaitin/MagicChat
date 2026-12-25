@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Alert, AppState, Pressable } from "react-native"
+import { AppState, Pressable } from "react-native"
 import { AppHeader } from "@/components/navigation/app-header"
 import {
   MOBILE_PERF_ENABLED,
@@ -11,7 +11,6 @@ import { traceMobileStartup } from "@/diagnostics/mobile-startup"
 import { Text } from "@/components/mi-sans-text"
 import type { ClientConversation } from "@/core/models"
 import { MessagesView } from "@/features/messages/messages-view"
-import { NetworkFailureDialog } from "@/features/messages/network-failure-dialog"
 import { subscribeToMessagesTabReselected } from "@/features/messages/messages-tab-reselect"
 import { formatUnreadCount } from "@/features/messages/conversation-list-model"
 import { useXGUITheme } from "@/xgui"
@@ -25,7 +24,7 @@ import { SDKDirectory } from "@/features/contacts/directory/directory-screen"
 import { useConversationActions } from "./use-conversation-actions"
 import { SDKMessageSearch } from "@/features/search/sdk-message-search"
 
-type Snapshot = { rows: ConversationSnapshot[]; revision: number; error?: string; networkFailure?: boolean }
+type Snapshot = { rows: ConversationSnapshot[]; revision: number; failed?: boolean; error?: string }
 
 export function SDKConversationList({
   session,
@@ -35,9 +34,7 @@ export function SDKConversationList({
   selectedId,
   tabFocused,
   onSearch,
-  onRelogin,
 }: {
-  onRelogin?: () => Promise<boolean>
   onSearch?: () => void
   session: SDKSession
   connection: string
@@ -50,7 +47,6 @@ export function SDKConversationList({
   const { client, account } = session
   const [server] = useState(() => sdkAvatarServer(account))
   const [revision, refresh] = useState(0)
-  const [restarting, setRestarting] = useState(false)
   const warming = useRef<AbortController | null>(null)
   useEffect(() => () => warming.current?.abort(), [client])
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
@@ -97,8 +93,9 @@ export function SDKConversationList({
       setSnapshot((previous) => ({
         rows: previous?.rows ?? [],
         revision,
-        networkFailure: !previous?.rows.length && unavailableNetwork(error) && !needsVerification(client),
-        error: sdkFailureMessage(error),
+        // 网络状态只在标题显示，失败时仍保留原列表和下拉刷新入口。
+        failed: true,
+        error: unavailableNetwork(error) ? undefined : sdkFailureMessage(error),
       }))
     }
     // 让原列表负责虚拟化；未读定位和话题分组需要完整、同一版本的会话快照。
@@ -203,7 +200,7 @@ export function SDKConversationList({
           if (item) onOpen(item.conversation)
         }}
         onRefresh={
-          snapshot?.error
+          snapshot?.failed
             ? () => {
                 if (!pending) refresh((n) => n + 1)
               }
@@ -211,22 +208,6 @@ export function SDKConversationList({
         }
         refreshing={pending && !!snapshot}
       />
-      {tab && onRelogin && (
-        <NetworkFailureDialog
-          open={!!tabFocused && !pending && !restarting && !!snapshot?.networkFailure}
-          onRetry={() => refresh((n) => n + 1)}
-          onRelogin={() => {
-            if (restarting) return
-            setRestarting(true)
-            void onRelogin().then((ok) => {
-              if (!ok) {
-                setRestarting(false)
-                Alert.alert("无法重新登录", "请检查当前服务器和本机登录状态后重试。")
-              }
-            })
-          }}
-        />
-      )}
       {actions.sheets}
       {searchOpen ? (
         <SDKMessageSearch session={session} onClose={() => setSearchOpen(false)} onOpen={onOpen} />

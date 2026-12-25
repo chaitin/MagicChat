@@ -39,14 +39,12 @@ export function OfflineDraft({
       live = false
     }
   }, [client, conversationId])
+  if (!text) return null
   return (
-    <View style={{ padding: 12, gap: 6 }}>
-      {text ? (
-        <Text numberOfLines={4} style={{ color: colors.textPrimary }}>
-          {text}
-        </Text>
-      ) : null}
-      <Text style={{ color: colors.textSecondary }}>当前仅查看本地消息，网络恢复后自动复核身份。</Text>
+    <View style={{ padding: 12 }}>
+      <Text numberOfLines={4} style={{ color: colors.textPrimary }}>
+        {text}
+      </Text>
     </View>
   )
 }

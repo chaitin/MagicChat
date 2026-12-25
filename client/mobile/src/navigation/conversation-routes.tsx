@@ -16,7 +16,7 @@ import type { SDKSession } from "@/adapters/sdk/contracts"
 import { SDKConversationList } from "@/features/messages/sdk-messages-screen"
 import { SDKConversation } from "@/features/conversation/sdk-conversation-screen"
 import { observeActiveCard } from "@/features/messages/sdk-conversation-model"
-import { useConnectionLabel, useAccountControls, useSessionScope } from "@/providers/sdk-workspace"
+import { useConnectionLabel, useSessionScope } from "@/providers/sdk-workspace"
 import { ChatDetails } from "@/features/conversation-details/sdk-chat-details"
 import { DirectControls } from "@/features/conversation-details/direct-controls"
 import { SDKMessageSearch } from "@/features/search/sdk-message-search"
@@ -66,14 +66,12 @@ export function SDKSearchRoute({ session }: { session: SDKSession }) {
 export function SDKMessagesTab({ session }: { session: SDKSession }) {
   const connection = useConnectionLabel()
   const focused = useIsFocused()
-  const sdk = useAccountControls()
   const router = useRouter()
   const open = useOpenConversation(session)
   return (
     <SDKConversationList
       session={session}
       tabFocused={focused}
-      onRelogin={sdk?.relogin}
       connection={connection}
       onOpen={(card) => {
         if (open(card) && MOBILE_PERF_ENABLED) {

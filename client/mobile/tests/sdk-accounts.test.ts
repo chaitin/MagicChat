@@ -42,7 +42,7 @@ const a = account("a", 1),
   b = account("b", 2)
 const signal = new AbortController().signal
 
-test("开启自动恢复并重建管理器：只存指定账号键，连续冷启动不会切换到更近的账号", async () => {
+test("首次登录后只存当前账号键，连续冷启动不会切换到更近的账号", async () => {
   const data = new Map<string, string>()
   const storage = {
     async getItem(k: string) {
@@ -51,25 +51,27 @@ test("开启自动恢复并重建管理器：只存指定账号键，连续冷�
     async setItem(k: string, value: string) {
       data.set(k, value)
     },
-    async removeItem(k: string) {
-      data.delete(k)
-    },
   }
   const servers = [{ ...server, name: "本机", isBuiltIn: false }]
   const first = fixture()
-  await rememberSession(storage, first.sdk, first.open(a.key))
+  first.sdk.login = async () => first.open(a.key)
+  await activateWorkspaceAccount({
+    sdk: first.sdk, server: servers[0], servers, storage, signal, wasOffline: false,
+    action: { type: "login", credentials: { email: "a@example.test", password: "fixture" } },
+    checkRecovery: async () => {},
+  })
   assert.deepEqual([...data], [[autoKey, a.key]])
   await first.sdk.close()
   for (let i = 0; i < 2; i++) {
     const { sdk } = fixture()
-    sdk.list = async () => assert.fail("有明确授权时不需要枚举")
+    sdk.list = async () => assert.fail("有明确账号键时不需要枚举")
     const restored = await resumeWorkspace(sdk, servers, await storage.getItem(autoKey), signal)
     assert.equal(restored?.account.key, a.key)
     await sdk.close()
   }
 })
 
-test("开关写后无法读回、授权过程中实例被替换时，不能误报保存成功", async () => {
+test("恢复记录写后无法读回、保存过程中实例被替换时，不能误报保存成功", async () => {
   const { sdk, open } = fixture()
   let key: string | null = null
   const storage = {
@@ -78,9 +80,6 @@ test("开关写后无法读回、授权过程中实例被替换时，不能误�
     },
     async setItem(_k: string, value: string) {
       key = value
-    },
-    async removeItem() {
-      key = null
     },
   }
   await assert.rejects(rememberSession(storage, sdk, open(a.key)), /auto_save_failed/)
@@ -93,7 +92,7 @@ test("开关写后无法读回、授权过程中实例被替换时，不能误�
   assert.equal(key, "off")
 })
 
-test("关闭自动恢复首次写盘失败后同进程重试仍写盘，重启不再尝试恢复旧账号", async () => {
+test("清除恢复记录首次写盘失败后，同进程重试仍写盘，重启不再尝试恢复旧账号", async () => {
   let disk = a.key, memory = disk, writes = 0
   const storage = {
     async getItem() { return memory },
@@ -318,7 +317,7 @@ test("偏好清理迟迟没有返回时先执行安全退出，不阻塞撤销",
   assert.equal(sdk.current(), null)
   t.mock.timers.tick(2001)
   const result = await pending
-  assert.match(result.status, /自动恢复设置清理失败/)
+  assert.match(result.status, /恢复记录清理失败/)
   assert.equal(result.confirmed, false)
 })
 
@@ -339,7 +338,7 @@ test("严重隔离故障即使管理器已撤下实例也通知一次；普通�
   assert.deepEqual(events, ["outbox.failed", "sync.failed"])
 })
 
-test("冷启动只恢复明确允许的账号，未授权、地址改变和退出期间不登录", async () => {
+test("冷启动只恢复记录的账号，未选择、地址改变和退出期间不登录", async () => {
   const { sdk, calls } = fixture()
   const config = { ...server, name: "本机回环", isBuiltIn: false }
   assert.equal(await resumeWorkspace(sdk, [config], null, signal), null)
@@ -412,6 +411,7 @@ function fixture() {
 function exitFixture() {
   const { sdk, open, calls, rows } = fixture()
   const session = open(a.key)
+  let remembered = a.key
   const servers = [{ ...server, name: "服务器", isBuiltIn: false }]
   sdk.canOpenOffline = async () => true
   sdk.logout = async () => {
@@ -425,13 +425,20 @@ function exitFixture() {
   const options = {
     sdk, session, servers, account: a, signal, offline: () => false,
     confirm: (async () => "logout") as ConfirmExit,
-    clearAuto: async () => { calls.push("clear") },
+    storage: {
+      async getItem() { return remembered },
+      async setItem(key: string, value: string) {
+        assert.equal(key, autoKey)
+        calls.push(value === "off" ? "clear" : "remember:" + value)
+        remembered = value
+      },
+    },
     checkRecovery: async () => { calls.push("verify") },
   }
   return { sdk, options, calls, rows, open }
 }
 
-test("明确确认后只交接至已配置且仍有效的那个账号，不把自动恢复授权转给它", async () => {
+test("明确登出并切换时，校验通过后才记住接替账号，下次启动进入该账号", async () => {
   const { sdk, options, calls } = exitFixture()
   options.confirm = async ({ current, next }) => {
     assert.equal(current, true)
@@ -442,7 +449,9 @@ test("明确确认后只交接至已配置且仍有效的那个账号，不把�
   const result = await exitAccount(options)
   assert.equal(result?.closed, true)
   assert.equal(sdk.current()?.account.key, b.key)
-  assert.deepEqual(calls, ["logout", "clear", "switch:" + b.key, "verify"])
+  assert.deepEqual(calls, ["logout", "clear", "switch:" + b.key, "verify", "remember:" + b.key])
+  const next = await resumeWorkspace(fixture().sdk, options.servers, await automaticAccount(options.storage), signal)
+  assert.equal(next?.account.key, b.key)
 })
 
 test("取消不做操作；仅移除不请求远程登出、不切换；非当前账号登出不干扰当前账号", async () => {
@@ -451,10 +460,12 @@ test("取消不做操作；仅移除不请求远程登出、不切换；非当�
   assert.deepEqual(calls, [])
   await exitAccount({ ...options, account: b })
   assert.deepEqual(calls, ["revoke:" + b.key])
+  assert.equal(await automaticAccount(options.storage), a.key)
   assert.equal(sdk.current()?.client, options.session.client)
   await exitAccount({ ...options, confirm: async () => "remove" })
   assert.equal(sdk.current(), null)
   assert.deepEqual(calls, ["revoke:" + b.key, "clear", "remove:" + a.key])
+  assert.equal(await automaticAccount(options.storage), null)
 })
 
 test("登出失败、取消、手动离线或候选被重新登录时不得改登其他账号", async () => {
@@ -462,7 +473,7 @@ test("登出失败、取消、手动离线或候选被重新登录时不得改�
     const { sdk, options, rows, calls } = exitFixture()
     const task = new AbortController()
     if (cause === "remote") sdk.logout = async () => { await sdk.close(); throw Error("network") }
-    if (cause === "cleanup") options.clearAuto = async () => { throw Error("storage") }
+    if (cause === "cleanup") options.storage.setItem = async () => { throw Error("storage") }
     if (cause === "offline") options.offline = () => true
     if (cause === "noCandidate") sdk.canOpenOffline = async () => false
     if (cause === "switch") sdk.switchTo = async () => { throw Error("offline") }
@@ -470,6 +481,7 @@ test("登出失败、取消、手动离线或候选被重新登录时不得改�
     if (cause === "stale") options.confirm = async () => { rows[1] = { ...b, lastUsedAt: 99 }; return "logout" }
     const result = await exitAccount({ ...options, signal: task.signal })
     assert.equal(sdk.current(), null, cause)
+    if (cause !== "cleanup") assert.equal(await automaticAccount(options.storage), null, cause)
     assert.equal(calls.some(c => c.startsWith("restore:") || c.startsWith("offline:")), false, cause)
     if (cause === "remote") assert.match(result!.status, /未能确认/)
     if (cause === "switch" || cause === "stale") assert.match(result!.status, /手动/)
@@ -610,23 +622,21 @@ function switching() {
   }
   const change = (
     action: Parameters<typeof activateWorkspaceAccount>[0]["action"] = { type: "switch", key: b.key },
-    remember?: boolean,
   ) =>
     activateWorkspaceAccount({
       sdk,
       server: servers[0],
       servers,
       action,
-      remember,
       signal,
       storage,
       wasOffline: false,
       checkRecovery: async () => {},
     })
-  return { sdk, original, data, storage, change, servers }
+  return { sdk, open, original, data, storage, change, servers }
 }
 
-test("切换校验失败及原实例关闭后回退，重启仍恢复原先已授权的账号", async () => {
+test("切换校验失败及原实例关闭后回退，重启仍恢复原账号", async () => {
   for (const closed of [false, true]) {
     const { sdk, original, data, servers, change } = switching()
     const gate = Promise.withResolvers<void>()
@@ -652,9 +662,10 @@ test("切换校验失败及原实例关闭后回退，重启仍恢复原先已�
   }
 })
 
-test("成功交接后不继承旧授权；恢复同一账号保留授权，目标失效或登录失败不清除它", async () => {
-  const { change, data, sdk } = switching()
-  assert.equal((await change({ type: "switch", key: a.key })).automatic, true)
+test("切换失败保留原账号，成功切换后冷启动只进入最后一次选中的账号", async () => {
+  const { change, data, sdk, servers, storage } = switching()
+  await change({ type: "switch", key: a.key })
+  assert.equal(await automaticAccount(storage), a.key)
   await assert.rejects(change({ type: "switch", key: "missing" }), /account_not_found/)
   sdk.login = async () => {
     throw Error("unauthorized")
@@ -666,45 +677,42 @@ test("成功交接后不继承旧授权；恢复同一账号保留授权，目�
   assert.equal(data.get(autoKey), a.key)
   const next = await change()
   assert.equal(next.session.account.key, b.key)
-  assert.equal(next.automatic, false)
-  assert.equal(data.get(autoKey), "off")
-  assert.equal((await change({ type: "switch", key: a.key })).automatic, false)
+  assert.equal(await automaticAccount(storage), b.key)
+  await change({ type: "switch", key: a.key })
+  const restored = await resumeWorkspace(fixture().sdk, servers, await automaticAccount(storage), signal)
+  assert.equal(restored?.account.key, a.key)
 })
 
-test("按最近使用恢复也以最终账号判断授权，不把原授权转给另一人", async () => {
-  const { change, data } = switching()
-  const next = await change({ type: "recent" })
-  assert.equal(next.session.account.key, b.key)
-  assert.equal(next.automatic, false)
-  assert.equal(data.get(autoKey), "off")
+test("添加账号成功后记住新登录的账号，不会恢复添加前的账号", async () => {
+  const { sdk, open, storage, change } = switching()
+  sdk.login = async () => open(b.key)
+  await change({ type: "login", credentials: { email: "b@example.test", password: "fixture" } })
+  assert.equal(await automaticAccount(storage), b.key)
 })
 
-test("恢复最近账号时，明确关闭自动恢复优先于原授权，重启后不再进入该账号", async () => {
-  for (const remember of [false, true, undefined]) {
-    const { change, data, sdk, servers } = switching()
-    // 上一次冷启动未恢复，但原来授权的账号仍是最近使用的那个。
-    await sdk.close()
-    data.set(autoKey, b.key)
-    const result = await change({ type: "recent" }, remember)
-    assert.equal(result.session.account.key, b.key)
-    assert.equal(result.automatic, remember !== false)
-    const restarted = fixture()
-    const next = await resumeWorkspace(restarted.sdk, servers, data.get(autoKey) ?? null, signal)
-    assert.equal(next?.account.key, remember === false ? undefined : b.key)
-  }
-})
-
-test("手动恢复时关闭开关但停用标记未落盘，不能误报关闭成功", async () => {
-  const { change, storage, data, sdk } = switching()
+test("旧版停用标记不会误登，用户手动恢复一次后下次启动自动进入", async () => {
+  const { change, data, sdk, storage, servers } = switching()
   await sdk.close()
-  data.set(autoKey, b.key)
-  storage.setItem = async () => {}
-  await assert.rejects(change({ type: "recent" }, false), /auto_clear_failed/)
-  assert.equal(sdk.current(), null)
-  assert.ok(await sdk.getSavedAccount(b.key))
+  data.set(autoKey, "off")
+  assert.equal(await resumeWorkspace(sdk, servers, await automaticAccount(storage), signal), null)
+  const result = await change({ type: "recent" })
+  assert.equal(result.session.account.key, b.key)
+  const next = await resumeWorkspace(fixture().sdk, servers, await automaticAccount(storage), signal)
+  assert.equal(next?.account.key, b.key)
 })
 
-test("原授权停用失败或假成功时不能发布新账号，也不清除其他登录", async () => {
+test("新账号恢复记录写入失败时，重启不能误进旧账号", async () => {
+  const { change, storage, servers } = switching()
+  const write = storage.setItem
+  storage.setItem = async (key, value) => {
+    if (value === b.key) throw Error("storage")
+    await write(key, value)
+  }
+  await assert.rejects(change(), /auto_save_failed/)
+  assert.equal(await resumeWorkspace(fixture().sdk, servers, await automaticAccount(storage), signal), null)
+})
+
+test("原账号记录清除失败或假成功时不能发布新账号，也不清除其他登录", async () => {
   for (const reject of [false, true]) {
     const { change, storage, sdk, data } = switching()
     storage.setItem = async () => {

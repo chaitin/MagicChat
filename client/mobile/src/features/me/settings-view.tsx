@@ -46,7 +46,7 @@ const THEME_LABELS: Record<ThemePreference, string> = {
   system: "跟随系统",
 }
 
-export function SettingsView({ session, currentUserName, avatar, userId, organizationName, isSigningOut, handleLogout, handlesLogoutConfirmation = false, preferenceItem, children, checkOnly = false }: {
+export function SettingsView({ session, currentUserName, avatar, userId, organizationName, isSigningOut, handleLogout, children, checkOnly = false }: {
   userId?: string
   session: ServerTarget
   currentUserName: string
@@ -54,8 +54,6 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
   organizationName: string
   isSigningOut: boolean
   handleLogout: () => Promise<unknown>
-  handlesLogoutConfirmation?: boolean
-  preferenceItem?: ReactNode
   children?: ReactNode
   checkOnly?: boolean
 }) {
@@ -67,7 +65,6 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
   const themeSwitchFrameRef = useRef<number | null>(null)
   const { preference: themePreference, setPreference: setThemePreference } = useAppTheme()
   const [themePickerOpen, setThemePickerOpen] = useState(false)
-  const [logoutSheetOpen, setLogoutSheetOpen] = useState(false)
   const [pendingTheme, setPendingTheme] = useState<ThemePreference>(themePreference)
 
   function openThemePicker() {
@@ -93,12 +90,6 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
       toast.hide()
     }
   }, [toast])
-
-  function confirmLogout() {
-    if (isSigningOut) return
-    if (handlesLogoutConfirmation) void handleLogout()
-    else setLogoutSheetOpen(true)
-  }
 
   function openAboutWebsite() {
     void Linking.openURL(appConfig.websiteUrl).catch(() => {
@@ -189,7 +180,6 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
                 separator
                 title="存储空间"
               />
-              {preferenceItem}
             </XGUIList>
 
             <XGUIList size="large">
@@ -233,7 +223,8 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
                 centerContent
                 destructive
                 icon={({ color, size, strokeWidth }) => <IconLogout color={color} size={size} strokeWidth={strokeWidth} />}
-                onPress={confirmLogout}
+                disabled={isSigningOut}
+                onPress={() => void handleLogout()}
                 title="退出登录"
               />
             </XGUIList>
@@ -254,21 +245,6 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
         open={themePickerOpen}
         title="外观主题"
         value={[pendingTheme]}
-      />
-
-      <XGUIActionSheet
-        actions={[
-          {
-            deferUntilClosed: true,
-            destructive: true,
-            label: "退出登录",
-            onPress: () => void handleLogout(),
-          },
-        ]}
-        description="确定要退出当前账号吗？"
-        onOpenChange={setLogoutSheetOpen}
-        open={logoutSheetOpen}
-        title="退出登录"
       />
 
       <XGUIActionSheet

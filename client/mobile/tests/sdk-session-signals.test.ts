@@ -39,10 +39,14 @@ test("高频消息只累计诊断计数；旧待发检查不能清掉新故障",
 
 test("本地复核期间不提前显示已连接，离线不能被系统网络信号覆盖", () => {
   const state = createSessionSignals(true)
+  assert.equal(state.phase(), "noNetwork")
+  state.network(true)
   state.receive({ name: "connection.changed", data: "ready" })
   assert.equal(state.label(), "本地只读")
+  assert.equal(state.phase(), "noNetwork")
   state.verified()
   assert.equal(state.label(), "已连接")
+  assert.equal(state.phase(), null)
   state.receive({ name: "connection.changed", data: "offline" })
   state.network(false)
   state.network(true)

@@ -76,7 +76,7 @@ export function createSessionSignals(
     counts: () => counts,
     link: () => link,
     label: () => (localOnly ? "本地只读" : labels[link ?? "connecting"]),
-    phase: () => (localOnly ? null : phase),
+    phase: (): ConnectionPhase => (localOnly ? "noNetwork" : phase),
     verified() {
       localOnly = false
       notify()
