@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Alert, BackHandler, Pressable, StyleSheet, View } from "react-native"
+import { Alert, BackHandler, StyleSheet, View } from "react-native"
 import { useFocusEffect, useRouter, type Href } from "expo-router"
 import { Text } from "@/components/mi-sans-text"
 import type { ServerConfig } from "@/core/server-model"
@@ -48,12 +48,10 @@ export function SDKLoginScreen({
 }) {
   const { selectedServer: server } = useServers()
   const { directory: manager, busy } = sdk
-  const router = useRouter()
   const { colors } = useXGUITheme()
   const [attempt, retry] = useState(0)
   const [info, setInfo] = useState<Info | null>()
   const [retryAt, setRetryAt] = useState(0)
-  const [more, setMore] = useState(false)
   const toast = useXGUIToast()
   const auth = useRef<CodeSender | null>(null)
   const [recent, setRecent] = useState("")
@@ -123,18 +121,6 @@ export function SDKLoginScreen({
     })
   }
 
-  function link(label: string, onPress: () => void) {
-    return (
-      <Pressable
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={onPress}
-        style={({ pressed }) => [styles.link, { opacity: pressed || busy ? 0.5 : 1 }]}
-      >
-        <Text style={{ color: colors.link, fontSize: 14 }}>{label}</Text>
-      </Pressable>
-    )
-  }
   return (
     <LoginView appInfo={info ?? undefined} busy={busy} onBack={back}>
       <View style={styles.form}>
@@ -165,13 +151,6 @@ export function SDKLoginScreen({
             {sdk.status}
           </Text>
         ) : null}
-        {!sdk.session && manager ? (
-          <View style={styles.links}>
-            {link("恢复最近账号", () => void sdk.activate(server, { type: "recent" }))}
-            {link(more ? "收起选项" : "更多选项", () => setMore(!more))}
-            {more ? link("切换账号", () => router.push("/account-management")) : null}
-          </View>
-        ) : null}
         {!sdk.product ? (
           <Text numberOfLines={1} style={[styles.caption, { color: colors.textSecondary }]}>
             仅限测试账号
@@ -184,14 +163,6 @@ export function SDKLoginScreen({
 
 const styles = StyleSheet.create({
   form: { gap: 12 },
-  links: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "center",
-    columnGap: 12,
-  },
-  link: { minHeight: 44, paddingHorizontal: 6, justifyContent: "center" },
   caption: { fontSize: 13, lineHeight: 20, textAlign: "center" },
 })
 
