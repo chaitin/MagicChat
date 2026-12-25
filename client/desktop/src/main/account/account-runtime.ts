@@ -471,6 +471,7 @@ export class AccountRuntime {
     conversationId: string,
     video: {
       path: string
+      localFileIdentity?: string
       name: string
       sizeBytes: number
       contentType: "video/mp4" | "video/webm"

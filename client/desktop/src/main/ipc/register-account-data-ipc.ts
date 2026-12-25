@@ -260,9 +260,10 @@ export function registerAccountDataIpc({
       throw new AuthFailure("invalid_video_selection", "所选视频已失效，请重新选择")
     }
     const contentType = selected.contentType
-    return selectedMessageFiles.enqueueVideo(selected, () =>
+    return selectedMessageFiles.enqueueVideo(selected, (localFileIdentity) =>
       auth.sendVideoMessage(value, {
         path: selected.path,
+        localFileIdentity,
         name: selected.name,
         sizeBytes: selected.sizeBytes,
         contentType,

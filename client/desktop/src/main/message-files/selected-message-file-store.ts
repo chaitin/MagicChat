@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import { constants, type Stats } from "node:fs"
-import { copyFile, lstat, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { copyFile, link, lstat, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { dialog, type BrowserWindow } from "electron"
 import type {
@@ -11,6 +11,7 @@ import type {
 } from "../../shared/account-data"
 import { AuthFailure, isRecord } from "../../shared/auth"
 import { createLocalFileResponse } from "../local-file-response"
+import { fileIdentity } from "./file-identity"
 import {
   detectImageContentType,
   isSelectionExpired,
@@ -43,12 +44,7 @@ function sameFile(original: Stats, current: Stats) {
 }
 
 function unchanged(original: Stats, current: Stats) {
-  return (
-    sameFile(original, current) &&
-    original.size === current.size &&
-    original.mtimeMs === current.mtimeMs &&
-    original.ctimeMs === current.ctimeMs
-  )
+  return current.isFile() && fileIdentity(original) === fileIdentity(current)
 }
 
 async function removeRecording(output: string, source: Stats) {
@@ -84,10 +80,20 @@ async function saveUnpreviewableRecording(output: string, source: Stats, signal:
     if (!unchanged(source, await lstat(output)))
       throw new AuthFailure("invalid_video", "录屏文件已变化")
     if (signal.aborted) return
+    // 和 SDK 的导出规则一致：先在目标盘写完，确认没有撤销后再无覆盖提交。
+    const temp = path.join(path.dirname(choice.filePath), ".jiying-" + randomUUID() + ".part")
     try {
-      await copyFile(output, choice.filePath, constants.COPYFILE_EXCL)
-      return
-    } catch {
+      await copyFile(output, temp, constants.COPYFILE_EXCL)
+      try {
+        if (!unchanged(source, await lstat(output)))
+          throw new AuthFailure("invalid_video", "录屏文件已变化")
+        if (!signal.aborted) await link(temp, choice.filePath)
+        return
+      } finally {
+        await rm(temp, { force: true })
+      }
+    } catch (error) {
+      if (error instanceof AuthFailure) throw error
       title = "无法写入或文件已存在，请换一个文件名或位置"
     }
   }
@@ -462,7 +468,10 @@ export class SelectedMessageFileStore {
     }
   }
 
-  async enqueueVideo<T>(file: SelectedLocalMessageFile, enqueue: () => Promise<T>) {
+  async enqueueVideo<T>(
+    file: SelectedLocalMessageFile,
+    enqueue: (identity?: string) => Promise<T>,
+  ) {
     await this.assertUnchanged(file, "video_changed", "所选视频已发生变化，请重新选择")
     const { recording } = file
     if (
@@ -474,7 +483,7 @@ export class SelectedMessageFileStore {
     // 从确认到入队这段时间，切换会话和超时只撤销令牌，不删除队列正在接管的文件。
     if (recording) recording.sending = true
     try {
-      const messages = await enqueue()
+      const messages = await enqueue(recording && fileIdentity(recording.source))
       this.delete(file.token)
       return messages
     } catch (error) {

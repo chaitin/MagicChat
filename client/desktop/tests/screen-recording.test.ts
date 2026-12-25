@@ -9,6 +9,7 @@ import ts from "typescript"
 import { AuthFailure } from "../src/shared/auth.ts"
 import { createScreenshotProvider, type ScreenshotSDK } from "../src/main/screenshot-provider.ts"
 import * as policy from "../src/main/message-files/selection-policy.ts"
+import * as identity from "../src/main/message-files/file-identity.ts"
 import type { SelectedMessageFileStore } from "../src/main/message-files/selected-message-file-store.ts"
 
 // 单测不打开系统文件选择器、读取桌面或访问剪贴板，仅写入隔离目录的合成数据。
@@ -27,6 +28,7 @@ new Function("exports", "require", compiled)(storeModule, (name: string) => {
   if (name === "../local-file-response") return {}
   if (name === "../../shared/auth") return { AuthFailure }
   if (name === "./selection-policy") return policy
+  if (name === "./file-identity") return identity
   return require(name)
 })
 
@@ -276,6 +278,10 @@ test("独立预览失败时可另存原片，不覆盖已有文件、不进入�
   assert.equal(await provider.record(files, "a", "room"), null)
   assert.equal(await readFile(existing, "utf8"), "keep")
   assert.equal(await readFile(target, "utf8"), "clip")
+  assert.equal(
+    (await readdir(root)).some((name) => name.endsWith(".part")),
+    false,
+  )
   assert.deepEqual(await entries(), [])
 })
 
@@ -419,7 +425,8 @@ test("录屏令牌在入队期间失效，不重复发送，成功后由上传�
     const file = files.getMedia(video.token, "a", "video", "invalid_video_selection", "room")
     const entered = gate(),
       finish = gate()
-    const sending = files.enqueueVideo(file, async () => {
+    const sending = files.enqueueVideo(file, async (localIdentity) => {
+      assert.equal(localIdentity, identity.fileIdentity(await stat(file.path)))
       entered.resolve()
       await finish.promise
       if (!success) throw new Error("入队失败")

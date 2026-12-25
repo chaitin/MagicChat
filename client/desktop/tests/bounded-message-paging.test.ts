@@ -189,8 +189,17 @@ for (const type of ["text", "markdown", "link", "file", "image", "video"] as con
           name: "test.mp4",
           sizeBytes: 1,
           contentType: "video/mp4",
+          localFileIdentity: "local-only",
           caption: "",
         })
+        const retry = database.getOutgoingMessage("room", input.clientMessageId)
+        assert.ok(retry && retry.bodyType === "video")
+        assert.equal(retry.localFileIdentity, "local-only")
+        assert.equal(
+          database.getOutgoingMedia(input.clientMessageId)?.localFileIdentity,
+          "local-only",
+        )
+        assert.ok(!JSON.stringify(manager.listMessages("room", 200)).includes("local-only"))
         body = {
           type,
           file_id: "server-video",

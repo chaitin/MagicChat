@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { createRequire } from "node:module"
 import { readFileSync } from "node:fs"
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
@@ -8,6 +10,7 @@ import ts from "typescript"
 import { AuthFailure, isRecord } from "../src/shared/auth.ts"
 import type { AccountDataChangedEvent, MessageSendFailure } from "../src/shared/account-data.ts"
 import { messageSendErrorMessage } from "../src/main/account/message-send-error.ts"
+import * as identity from "../src/main/message-files/file-identity.ts"
 
 const require = createRequire(import.meta.url)
 const sourceRoot = path.resolve(import.meta.dirname, "../src")
@@ -182,6 +185,7 @@ function outgoing(emit: (event: AccountDataChangedEvent) => void = () => {}) {
         }
       if (name === "./message-send-error") return { messageSendErrorMessage }
       if (name === "../local-file-response") return {}
+      if (name === "../message-files/file-identity") return identity
       throw new Error(`未配置依赖 ${name}`)
     },
   })
@@ -437,6 +441,7 @@ function authenticated(fetch: (...args: any[]) => Promise<Response>, readable = 
           },
         }
       if (name === "./avatar-content-type") return {}
+      if (name === "../message-files/file-identity") return identity
       throw new Error(name)
     },
   })
@@ -463,6 +468,32 @@ for (const attachment of [false, true]) {
     )
   })
 }
+
+test("暂存录屏被等长文件替换后拒绝上传，延迟清理不删除替代文件", async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), "recording-retry-"))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const file = path.join(dir, "test.mp4")
+  await writeFile(file, "clip")
+  const localFileIdentity = identity.fileIdentity(await stat(file))
+  let requests = 0
+  const client = authenticated(async () => {
+    requests++
+    return Response.json({ data: {} })
+  })
+  const send = () =>
+    client.postFile(
+      "/api/client/conversations/room/messages/videos",
+      {},
+      { path: file, name: "test.mp4", localFileIdentity },
+    )
+  await send()
+  await rename(file, file + ".old")
+  await writeFile(file, "swap")
+  await assert.rejects(send(), { code: "file_unavailable" })
+  assert.equal(requests, 1)
+  await identity.removeTemporaryMedia(file, localFileIdentity)
+  assert.equal(await readFile(file, "utf8"), "swap")
+})
 
 test("附件读取失败与网络错误区分，不泄露文件路径", async () => {
   let requests = 0
