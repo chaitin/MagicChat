@@ -412,7 +412,7 @@ function SwipeAction({
         { backgroundColor, opacity: pressed ? 0.72 : 1 },
       ]}
     >
-      <Text style={styles.actionText}>{label}</Text>
+      <Text numberOfLines={1} style={styles.actionText}>{label}</Text>
     </Pressable>
   )
 }
@@ -436,8 +436,8 @@ const styles = StyleSheet.create({
   action: {
     alignItems: "center",
     justifyContent: "center",
+    minWidth: 80,
     paddingHorizontal: 10,
-    width: 80,
   },
   actionText: {
     color: "#FFFFFF",
