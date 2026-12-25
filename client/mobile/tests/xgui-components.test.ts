@@ -139,7 +139,8 @@ test("图片预览与展开消息保留加载和展开布局", async () => {
     source("features/conversation/messages/collapsible-message-content.tsx"),
   ])
   assert.match(image, /screen: \{ backgroundColor: "#000", flex: 1 \}/)
-  assert.match(image, /loading: \{[\s\S]*?bottom: 0,[\s\S]*?position: "absolute",[\s\S]*?top: 0/)
+  assert.match(image, /loading: \{[\s\S]*?flex: 1,/)
+  assert.match(image, /<XGUIPreviewBar onClose=\{onClose\}>/)
   const screen = await source("features/conversation/attachments/attachment-preview.tsx")
   assert.match(screen, /<ImagePreviewView[\s\S]*?onRetry=\{[\s\S]*?ensure\(ref\)/)
   assert.match(image, /<XGUIButton\s+onPress=\{onRetry\}[\s\S]*?重新加载/)

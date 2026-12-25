@@ -1,15 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { AppState, Modal } from "react-native"
 import { useIsFocused } from "expo-router"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
-import type { AttachmentResourceReference, ResourceLoadState } from "@/core/resource-models"
-import { MediaLibraryPermissionError } from "@/data/resources/resource-media-library"
+import type { AttachmentResourceReference, ResolvedResource, ResourceLoadState } from "@/core/resource-models"
+import { MediaLibraryPermissionError, saveSDKMedia } from "@/data/resources/resource-media-library"
 import { buildImagePreviewGallery } from "@/features/image-preview/image-preview-gallery"
 import { ImagePreviewView } from "@/features/image-preview/image-preview-view"
 import { VideoPreviewView, type DownloadState } from "@/features/video-preview/video-preview-view"
 import { useXGUIToast } from "@/xgui"
 import { createAttachmentScope } from "./attachment-scope"
-import { saveSDKImage } from "@/features/me/use-avatar-preview"
 import { LivePage } from "@/navigation/session-page"
 import { prepare, type useSDKAttachments } from "./use-attachments"
 import type { useSDKHistory } from "@/features/conversation/history/use-history"
@@ -26,7 +24,7 @@ export function AttachmentPreview({ media, history, routed }: Props) {
   if (!file) return null
   const video = file.kind === "video"
   const view = video ? (
-    <Video media={media} file={file} />
+    <Video key={file.fileId} media={media} file={file} />
   ) : (
     <Images media={media} file={file} history={history} />
   )
@@ -37,7 +35,7 @@ export function AttachmentPreview({ media, history, routed }: Props) {
       </LivePage>
     )
   return (
-    <Modal visible onRequestClose={media.closePreview} animationType="fade">
+    <Modal visible statusBarTranslucent navigationBarTranslucent onRequestClose={media.closePreview} animationType="fade">
       {view}
     </Modal>
   )
@@ -53,6 +51,38 @@ function usePreviewActive() {
   return foreground && focused
 }
 
+function useAlbumSave(kind: "图片" | "视频", client: Media["client"]) {
+  const [saving, setSaving] = useState(false)
+  const saveRequest = useRef<AbortController | null>(null)
+  const toast = useXGUIToast()
+  useLayoutEffect(() => () => saveRequest.current?.abort(), [client])
+
+  async function save(resource?: ResolvedResource | null) {
+    if (!resource || saveRequest.current) return
+    const request = new AbortController()
+    saveRequest.current = request
+    setSaving(true)
+    try {
+      await saveSDKMedia(resource, request.signal)
+      if (!request.signal.aborted)
+        toast.show({ message: kind + "已保存到系统相册", modal: false, type: "text", duration: 1000 })
+    } catch (error) {
+      if (!request.signal.aborted)
+        toast.show({
+          message: error instanceof MediaLibraryPermissionError
+            ? "请在系统设置中允许即应访问相册"
+            : kind + "保存失败，请重试",
+          type: "error",
+          modal: false,
+        })
+    } finally {
+      saveRequest.current = null
+      if (!request.signal.aborted) setSaving(false)
+    }
+  }
+  return { save, saving }
+}
+
 function Images({ media, history, file }: Props & { file: AttachmentResourceReference }) {
   const active = usePreviewActive()
   const seekGeneration = useRef(0)
@@ -64,8 +94,7 @@ function Images({ media, history, file }: Props & { file: AttachmentResourceRefe
   const fileId = current?.fileId ?? file.fileId
   const [states, setStates] = useState(new Map<string, ResourceLoadState>())
   const [seeking, setSeeking] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const saveRequest = useRef<AbortController | null>(null)
+  const { save, saving } = useAlbumSave("图片", client)
   const scope = useRef<ReturnType<typeof createAttachmentScope> | null>(null)
   const toast = useXGUIToast()
   const originalVisible = !id || !!current
@@ -81,7 +110,6 @@ function Images({ media, history, file }: Props & { file: AttachmentResourceRefe
     )
     scope.current = resources
     return () => {
-      saveRequest.current?.abort()
       resources.close()
       scope.current = null
     }
@@ -135,30 +163,6 @@ function Images({ media, history, file }: Props & { file: AttachmentResourceRefe
     }
   }
   const state = states.get(fileId)
-  async function save() {
-    if (!state?.resource || saveRequest.current) return
-    const request = new AbortController()
-    saveRequest.current = request
-    setSaving(true)
-    try {
-      await saveSDKImage(state.resource, request.signal)
-      if (!request.signal.aborted)
-        toast.show({ message: "图片已保存：已保存到系统相册", modal: false, type: "text", duration: 1000 })
-    } catch (error) {
-      if (!request.signal.aborted)
-        toast.show({
-          message:
-            error instanceof MediaLibraryPermissionError
-              ? "请在系统设置中允许即应访问相册"
-              : "图片保存失败，请重试",
-          type: "error",
-          modal: false,
-        })
-    } finally {
-      saveRequest.current = null
-      if (!request.signal.aborted) setSaving(false)
-    }
-  }
   if (!active || !originalVisible) return null
   return (
     <ImagePreviewView
@@ -167,7 +171,7 @@ function Images({ media, history, file }: Props & { file: AttachmentResourceRefe
       error={state?.error}
       isSaving={saving}
       onClose={closePreview}
-      onSave={save}
+      onSave={() => save(state?.resource)}
       onError={() => {
         scope.current?.drop(fileId)
         setStates((before) =>
@@ -195,8 +199,8 @@ function Video({
   media: Media
   file: AttachmentResourceReference
 }) {
-  const { top } = useSafeAreaInsets()
   const active = usePreviewActive()
+  const { saving, save } = useAlbumSave("视频", client)
   const [attempt, retry] = useState(0)
   const [playbackAttempt, replay] = useState(0)
   const [state, setState] = useState<DownloadState>({ status: "preparing" })
@@ -241,9 +245,10 @@ function Video({
   }, [client, attempt, cancelled, fileId, expectedSizeBytes, mimeType])
   return (
     <VideoPreviewView
-      top={top}
       state={state}
       active={active}
+      saving={saving}
+      onSave={active && state.status === "ready" ? () => save(state.resource) : undefined}
       canRetry
       playbackAttempt={playbackAttempt}
       close={closePreview}

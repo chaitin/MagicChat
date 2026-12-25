@@ -1,16 +1,13 @@
-import Cancel01Icon from "@hugeicons/core-free-icons/dist/esm/Cancel01Icon"
-import { AppIcon } from "@/components/icons/app-icon"
-import { iconSizes } from "@/components/icons/icon-metrics"
-import { useEvent } from "expo"
+import { useEvent, useEventListener } from "expo"
 import { NavigationBar } from "expo-navigation-bar"
 import { StatusBar } from "expo-status-bar"
-import { useVideoPlayer, VideoView } from "expo-video"
-import { useEffect, useRef } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
+import { useVideoPlayer, type VideoPlayer, VideoView } from "expo-video"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 import { type ResolvedResource, type ResourceDownloadProgress } from "@/core/resource-models"
 import { formatFileSize } from "@/domain/messages/message-presenter"
-import { XGUIButton, XGUILoadingIcon, XGUIProgress } from "@/xgui"
+import { XGUIButton, XGUILoadingIcon, XGUIPreviewBar, XGUIProgress } from "@/xgui"
 
 export type DownloadState =
   | { status: "preparing" }
@@ -19,15 +16,19 @@ export type DownloadState =
   | { status: "error"; message: string }
   | { status: "cancelled" }
 
-export function VideoPreviewView({state, active, canRetry, retry, close, playbackAttempt, retryPlayback, top}: {
-  state: DownloadState
+type PreviewActions = {
   active: boolean
+  close: () => void
+  onSave?: () => void
+  saving: boolean
+}
+
+export function VideoPreviewView({ state, canRetry, retry, playbackAttempt, retryPlayback, ...actions }: PreviewActions & {
+  state: DownloadState
   canRetry: boolean
   retry: () => void
-  close: () => void
   playbackAttempt: number
   retryPlayback: () => void
-  top: number
 }) {
   const progress = state.status === "downloading" ? state.progress : null
   const percent = progress?.totalBytes
@@ -41,7 +42,7 @@ export function VideoPreviewView({state, active, canRetry, retry, close, playbac
       {state.status === "ready" ? (
         <DownloadedVideo
           key={playbackAttempt}
-          active={active}
+          {...actions}
           resource={state.resource}
           onRetry={retryPlayback}
         />
@@ -70,29 +71,33 @@ export function VideoPreviewView({state, active, canRetry, retry, close, playbac
           ) : null}
         </View>
       )}
-      <Pressable
-        accessibilityLabel="关闭视频预览"
-        accessibilityRole="button"
-        hitSlop={8}
-        onPress={close}
-        style={[styles.close, { top: Math.max(top, 12) }]}
-      >
-        <AppIcon icon={Cancel01Icon} color="#fff" size={iconSizes.navigation} />
-      </Pressable>
+      {state.status !== "ready" ? (
+        <XGUIPreviewBar onClose={actions.close} video={{ playing: false }} />
+      ) : null}
     </View>
   )
 }
 
-export function DownloadedVideo({ active, resource, onRetry }: {
-  active: boolean
+function seekVideo(player: VideoPlayer, fraction: number, ended: boolean) {
+  // Android 播到结尾后仍可能保留自动播放意图，往回拖时先保持暂停。
+  if (ended || fraction === 1) player.pause()
+  player.currentTime = player.duration * fraction
+}
+
+export function DownloadedVideo({ active, close, onSave, saving, resource, onRetry }: PreviewActions & {
   resource: ResolvedResource
   onRetry: () => void
 }) {
   const player = useVideoPlayer(resource.uri, (instance) => {
     instance.staysActiveInBackground = false
     instance.showNowPlayingNotification = false
+    instance.timeUpdateEventInterval = 0.2
   })
   const { status } = useEvent(player, "statusChange", { status: player.status })
+  const { isPlaying } = useEvent(player, "playingChange", { isPlaying: player.playing })
+  const [ended, setEnded] = useState(false)
+  const [showPlaybackButton, setShowPlaybackButton] = useState(true)
+  useEventListener(player, "playToEnd", () => setEnded(true))
   const autoPlayedRef = useRef(false)
   useEffect(() => {
     if (active && status === "readyToPlay" && !autoPlayedRef.current) {
@@ -108,31 +113,129 @@ export function DownloadedVideo({ active, resource, onRetry }: {
     }
   }, [active, player])
 
-  if (status === "error") return (
-    <View style={styles.feedback}>
-      <Text style={styles.text}>视频已下载，但无法播放，可能是视频编码不受支持</Text>
-      <XGUIButton onPress={onRetry} size="mini">重试播放</XGUIButton>
-    </View>
-  )
+  const canControl = active && (status === "readyToPlay" || (ended && status === "idle"))
+  function seek(fraction: number) {
+    seekVideo(player, fraction, ended)
+    setEnded(fraction === 1)
+  }
+
+  function togglePlayback() {
+    if (ended) {
+      setEnded(false)
+      player.replay()
+    } else if (isPlaying) player.pause()
+    else player.play()
+  }
 
   return (
-    <View style={styles.screen}>
-      {/* TextureView follows the page fade; SurfaceView is composited separately. */}
-      <VideoView
-        buttonOptions={{ showSettings: false }}
-        contentFit="contain"
-        fullscreenOptions={{ enable: false }}
-        nativeControls
-        player={player}
-        style={styles.screen}
-        surfaceType="textureView"
-      />
-      {status === "loading" ? (
-        <View pointerEvents="none" style={styles.preparing}>
-          <XGUILoadingIcon color="#fff" size={32} />
-          <Text style={styles.text}>正在准备播放</Text>
+    <>
+      {status === "error" ? (
+        <View style={styles.feedback}>
+          <Text style={styles.text}>视频已下载，但无法播放，可能是视频编码不受支持</Text>
+          <XGUIButton onPress={onRetry} size="mini">重试播放</XGUIButton>
         </View>
-      ) : null}
+      ) : (
+        // Android 播放器会自行分发触摸。用原生保留的外层 View 隔离它，点击交给上方的控件层。
+        <View collapsable={false} pointerEvents="none" style={styles.screen}>
+          {/* TextureView 随页面一起淡出，避免独立渲染层遮挡页面切换。 */}
+          <VideoView
+            allowsVideoFrameAnalysis={false}
+            contentFit="contain"
+            fullscreenOptions={{ enable: false }}
+            nativeControls={false}
+            player={player}
+            style={styles.screen}
+            surfaceType="textureView"
+          />
+        </View>
+      )}
+      <XGUIPreviewBar
+        onClose={close}
+        onSave={onSave}
+        saving={saving}
+        video={{
+          playing: isPlaying && !ended,
+          loading: status === "loading",
+          onCanvasPress: canControl ? () => setShowPlaybackButton((visible) => !visible) : undefined,
+          onToggle: canControl && showPlaybackButton ? togglePlayback : undefined,
+          progress: <PlaybackProgress player={player} ended={ended} onSeek={canControl ? seek : undefined} />,
+        }}
+      />
+    </>
+  )
+}
+
+// 只更新独立的进度条，不让时间事件反复渲染播放器和操作按钮。
+function PlaybackProgress({ player, ended, onSeek }: {
+  player: VideoPlayer
+  ended: boolean
+  onSeek?: (fraction: number) => void
+}) {
+  const [width, setWidth] = useState(0)
+  const [time, setTime] = useState(0)
+  const [preview, setPreview] = useState<number | null>(null)
+  const finger = useRef<string | null>(null)
+  const duration = player.duration
+  const canSeek = !!onSeek && Number.isFinite(duration) && duration > 0 && width > 0
+  if (!canSeek && preview !== null) setPreview(null)
+  const position = preview ?? (ended ? 1 : duration > 0 ? Math.min(1, Math.max(0, time / duration)) : 0)
+  const at = (x: number) => Math.min(1, Math.max(0, x / width))
+
+  useEventListener(player, "timeUpdate", ({ currentTime }) => {
+    if (Number.isFinite(currentTime)) setTime(currentTime)
+  })
+  function cancel() {
+    finger.current = null
+    setPreview(null)
+  }
+  useLayoutEffect(() => {
+    if (!canSeek) finger.current = null
+  }, [canSeek])
+
+  function commit(fraction: number) {
+    if (!canSeek || !Number.isFinite(fraction)) return
+    setTime(duration * fraction)
+    onSeek(fraction)
+  }
+
+  return (
+    <View
+      accessible
+      accessibilityLabel="视频播放进度"
+      accessibilityRole="adjustable"
+      accessibilityState={{ disabled: !canSeek }}
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(position * 100) }}
+      accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+      onAccessibilityAction={({ nativeEvent }) => {
+        if (nativeEvent.actionName === "increment") commit(Math.min(1, position + 0.05))
+        if (nativeEvent.actionName === "decrement") commit(Math.max(0, position - 0.05))
+      }}
+      onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+      hitSlop={{ top: 16, bottom: 8 }}
+      onStartShouldSetResponder={() => canSeek}
+      onResponderGrant={({ nativeEvent: touch }) => {
+        if (!canSeek || touch.touches.length !== 1) return
+        finger.current = touch.identifier
+        setPreview(at(touch.locationX))
+      }}
+      onResponderStart={({ nativeEvent }) => {
+        if (nativeEvent.touches.length > 1) cancel()
+      }}
+      onResponderMove={({ nativeEvent: touch }) => {
+        if (finger.current === touch.identifier) setPreview(at(touch.locationX))
+      }}
+      onResponderRelease={({ nativeEvent: touch }) => {
+        // 拖动只预览位置，松手才让原生播放器定位一次。
+        if (finger.current === touch.identifier) commit(at(touch.locationX))
+        cancel()
+      }}
+      onResponderTerminate={cancel}
+      onTouchCancel={cancel}
+      style={styles.scrubber}
+    >
+      <View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+        <XGUIProgress value={position * 100} />
+      </View>
     </View>
   )
 }
@@ -143,6 +246,5 @@ const styles = StyleSheet.create({
   text: { color: "#fff", fontSize: 15, lineHeight: 23, textAlign: "center" },
   detail: { color: "#ccc", fontSize: 13, marginTop: 12, textAlign: "center" },
   progress: { maxWidth: 320, width: "100%" },
-  close: { alignItems: "center", backgroundColor: "rgba(0,0,0,0.4)", borderRadius: 22, height: 44, justifyContent: "center", left: 12, position: "absolute", width: 44, zIndex: 1 },
-  preparing: { ...StyleSheet.absoluteFill, alignItems: "center", gap: 16, justifyContent: "center" },
+  scrubber: { height: 20, justifyContent: "center" },
 })

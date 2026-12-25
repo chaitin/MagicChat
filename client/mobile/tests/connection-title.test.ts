@@ -184,11 +184,11 @@ test("全屏预览标题无恢复任务时不额外显示内容", () => {
   assert.match(html, /data-color="#fff"/)
 })
 
-test("图片资源等待页和原生Gallery Modal都接入同一个连接标题", () => {
+test("图片等待页与图库把连接提示放在底栏，不覆盖图片", () => {
   const preview = readFileSync(new URL("../src/features/image-preview/image-preview-view.tsx", import.meta.url), "utf8")
   const gallery = readFileSync(new URL("../src/xgui/components/xgui-gallery.tsx", import.meta.url), "utf8")
-  assert.equal(preview.match(/<ConnectionTitle color="#fff"/g)?.length, 2)
-  assert.match(preview, /header=\{<ConnectionTitle color="#fff" \/>\}/)
-  assert.ok(gallery.indexOf("{header}") > gallery.indexOf("<Modal"))
-  assert.match(gallery, /pointerEvents="none"[^\n]+top: Math\.max\(insets\.top, 12\)/)
+  assert.match(preview, /<ConnectionTitle color="#fff" \/>/)
+  assert.match(preview, /barCenter=\{connection\}/)
+  assert.match(preview, /<XGUIPreviewBar [^>]+>\{connection\}/)
+  assert.match(gallery, /<\/GestureDetector>\s*<XGUIPreviewBar [\s\S]*?\{barCenter\}/)
 })

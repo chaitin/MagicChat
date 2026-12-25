@@ -1,11 +1,10 @@
 import { NavigationBar } from "expo-navigation-bar"
 import { StatusBar } from "expo-status-bar"
 import { StyleSheet, View } from "react-native"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Text } from "@/components/mi-sans-text"
 import { ConnectionTitle } from "@/components/navigation/connection-title"
 import { type ResolvedResource } from "@/core/resource-models"
-import { XGUIButton, XGUIGallery, XGUILoadingIcon } from "@/xgui"
+import { XGUIButton, XGUIGallery, XGUILoadingIcon, XGUIPreviewBar } from "@/xgui"
 
 export function ImagePreviewView({ resource, error, isSaving, onRetry, onSave, onSwipeLeft, onSwipeRight, onClose, onError }: {
   resource: ResolvedResource | null
@@ -18,7 +17,7 @@ export function ImagePreviewView({ resource, error, isSaving, onRetry, onSave, o
   onSwipeLeft?: () => void
   onSwipeRight?: () => void
 }) {
-  const insets = useSafeAreaInsets()
+  const connection = <ConnectionTitle color="#fff" />
   return (
     <View style={styles.screen}>
       <StatusBar hidden />
@@ -43,16 +42,10 @@ export function ImagePreviewView({ resource, error, isSaving, onRetry, onSave, o
         </View>
       ) : null}
 
-      {!resource ? (
-        <View pointerEvents="none" style={{ alignItems: "center", left: 72, position: "absolute", right: 72, top: Math.max(insets.top, 12) }}>
-          <ConnectionTitle color="#fff" />
-        </View>
-      ) : null}
-
       {resource ? (
         <XGUIGallery
           accessibilityLabel="图片预览"
-          header={<ConnectionTitle color="#fff" />}
+          barCenter={connection}
           onError={onError}
           onOpenChange={(open) => {
             if (!open) onClose()
@@ -64,7 +57,9 @@ export function ImagePreviewView({ resource, error, isSaving, onRetry, onSave, o
           saving={isSaving}
           source={{ uri: resource.uri }}
         />
-      ) : null}
+      ) : (
+        <XGUIPreviewBar onClose={onClose}>{connection}</XGUIPreviewBar>
+      )}
     </View>
   )
 }
@@ -73,13 +68,9 @@ const styles = StyleSheet.create({
   screen: { backgroundColor: "#000", flex: 1 },
   loading: {
     alignItems: "center",
-    bottom: 0,
+    flex: 1,
     gap: 18,
     justifyContent: "center",
-    left: 0,
-    position: "absolute",
-    right: 0,
-    top: 0,
   },
   errorText: { color: "#fff", fontSize: 15, lineHeight: 23, maxWidth: 280, textAlign: "center" },
 })

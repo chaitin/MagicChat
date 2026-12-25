@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
-import * as iconMetrics from "../src/components/icons/icon-metrics.ts"
 
 const source = readFileSync(new URL(
   "../src/xgui/components/xgui-gallery.tsx", import.meta.url
@@ -73,13 +72,9 @@ function renderer() {
         withTiming: (value: unknown) => value,
         runOnJS: (callback: Function) => callback,
       }
-      if (name === "react-native-safe-area-context") return { useSafeAreaInsets: () => ({ top: 24, bottom: 24 }) }
-      if (name === "@hugeicons/core-free-icons/dist/esm/Download01Icon") return { default: "Download" }
-      if (name === "@/components/icons/app-icon") return { AppIcon: "AppIcon" }
-      if (name === "@/components/icons/icon-metrics") return iconMetrics
+      if (name === "@/xgui/components/xgui-preview-bar") return { XGUIPreviewBar: "PreviewBar" }
       if (name === "expo-file-system") return {}
       if (name === "react-native-svg") return {}
-      if (name === "@/xgui/components/xgui-loading-icon") return { XGUILoadingIcon: "LoadingIcon" }
       throw new Error(`unexpected import ${name}`)
     },
   })
@@ -106,7 +101,8 @@ function renderer() {
   return {
     node, pinch, pan, single, double, closes, swipes,
     gesture: find(node, "GestureDetector").props.gesture,
-    save: () => find(node, "Pressable").props.onPress(),
+    save: () => find(node, "PreviewBar").props.onSave(),
+    close: () => find(node, "PreviewBar").props.onClose(),
     saves: () => saves,
     transform: () => styles[0]().transform,
     begin: (pointers = 1) => pan.handlers.onBegin({ numberOfPointers: pointers }),
@@ -269,13 +265,16 @@ test("长按、取消的点击或取消的拖动均不关闭、不切图", () =>
   assert.deepEqual(view.swipes, [])
 })
 
-test("缩放后保存和系统返回仍正常工作", () => {
+test("缩放后仍可通过独立底栏保存、关闭，也支持系统返回", () => {
   const view = renderer()
   view.begin()
   view.pinch.handlers.onStart()
   view.save()
   assert.equal(view.saves(), 1)
   assert.deepEqual(view.closes, [])
-  view.node.props.onRequestClose()
+  view.close()
   assert.deepEqual(view.closes, [false])
+  const other = renderer()
+  other.node.props.onRequestClose()
+  assert.deepEqual(other.closes, [false])
 })
