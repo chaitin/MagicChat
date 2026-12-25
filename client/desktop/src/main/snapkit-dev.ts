@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process"
 import { watch } from "node:fs"
-import { copyFile, mkdir, rename } from "node:fs/promises"
+import { copyFile, cp, mkdir, rename, stat } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { homedir } from "node:os"
 import path from "node:path"
@@ -60,6 +60,12 @@ export async function loadLocal(
   await mkdir(path.join(dir, "native"), { recursive: true })
   const binding = path.join(dir, "native", "snapkit-" + build.label + ".node")
   const index = path.join(dir, "index.cjs")
+  // 预览只在新版 SDK 中存在；整组复制窗口页面、预加载脚本与离线导出实现。
+  const preview = path.join(path.dirname(build.indexPath), "preview")
+  const folder = await stat(preview).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+  if (folder?.isDirectory()) await cp(preview, path.join(dir, "preview"), { recursive: true })
   for (const [from, to] of [
     [build.libraryPath, binding],
     // 0.3.1 起，入口从相邻的 package.json 读取版本和原生构建标识。
@@ -119,7 +125,12 @@ export function rebuildQueue(
 export function affectsSnapKitBuild(subdir: string, file: string | null) {
   if (!file) return true
   if (!subdir) return ["Cargo.toml", "Cargo.lock", "build.rs"].includes(file)
-  if (subdir === "packages/snapkit") return ["index.cjs", "package.json"].includes(file)
+  if (subdir === "packages/snapkit") {
+    return (
+      ["index.cjs", "package.json"].includes(file) ||
+      file.replaceAll("\\", "/").startsWith("preview/")
+    )
+  }
   return /\.(rs|m|h|inc|toml|wgsl|svg|png|ttf|otf)$/.test(file)
 }
 

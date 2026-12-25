@@ -254,6 +254,7 @@ export function registerAccountDataIpc({
       value.targetId,
       "video",
       "invalid_video_selection",
+      value.conversationId,
     )
     if (selected.contentType !== "video/mp4" && selected.contentType !== "video/webm") {
       throw new AuthFailure("invalid_video_selection", "所选视频已失效，请重新选择")

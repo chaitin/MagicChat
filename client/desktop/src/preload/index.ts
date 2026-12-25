@@ -1,6 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 import { ACCOUNT_DATA_CHANNELS, type AccountDataChangedEvent } from "../shared/account-data"
-import { DESKTOP_CHANNELS, type DesktopBridge, type UpdateProgress } from "../shared/desktop"
+import {
+  DESKTOP_CHANNELS,
+  type DesktopBridge,
+  type ScreenCaptureState,
+  type UpdateProgress,
+} from "../shared/desktop"
 import { AUTH_CHANNELS } from "../shared/auth"
 import { MEDIA_CHANNELS, type MediaDownloadProgress } from "../shared/media"
 import {
@@ -41,6 +46,11 @@ const bridge: DesktopBridge = {
   copyText: (text) => ipcRenderer.invoke(DESKTOP_CHANNELS.copyText, text),
   editComposer: (action) => ipcRenderer.invoke(DESKTOP_CHANNELS.editComposer, action),
   captureScreenshot: () => ipcRenderer.invoke(DESKTOP_CHANNELS.captureScreenshot),
+  recordScreen: ({ targetId, conversationId }) =>
+    ipcRenderer.invoke(DESKTOP_CHANNELS.recordScreen, { targetId, conversationId }),
+  stopScreenRecording: (token) => ipcRenderer.invoke(DESKTOP_CHANNELS.stopScreenRecording, token),
+  onScreenCaptureChanged: (callback) =>
+    subscribe<ScreenCaptureState>(DESKTOP_CHANNELS.screenCaptureChanged, callback),
   checkForUpdates: () => ipcRenderer.invoke(DESKTOP_CHANNELS.checkForUpdates),
   downloadUpdate: () => ipcRenderer.invoke(DESKTOP_CHANNELS.downloadUpdate),
   installUpdate: () => ipcRenderer.invoke(DESKTOP_CHANNELS.installUpdate),

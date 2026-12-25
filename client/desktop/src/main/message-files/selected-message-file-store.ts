@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { lstat, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { dialog, type BrowserWindow } from "electron"
 import type {
@@ -10,7 +10,12 @@ import type {
 } from "../../shared/account-data"
 import { AuthFailure, isRecord } from "../../shared/auth"
 import { createLocalFileResponse } from "../local-file-response"
-import { detectImageContentType, isSelectionExpired, mediaContentType } from "./selection-policy"
+import {
+  detectImageContentType,
+  isSelectionExpired,
+  mediaContentType,
+  selectionLifetimeMs,
+} from "./selection-policy"
 
 type SelectedLocalMessageFile = SelectedMessageFile & {
   targetId: string
@@ -19,6 +24,8 @@ type SelectedLocalMessageFile = SelectedMessageFile & {
   category?: "image" | "video"
   contentType?: string
   staged?: boolean
+  recordedFor?: string
+  expiryTimer?: ReturnType<typeof setTimeout>
 }
 
 function imageExtension(contentType: string) {
@@ -172,12 +179,12 @@ export class SelectedMessageFileStore {
 
   consume(token: string, targetId: string) {
     this.requireSelection(token, targetId, "invalid_file_selection")
-    this.files.delete(token)
+    this.delete(token)
   }
 
   async release(token: string, targetId: string) {
     const file = this.requireSelection(token, targetId, "invalid_file_selection")
-    this.files.delete(token)
+    this.delete(token)
     if (file.staged) await rm(file.path, { force: true })
   }
 
@@ -255,8 +262,89 @@ export class SelectedMessageFileStore {
     }
   }
 
+  // 只接受主进程分配的新文件。交给渲染端的是预览令牌，不是本地路径或整个视频。
+  async recordVideo<T extends { path: string; sizeBytes: number }>(
+    targetId: string,
+    conversationId: string,
+    signal: AbortSignal,
+    record: (path: string) => Promise<T | null>,
+    preview: (video: T, canSend: boolean) => Promise<boolean>,
+  ): Promise<SelectedMessageMedia | null> {
+    const directory = path.join(this.userDataPath, "pending-uploads")
+    await mkdir(directory, { recursive: true, mode: 0o700 })
+    if (signal.aborted) return null
+    const output = path.join(directory, randomUUID() + ".mp4")
+    let retained = false
+    try {
+      const result = await record(output)
+      if (!result || signal.aborted) return null
+      if (result.path !== output) throw new AuthFailure("invalid_video", "录屏输出不匹配")
+      const info = await lstat(output)
+      if (signal.aborted) return null
+      if (!info.isFile() || !info.size || info.size !== result.sizeBytes) {
+        throw new AuthFailure("invalid_video", "录屏文件为空或已变化")
+      }
+      // 保存到本地不受聊天上传限额约束，只有宿主动作才会取得原会话的发送令牌。
+      const canSend = info.size <= 100 * 1024 * 1024
+      if (!(await preview(result, canSend)) || signal.aborted) return null
+      if (!canSend) {
+        throw new AuthFailure("video_too_large", "录屏超过 100 MiB，请缩小区域或缩短录制时间")
+      }
+      const current = await lstat(output)
+      if (signal.aborted) return null
+      if (
+        !current.isFile() ||
+        current.size !== info.size ||
+        current.mtimeMs !== info.mtimeMs ||
+        current.dev !== info.dev ||
+        current.ino !== info.ino
+      ) {
+        throw new AuthFailure("invalid_video", "录屏文件已变化")
+      }
+      const file = this.remember({
+        targetId,
+        path: output,
+        name: "录屏-" + Date.now() + ".mp4",
+        sizeBytes: info.size,
+        category: "video",
+        contentType: "video/mp4",
+        staged: true,
+        recordedFor: conversationId,
+      })
+      file.expiryTimer = setTimeout(() => {
+        if (this.files.get(file.token) !== file) return
+        this.delete(file.token)
+        void rm(output, { force: true }).catch(() => undefined)
+      }, selectionLifetimeMs)
+      file.expiryTimer.unref()
+      retained = true
+      return {
+        token: file.token,
+        name: file.name,
+        sizeBytes: file.sizeBytes,
+        category: "video",
+        contentType: "video/mp4",
+        resourceUrl: "jiying-media://selection/" + encodeURIComponent(targetId) + "/" + file.token,
+      }
+    } finally {
+      if (!retained) await rm(output, { force: true })
+    }
+  }
+
+  discardRecordings() {
+    const removals = []
+    for (const file of this.files.values()) {
+      if (!file.recordedFor) continue
+      this.delete(file.token)
+      removals.push(rm(file.path, { force: true }))
+    }
+    return removals.length ? Promise.allSettled(removals) : undefined
+  }
+
   getFile(selectionToken: string, targetId: string) {
     const file = this.requireSelection(selectionToken, targetId, "invalid_file_selection")
+    if (file.recordedFor)
+      throw new AuthFailure("invalid_file_selection", "录屏仅可在原对话中作为视频发送")
     return file
   }
 
@@ -265,9 +353,10 @@ export class SelectedMessageFileStore {
     targetId: string,
     category: "image" | "video",
     errorCode: "invalid_image_selection" | "invalid_video_selection",
+    conversationId?: string,
   ) {
     const file = this.requireSelection(selectionToken, targetId, errorCode)
-    if (file.category !== category) {
+    if (file.category !== category || (file.recordedFor && file.recordedFor !== conversationId)) {
       throw new AuthFailure(
         errorCode,
         category === "image" ? "所选图片已失效，请重新选择" : "所选视频已失效，请重新选择",
@@ -278,7 +367,11 @@ export class SelectedMessageFileStore {
 
   async assertUnchanged(file: SelectedLocalMessageFile, code: string, message: string) {
     const fileStat = await stat(file.path)
-    if (!fileStat.isFile() || fileStat.size !== file.sizeBytes) {
+    if (
+      !fileStat.isFile() ||
+      fileStat.size !== file.sizeBytes ||
+      (file.recordedFor && this.files.get(file.token) !== file)
+    ) {
       throw new AuthFailure(code, message)
     }
   }
@@ -318,6 +411,7 @@ export class SelectedMessageFileStore {
   }
 
   delete(token: string) {
+    clearTimeout(this.files.get(token)?.expiryTimer)
     this.files.delete(token)
   }
 
@@ -347,7 +441,7 @@ export class SelectedMessageFileStore {
   private deleteExpired() {
     for (const [token, file] of this.files) {
       if (this.expired(file)) {
-        this.files.delete(token)
+        this.delete(token)
         if (file.staged) void rm(file.path, { force: true }).catch(() => undefined)
       }
     }

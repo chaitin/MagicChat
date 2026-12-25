@@ -1,4 +1,4 @@
-import type { AccountDataBridge } from "./account-data"
+import type { AccountDataBridge, SelectedMessageMedia } from "./account-data"
 import type { AuthBridge, AuthResult } from "./auth"
 import type { MediaBridge } from "./media"
 
@@ -14,6 +14,12 @@ export function normalizeContentZoom(value: unknown, version: unknown): ContentZ
   return version === CONTENT_ZOOM_VERSION && isContentZoom(value) ? value : DEFAULT_CONTENT_ZOOM
 }
 export type DesktopPlatform = "windows" | "macos" | "linux"
+export type ScreenCaptureState = {
+  recordingAvailable: boolean
+  busy: "screenshot" | "recording" | null
+  /** 仅首帧就绪且仍能停止时提供，过期令牌不能操作下一次录制。 */
+  stopToken?: string
+}
 export type ShortcutSettings = {
   showWindow: string
   screenshot: string
@@ -103,6 +109,9 @@ export const DESKTOP_CHANNELS = {
   copyText: "desktop-next:v1:clipboard-copy-text",
   editComposer: "desktop-next:v1:edit-composer",
   captureScreenshot: "desktop-next:v1:capture-screenshot",
+  recordScreen: "desktop-next:v1:record-screen",
+  stopScreenRecording: "desktop-next:v1:stop-screen-recording",
+  screenCaptureChanged: "desktop-next:v1:screen-capture-changed",
   checkForUpdates: "desktop-next:v1:check-for-updates",
   downloadUpdate: "desktop-next:v1:download-update",
   installUpdate: "desktop-next:v1:install-update",
@@ -156,6 +165,12 @@ export interface DesktopBridge {
   readonly media: MediaBridge
   openHomepage(): Promise<AuthResult<null>>
   captureScreenshot(): Promise<AuthResult<null>>
+  recordScreen(input: {
+    targetId: string
+    conversationId: string
+  }): Promise<AuthResult<SelectedMessageMedia | null>>
+  stopScreenRecording(token: string): Promise<AuthResult<null>>
+  onScreenCaptureChanged(callback: (state: ScreenCaptureState) => void): () => void
   openExternalLink(url: string): Promise<AuthResult<null>>
   openWebLink(url: string): Promise<AuthResult<null>>
   copyText(text: string): Promise<AuthResult<null>>

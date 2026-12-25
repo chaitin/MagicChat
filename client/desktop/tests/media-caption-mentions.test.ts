@@ -330,6 +330,69 @@ test("媒体候选绑定实际发送会话，而非切换后的当前会话，�
   assert.ok(temporary.image.some((candidate: MentionCandidate) => candidate.id === aliceId))
 })
 
+test("录屏只打开原会话的视频确认框，切走后丢弃迟到结果，不自动上传", async () => {
+  const sender = source("../src/renderer/features/chat/hooks/use-attachment-sender.ts")
+  for (const changed of [false, true]) {
+    const chatRevision = { current: 1 }
+    const selected = { id: "room", name: "原对话" }
+    const video = {
+      token: "clip",
+      category: "video",
+      resourceUrl: "jiying-media://selection/account/clip",
+    }
+    const previews: unknown[] = []
+    const releases: unknown[] = []
+    const requests: unknown[] = []
+    const selectMedia = callback(sender, "selectMedia", {
+      selected,
+      targetId: "account",
+      chatRevision,
+      chatActive: true,
+      importingFile: false,
+      selectingFile: false,
+      sendingFile: false,
+      selectingMedia: null,
+      sendingMedia: null,
+      pendingVideo: null,
+      pendingImage: null,
+      pendingFile: null,
+      window: {
+        desktop: {
+          recordScreen: async (input: unknown) => {
+            requests.push(input)
+            if (changed) chatRevision.current++
+            return { ok: true, data: video }
+          },
+          accountData: {
+            releaseMessageFile: async (input: unknown) => releases.push(input),
+            sendVideoMessage: assert.fail,
+          },
+        },
+      },
+      setSelectingMedia: () => {},
+      setMediaCaption: () => {},
+      setPendingVideo: (input: unknown) => previews.push(input),
+      showToast: assert.fail,
+    })
+    await selectMedia("recording")
+    assert.deepEqual(requests, [{ targetId: "account", conversationId: "room" }])
+    assert.deepEqual(releases, changed ? [{ targetId: "account", token: "clip" }] : [])
+    assert.deepEqual(
+      previews,
+      changed
+        ? []
+        : [
+            {
+              selected: video,
+              conversationId: "room",
+              conversationName: "原对话",
+              recording: true,
+            },
+          ],
+    )
+  }
+})
+
 test("图片和视频发送链路传递序列化说明，并保留待发送会话及回复目标", async () => {
   const sender = source("../src/renderer/features/chat/hooks/use-attachment-sender.ts")
   for (const category of ["Image", "Video"]) {
