@@ -433,28 +433,23 @@ function exitFixture() {
         remembered = value
       },
     },
-    checkRecovery: async () => { calls.push("verify") },
   }
   return { sdk, options, calls, rows, open }
 }
 
-test("明确登出并切换时，校验通过后才记住接替账号，下次启动进入该账号", async () => {
+test("即使本机有其他可用账号，退出后也不自动切换，重启保持未登录", async () => {
   const { sdk, options, calls } = exitFixture()
-  options.confirm = async ({ current, next }) => {
-    assert.equal(current, true)
-    assert.equal(next?.key, b.key)
-    assert.deepEqual(calls, [])
-    return "logout"
-  }
   const result = await exitAccount(options)
   assert.equal(result?.closed, true)
-  assert.equal(sdk.current()?.account.key, b.key)
-  assert.deepEqual(calls, ["logout", "clear", "switch:" + b.key, "verify", "remember:" + b.key])
-  const next = await resumeWorkspace(fixture().sdk, options.servers, await automaticAccount(options.storage), signal)
-  assert.equal(next?.account.key, b.key)
+  assert.equal(sdk.current(), null)
+  assert.deepEqual(calls, ["logout", "clear"])
+  assert.equal((await sdk.getSavedAccount(b.key))?.key, b.key)
+  const remembered = await automaticAccount(options.storage)
+  assert.equal(remembered, null)
+  assert.equal(await resumeWorkspace(fixture().sdk, options.servers, remembered, signal), null)
 })
 
-test("取消不做操作；仅移除不请求远程登出、不切换；非当前账号登出不干扰当前账号", async () => {
+test("取消不做操作；非当前账号登出不干扰当前账号，离线时不能改为本机移除", async () => {
   const { sdk, options, calls } = exitFixture()
   await exitAccount({ ...options, confirm: async () => "cancel" })
   assert.deepEqual(calls, [])
@@ -462,38 +457,25 @@ test("取消不做操作；仅移除不请求远程登出、不切换；非当�
   assert.deepEqual(calls, ["revoke:" + b.key])
   assert.equal(await automaticAccount(options.storage), a.key)
   assert.equal(sdk.current()?.client, options.session.client)
-  await exitAccount({ ...options, confirm: async () => "remove" })
-  assert.equal(sdk.current(), null)
-  assert.deepEqual(calls, ["revoke:" + b.key, "clear", "remove:" + a.key])
-  assert.equal(await automaticAccount(options.storage), null)
+  await assert.rejects(exitAccount({ ...options, account: b, offline: () => true }), /saved_logout_unavailable/)
+  assert.deepEqual(calls, ["revoke:" + b.key])
+  assert.equal(sdk.current()?.client, options.session.client)
 })
 
-test("登出失败、取消、手动离线或候选被重新登录时不得改登其他账号", async () => {
-  for (const cause of ["remote", "cleanup", "offline", "stale", "noCandidate", "switch", "aborted"]) {
-    const { sdk, options, rows, calls } = exitFixture()
+test("登出失败、手动离线或操作中止时不得改登其他账号", async () => {
+  for (const cause of ["remote", "cleanup", "offline", "aborted"]) {
+    const { sdk, options, calls } = exitFixture()
     const task = new AbortController()
     if (cause === "remote") sdk.logout = async () => { await sdk.close(); throw Error("network") }
     if (cause === "cleanup") options.storage.setItem = async () => { throw Error("storage") }
     if (cause === "offline") options.offline = () => true
-    if (cause === "noCandidate") sdk.canOpenOffline = async () => false
-    if (cause === "switch") sdk.switchTo = async () => { throw Error("offline") }
     if (cause === "aborted") sdk.logout = async () => { await sdk.close(); task.abort() }
-    if (cause === "stale") options.confirm = async () => { rows[1] = { ...b, lastUsedAt: 99 }; return "logout" }
     const result = await exitAccount({ ...options, signal: task.signal })
     assert.equal(sdk.current(), null, cause)
     if (cause !== "cleanup") assert.equal(await automaticAccount(options.storage), null, cause)
-    assert.equal(calls.some(c => c.startsWith("restore:") || c.startsWith("offline:")), false, cause)
+    assert.equal(calls.some(c => /^(restore|offline|switch):/.test(c)), false, cause)
     if (cause === "remote") assert.match(result!.status, /未能确认/)
-    if (cause === "switch" || cause === "stale") assert.match(result!.status, /手动/)
   }
-})
-
-test("候选引擎已打开但历史安全校准失败时收回该实例，不重新登录原账号", async () => {
-  const { sdk, options, calls } = exitFixture()
-  const result = await exitAccount({ ...options, checkRecovery: async () => { throw Error("history_blocked") } })
-  assert.equal(sdk.current(), null)
-  assert.deepEqual(calls, ["logout", "clear", "switch:" + b.key])
-  assert.match(result!.status, /手动/)
 })
 
 test("确认期间目标账号已变更，旧桥无撤销能力，均不能静默降级为本地移除", async () => {

@@ -122,7 +122,7 @@ test("项目刷新颜色和举报、注销布局继续使用 XGUI 主题", async
   assert.match(deactivation, /autoComplete="one-time-code"[\s\S]*?keyboardType="number-pad"/)
 })
 
-test("登录和账号管理保留表单间距、错误提示及账号按钮布局", async () => {
+test("登录和账号管理保留表单间距、错误提示及列表边距", async () => {
   const [login, accounts] = await Promise.all([
     source("features/auth/login-form-fields.tsx"),
     source("features/accounts/account-management-view.tsx"),
@@ -130,7 +130,6 @@ test("登录和账号管理保留表单间距、错误提示及账号按钮布�
   assert.match(login, /<View style=\{\{ gap: 7 \}\}>/)
   assert.equal(login.match(/<View style=\{\{ gap: 18 \}\}>/g)?.length, 2)
   assert.match(accounts, /accessibilityLiveRegion="polite" style=\{\{ color: colors\.destructive/)
-  assert.match(accounts, /<View style=\{\{ flexDirection: "row", gap: 7 \}\}>/)
   assert.match(accounts, /<View style=\{\{ paddingHorizontal: 18 \}\}>/)
 })
 

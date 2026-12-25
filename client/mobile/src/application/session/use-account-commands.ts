@@ -50,15 +50,10 @@ export function useAccountCommands({ session, servers, signals, run, checkRecove
         account,
         confirm,
         signal,
-        checkRecovery,
         offline: () => signals?.link() === "offline",
         storage: AsyncStorage,
       })
       if (!result || signal.aborted) return
-      if ("server" in result && result.server) {
-        selectServer(result.server.id)
-        markServerAsRecentlyUsed(result.server.id)
-      }
       return result.closed
         ? { kind: "closed", status: result.status }
         : { kind: "notice", status: result.status }

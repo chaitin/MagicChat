@@ -34,7 +34,7 @@ test("添加账号和管理服务器入口不接受旧版重认证参数", () =>
     assert.equal(parseServerManagementMode(mode), "default")
 })
 
-test("退出菜单区分取消、本机移除和登出，退场期间离开页面或切到后台不会退出账号", async () => {
+test("退出菜单只保留退出和取消，无额外提示；退场期间离开页面或切到后台不会退出账号", async () => {
   const file = new URL("../src/features/accounts/confirm-account-exit.tsx", import.meta.url)
   const code = ts.transpileModule(readFileSync(file, "utf8"), {
     fileName: "confirm-account-exit.tsx",
@@ -64,26 +64,25 @@ test("退出菜单区分取消、本机移除和登出，退场期间离开页�
     cursor = 0
     return api.useAccountExitSheet()
   }
-  const account = { user: { name: "甲" }, serverUrl: "https://one.invalid" }
-  const next = { user: { name: "乙" }, serverUrl: "https://two.invalid" }
-  function show(canRevoke: boolean, switchAfter = false) {
-    const answer = render().confirmAccountExit({ account, current: canRevoke, canRevoke, next: switchAfter ? next : undefined })
+  function show() {
+    const answer = render().confirmAccountExit()
     const { exitSheet } = render()
     assert.equal(exitSheet.type, "sheet")
     const props: XGUIActionSheetProps = exitSheet.props
     assert.equal(props.open, true)
+    assert.equal(props.title, undefined)
+    assert.equal(props.description, undefined)
+    assert.equal(props.actions.length, 1)
+    assert.equal(props.actions[0].label, "退出登录")
     return { answer, props }
   }
-  const cancelled = show(true)
+  const cancelled = show()
   cancelled.props.onOpenChange(false)
   cancelled.props.onAnimationComplete?.(false)
   assert.equal(await cancelled.answer, "cancel")
-  for (const choice of ["remove", "logout", "background", "leave"] as const) {
-    const { answer, props } = show(choice !== "remove", choice === "logout")
-    if (choice === "remove") assert.equal(props.actions.length, 1)
-    if (choice === "logout") assert.match(props.description!, /乙.*待发消息/)
-    const action = props.actions.at(-1)!
-    assert.equal(action.label, choice === "remove" ? "仅移除本机" : choice === "logout" ? "登出并切换" : "确认登出")
+  for (const choice of ["logout", "background", "leave"] as const) {
+    const { answer, props } = show()
+    const action = props.actions[0]
     assert.equal(action.deferUntilClosed, true)
     action.onBeforePress?.()
     props.onOpenChange(false)
@@ -91,7 +90,7 @@ test("退出菜单区分取消、本机移除和登出，退场期间离开页�
     if (choice === "background") app.currentState = "background"
     if (choice === "leave") leave!()
     action.onPress()
-    assert.equal(await answer, choice === "background" || choice === "leave" ? "cancel" : choice)
+    assert.equal(await answer, choice === "background" || choice === "leave" ? "cancel" : "logout")
     app.currentState = "active"
   }
 })

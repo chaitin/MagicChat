@@ -54,40 +54,28 @@ export function AccountManagementView({
                       key={item.accountId}
                       leading={<AppAvatar accessibilityLabel={`${item.name}头像`} avatar={avatar} entityId={item.target.userId} server={item.target} size={44} type="user" />}
                       minHeight={72}
-                      onPress={() => handleAccountPress(item.accountId)}
+                      onPress={item.isCurrent ? undefined : () => handleAccountPress(item.accountId)}
                       separator={index > 0}
                       title={item.email}
-                      trailing={(
-                        <View style={{ flexDirection: "row", gap: 7 }}>
-                          <XGUIButton
-                            accessibilityLabel={item.isCurrent ? `当前账号${item.email}` : `切换到账号${item.email}`}
-                            accessibilityState={{ busy: busyAccountId === item.accountId, disabled: disabled || item.isCurrent }}
-                            disabled={disabled || item.isCurrent}
-                            loading={!item.isCurrent && busyAccountId === item.accountId}
-                            hitSlop={{ bottom: 8, left: 4, right: 4, top: 8 }}
-                            onPress={() => handleAccountPress(item.accountId)}
-                            size="xmini"
-                            style={{ minHeight: 28, paddingHorizontal: 8 }}
-                            textStyle={{ fontSize: 12, lineHeight: 16 }}
-                          >
-                            {item.isCurrent ? "当前" : "切换"}
-                          </XGUIButton>
-                          <XGUIButton
-                            accessibilityLabel={`${removeLabel}账号${item.email}`}
-                            accessibilityState={{ busy: busyAccountId === item.accountId, disabled }}
-                            disabled={disabled}
-                            loading={busyAccountId === item.accountId}
-                            hitSlop={{ bottom: 8, left: 4, right: 4, top: 8 }}
-                            onPress={() => onRemove(item.accountId)}
-                            size="xmini"
-                            style={{ minHeight: 28, paddingHorizontal: 8 }}
-                            textStyle={{ fontSize: 12, lineHeight: 16 }}
-                            variant="danger"
-                          >
-                            {removeLabel}
-                          </XGUIButton>
-                        </View>
-                      )}
+                      trailing={
+                        <XGUIButton
+                          accessibilityLabel={`${removeLabel}账号${item.email}`}
+                          accessibilityState={{ busy: busyAccountId === item.accountId, disabled }}
+                          disabled={disabled}
+                          loading={busyAccountId === item.accountId}
+                          hitSlop={{ bottom: 8, left: 4, right: 4, top: 8 }}
+                          onPress={(event) => {
+                            event.stopPropagation()
+                            onRemove(item.accountId)
+                          }}
+                          size="xmini"
+                          style={{ minHeight: 28, paddingHorizontal: 8 }}
+                          textStyle={{ fontSize: 12, lineHeight: 16 }}
+                          variant="danger"
+                        >
+                          {removeLabel}
+                        </XGUIButton>
+                      }
                     />
                   )
                 })}
