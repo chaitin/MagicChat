@@ -31,6 +31,10 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: client/desktop/pnpm-lock.yaml
+      - name: 安装 SnapKit 原生模块运行库
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgbm1 libpipewire-0.3-0t64 libxcb1
       - name: 安装依赖
         working-directory: client/desktop
         run: pnpm install --frozen-lockfile
