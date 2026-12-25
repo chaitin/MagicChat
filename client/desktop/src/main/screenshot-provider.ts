@@ -291,6 +291,7 @@ export function createScreenshotProvider(
     },
     cancel() {
       active?.abort()
+      return recordingDone
     },
     close() {
       closed = true

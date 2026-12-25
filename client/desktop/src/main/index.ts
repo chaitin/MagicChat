@@ -538,9 +538,11 @@ void app.whenReady().then(async () => {
     screenshotProvider.cancelRecording()
     void selectedMessageFiles.discardRecordings()
   }
-  function invalidateCaptures() {
-    screenshotProvider.cancel()
-    void selectedMessageFiles.discardRecordings()
+  async function invalidateCaptures() {
+    await Promise.allSettled([
+      screenshotProvider.cancel(),
+      selectedMessageFiles.discardRecordings(),
+    ])
   }
   onChatDocumentGone = () => {
     activeConversation = null
@@ -1026,7 +1028,12 @@ void app.whenReady().then(async () => {
   createWindow()
   createTray()
   app.on("activate", showMainWindow)
-  app.once("before-quit", (event) => {
+  let waitingForCleanup = false
+  function beforeQuit(event: Electron.Event) {
+    if (waitingForCleanup) {
+      event.preventDefault()
+      return
+    }
     clearUnreadAttention()
     shortcuts.close()
     stopDesktopWatch()
@@ -1035,13 +1042,20 @@ void app.whenReady().then(async () => {
     const stopping = screenshotProvider.close()
     const removing = selectedMessageFiles.discardRecordings()
     if (stopping || removing) {
-      // 让原生控制条完成撤销并清理未发送文件；退出时只等待一次。
+      // 清理完成前，重复的退出请求也不能越过等待。
       event.preventDefault()
-      void Promise.allSettled([stopping, removing]).then(() => app.quit())
+      waitingForCleanup = true
+      void Promise.allSettled([stopping, removing]).then(() => {
+        app.off("before-quit", beforeQuit)
+        app.quit()
+      })
+    } else {
+      app.off("before-quit", beforeQuit)
     }
     mediaPreview.close()
     auth.close()
-  })
+  }
+  app.on("before-quit", beforeQuit)
 })
 
 function getStorageInfo(): StorageInfo {

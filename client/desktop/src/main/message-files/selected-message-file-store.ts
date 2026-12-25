@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto"
-import { lstat, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises"
+import { constants, type Stats } from "node:fs"
+import { copyFile, lstat, mkdir, open, readFile, rm, stat, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { dialog, type BrowserWindow } from "electron"
 import type {
@@ -24,8 +25,72 @@ type SelectedLocalMessageFile = SelectedMessageFile & {
   category?: "image" | "video"
   contentType?: string
   staged?: boolean
-  recordedFor?: string
-  expiryTimer?: ReturnType<typeof setTimeout>
+  recording?: {
+    conversationId: string
+    source: Stats
+    expiryTimer?: ReturnType<typeof setTimeout>
+    sending?: boolean
+  }
+}
+
+function sameFile(original: Stats, current: Stats) {
+  return (
+    current.isFile() &&
+    current.dev === original.dev &&
+    current.ino === original.ino &&
+    current.birthtimeMs === original.birthtimeMs
+  )
+}
+
+function unchanged(original: Stats, current: Stats) {
+  return (
+    sameFile(original, current) &&
+    original.size === current.size &&
+    original.mtimeMs === current.mtimeMs &&
+    original.ctimeMs === current.ctimeMs
+  )
+}
+
+async function removeRecording(output: string, source: Stats) {
+  const current = await lstat(output).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error
+  })
+  if (current && sameFile(source, current)) await rm(output, { force: true })
+}
+
+// SDK 已交付成片、但独立预览不可用时，只允许用户显式另存原片。
+async function saveUnpreviewableRecording(output: string, source: Stats, signal: AbortSignal) {
+  let title = "无法打开预览，可另存 MP4 原片"
+  if (signal.aborted) return
+  const cancelled = new Promise<null>((resolve) => {
+    signal.addEventListener("abort", () => resolve(null), { once: true })
+  })
+  while (!signal.aborted) {
+    const choice = await Promise.race([
+      cancelled,
+      dialog.showSaveDialog({
+        title,
+        message: title,
+        buttonLabel: "另存原片",
+        defaultPath: "录屏-" + Date.now() + ".mp4",
+        filters: [{ name: "MP4", extensions: ["mp4"] }],
+      }),
+    ])
+    if (!choice || choice.canceled || !choice.filePath || signal.aborted) return
+    if (path.extname(choice.filePath).toLowerCase() !== ".mp4") {
+      title = "请使用 .mp4 扩展名"
+      continue
+    }
+    if (!unchanged(source, await lstat(output)))
+      throw new AuthFailure("invalid_video", "录屏文件已变化")
+    if (signal.aborted) return
+    try {
+      await copyFile(output, choice.filePath, constants.COPYFILE_EXCL)
+      return
+    } catch {
+      title = "无法写入或文件已存在，请换一个文件名或位置"
+    }
+  }
 }
 
 function imageExtension(contentType: string) {
@@ -54,6 +119,7 @@ async function readFileHeader(filePath: string) {
 
 export class SelectedMessageFileStore {
   private readonly files = new Map<string, SelectedLocalMessageFile>()
+  private readonly recordingRemovals = new Set<Promise<void>>()
 
   constructor(private readonly userDataPath: string) {}
 
@@ -184,8 +250,19 @@ export class SelectedMessageFileStore {
 
   async release(token: string, targetId: string) {
     const file = this.requireSelection(token, targetId, "invalid_file_selection")
-    this.delete(token)
-    if (file.staged) await rm(file.path, { force: true })
+    await this.discard(file)
+  }
+
+  private discard(file: SelectedLocalMessageFile) {
+    this.delete(file.token)
+    if (!file.recording) return file.staged ? rm(file.path, { force: true }) : undefined
+    if (file.recording.sending) return
+    // 对话先切换、随后立即退出时，仍要等已撤销令牌的文件完成清理。
+    const task = removeRecording(file.path, file.recording.source).finally(() => {
+      this.recordingRemovals.delete(task)
+    })
+    this.recordingRemovals.add(task)
+    return task
   }
 
   async selectAppAvatar(targetId: string, parent: BrowserWindow) {
@@ -275,31 +352,39 @@ export class SelectedMessageFileStore {
     if (signal.aborted) return null
     const output = path.join(directory, randomUUID() + ".mp4")
     let retained = false
+    let info: Stats | undefined
     try {
       const result = await record(output)
-      if (!result || signal.aborted) return null
+      if (!result) return null
       if (result.path !== output) throw new AuthFailure("invalid_video", "录屏输出不匹配")
-      const info = await lstat(output)
+      info = await lstat(output)
       if (signal.aborted) return null
       if (!info.isFile() || !info.size || info.size !== result.sizeBytes) {
         throw new AuthFailure("invalid_video", "录屏文件为空或已变化")
       }
       // 保存到本地不受聊天上传限额约束，只有宿主动作才会取得原会话的发送令牌。
       const canSend = info.size <= 100 * 1024 * 1024
-      if (!(await preview(result, canSend)) || signal.aborted) return null
+      let send: boolean
+      try {
+        send = await preview(result, canSend)
+      } catch (error) {
+        if (!(error instanceof AuthFailure) || error.code !== "recording_preview_failed")
+          throw error
+        await saveUnpreviewableRecording(output, info, signal)
+        return null
+      }
+      if (!send || signal.aborted) return null
       if (!canSend) {
         throw new AuthFailure("video_too_large", "录屏超过 100 MiB，请缩小区域或缩短录制时间")
       }
       const current = await lstat(output)
       if (signal.aborted) return null
-      if (
-        !current.isFile() ||
-        current.size !== info.size ||
-        current.mtimeMs !== info.mtimeMs ||
-        current.dev !== info.dev ||
-        current.ino !== info.ino
-      ) {
+      if (!unchanged(info, current)) {
         throw new AuthFailure("invalid_video", "录屏文件已变化")
+      }
+      const recording: NonNullable<SelectedLocalMessageFile["recording"]> = {
+        conversationId,
+        source: info,
       }
       const file = this.remember({
         targetId,
@@ -309,14 +394,13 @@ export class SelectedMessageFileStore {
         category: "video",
         contentType: "video/mp4",
         staged: true,
-        recordedFor: conversationId,
+        recording,
       })
-      file.expiryTimer = setTimeout(() => {
+      recording.expiryTimer = setTimeout(() => {
         if (this.files.get(file.token) !== file) return
-        this.delete(file.token)
-        void rm(output, { force: true }).catch(() => undefined)
+        void this.discard(file)?.catch(() => undefined)
       }, selectionLifetimeMs)
-      file.expiryTimer.unref()
+      recording.expiryTimer.unref()
       retained = true
       return {
         token: file.token,
@@ -327,23 +411,21 @@ export class SelectedMessageFileStore {
         resourceUrl: "jiying-media://selection/" + encodeURIComponent(targetId) + "/" + file.token,
       }
     } finally {
-      if (!retained) await rm(output, { force: true })
+      // SDK 负责未交付的输出；宿主只清理已经接管且仍是原文件的路径。
+      if (!retained && info) await removeRecording(output, info)
     }
   }
 
   discardRecordings() {
-    const removals = []
     for (const file of this.files.values()) {
-      if (!file.recordedFor) continue
-      this.delete(file.token)
-      removals.push(rm(file.path, { force: true }))
+      if (file.recording) this.discard(file)
     }
-    return removals.length ? Promise.allSettled(removals) : undefined
+    if (this.recordingRemovals.size) return Promise.allSettled(this.recordingRemovals)
   }
 
   getFile(selectionToken: string, targetId: string) {
     const file = this.requireSelection(selectionToken, targetId, "invalid_file_selection")
-    if (file.recordedFor)
+    if (file.recording)
       throw new AuthFailure("invalid_file_selection", "录屏仅可在原对话中作为视频发送")
     return file
   }
@@ -356,7 +438,10 @@ export class SelectedMessageFileStore {
     conversationId?: string,
   ) {
     const file = this.requireSelection(selectionToken, targetId, errorCode)
-    if (file.category !== category || (file.recordedFor && file.recordedFor !== conversationId)) {
+    if (
+      file.category !== category ||
+      (file.recording && file.recording.conversationId !== conversationId)
+    ) {
       throw new AuthFailure(
         errorCode,
         category === "image" ? "所选图片已失效，请重新选择" : "所选视频已失效，请重新选择",
@@ -366,13 +451,38 @@ export class SelectedMessageFileStore {
   }
 
   async assertUnchanged(file: SelectedLocalMessageFile, code: string, message: string) {
-    const fileStat = await stat(file.path)
+    const fileStat = file.recording ? await lstat(file.path) : await stat(file.path)
     if (
       !fileStat.isFile() ||
       fileStat.size !== file.sizeBytes ||
-      (file.recordedFor && this.files.get(file.token) !== file)
+      (file.recording &&
+        (this.files.get(file.token) !== file || !unchanged(file.recording.source, fileStat)))
     ) {
       throw new AuthFailure(code, message)
+    }
+  }
+
+  async enqueueVideo<T>(file: SelectedLocalMessageFile, enqueue: () => Promise<T>) {
+    await this.assertUnchanged(file, "video_changed", "所选视频已发生变化，请重新选择")
+    const { recording } = file
+    if (
+      this.requireSelection(file.token, file.targetId, "invalid_video_selection") !== file ||
+      recording?.sending
+    ) {
+      throw new AuthFailure("invalid_video_selection", "所选视频已失效，请重新选择")
+    }
+    // 从确认到入队这段时间，切换会话和超时只撤销令牌，不删除队列正在接管的文件。
+    if (recording) recording.sending = true
+    try {
+      const messages = await enqueue()
+      this.delete(file.token)
+      return messages
+    } catch (error) {
+      if (recording) {
+        recording.sending = false
+        if (!this.files.has(file.token)) await this.discard(file)
+      }
+      throw error
     }
   }
 
@@ -402,16 +512,26 @@ export class SelectedMessageFileStore {
     }
   }
 
-  createSelectionResponse(targetId: string, token: string, range?: string) {
+  async createSelectionResponse(targetId: string, token: string, range?: string) {
     const file = this.files.get(token)
     if (!file || file.targetId !== targetId || !file.contentType || this.expired(file)) {
       return new Response(null, { status: 404 })
+    }
+    if (file.recording) {
+      const current = await lstat(file.path).catch(() => null)
+      if (
+        !current ||
+        !unchanged(file.recording.source, current) ||
+        this.files.get(token) !== file
+      ) {
+        return new Response(null, { status: 404 })
+      }
     }
     return createLocalFileResponse(file.path, file.sizeBytes, file.contentType, range)
   }
 
   delete(token: string) {
-    clearTimeout(this.files.get(token)?.expiryTimer)
+    clearTimeout(this.files.get(token)?.recording?.expiryTimer)
     this.files.delete(token)
   }
 
@@ -439,10 +559,9 @@ export class SelectedMessageFileStore {
   }
 
   private deleteExpired() {
-    for (const [token, file] of this.files) {
+    for (const file of this.files.values()) {
       if (this.expired(file)) {
-        this.delete(token)
-        if (file.staged) void rm(file.path, { force: true }).catch(() => undefined)
+        void this.discard(file)?.catch(() => undefined)
       }
     }
   }

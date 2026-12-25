@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { mkdtemp, readdir, rm, stat, truncate, writeFile } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rename, rm, stat, truncate, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -21,8 +21,10 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText
 const storeModule: { SelectedMessageFileStore?: typeof SelectedMessageFileStore } = {}
+const dialog = { showSaveDialog: async () => ({ canceled: true, filePath: "" }) }
 new Function("exports", "require", compiled)(storeModule, (name: string) => {
-  if (name === "electron" || name === "../local-file-response") return {}
+  if (name === "electron") return { dialog }
+  if (name === "../local-file-response") return {}
   if (name === "../../shared/auth") return { AuthFailure }
   if (name === "./selection-policy") return policy
   return require(name)
@@ -235,8 +237,8 @@ const originalClip = controlled(async ({ path }) => {
   return { ...metadata, path, sizeBytes: 4 }
 })
 
-test("保存、关闭或预览失败不签发聊天令牌，原片不残留", async (t) => {
-  for (const choice of ["saved", null, "failed"] as const) {
+test("保存或关闭预览不签发聊天令牌，原片不残留", async (t) => {
+  for (const choice of ["saved", null] as const) {
     let calls = 0
     const { provider, files, entries } = await fixture(
       t,
@@ -249,16 +251,83 @@ test("保存、关闭或预览失败不签发聊天令牌，原片不残留", as
         assert.equal(options.locale, "zh-CN")
         assert.equal(video.durationMs, 5600)
         assert.equal((await stat(video.path)).size, 4)
-        if (choice === "failed") throw new Error(video.path)
         return choice
       },
     )
-    const result = provider.record(files, "a", "room")
-    if (choice === "failed") await assert.rejects(result, { code: "recording_preview_failed" })
-    else assert.equal(await result, null)
+    assert.equal(await provider.record(files, "a", "room"), null)
     assert.equal(calls, 1)
     assert.deepEqual(await entries(), [])
     assert.equal(provider.state().busy, null)
+  }
+})
+
+test("独立预览失败时可另存原片，不覆盖已有文件、不进入聊天发送", async (t) => {
+  const { provider, files, root, entries } = await fixture(t, originalClip, true, async () => {
+    throw new Error("无法解码")
+  })
+  const existing = path.join(root, "已有.mp4")
+  const target = path.join(root, "另存.mp4")
+  await writeFile(existing, "keep")
+  const choices = [existing, target]
+  t.mock.method(dialog, "showSaveDialog", async () => {
+    const filePath = choices.shift()
+    return { canceled: !filePath, filePath }
+  })
+  assert.equal(await provider.record(files, "a", "room"), null)
+  assert.equal(await readFile(existing, "utf8"), "keep")
+  assert.equal(await readFile(target, "utf8"), "clip")
+  assert.deepEqual(await entries(), [])
+})
+
+test("备用另存对话框尚未返回时撤销，不阻塞退出也不接受迟到的路径", async (t) => {
+  const { provider, files, root, entries } = await fixture(t, originalClip, true, async () => {
+    throw new Error("无法解码")
+  })
+  const opened = gate()
+  const choose = gate()
+  const filePath = path.join(root, "迟到.mp4")
+  t.mock.method(dialog, "showSaveDialog", async () => {
+    opened.resolve()
+    await choose.promise
+    return { canceled: false, filePath }
+  })
+  const pending = provider.record(files, "a", "room")
+  await opened.promise
+  await provider.close()
+  assert.equal(await pending, null)
+  assert.deepEqual(await entries(), [])
+  choose.resolve()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  await assert.rejects(stat(filePath), { code: "ENOENT" })
+})
+
+test("预览时或待发送时被换成同大小文件，不发送、不删除替代文件", async (t) => {
+  for (const phase of ["preview", "confirm"]) {
+    let output = ""
+    const replace = async () => {
+      await rename(output, output + ".original")
+      await writeFile(output, "swap")
+    }
+    const { files, provider } = await fixture(t, originalClip, true, async (video) => {
+      output = video.path
+      if (phase === "preview") await replace()
+      return "action"
+    })
+    const result = provider.record(files, "a", "room")
+    if (phase === "preview") {
+      await assert.rejects(result, { code: "invalid_video" })
+    } else {
+      const video = await result
+      assert.ok(video)
+      const file = files.getMedia(video.token, "a", "video", "invalid_video_selection", "room")
+      await replace()
+      assert.equal((await files.createSelectionResponse("a", video.token)).status, 404)
+      await assert.rejects(files.assertUnchanged(file, "video_changed", "视频已变化"), {
+        code: "video_changed",
+      })
+      await files.release(video.token, "a")
+    }
+    assert.equal(await readFile(output, "utf8"), "swap")
   }
 })
 
@@ -317,15 +386,91 @@ test("超过聊天上限时仅允许本地导出，预览期间文件变化则�
   }
 })
 
+test("令牌超时与入队重叠时保留已确认的上传源，重复清理也等待移除未发送文件", async (t) => {
+  const { files, provider } = await fixture(t, originalClip)
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const video = await provider.record(files, "a", "room")
+  assert.ok(video)
+  const selected = files.getMedia(video.token, "a", "video", "invalid_video_selection", "room")
+  const sent = await files.enqueueVideo(selected, async () => {
+    t.mock.timers.tick(policy.selectionLifetimeMs)
+    assert.throws(() =>
+      files.getMedia(video.token, "a", "video", "invalid_video_selection", "room"),
+    )
+    return "ok"
+  })
+  assert.equal(sent, "ok")
+  assert.equal(await readFile(selected.path, "utf8"), "clip")
+  const next = await provider.record(files, "a", "room")
+  assert.ok(next)
+  const unsent = files.getMedia(next.token, "a", "video", "invalid_video_selection", "room")
+  void files.discardRecordings()
+  const closing = files.discardRecordings()
+  assert.ok(closing)
+  await closing
+  await assert.rejects(stat(unsent.path), { code: "ENOENT" })
+})
+
+test("录屏令牌在入队期间失效，不重复发送，成功后由上传队列接管、失败后清理", async (t) => {
+  for (const success of [true, false]) {
+    const { files, provider, entries } = await fixture(t, originalClip)
+    const video = await provider.record(files, "a", "room")
+    assert.ok(video)
+    const file = files.getMedia(video.token, "a", "video", "invalid_video_selection", "room")
+    const entered = gate(),
+      finish = gate()
+    const sending = files.enqueueVideo(file, async () => {
+      entered.resolve()
+      await finish.promise
+      if (!success) throw new Error("入队失败")
+      return "ok"
+    })
+    await entered.promise
+    await assert.rejects(
+      files.enqueueVideo(file, async () => assert.fail()),
+      { code: "invalid_video_selection" },
+    )
+    await files.discardRecordings()
+    assert.equal(await readFile(file.path, "utf8"), "clip")
+    finish.resolve()
+    if (success) {
+      assert.equal(await sending, "ok")
+      assert.equal(await readFile(file.path, "utf8"), "clip")
+    } else {
+      await assert.rejects(sending, /入队失败/)
+      assert.deepEqual(await entries(), [])
+    }
+  }
+})
+
+test("取消或报错时不删除 SDK 未交付的同名文件", async (t) => {
+  for (const cancel of [true, false]) {
+    let otherPath = ""
+    const { provider, files } = await fixture(
+      t,
+      controlled(async ({ path }) => {
+        otherPath = path
+        await writeFile(path, "已有文件")
+        if (cancel) return null
+        throw new Error("拒绝覆盖")
+      }),
+    )
+    const pending = provider.record(files, "a", "room")
+    if (cancel) assert.equal(await pending, null)
+    else await assert.rejects(pending, { code: "recording_failed" })
+    assert.equal(await readFile(otherPath, "utf8"), "已有文件")
+  }
+})
+
 test("录屏取消、异常、文件过大或返回了其他路径均不留暂存文件", async (t) => {
   for (const mode of ["cancel", "error", "large", "wrongPath"] as const) {
     const { provider, files, entries } = await fixture(
       t,
       controlled(async ({ path }) => {
-        await writeFile(path, "bad")
         if (mode === "cancel") return null
         if (mode === "error") throw new Error(path)
         if (mode === "wrongPath") return { ...metadata, path: path + ".other", sizeBytes: 3 }
+        await writeFile(path, "bad")
         const sizeBytes = 100 * 1024 * 1024 + 1
         await truncate(path, sizeBytes)
         return { ...metadata, path, sizeBytes }
