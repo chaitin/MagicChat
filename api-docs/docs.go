@@ -4726,7 +4726,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "普通用户向自己参与的会话发送 text、markdown、link、card、chart，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。",
+                "description": "普通用户向自己参与的会话发送 text、markdown、link、card、chart、choice、sticker，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。\n表情 body 为 {\"type\":\"sticker\",\"sticker_id\":\"builtin:0002\"}，也支持自定义表情 UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] 收到」，回执、历史和实时事件一致。",
                 "consumes": [
                     "application/json"
                 ],
@@ -7357,6 +7357,247 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/client/me/stickers": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "builtin_items 为按编号升序排列的 32 个内置表情，items 为按添加时间倒序排列的个人收藏（最多 300 个）。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "查询内置表情与我的收藏",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.List"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "application/json 提交 {\"sticker_id\":\"builtin:0002\"} 或自定义 UUID，重复收藏不改变顺序。\nmultipart/form-data 必填 file（静态或动态 WebP，最大 512 KiB，宽高各不超过 512px）和 name（1 至 32 个字符）。每次上传创建新资源，图片公开、长期保存，删除收藏不删除图片。\n动图按各帧实际编码宽度 × 高度求和，上限 33,554,432 像素（512 × 512 全画幅最多 128 帧）。超限返回 HTTP 413，错误码 sticker_animation_too_large。",
+                "consumes": [
+                    "application/json",
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "添加已有表情或上传新表情",
+                "parameters": [
+                    {
+                        "description": "仅 JSON：收藏已有表情",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/client.addStickerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "收藏已有表情",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.Sticker"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "201": {
+                        "description": "上传并收藏新表情",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.Sticker"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "413": {
+                        "description": "request_too_large：文件或请求过大；sticker_animation_too_large：动图累计像素超限",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                },
+                "x-multipart-fields": {
+                    "file": {
+                        "contentType": "image/webp",
+                        "maxAnimationPixels": 33554432,
+                        "maxBytes": 524288,
+                        "maxHeight": 512,
+                        "maxWidth": 512,
+                        "required": true,
+                        "type": "file"
+                    },
+                    "name": {
+                        "maxLength": 32,
+                        "required": true,
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "/api/client/me/stickers/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "幂等，只删除当前账号的收藏关系，不删除公开资源。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "取消个人表情收藏",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "内置表情 ID 或 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/client.successEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/client/projects": {
             "get": {
                 "security": [
@@ -9425,6 +9666,79 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/client/stickers/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "登录后可按 ID 查询任意表情，返回永久公开的下载地址。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "查询表情详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "内置表情 ID（如 builtin:0002）或 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.Sticker"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/client/temporary-files": {
             "post": {
                 "security": [
@@ -10435,6 +10749,15 @@ const docTemplate = `{
                 },
                 "message": {
                     "$ref": "#/definitions/client.messageResponse"
+                }
+            }
+        },
+        "client.addStickerRequest": {
+            "type": "object",
+            "properties": {
+                "sticker_id": {
+                    "type": "string",
+                    "example": "builtin:0002"
                 }
             }
         },
@@ -11972,6 +12295,10 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 13
                 },
+                "summary": {
+                    "type": "string",
+                    "example": "[表情] 收到"
+                },
                 "topic": {
                     "$ref": "#/definitions/client.messageTopicResponse"
                 },
@@ -13175,6 +13502,37 @@ const docTemplate = `{
                 "success": {
                     "type": "boolean",
                     "example": false
+                }
+            }
+        },
+        "sticker.List": {
+            "type": "object",
+            "properties": {
+                "builtin_items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sticker.Sticker"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sticker.Sticker"
+                    }
+                }
+            }
+        },
+        "sticker.Sticker": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
                 }
             }
         }

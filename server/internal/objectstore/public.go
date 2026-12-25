@@ -15,6 +15,17 @@ import (
 
 var memberAvatarPath = regexp.MustCompile(`/(avatars/(?:users|apps)/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+[.]webp)$`)
 var generatedFile = regexp.MustCompile("^[0-9a-f]{64}[.]webp$")
+var stickerKey = regexp.MustCompile("^stickers/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]webp$")
+
+func (c *Client) DeleteSticker(ctx context.Context, key string) error {
+	if !stickerKey.MatchString(key) {
+		return errors.New("invalid sticker object key")
+	}
+	_, err := c.s3.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(c.cfg.Buckets.Public), Key: aws.String(key),
+	})
+	return err
+}
 
 // 只处理本群生成目录的一页，始终保留当前图和刚替换的上一张。
 func (c *Client) PruneGenerated(ctx context.Context, id, current, previous string, before time.Time) error {

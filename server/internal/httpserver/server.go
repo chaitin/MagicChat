@@ -33,6 +33,7 @@ import (
 	reportapp "app/internal/application/report"
 	searchapp "app/internal/application/search"
 	settingsapp "app/internal/application/settings"
+	"app/internal/application/sticker"
 	taskapp "app/internal/application/task"
 	userblockapp "app/internal/application/userblock"
 	"app/internal/application/usermanagement"
@@ -255,7 +256,13 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.entitySync = entitysync.NewService(entitysync.Dependencies{
 		DB: db, UserPresence: server.realtime, AppPresence: server.appConnections,
 	})
+	var stickerOrigin string
+	if cfg.Server.PublicHostname != "" {
+		stickerOrigin = cfg.Server.ClientOrigin()
+	}
+	stickers := sticker.NewService(db, stickerOrigin, server.files, storage)
 	server.messageContents = messagecontentapp.NewService(messagecontentapp.Dependencies{
+		StickerName: stickers.Name,
 		EntityCards: server.entityCards,
 		FetchLinkTitle: func(ctx context.Context, linkURL string) (string, error) {
 			return fetchLinkPreviewTitle(ctx, linkURL)
@@ -325,6 +332,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	clientDeactivation.RegisterRoutes(client)
 	server.clientApps.RegisterRoutes(client)
 	server.clientFiles.RegisterRoutes(client)
+	clientapi.NewStickerAPI(stickers).RegisterRoutes(client)
 	server.clientProjects.RegisterRoutes(client)
 	server.clientDocuments.RegisterRoutes(client)
 	server.clientTasks.RegisterRoutes(client)

@@ -13,8 +13,9 @@ type BodyProcessor interface {
 }
 
 type ForwardBodyMetrics struct {
-	BundleDepth int
-	LeafCount   int
+	PreserveSummary bool
+	BundleDepth     int
+	LeafCount       int
 }
 
 type ForwardBodySanitizer interface {

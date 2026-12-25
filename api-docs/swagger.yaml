@@ -501,6 +501,12 @@ definitions:
       message:
         $ref: '#/definitions/client.messageResponse'
     type: object
+  client.addStickerRequest:
+    properties:
+      sticker_id:
+        example: builtin:0002
+        type: string
+    type: object
   client.addTaskCommentRequest:
     properties:
       content:
@@ -1549,6 +1555,9 @@ definitions:
       seq:
         example: 13
         type: integer
+      summary:
+        example: '[表情] 收到'
+        type: string
       topic:
         $ref: '#/definitions/client.messageTopicResponse'
       virtual_type:
@@ -2355,6 +2364,26 @@ definitions:
       success:
         example: false
         type: boolean
+    type: object
+  sticker.List:
+    properties:
+      builtin_items:
+        items:
+          $ref: '#/definitions/sticker.Sticker'
+        type: array
+      items:
+        items:
+          $ref: '#/definitions/sticker.Sticker'
+        type: array
+    type: object
+  sticker.Sticker:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      url:
+        type: string
     type: object
 info:
   contact: {}
@@ -4630,8 +4659,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: 普通用户向自己参与的会话发送 text、markdown、link、card、chart，或通过 entity_card 对象引用生成卡片消息，client_message_id
-        用于重试幂等。
+      description: |-
+        普通用户向自己参与的会话发送 text、markdown、link、card、chart、choice、sticker，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。
+        表情 body 为 {"type":"sticker","sticker_id":"builtin:0002"}，也支持自定义表情 UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] 收到」，回执、历史和实时事件一致。
       parameters:
       - description: 会话 ID
         in: path
@@ -6885,6 +6915,155 @@ paths:
       summary: 请求账号注销验证码
       tags:
       - 客户端认证
+  /api/client/me/stickers:
+    get:
+      description: builtin_items 为按编号升序排列的 32 个内置表情，items 为按添加时间倒序排列的个人收藏（最多 300 个）。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.List'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 查询内置表情与我的收藏
+      tags:
+      - 客户端表情
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: |-
+        application/json 提交 {"sticker_id":"builtin:0002"} 或自定义 UUID，重复收藏不改变顺序。
+        multipart/form-data 必填 file（静态或动态 WebP，最大 512 KiB，宽高各不超过 512px）和 name（1 至 32 个字符）。每次上传创建新资源，图片公开、长期保存，删除收藏不删除图片。
+        动图按各帧实际编码宽度 × 高度求和，上限 33,554,432 像素（512 × 512 全画幅最多 128 帧）。超限返回 HTTP 413，错误码 sticker_animation_too_large。
+      parameters:
+      - description: 仅 JSON：收藏已有表情
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/client.addStickerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 收藏已有表情
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.Sticker'
+              type: object
+        "201":
+          description: 上传并收藏新表情
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.Sticker'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "413":
+          description: request_too_large：文件或请求过大；sticker_animation_too_large：动图累计像素超限
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 添加已有表情或上传新表情
+      tags:
+      - 客户端表情
+      x-multipart-fields:
+        file:
+          contentType: image/webp
+          maxAnimationPixels: 33554432
+          maxBytes: 524288
+          maxHeight: 512
+          maxWidth: 512
+          required: true
+          type: file
+        name:
+          maxLength: 32
+          required: true
+          type: string
+  /api/client/me/stickers/{id}:
+    delete:
+      description: 幂等，只删除当前账号的收藏关系，不删除公开资源。
+      parameters:
+      - description: 内置表情 ID 或 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/client.successEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 取消个人表情收藏
+      tags:
+      - 客户端表情
   /api/client/projects:
     get:
       description: 获取当前用户可访问的项目及个人项目，按更新时间倒序分页。
@@ -8137,6 +8316,49 @@ paths:
       summary: 搜索聊天记录
       tags:
       - 客户端搜索
+  /api/client/stickers/{id}:
+    get:
+      description: 登录后可按 ID 查询任意表情，返回永久公开的下载地址。
+      parameters:
+      - description: 内置表情 ID（如 builtin:0002）或 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.Sticker'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 查询表情详情
+      tags:
+      - 客户端表情
   /api/client/temporary-files:
     post:
       consumes:

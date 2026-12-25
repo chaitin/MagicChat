@@ -176,6 +176,26 @@ pub(super) fn read_view(v: &Value, profiles: &contacts::Profiles) -> Value {
     out
 }
 #[test]
+fn sticker_preview_keeps_server_summary_until_revoked() {
+    let profiles = contacts::Profiles::default();
+    let mut state = json!({});
+    let mut msg = json!({"id":"m", "body":{"type":"sticker","sticker_id":"builtin:0002"}});
+    set_preview(&mut state, &msg);
+    assert_eq!(read_view(&state, &profiles)["summary"], "[表情]");
+    msg["summary"] = json!("[表情] 收到 {(@user/all)}");
+    set_preview(&mut state, &msg);
+    let view = read_view(&state, &profiles);
+    assert_eq!(view["lastMessage"]["summary"], msg["summary"]);
+    assert_eq!(view["summary"], messages::format_message_summary(&msg));
+    assert!(view["lastMessage"].get("mentionIds").is_none());
+    msg["revoked_at"] = json!("now");
+    set_preview(&mut state, &msg);
+    assert!(state["lastMessage"].get("summary").is_none());
+    assert_eq!(read_view(&state, &profiles)["summary"], "该消息已被撤回");
+    assert_eq!(messages::format_message_summary(&msg), "该消息已被撤回");
+}
+
+#[test]
 fn summaries_are_derived_without_storing_rendered_text() {
     let mut state = json!({"summary":"system_event"});
     let mut msg = json!({"id":"m", "body":{"type":"system_event", "event":"group_members_invited",

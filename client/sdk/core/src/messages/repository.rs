@@ -39,7 +39,7 @@ pub(super) fn save_message(cid: &str, msg: &Value, now: i64, refresh: bool) -> R
         data.as_object_mut().unwrap().retain(|k, _| {
             !matches!(
                 k.as_str(),
-                "body" | "editable_body" | "reply_to" | "reactions" | "choice"
+                "body" | "summary" | "editable_body" | "reply_to" | "reactions" | "choice"
             )
         });
     }

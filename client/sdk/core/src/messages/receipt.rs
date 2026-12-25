@@ -28,7 +28,7 @@ impl Client {
             data.as_object_mut().unwrap().retain(|k, _| {
                 !matches!(
                     k.as_str(),
-                    "body" | "editable_body" | "reply_to" | "reactions" | "choice"
+                    "body" | "summary" | "editable_body" | "reply_to" | "reactions" | "choice"
                 )
             });
         }

@@ -115,6 +115,7 @@ func legacyMessageResponse(value messageapp.Message) messageResponse {
 		}
 	}
 	response := messageResponse{
+		Summary:          value.StickerSummary(),
 		ClientMessageID:  value.ClientMessageID,
 		Body:             value.Body,
 		ConversationID:   value.ConversationID,

@@ -277,6 +277,9 @@ func (s *Service) prepareForwardSources(ctx context.Context, messages []store.Me
 		if err != nil {
 			return nil, err
 		}
+		if metrics.PreserveSummary && message.Summary != "" {
+			summary = message.Summary
+		}
 		if message.SenderID == nil || message.SenderType == store.MessageSenderTypeSystem {
 			return nil, ErrForwardUnsupportedMessage
 		}

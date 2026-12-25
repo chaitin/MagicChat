@@ -139,6 +139,7 @@ pub(crate) fn summary_text(b: &Value) -> String {
         "text" | "markdown" => ("", "content"),
         "choice" => ("[选择]", "content"),
         "image" => ("[图片]", "caption"),
+        "sticker" => return "[表情]".into(),
         "video" => ("[视频]", "caption"),
         "file" => ("[文件]", "name"),
         "voice" => ("[语音]", "transcript"),
@@ -198,6 +199,12 @@ fn summary_line(message: &Value) -> String {
     if message["revoked"] == true || !message["revoked_at"].is_null() {
         return "该消息已被撤回".into();
     }
+    if message["body"]["type"] == "sticker" {
+        let summary = string(&message["summary"]);
+        if !summary.is_empty() {
+            return single_line(summary);
+        }
+    }
     let raw = if message["body"].is_object() {
         summary_text(&message["body"])
     } else {
@@ -224,7 +231,8 @@ pub(crate) fn conversation_summary(
     mut label: impl FnMut(&str, &str) -> String,
 ) -> String {
     let line = summary_line(message);
-    if !line.contains("{(@") && !line.contains("{{@") {
+    // 表情名称是纯文本，不能触发提及解析。
+    if message["body"]["type"] == "sticker" || (!line.contains("{(@") && !line.contains("{{@")) {
         return truncate_summary(&line);
     }
     let mut rest = line.as_str();
@@ -302,6 +310,10 @@ fn formats_originals_and_snapshots_identically() {
             "[系统消息]",
         ),
         (json!({"type":"file","name":"方案.pdf"}), "[文件] 方案.pdf"),
+        (
+            json!({"type":"sticker","sticker_id":"builtin:0002"}),
+            "[表情]",
+        ),
         (
             json!({"type":"image","caption":"**示例**","caption_type":"markdown"}),
             "[图片] 示例",

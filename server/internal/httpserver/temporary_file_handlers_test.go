@@ -518,6 +518,13 @@ func newFakeS3Server(t *testing.T) (*httptest.Server, *fakeS3Uploads) {
 		objects: map[string][]byte{},
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			uploads.mu.Lock()
+			delete(uploads.objects, r.URL.Path)
+			uploads.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		if r.Method != http.MethodPut {
 			http.NotFound(w, r)
 			return

@@ -396,6 +396,18 @@ func reverseStoredMessages(messages []store.Message) {
 	}
 }
 
+// 表情正文只有 ID，客户端不能像普通消息一样从正文生成摘要。撤回后不下发表情名称。
+func (m Message) StickerSummary() string {
+	if m.RevokedAt != nil || !strings.HasPrefix(m.Summary, "[表情]") {
+		return ""
+	}
+	var header struct{ Type string }
+	if json.Unmarshal(m.Body, &header) != nil || header.Type != "sticker" {
+		return ""
+	}
+	return m.Summary
+}
+
 func newMessage(value store.Message) Message {
 	senderID := ""
 	if value.SenderID != nil {

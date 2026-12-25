@@ -82,6 +82,7 @@ type messageReplyToResponse struct {
 }
 
 type messageResponse struct {
+	Summary          string                      `json:"summary,omitempty" example:"[表情] 收到"`
 	ClientMessageID  string                      `json:"client_message_id" example:"9c08f2dd-0af6-4e99-b486-2f0c841822be"`
 	Body             json.RawMessage             `json:"body,omitempty" swaggertype:"object"`
 	ConversationID   string                      `json:"conversation_id" example:"7f8d8b84-6d2c-4b12-9a8a-019a7e2787d4"`

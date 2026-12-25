@@ -122,6 +122,8 @@ func migrateTestSchema(db *gorm.DB) error {
 		&store.TaskReminder{},
 		&store.TaskActivity{},
 		&store.TemporaryFile{},
+		&store.Sticker{},
+		&store.UserSticker{},
 		&store.App{},
 		&store.AppConversation{},
 		&store.AppMessageSendState{},

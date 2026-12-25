@@ -113,6 +113,9 @@ pub(crate) fn set_preview(state: &mut Value, msg: &Value) {
     });
     if !revoked {
         state["lastMessage"]["body"] = messages::preview_body(&msg["body"]);
+        if msg["body"]["type"] == "sticker" && msg["summary"].is_string() {
+            state["lastMessage"]["summary"] = msg["summary"].clone();
+        }
     }
 }
 pub(crate) fn state_sql(cid: &str, v: &Value) -> Value {

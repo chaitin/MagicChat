@@ -25,7 +25,11 @@ impl Client {
         Ok(Value::Null)
     }
     // 只读取已提交的资料，不能为通知补拉整个通讯录，也不把原始 ID 当作昵称。
-    fn summary(&self, body: &Value) -> (String, bool) {
+    fn summary(&self, message: &Value) -> (String, bool) {
+        let body = &message["body"];
+        if body["type"] == "sticker" {
+            return (messages::format_message_summary(message), false);
+        }
         // 通知不展开合并转发，也不能将转发内的提及当成本次提醒。
         if body["type"] == "forward_bundle" {
             return ("[聊天记录]".into(), false);
@@ -109,7 +113,7 @@ impl Client {
                 })
             })
             .unwrap_or_else(|| "未知用户".into());
-        let (summary, mentioned) = self.summary(&row["body"]);
+        let (summary, mentioned) = self.summary(row);
         let profile = self.profiles.borrow().linked_profile(sender);
         self.emit(
             "notification.incoming",
