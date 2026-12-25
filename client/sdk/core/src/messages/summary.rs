@@ -167,8 +167,34 @@ pub(crate) fn summary_text(b: &Value) -> String {
     format!("{prefix} {value}").trim().to_owned()
 }
 
-/// 从协议消息或会话末条消息生成单行摘要，不访问资料、数据库或网络。
-pub fn format_message_summary(message: &Value) -> String {
+// 通知与会话预览共用协议标记解析；旧消息也可能使用 {{@...}}。
+pub(crate) fn mention_at(raw: &str) -> Option<(&str, &str, &str)> {
+    let (tail, end) = raw
+        .strip_prefix("{(@")
+        .map(|s| (s, ")}"))
+        .or_else(|| raw.strip_prefix("{{@").map(|s| (s, "}}")))?;
+    let j = tail
+        .as_bytes()
+        .windows(2)
+        .take(44)
+        .position(|b| b == end.as_bytes())?;
+    let target = &tail[..j];
+    let (ty, uid) = target.split_once('/').unwrap_or(("user", target));
+    if !(ty == "user" && uid == "all")
+        && (!matches!(ty, "user" | "app") || crate::uuid(uid).is_err())
+    {
+        return None;
+    }
+    Some((ty, uid, &tail[j + 2..]))
+}
+
+const SUMMARY_LIMIT: usize = 100;
+
+fn single_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn summary_line(message: &Value) -> String {
     if message["revoked"] == true || !message["revoked_at"].is_null() {
         return "该消息已被撤回".into();
     }
@@ -184,9 +210,52 @@ pub fn format_message_summary(message: &Value) -> String {
             summary_text(message)
         }
     };
-    let line = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    single_line(&raw)
+}
+
+/// 从协议消息或会话末条消息生成单行摘要，不访问资料、数据库或网络。
+pub fn format_message_summary(message: &Value) -> String {
+    truncate_summary(&summary_line(message))
+}
+
+// 仅在读取会话预览时展开提及。原始正文、历史摘要和持久化快照不固化昵称。
+pub(crate) fn conversation_summary(
+    message: &Value,
+    mut label: impl FnMut(&str, &str) -> String,
+) -> String {
+    let line = summary_line(message);
+    if !line.contains("{(@") && !line.contains("{{@") {
+        return truncate_summary(&line);
+    }
+    let mut rest = line.as_str();
+    let mut out = String::new();
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        // 预览范围外的提及不需要查资料，也不应使列表订阅失效。
+        if out.chars().take(SUMMARY_LIMIT).count() == SUMMARY_LIMIT {
+            break;
+        }
+        if let Some((ty, uid, tail)) = mention_at(rest) {
+            out.push('@');
+            if uid == "all" {
+                out.push_str("所有人");
+            } else {
+                out.push_str(&single_line(&label(ty, uid)));
+            }
+            rest = tail;
+        } else {
+            out.push('{');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    truncate_summary(&out)
+}
+
+fn truncate_summary(line: &str) -> String {
     let mut chars = line.chars();
-    let mut result: String = chars.by_ref().take(100).collect();
+    let mut result: String = chars.by_ref().take(SUMMARY_LIMIT).collect();
     if chars.next().is_some() {
         for start in ["{(@", "{{@"] {
             if let Some((head, tail)) = result.rsplit_once(start) {
@@ -198,6 +267,27 @@ pub fn format_message_summary(message: &Value) -> String {
         result.push('…');
     }
     result
+}
+
+#[test]
+fn conversation_mentions_are_shortened_before_the_display_limit() {
+    let token = "{(@user/550e8400-e29b-41d4-a716-446655440000)}";
+    let body = json!({"type":"image", "caption":format!("{} {token} 继续", "字".repeat(89))});
+    let msg = json!({"body":preview_body(&body)});
+    assert_eq!(
+        conversation_summary(&msg, |_, _| "小林".into()),
+        format!("[图片] {} @小林 继…", "字".repeat(89))
+    );
+    let old = json!({"type":"text", "summary":"{(@user/all)} 普通文本 {(@app/invalid)}"});
+    assert_eq!(
+        conversation_summary(&old, |_, _| unreachable!()),
+        "@所有人 普通文本 {(@app/invalid)}"
+    );
+    let revoked = json!({"revoked":true,"summary":token});
+    assert_eq!(
+        conversation_summary(&revoked, |_, _| unreachable!()),
+        "该消息已被撤回"
+    );
 }
 
 #[test]

@@ -40,49 +40,20 @@ impl Client {
             }
             let raw = &rest[i..];
             rest = &raw[1..];
-            let Some((tail, end)) = raw
-                .strip_prefix("{(@")
-                .map(|s| (s, ")}"))
-                .or_else(|| raw.strip_prefix("{{@").map(|s| (s, "}}")))
-            else {
+            let Some((ty, uid, tail)) = messages::mention_at(raw) else {
                 if out.len() < 1024 {
                     out.push('{')
                 }
                 continue;
             };
-            let Some(j) = tail
-                .as_bytes()
-                .windows(2)
-                .take(44)
-                .position(|b| b == end.as_bytes())
-            else {
-                if out.len() < 1024 {
-                    out.push('{')
-                }
-                continue;
-            };
-            let target = &tail[..j];
-            let (ty, uid) = target.split_once('/').unwrap_or(("user", target));
             let all = ty == "user" && uid == "all";
-            if !all && (!matches!(ty, "user" | "app") || uuid(uid).is_err()) {
-                if out.len() < 1024 {
-                    out.push('{')
-                }
-                continue;
-            }
-            rest = &tail[j + 2..];
+            rest = tail;
             mentioned |= all || (ty == "user" && uid.eq_ignore_ascii_case(&self.account.borrow()));
             if out.len() < 1024 {
                 let name = if all {
                     "所有人".into()
                 } else {
-                    self.notification_name(ty, uid).unwrap_or_else(|| {
-                        if ty == "user" {
-                            "用户".into()
-                        } else {
-                            "应用".into()
-                        }
-                    })
+                    self.profiles.borrow().mention_name(ty, uid)
                 };
                 out.push('@');
                 out.push_str(&name);
@@ -126,7 +97,9 @@ impl Client {
             return;
         }
         let label = self
-            .notification_name(ty, &uid)
+            .profiles
+            .borrow()
+            .cached_name(ty, &uid)
             .or_else(|| {
                 ["nickname", "name"].iter().find_map(|k| {
                     sender[*k]

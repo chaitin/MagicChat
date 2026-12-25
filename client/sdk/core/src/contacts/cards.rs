@@ -6,12 +6,10 @@ fn key(value: &Value) -> Option<Key> {
     let kind = profiles::kind_of(value["type"].as_str()?).ok()?;
     Some((kind, Id::read(&value["id"]).ok()?))
 }
-impl Client {
-    pub(crate) fn notification_name(&self, kind: &str, uid: &str) -> Option<String> {
+impl Profiles {
+    pub(crate) fn cached_name(&self, kind: &str, uid: &str) -> Option<String> {
         let key = (profiles::kind_of(kind).ok()?, Id::parse(uid).ok()?);
-        let profiles = self.profiles.borrow();
-        // 昵称优先只用于默认通知文案，不改写会话或通讯录的 name。
-        let profile = profiles.cache.get(&key)?;
+        let profile = self.cache.get(&key)?;
         let value = profile
             .nickname
             .as_deref()
@@ -20,6 +18,12 @@ impl Client {
             .trim();
         (!value.is_empty() && !value.eq_ignore_ascii_case(uid)).then(|| value.to_owned())
     }
+    pub(crate) fn mention_name(&self, kind: &str, uid: &str) -> String {
+        self.cached_name(kind, uid)
+            .unwrap_or_else(|| if kind == "app" { "应用" } else { "用户" }.into())
+    }
+}
+impl Client {
     // 表情回应接口只返回类型与 ID，复用原有的资料加载窗口。
     pub(crate) async fn reaction_profiles(&self, users: &mut [Value]) {
         for batch in users.chunks_mut(500) {

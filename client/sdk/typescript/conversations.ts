@@ -21,6 +21,8 @@ export type Conversation = JsonObject & {
     seq: number
     type: string | null
     summary: string
+    /** 摘要使用的资料 ID，仅用于本地资料变更时重读。 */
+    mentionIds?: string[]
     senderId: string | null
     senderName: string | null
     senderProfile?: LinkedProfile
@@ -59,6 +61,7 @@ function referencedProfiles(rows: Conversation[]): Set<string> | undefined {
     if (row.profilePending) return undefined
     if (row.entityProfile) ids.add(row.entityProfile.id)
     if (row.lastMessage?.senderId) ids.add(row.lastMessage.senderId)
+    for (const id of row.lastMessage?.mentionIds ?? []) ids.add(id)
   }
   return ids
 }

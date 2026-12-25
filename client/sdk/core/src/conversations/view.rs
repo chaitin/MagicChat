@@ -148,10 +148,21 @@ impl Client {
         )
     }
 }
-pub(super) fn read_view(v: &Value) -> Value {
+pub(super) fn read_view(v: &Value, profiles: &contacts::Profiles) -> Value {
     let mut out = v.clone();
     if let Some(last) = out.get_mut("lastMessage").and_then(Value::as_object_mut) {
-        let summary = json!(messages::format_message_summary(&v["lastMessage"]));
+        let mut mentions = Vec::new();
+        let summary = messages::conversation_summary(&v["lastMessage"], |kind, uid| {
+            let id = uid.to_ascii_lowercase();
+            if !mentions.contains(&id) {
+                mentions.push(id);
+            }
+            profiles.mention_name(kind, uid)
+        });
+        if !mentions.is_empty() {
+            last.insert("mentionIds".into(), json!(mentions));
+        }
+        let summary = Value::String(summary);
         last.remove("body");
         last.insert("summary".into(), summary.clone());
         out["summary"] = summary;
@@ -172,7 +183,8 @@ fn summaries_are_derived_without_storing_rendered_text() {
     set_preview(&mut state, &msg);
     assert!(state.get("summary").is_none());
     assert!(state["lastMessage"].get("summary").is_none());
-    let view = read_view(&state);
+    let profiles = contacts::Profiles::default();
+    let view = read_view(&state, &profiles);
     assert_eq!(
         view["lastMessage"]["summary"],
         "张三 邀请 李四、王五 加入群聊"
@@ -183,7 +195,7 @@ fn summaries_are_derived_without_storing_rendered_text() {
     set_preview(&mut state, &msg);
     set_preview(&mut state, &original);
     assert!(state["lastMessage"].get("body").is_none());
-    assert_eq!(read_view(&state)["summary"], "该消息已被撤回");
+    assert_eq!(read_view(&state, &profiles)["summary"], "该消息已被撤回");
 }
 
 #[test]

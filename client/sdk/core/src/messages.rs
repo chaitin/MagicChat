@@ -12,7 +12,7 @@ mod repository;
 mod search;
 mod summary;
 pub use summary::format_message_summary;
-pub(crate) use summary::{preview_body, summary_text};
+pub(crate) use summary::{conversation_summary, mention_at, preview_body, summary_text};
 mod window;
 pub(crate) use admission::Outbox;
 use store::{blob, decode, sql};

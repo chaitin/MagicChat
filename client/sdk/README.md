@@ -348,6 +348,8 @@ stopNotice(); stopStatus()
 
 ### 会话、历史与群操作（0.8.1）
 
+会话列表和详情的 `lastMessage.summary` 使用当前账号已有资料将提及显示为 `@昵称`、`@应用名` 或 `@所有人`，再按 100 个字符截断。缺少资料时显示 `@用户` 或 `@应用`，不为摘要额外请求资料或历史消息。可选的 `lastMessage.mentionIds` 仅用于订阅相关资料变化，不作为未读提醒依据。此转换只影响预览，不改写消息正文。
+
 ```typescript
 const rows = await client.conversations.list()
 const unwatch = client.conversations.watch({}, onList, onError)

@@ -25,6 +25,59 @@ test('未打开群聊及离线重启都从末条系统事件生成摘要，不�
   assert.deepEqual(requests.map((r) => r.path), ['/v2/sync/state'])
 })
 
+test('末条摘要只用本账号现有资料展开多个提及，补齐和改名时重读，离线仍可展示', async (t) => {
+  const user = uid(), app = uid(), sender = uid(), other = uid()
+  const chat = group()
+  const content = [
+    '**请**', '{(@user/' + user.toUpperCase() + ')}', '{(@app/' + app + ')}',
+    '{(@user/all)}', '{(@user/' + user + ')}', '{(@app/' + other + ')}', '确认时间',
+  ].join(' ')
+  chat.last_message = {
+    id: uid(), seq: 10, conversation_id: chat.id, sender: { type: 'user', id: sender },
+    body: { type: 'markdown', content },
+  }
+  let version = 1
+  const { start, requests } = await fixture(t, ({ path, body }) => {
+    if (path === '/v2/sync/state') return { conversations: [chat] }
+    if (path === '/v2/resolve/users') return {
+      users: body.items.map(({ id }) => ({
+        id, version, name: '姓名', nickname: id === sender ? '发送人' : version === 1 ? '小林' : '新昵称',
+      })),
+      unchanged: [], removed: [], deferred: [],
+    }
+    if (path === '/v2/resolve/apps') return {
+      apps: [{ id: app, version: 1, name: '助手', creator_user_id: null }],
+      unchanged: [], removed: [], deferred: [],
+    }
+  })
+  const c = await start()
+  await c.contacts.getUser(sender)
+  await c.contacts.getApp(app)
+  const before = requests.length
+  const initial = Promise.withResolvers(), known = Promise.withResolvers(), renamed = Promise.withResolvers()
+  const stop = c.conversations.watch({}, ([row]) => {
+    initial.resolve(row)
+    if (row.lastMessage.summary.includes('@小林')) known.resolve(row)
+    if (row.lastMessage.summary.includes('@新昵称')) renamed.resolve(row)
+  }, initial.reject)
+  const row = await initial.promise
+  assert.equal(row.lastMessage.summary, '请 @用户 @助手 @所有人 @用户 @应用 确认时间')
+  assert.deepEqual(requests.slice(before).map((x) => x.path), ['/v2/sync/state'])
+  assert.equal(row.lastMessage.body, undefined)
+  await c.contacts.getUser(user)
+  assert.equal((await known.promise).lastMessage.summary, '请 @小林 @助手 @所有人 @小林 @应用 确认时间')
+  version++
+  await c.contacts.getUser(user, { refresh: true })
+  const updated = await renamed.promise
+  assert.equal(updated.lastMessage.summary, '请 @新昵称 @助手 @所有人 @新昵称 @应用 确认时间')
+  stop()
+  await c.close()
+  const count = requests.length
+  const offline = await start(false)
+  assert.equal((await offline.conversations.get(chat.id)).lastMessage.summary, updated.lastMessage.summary)
+  assert.equal(requests.length, count)
+})
+
 test('订阅读取失败时业务错误回调抛出或拒绝，下一次事件仍可重新读取', async () => {
   const { createClient } = await import('../dist/typescript/index.js')
   let emit,
