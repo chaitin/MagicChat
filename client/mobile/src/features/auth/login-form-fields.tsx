@@ -4,9 +4,10 @@ import ViewIcon from "@hugeicons/core-free-icons/dist/esm/ViewIcon"
 import ViewOffIcon from "@hugeicons/core-free-icons/dist/esm/ViewOffIcon"
 import { AppIcon } from "@/components/icons/app-icon"
 import { iconSizes } from "@/components/icons/icon-metrics"
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Alert, Linking, Pressable, StyleSheet, View, type TextInput as NativeTextInput } from "react-native"
 import { Text } from "@/components/mi-sans-text"
+import { attachDigitFilter, syncPasswordMask } from "@/native/digit-input"
 
 import { LoginMethodTabs, type LoginMethod } from "@/features/auth/login-method-tabs"
 import { XGUIButton, XGUIInformationBar, XGUIInput, useXGUITheme } from "@/xgui"
@@ -73,6 +74,10 @@ export function LoginFormFields({
   const emailCodeInputRef = useRef<NativeTextInput>(null)
   const passwordInputRef = useRef<NativeTextInput>(null)
   const [passwordVisible, setPasswordVisible] = useState(false)
+  // 切换明文显示时，React Native 会重新设置 Android 输入框的遮罩。
+  useEffect(() => {
+    if (activeLoginMethod === "password") syncPasswordMask(passwordInputRef.current)
+  }, [activeLoginMethod, passwordVisible])
   return (
     <View style={[styles.formSurface, { backgroundColor: colors.background0 }]}>
       <View style={{ gap: 7 }}>
@@ -102,14 +107,18 @@ export function LoginFormFields({
                   value={account}
                 />
                 <XGUIInput
+                  key={EMAIL_CODE_INPUT_ID}
                   accessibilityLabel="邮箱验证码"
                   autoCapitalize="none"
                   autoComplete="one-time-code"
+                  autoCorrect={false}
                   disabled={areInputsUnavailable}
                   id={EMAIL_CODE_INPUT_ID}
                   keyboardType="number-pad"
                   label="验证码"
+                  maxLength={8}
                   onChangeText={handleEmailCodeChange}
+                  onLayout={() => attachDigitFilter(emailCodeInputRef.current)}
                   onSubmitEditing={() => void handleSignIn("email-code")}
                   placeholder="输入验证码"
                   ref={emailCodeInputRef}
@@ -187,6 +196,7 @@ export function LoginFormFields({
                   id={PASSWORD_INPUT_ID}
                   label="密码"
                   onChangeText={handlePasswordChange}
+                  onLayout={() => syncPasswordMask(passwordInputRef.current)}
                   onSubmitEditing={() => void handleSignIn("password")}
                   placeholder="输入密码"
                   ref={passwordInputRef}

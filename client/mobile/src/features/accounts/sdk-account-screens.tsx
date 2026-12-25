@@ -165,23 +165,18 @@ export function SDKLoginScreen({
             {sdk.status}
           </Text>
         ) : null}
-        <View style={styles.links}>
-          {!sdk.session && manager
-            ? link("恢复最近账号", () => void sdk.activate(server, { type: "recent" }))
-            : null}
-          {!sdk.session && manager ? link(more ? "收起选项" : "更多选项", () => setMore(!more)) : null}
-          {more && !sdk.session && manager
-            ? link("切换账号", () => router.push("/account-management"))
-            : null}
-          {more || sdk.session || !manager
-            ? link("选择服务器", () =>
-                router.replace(sdk.session ? "/server-management?mode=add-account" : "/server-management"),
-              )
-            : null}
-        </View>
-        <Text numberOfLines={1} style={[styles.caption, { color: colors.textSecondary }]}>
-          {sdk.product ? server.name : server.name + " · 仅限测试账号"}
-        </Text>
+        {!sdk.session && manager ? (
+          <View style={styles.links}>
+            {link("恢复最近账号", () => void sdk.activate(server, { type: "recent" }))}
+            {link(more ? "收起选项" : "更多选项", () => setMore(!more))}
+            {more ? link("切换账号", () => router.push("/account-management")) : null}
+          </View>
+        ) : null}
+        {!sdk.product ? (
+          <Text numberOfLines={1} style={[styles.caption, { color: colors.textSecondary }]}>
+            仅限测试账号
+          </Text>
+        ) : null}
       </View>
     </LoginView>
   )
