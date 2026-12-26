@@ -132,7 +132,7 @@ open -n "$PWD/node_modules/electron/dist/Electron.app" --args "$PWD" --snapkit-d
 
 ### 固定版本和打包
 
-macOS 通用版、Windows x64 和 Linux glibc x64 / arm64 统一使用 [SnapKit v0.5.1](https://github.com/chaitin/SnapKit/releases/tag/v0.5.1) 的 npm 发布包，不再提交原生文件。主进程开启中文提示，长截图、钉图和另存为按平台能力显示。
+macOS 通用版、Windows x64 和 Linux glibc x64 / arm64 统一使用 [SnapKit v0.5.2](https://github.com/chaitin/SnapKit/releases/tag/v0.5.2) 的 npm 发布包，不再提交原生文件。主进程开启中文提示，长截图、钉图和另存为按平台能力显示。
 
 该版本的 Windows x64 模块静态链接 MSVC 运行库，录屏要求 Windows 10 2004 或更高版本。Linux 模块以 glibc 2.28 为构建基线，仍需系统图形库和 PipeWire 客户端库，即使只在 X11 下截图也不能省略。以上是 SDK 的要求，桌面客户端还需满足 Electron 的系统要求。
 
