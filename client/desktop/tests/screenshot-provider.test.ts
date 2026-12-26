@@ -29,7 +29,7 @@ function fixtures() {
       return null
     },
   }
-  const sdk = { version: "0.5.0", createSnapKit: () => kit }
+  const sdk = { version: "0.5.1", createSnapKit: () => kit }
   return { kit, sdk, calls }
 }
 
@@ -78,7 +78,7 @@ test("真实加载当前架构的原生绑定，核对 SDK、构建来源与 ABI
 })
 
 test("升级兼容版本仍开启中文提示；无普通输出时不重放", async () => {
-  for (const version of ["0.3.3", "0.5.0"]) {
+  for (const version of ["0.3.3", "0.5.0", "0.5.1"]) {
     const { kit, sdk, calls } = fixtures()
     kit.capture = async (options) => {
       assert.ok(options?.signal instanceof AbortSignal)
