@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useSdk } from "@/sdk/context"
-import { Loader2, Plus, Search, Unlink } from "lucide-react"
+import { LoaderCircle, Plus, Search, Unlink } from "@/components/icons"
 import { toast } from "sonner"
 
 import { GroupAvatar } from "@/components/group-avatar"
@@ -215,7 +215,7 @@ export function ProjectGroupAssociationsDialog({
           <div className="grid gap-1 p-2">
             {loading && (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
+                <LoaderCircle className="size-4 animate-spin" />
                 正在加载
               </div>
             )}
@@ -368,7 +368,7 @@ export function ProjectGroupAssociationsDialog({
                 onClick={() => void handleAdd()}
                 type="button"
               >
-                {adding && <Loader2 className="animate-spin" />}
+                {adding && <LoaderCircle className="animate-spin" />}
                 确定
               </Button>
             </DialogFooter>
@@ -400,7 +400,7 @@ export function ProjectGroupAssociationsDialog({
                 }}
                 variant="destructive"
               >
-                {unlinking && <Loader2 className="animate-spin" />}
+                {unlinking && <LoaderCircle className="animate-spin" />}
                 取消授权
               </AlertDialogAction>
             </AlertDialogFooter>

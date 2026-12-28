@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { X } from "lucide-react"
+import { X } from "@/components/icons"
 import { toast } from "sonner"
 import type { ClientConversationMember } from "@/lib/client-data-api"
 import { useClientData } from "@/lib/client-data-context"

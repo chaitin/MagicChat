@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Plus } from "lucide-react"
+import { Plus } from "@/components/icons"
 import { toast } from "sonner"
 import { GlobalSearchCommand } from "@/components/global-search-command"
 import { Button } from "@/components/ui/button"

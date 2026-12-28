@@ -5,7 +5,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react"
-import { EyeIcon, EyeOffIcon, Loader2Icon } from "lucide-react"
+import { Eye, EyeOff, LoaderCircle } from "@/components/icons"
 import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
@@ -246,7 +246,7 @@ export function LoginForm({
                               onClick={handleRequestEmailCode}
                             >
                               {requestCodePending && (
-                                <Loader2Icon
+                                <LoaderCircle
                                   aria-hidden="true"
                                   className="animate-spin"
                                 />
@@ -268,7 +268,7 @@ export function LoginForm({
                           variant={submitVariant}
                         >
                           {emailCodeLoginPending && (
-                            <Loader2Icon
+                            <LoaderCircle
                               aria-hidden="true"
                               className="animate-spin"
                             />
@@ -329,7 +329,7 @@ export function LoginForm({
                               }
                               size="icon-xs"
                             >
-                              {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                              {showPassword ? <EyeOff /> : <Eye />}
                             </InputGroupButton>
                           </InputGroupAddon>
                         </InputGroup>
@@ -355,7 +355,7 @@ export function LoginForm({
                           variant={submitVariant}
                         >
                           {passwordLoginPending && (
-                            <Loader2Icon
+                            <LoaderCircle
                               aria-hidden="true"
                               className="animate-spin"
                             />

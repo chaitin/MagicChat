@@ -2,14 +2,14 @@ import * as React from "react"
 import { useDraggable, useDroppable } from "@dnd-kit/core"
 import {
   Ellipsis,
-  FileCode2,
+  FileCode,
   FileText,
   Folder,
   FolderOpen,
   FolderPlus,
   Pencil,
-  Trash2,
-} from "lucide-react"
+  Trash,
+} from "@/components/icons"
 import { Link } from "react-router"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -214,7 +214,7 @@ function DocumentTreeRow({
         ? FolderOpen
         : Folder
       : node.documentType === "markdown"
-        ? FileCode2
+        ? FileCode
         : FileText
   const name = (
     <>
@@ -333,7 +333,7 @@ function DocumentTreeRow({
                 <DropdownMenuItem
                   onSelect={() => onCreate("document", node.id, "markdown")}
                 >
-                  <FileCode2 />
+                  <FileCode />
                   新建子 Markdown 文档
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => onCreate("folder", node.id)}>
@@ -351,7 +351,7 @@ function DocumentTreeRow({
               className="text-destructive"
               onSelect={() => onDelete(node)}
             >
-              <Trash2 />
+              <Trash />
               删除
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -457,7 +457,7 @@ export function DocumentDragOverlay({ node }: { node: DocumentTreeNode }) {
     node.kind === "folder"
       ? Folder
       : node.documentType === "markdown"
-        ? FileCode2
+        ? FileCode
         : FileText
   return (
     <div className="flex w-80 cursor-grabbing items-center gap-2 rounded-md border border-border/80 bg-background/95 p-2 shadow-xl ring-1 ring-black/5 backdrop-blur-sm dark:ring-white/10">

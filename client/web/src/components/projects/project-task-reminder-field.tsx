@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Bell, CalendarClock, Repeat2, X } from "lucide-react"
+import { Bell, CalendarClock, Repeat, X } from "@/components/icons"
 
 import {
   PROJECT_TASK_REMINDER_TIMEZONE,
@@ -117,7 +117,7 @@ export function ProjectTaskReminderField({
               type="button"
               variant="outline"
             >
-              <Repeat2 />
+              <Repeat />
               重复
             </Button>
           </div>

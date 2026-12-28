@@ -1,5 +1,5 @@
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react"
-import { ChevronDown } from "lucide-react"
+import { ChevronDown } from "@/components/icons"
 
 import { Button } from "@/components/ui/button"
 import {

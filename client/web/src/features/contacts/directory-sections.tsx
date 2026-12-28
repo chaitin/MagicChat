@@ -1,6 +1,6 @@
 import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import { useEffect, useRef, useState, type ReactNode } from "react"
-import { ChevronRight } from "lucide-react"
+import { ChevronRight } from "@/components/icons"
 import type { DirectorySelection } from "@/features/contacts/contact-directory"
 import {
   directoryItemKey,

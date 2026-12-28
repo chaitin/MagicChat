@@ -7,7 +7,7 @@ import {
   CircleDot,
   CircleX,
   Equal,
-} from "lucide-react"
+} from "@/components/icons"
 import { ProjectMemberCombobox } from "@/components/projects/project-member-combobox"
 import { ProjectTaskDatePicker } from "@/components/projects/project-task-date-picker"
 import { ProjectTaskLabelsCombobox } from "@/components/projects/project-task-labels-combobox"

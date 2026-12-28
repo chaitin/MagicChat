@@ -1,12 +1,12 @@
 import * as React from "react"
 import {
-  FileCode2,
+  FileCode,
   FileText,
   FolderPlus,
-  Loader2,
+  LoaderCircle,
   Plus,
   Search,
-} from "lucide-react"
+} from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -88,7 +88,7 @@ export function DocumentToolbar({
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => onCreate("document", "markdown")}>
             <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-300">
-              <FileCode2 className="size-4" />
+              <FileCode className="size-4" />
             </span>
             新建 Markdown 文档
           </DropdownMenuItem>
@@ -181,7 +181,7 @@ export function DocumentLoadingState() {
   return (
     <Empty className="min-h-0 flex-1 border bg-muted p-8 shadow-xs">
       <EmptyMedia className="text-muted-foreground" variant="icon">
-        <Loader2 className="animate-spin" />
+        <LoaderCircle className="animate-spin" />
       </EmptyMedia>
       <EmptyHeader>
         <EmptyTitle className="text-muted-foreground">正在加载文档</EmptyTitle>

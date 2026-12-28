@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LoaderCircle } from "lucide-react"
+import { LoaderCircle } from "@/components/icons"
 import { toast } from "sonner"
 
 import { MessageReactionPicker } from "@/components/conversation/message-reaction-picker"

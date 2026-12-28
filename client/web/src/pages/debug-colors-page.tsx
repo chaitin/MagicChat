@@ -1,4 +1,4 @@
-import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react"
+import { Monitor, Moon, Sun } from "@/components/icons"
 import { useEffect, useMemo, useState } from "react"
 
 import { useTheme } from "@/components/theme-provider"
@@ -96,9 +96,9 @@ const colorGroups = [
 ] as const
 
 const themeOptions = [
-  { icon: SunIcon, label: "亮色", value: "light" },
-  { icon: MoonIcon, label: "暗色", value: "dark" },
-  { icon: MonitorIcon, label: "跟随系统", value: "system" },
+  { icon: Sun, label: "亮色", value: "light" },
+  { icon: Moon, label: "暗色", value: "dark" },
+  { icon: Monitor, label: "跟随系统", value: "system" },
 ] as const
 
 const allColorNames = colorGroups.flatMap((group) =>

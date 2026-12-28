@@ -1,4 +1,4 @@
-import { MessagesSquare } from "lucide-react"
+import { MessagesSquare } from "@/components/icons"
 import { getAvatarInitial } from "@/lib/avatar"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import type {

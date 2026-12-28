@@ -3,7 +3,7 @@ import {
   BriefcaseBusiness,
   CircleUserRound,
   House,
-  Loader2Icon,
+  LoaderCircle,
   LogOut,
   MessageCircleMore,
   Moon,
@@ -11,7 +11,7 @@ import {
   Sun,
   SunMoon,
   UserRound,
-} from "lucide-react"
+} from "@/components/icons"
 import { useState } from "react"
 import { NavLink, Outlet, useMatch, useNavigate } from "react-router"
 import { toast } from "sonner"
@@ -282,7 +282,7 @@ function UserAvatarMenu({
               variant="destructive"
             >
               {logoutPending && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               退出登录
             </AlertDialogAction>
@@ -368,7 +368,7 @@ function MainNavItem({
     >
       <NavLink to={item.to} aria-label={accessibleLabel} title={item.label}>
         <Icon
-          className="size-4 [stroke-width:2] transition-[stroke-width] group-hover/button:[stroke-width:2.5]"
+          className="size-4 transition-[stroke-width] group-hover/button:[stroke-width:2.5] *:[stroke-width:inherit]"
           strokeWidth={2}
         />
         {showNotification && (

@@ -5,7 +5,7 @@ import {
   ArrowDown,
   ArrowLeftRight,
   ArrowUp,
-  Baseline,
+  TextColor,
   Code,
   GripVertical,
   Heading1,
@@ -17,8 +17,8 @@ import {
   Paintbrush,
   Pilcrow,
   Quote,
-  Trash2,
-} from "lucide-react"
+  Trash,
+} from "@/components/icons"
 import { documentBlockBackgroundTypes } from "@/components/documents/document-block-background-extension"
 import { Button } from "@/components/ui/button"
 import {
@@ -278,7 +278,7 @@ export function DocumentBlockHandle({ editor }: { editor: Editor }) {
           </DropdownMenuSub>
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>
-              <Baseline />
+              <TextColor />
               文字颜色
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent className="w-auto">
@@ -292,7 +292,7 @@ export function DocumentBlockHandle({ editor }: { editor: Editor }) {
           </DropdownMenuSub>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={deleteBlock} variant="destructive">
-            <Trash2 />
+            <Trash />
             删除块
           </DropdownMenuItem>
         </DropdownMenuContent>

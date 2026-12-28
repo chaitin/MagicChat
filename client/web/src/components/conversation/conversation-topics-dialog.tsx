@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LoaderCircle, MessagesSquare } from "lucide-react"
+import { LoaderCircle, MessagesSquare } from "@/components/icons"
 
 import type { ClientConversation } from "@/lib/client-data-api"
 import { useTopics } from "@/features/topics/use-topics"

@@ -2,12 +2,12 @@ import * as React from "react"
 import { HocuspocusProvider, WebSocketStatus } from "@hocuspocus/provider"
 import {
   Ellipsis,
-  FileCode2,
+  FileCode,
   FileText,
-  Loader2,
+  LoaderCircle,
   Send,
-  Trash2,
-} from "lucide-react"
+  Trash,
+} from "@/components/icons"
 import { useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 import * as Y from "yjs"
@@ -503,7 +503,7 @@ function DocumentSession({
         <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4 sm:px-6">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-300">
             {documentType === "markdown" ? (
-              <FileCode2 className="size-5" />
+              <FileCode className="size-5" />
             ) : (
               <FileText className="size-5" />
             )}
@@ -562,7 +562,7 @@ function DocumentSession({
                 onSelect={() => setDeleteOpen(true)}
                 variant="destructive"
               >
-                <Trash2 />
+                <Trash />
                 删除
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -595,7 +595,7 @@ function DocumentSession({
                   }}
                   variant="destructive"
                 >
-                  {deleting && <Loader2 className="animate-spin" />}
+                  {deleting && <LoaderCircle className="animate-spin" />}
                   删除
                 </AlertDialogAction>
               </AlertDialogFooter>
@@ -607,7 +607,7 @@ function DocumentSession({
             <React.Suspense
               fallback={
                 <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="size-4 animate-spin" />
+                  <LoaderCircle className="size-4 animate-spin" />
                   正在加载 Markdown 编辑器
                 </div>
               }
@@ -632,7 +632,7 @@ function DocumentSession({
           )
         ) : (
           <div className="flex min-h-0 flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
+            <LoaderCircle className="size-4 animate-spin" />
             正在连接协作文档
           </div>
         )}
@@ -728,7 +728,7 @@ function DocumentContentLoading() {
     <>
       <ClientDocumentTitle title="正在加载文档" disableMessageAlert />
       <section className="flex min-w-0 flex-1 items-center justify-center gap-2 rounded-xl border bg-background text-sm text-muted-foreground shadow-xs">
-        <Loader2 className="size-4 animate-spin" />
+        <LoaderCircle className="size-4 animate-spin" />
         正在加载文档
       </section>
     </>
@@ -753,7 +753,7 @@ function DocumentLoading() {
   return (
     <main className="flex min-h-svh items-center justify-center gap-2 bg-muted/30 text-sm text-muted-foreground">
       <ClientDocumentTitle title="正在加载文档" disableMessageAlert />
-      <Loader2 className="size-4 animate-spin" />
+      <LoaderCircle className="size-4 animate-spin" />
       正在加载文档
     </main>
   )

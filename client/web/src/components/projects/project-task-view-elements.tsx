@@ -6,7 +6,7 @@ import {
   CircleDot,
   CircleX,
   Equal,
-} from "lucide-react"
+} from "@/components/icons"
 
 import type {
   ProjectTask,

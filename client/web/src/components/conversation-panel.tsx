@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Upload } from "lucide-react"
+import { Upload } from "@/components/icons"
 import { cn } from "@/lib/utils"
 import {
   type ClientConversation,

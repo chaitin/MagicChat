@@ -10,7 +10,7 @@ import {
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core"
-import { FileText } from "lucide-react"
+import { FileText } from "@/components/icons"
 import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import {

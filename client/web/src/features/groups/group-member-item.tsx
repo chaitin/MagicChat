@@ -1,4 +1,4 @@
-import { MinusSquare } from "lucide-react"
+import { MinusSquare } from "@/components/icons"
 import type { ClientConversationMember } from "@/lib/client-data-api"
 import { getMemberDisplayName } from "./group-members"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"

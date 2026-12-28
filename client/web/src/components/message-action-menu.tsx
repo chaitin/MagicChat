@@ -5,11 +5,11 @@ import {
   Ellipsis,
   Forward,
   ListChecks,
-  MessageSquareText,
+  MessagesSquare,
   Reply,
-  type LucideIcon,
-  Undo2,
-} from "lucide-react"
+  type IconComponent,
+  Revoke,
+} from "@/components/icons"
 
 import { cn } from "@/lib/utils"
 import {
@@ -24,7 +24,7 @@ import type { MessageActionOptions } from "@/features/chat/messages/use-message-
 
 type MessageActionItem = {
   disabled: boolean
-  icon: LucideIcon
+  icon: IconComponent
   key: string
   label: string
   onSelect?: () => void
@@ -189,7 +189,7 @@ function resolveMessageActions({
   if (onCreateTopic) {
     actions.push({
       disabled: false,
-      icon: MessageSquareText,
+      icon: MessagesSquare,
       key: "create-topic",
       label: "创建话题",
       onSelect: onCreateTopic,
@@ -198,7 +198,7 @@ function resolveMessageActions({
   if (canRevoke) {
     actions.push({
       disabled: !onRevoke,
-      icon: Undo2,
+      icon: Revoke,
       key: "revoke",
       label: "撤回",
       onSelect: onRevoke,

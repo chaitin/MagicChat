@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useSdk } from "@/sdk/context"
-import { FolderClosed, LoaderCircle } from "lucide-react"
+import { FolderClosed, LoaderCircle } from "@/components/icons"
 
 import {
   type ClientConversation,

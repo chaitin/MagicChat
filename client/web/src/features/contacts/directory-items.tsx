@@ -1,6 +1,6 @@
 import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { type MouseEvent, type ReactNode } from "react"
-import { Bot, Loader2Icon, MessageCircle } from "lucide-react"
+import { Bot, LoaderCircle, MessageCircle } from "@/components/icons"
 import { GroupAvatar } from "@/components/group-avatar"
 import {
   Avatar,
@@ -207,7 +207,7 @@ function DirectoryListItem({
           type="button"
         >
           {actionLoading ? (
-            <Loader2Icon aria-hidden="true" className="animate-spin" />
+            <LoaderCircle aria-hidden="true" className="animate-spin" />
           ) : (
             <MessageCircle />
           )}

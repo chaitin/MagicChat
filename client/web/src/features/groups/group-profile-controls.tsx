@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react"
-import { Camera, Check, Pencil, X } from "lucide-react"
+import { Camera, Check, Pencil, X } from "@/components/icons"
 import { GroupAvatar } from "@/components/group-avatar"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"

@@ -1,5 +1,12 @@
 import * as React from "react"
-import { ArrowLeft, Ellipsis, Eye, Pencil, Send, Trash2 } from "lucide-react"
+import {
+  ArrowLeft,
+  Ellipsis,
+  Eye,
+  Pencil,
+  Send,
+  Trash,
+} from "@/components/icons"
 import { toast } from "sonner"
 import { ProjectTaskActivityFeed } from "@/components/projects/project-task-activity-feed"
 import {
@@ -503,7 +510,7 @@ export function ProjectTaskDetailsDialog({
                   onSelect={() => setDeleteDialogOpen(true)}
                   variant="destructive"
                 >
-                  <Trash2 />
+                  <Trash />
                   删除任务
                 </DropdownMenuItem>
               </DropdownMenuContent>

@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react"
+import { ChevronRight } from "@/components/icons"
 
 import type { ProjectTask } from "@/features/tasks/task-types"
 import {

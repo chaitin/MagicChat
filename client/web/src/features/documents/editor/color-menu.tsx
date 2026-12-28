@@ -1,5 +1,5 @@
 import { type Editor } from "@tiptap/react"
-import { Baseline, Paintbrush } from "lucide-react"
+import { TextColor, Paintbrush } from "@/components/icons"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -84,7 +84,7 @@ export function TextColorMenu({ editor }: { editor: Editor }) {
           type="button"
           variant="ghost"
         >
-          <Baseline />
+          <TextColor />
         </Button>
       </DropdownMenuTrigger>
       <DocumentColorPalette

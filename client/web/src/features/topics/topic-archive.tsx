@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Ellipsis, LoaderCircle, MessageSquareOff } from "lucide-react"
+import { Ellipsis, LoaderCircle, MessageSquareOff } from "@/components/icons"
 import { toast } from "sonner"
 import { useTopics } from "@/features/topics/use-topics"
 import { type ClientTopicDetail } from "@/lib/client-data-api"

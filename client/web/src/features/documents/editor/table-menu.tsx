@@ -7,8 +7,8 @@ import {
   ArrowRight,
   ArrowUp,
   GripVertical,
-  Trash2,
-} from "lucide-react"
+  Trash,
+} from "@/components/icons"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -222,7 +222,7 @@ function TableMenuHandle({
             <DropdownMenuItem
               onSelect={() => editor.chain().focus().deleteRow().run()}
             >
-              <Trash2 />
+              <Trash />
               删除当前行
             </DropdownMenuItem>
           </>
@@ -244,7 +244,7 @@ function TableMenuHandle({
             <DropdownMenuItem
               onSelect={() => editor.chain().focus().deleteColumn().run()}
             >
-              <Trash2 />
+              <Trash />
               删除当前列
             </DropdownMenuItem>
           </>

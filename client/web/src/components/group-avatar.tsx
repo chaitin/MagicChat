@@ -1,5 +1,5 @@
 import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
-import { UsersRound } from "lucide-react"
+import { UsersRound } from "@/components/icons"
 
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"

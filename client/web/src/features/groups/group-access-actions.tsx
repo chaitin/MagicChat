@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Globe2, Lock, LogOut, Trash2 } from "lucide-react"
+import { Globe, Lock, LogOut, Trash } from "@/components/icons"
 import { toast } from "sonner"
 import type { ClientConversationMember } from "@/lib/client-data-api"
 import { useClientData } from "@/lib/client-data-context"
@@ -114,7 +114,7 @@ export function GroupAccessActions({
             {isPublicGroup ? (
               <Lock aria-hidden="true" className="size-4" />
             ) : (
-              <Globe2 aria-hidden="true" className="size-4" />
+              <Globe aria-hidden="true" className="size-4" />
             )}
             {isPublicGroup ? "取消公开群" : "设置为公开群"}
           </Button>
@@ -137,7 +137,7 @@ export function GroupAccessActions({
             type="button"
             variant="destructive"
           >
-            <Trash2 aria-hidden="true" className="size-4" />
+            <Trash aria-hidden="true" className="size-4" />
             解散群聊
           </Button>
         )}

@@ -1,7 +1,7 @@
 import * as React from "react"
 import { format } from "date-fns"
 import { zhCN } from "date-fns/locale"
-import { CalendarDays, X } from "lucide-react"
+import { CalendarDays, X } from "@/components/icons"
 
 import { formatDateKey, parseDateKey } from "@/features/tasks/task-view-utils"
 import { Button } from "@/components/ui/button"

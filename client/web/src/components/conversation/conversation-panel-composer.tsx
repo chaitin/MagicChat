@@ -7,7 +7,7 @@ import {
   Paperclip,
   Smile,
   X,
-} from "lucide-react"
+} from "@/components/icons"
 import {
   useAttachments,
   type AttachmentActions,

@@ -21,7 +21,7 @@ import {
   ListTodo,
   Plus,
   Search,
-} from "lucide-react"
+} from "@/components/icons"
 
 import { CreateProjectTaskDialog } from "@/components/projects/create-project-task-dialog"
 import { ProjectTaskDetailsDialog } from "@/components/projects/project-task-details-dialog"

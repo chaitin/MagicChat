@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from "react"
 
-import { Bot, Circle } from "lucide-react"
+import { Bot, Circle } from "@/components/icons"
 
 import { useClientData } from "@/lib/client-data-context"
 import { useContactProfile } from "@/features/contacts/use-contact-profile"

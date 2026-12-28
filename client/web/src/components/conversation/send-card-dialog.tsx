@@ -4,7 +4,7 @@ import {
   createPinyinSearchText,
   normalizePinyinSearchQuery,
 } from "@/lib/pinyin-search"
-import { Loader2Icon, Search } from "lucide-react"
+import { LoaderCircle, Search } from "@/components/icons"
 import { toast } from "sonner"
 
 import { ConversationSelectionAvatar } from "@/components/conversation/conversation-selection-avatar"
@@ -317,7 +317,7 @@ function SendCardDialogContent({
               type="submit"
             >
               {submitting && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               发送
             </Button>

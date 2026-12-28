@@ -1,5 +1,5 @@
 import * as React from "react"
-import { MessageSquare, RefreshCw } from "lucide-react"
+import { MessageSquare, RefreshCw } from "@/components/icons"
 import { toast } from "sonner"
 
 import type {

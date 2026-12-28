@@ -2,7 +2,7 @@ import { useSdk } from "@/sdk/context"
 import { normalizeMessageSearchResult } from "@/lib/client-api/search"
 import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import * as React from "react"
-import { Bot, LoaderCircle, Search, SearchX } from "lucide-react"
+import { Bot, LoaderCircle, Search, SearchX } from "@/components/icons"
 
 import { ConversationAvatar } from "@/components/conversation/conversation-avatar"
 import { GroupAvatar } from "@/components/group-avatar"

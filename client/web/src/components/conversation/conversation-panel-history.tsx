@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ArrowDown, LoaderCircle, MessageCircle } from "lucide-react"
+import { ArrowDown, LoaderCircle, MessageCircle } from "@/components/icons"
 import { type ClientConversation } from "@/lib/client-data-api"
 import { type MentionLabelResolver } from "@/lib/message-mentions"
 import {

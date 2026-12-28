@@ -4,7 +4,7 @@ import {
   createPinyinSearchText,
   normalizePinyinSearchQuery,
 } from "@/lib/pinyin-search"
-import { Search, UserPlus } from "lucide-react"
+import { Search, UserPlus } from "@/components/icons"
 import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"

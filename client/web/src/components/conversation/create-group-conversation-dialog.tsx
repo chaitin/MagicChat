@@ -5,7 +5,7 @@ import {
   createPinyinSearchText,
   normalizePinyinSearchQuery,
 } from "@/lib/pinyin-search"
-import { Loader2Icon, Search } from "lucide-react"
+import { LoaderCircle, Search } from "@/components/icons"
 import { toast } from "sonner"
 
 import type { ContactApp, ContactUser } from "@/lib/client-data-api"
@@ -273,7 +273,7 @@ function CreateGroupConversationForm({
         </DialogClose>
         <Button disabled={!canCreate} type="submit">
           {creating && (
-            <Loader2Icon aria-hidden="true" className="animate-spin" />
+            <LoaderCircle aria-hidden="true" className="animate-spin" />
           )}
           创建
         </Button>

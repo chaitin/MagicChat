@@ -1,13 +1,13 @@
 import { useId, useState, type ReactNode } from "react"
 import {
   Bot,
-  Loader2Icon,
+  LoaderCircle,
   Mail,
   Phone,
   UserPen,
   UserRound,
   UsersRound,
-} from "lucide-react"
+} from "@/components/icons"
 import { toast } from "sonner"
 
 import { SendNamecardButton } from "@/components/send-namecard-button"
@@ -143,7 +143,7 @@ export function AppDetailPanel({
             type="button"
           >
             {startingConversation && (
-              <Loader2Icon aria-hidden="true" className="animate-spin" />
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
             )}
             发消息
           </Button>
@@ -158,7 +158,7 @@ export function AppDetailPanel({
                 variant="secondary"
               >
                 {editingProfile ? (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
                 ) : null}
                 修改资料
               </Button>
@@ -170,7 +170,7 @@ export function AppDetailPanel({
                 variant="secondary"
               >
                 {viewingAccessInfo ? (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
                 ) : null}
                 开发指南
               </Button>
@@ -231,7 +231,7 @@ export function AppDetailPanel({
               variant="destructive"
             >
               {deleting && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               删除应用
             </AlertDialogAction>
@@ -292,7 +292,7 @@ export function GroupDetailPanel({
             type="button"
           >
             {startingConversation && (
-              <Loader2Icon aria-hidden="true" className="animate-spin" />
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
             )}
             {group.joined ? "发消息" : "加入群聊"}
           </Button>
@@ -371,7 +371,7 @@ export function ContactDetailPanel({
               type="button"
             >
               {startingConversation && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               发消息
             </Button>

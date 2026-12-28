@@ -1,6 +1,6 @@
 import * as React from "react"
 import { SendNamecardButton } from "@/components/send-namecard-button"
-import { UserRound, UsersRound } from "lucide-react"
+import { UserRound, UsersRound } from "@/components/icons"
 
 import type { ClientConversation } from "@/lib/client-data-api"
 import { cn } from "@/lib/utils"

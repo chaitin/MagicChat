@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useSdk } from "@/sdk/context"
-import { BookOpen, Copy, RotateCcw } from "lucide-react"
+import { BookOpen, Copy, RotateCcw } from "@/components/icons"
 import { toast } from "sonner"
 
 import {

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { UsersRound } from "lucide-react"
+import { UsersRound } from "@/components/icons"
 
 import { getAvatarInitial } from "@/lib/avatar"
 import {

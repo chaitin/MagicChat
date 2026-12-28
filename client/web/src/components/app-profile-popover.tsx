@@ -2,7 +2,7 @@ import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import * as React from "react"
 import { SendNamecardButton } from "@/components/send-namecard-button"
 import { useNavigate } from "react-router"
-import { Bot, Loader2Icon, UserRound } from "lucide-react"
+import { Bot, LoaderCircle, UserRound } from "@/components/icons"
 import { toast } from "sonner"
 
 import { useOptionalClientData } from "@/lib/client-data-context"
@@ -255,7 +255,7 @@ function AppProfileDetails({
           type="button"
         >
           {openingConversation && (
-            <Loader2Icon aria-hidden="true" className="animate-spin" />
+            <LoaderCircle aria-hidden="true" className="animate-spin" />
           )}
           发消息
         </Button>

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react"
-import { Camera, Loader2Icon, X } from "lucide-react"
+import { Camera, LoaderCircle, X } from "@/components/icons"
 
 import { AvatarPickerDialog } from "@/components/avatar-picker-dialog"
 import type { CroppedAvatar } from "@/components/custom-avatar-picker"
@@ -171,7 +171,7 @@ function ProfileSettingsDialogContent({
                   type="button"
                 >
                   {nicknameSaving && (
-                    <Loader2Icon aria-hidden="true" className="animate-spin" />
+                    <LoaderCircle aria-hidden="true" className="animate-spin" />
                   )}
                   提交
                 </Button>

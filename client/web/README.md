@@ -13,6 +13,7 @@
 | 目录 | 职责 |
 | --- | --- |
 | app/、App.tsx、pages/ | 组装窗口、路由、会话与页面，不再实现一套消息收发逻辑 |
+| components/icons/ | Web 通用图标统一使用 Hugeicons。通过 `@/components/icons` 引入；新增图标使用单个 ESM 模块和 `createIcon`，默认描边为 2，带独立含义的图标须提供可访问名称。 |
 | features/ | 按业务组织状态、操作、类型和局部视图。主聊天和话题共享发送与定位，各自判断草稿和已读条件 |
 | components/ui/ | 基础展示与交互。需要 SDK 头像时使用 features/profile 下的 ProfileAvatarImage，不能自行释放 SDK 共享的本地地址 |
 | sdk/ | Web 对独立客户端 SDK 的适配与 Worker 生命周期。跨平台实现位于 ../sdk |

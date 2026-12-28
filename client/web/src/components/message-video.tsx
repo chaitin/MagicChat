@@ -1,5 +1,5 @@
 import * as React from "react"
-import { VideoOff } from "lucide-react"
+import { VideoOff } from "@/components/icons"
 import { useSdk } from "@/sdk/context"
 import { useAttachmentUrl } from "@/sdk/use-attachment-url"
 

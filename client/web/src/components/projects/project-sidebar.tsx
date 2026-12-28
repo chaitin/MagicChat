@@ -4,7 +4,7 @@ import {
   createPinyinSearchText,
   normalizePinyinSearchQuery,
 } from "@/lib/pinyin-search"
-import { Plus, Search } from "lucide-react"
+import { Plus, Search } from "@/components/icons"
 import { useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 

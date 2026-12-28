@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ImageOff } from "lucide-react"
+import { ImageOff } from "@/components/icons"
 
 import type { ClientImageMessageBody } from "@/lib/client-data-api"
 import { useAttachmentUrl } from "@/sdk/use-attachment-url"

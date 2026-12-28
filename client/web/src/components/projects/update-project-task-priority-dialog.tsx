@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ChevronsDown, ChevronsUp, Equal } from "lucide-react"
+import { ChevronsDown, ChevronsUp, Equal } from "@/components/icons"
 import { toast } from "sonner"
 
 import type { ProjectTaskPriority } from "@/features/tasks/task-types"

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Bot, LoaderCircle } from "lucide-react"
+import { AlertCircle, Bot, LoaderCircle } from "@/components/icons"
 import { getAvatarInitial } from "@/lib/avatar"
 import { cn } from "@/lib/utils"
 import { type MentionLabelResolver } from "@/lib/message-mentions"
@@ -256,21 +256,7 @@ export const MessageBubble = React.memo(function MessageBubble(
                 title="发送失败，点击重试"
                 variant="ghost"
               >
-                <svg
-                  aria-hidden="true"
-                  className="size-4"
-                  fill="currentColor"
-                  viewBox="0 0 16 16"
-                >
-                  <circle cx="8" cy="8" r="7" />
-                  <path
-                    d="M8 4.25v4.5M8 11.5h.01"
-                    fill="none"
-                    stroke="white"
-                    strokeLinecap="round"
-                    strokeWidth="1.5"
-                  />
-                </svg>
+                <AlertCircle className="size-4 [&>circle]:fill-current [&>path]:stroke-white" />
               </Button>
             )}
             {!selectionMode && !unavailable && (

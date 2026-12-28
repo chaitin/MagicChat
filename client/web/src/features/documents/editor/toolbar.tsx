@@ -15,13 +15,13 @@ import {
   ListTodo,
   Minus,
   PaintRoller,
-  Redo2,
+  Redo,
   RemoveFormatting,
   Strikethrough,
   Underline,
-  Undo2,
+  Undo,
   Unlink,
-} from "lucide-react"
+} from "@/components/icons"
 import { DocumentControlSeparator } from "@/components/documents/document-control-separator"
 import { DocumentImage } from "@/components/documents/document-image-extension"
 import { DocumentTableInsertMenu } from "@/components/documents/document-table-insert-menu"
@@ -172,14 +172,14 @@ export function DocumentToolbar({ editor }: { editor: Editor }) {
         label="撤销"
         onClick={() => editor.chain().focus().undo().run()}
       >
-        <Undo2 />
+        <Undo />
       </ToolbarButton>
       <ToolbarButton
         disabled={!editor.can().chain().focus().redo().run()}
         label="重做"
         onClick={() => editor.chain().focus().redo().run()}
       >
-        <Redo2 />
+        <Redo />
       </ToolbarButton>
       <DocumentControlSeparator />
       <ToolbarButton

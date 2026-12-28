@@ -1,4 +1,4 @@
-import { LogInIcon, MoveRight } from "lucide-react"
+import { LogIn, ArrowRight } from "@/components/icons"
 import { useEffect } from "react"
 import { useNavigate } from "react-router"
 import { webAuth } from "@/sdk/runtime"
@@ -72,7 +72,7 @@ export function LoginPage() {
               {appName} 智能协作平台
             </h1>
             <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <MoveRight className="size-4" />
+              <ArrowRight className="size-4" />
               <span>登录到{organizationName}的工作空间</span>
             </p>
           </div>
@@ -110,7 +110,7 @@ export function LoginPage() {
                           provider.key
                         )}/start?redirect=/init`}
                       >
-                        <LogInIcon data-icon="inline-start" />
+                        <LogIn data-icon="inline-start" />
                         使用 {provider.name} 登录
                       </a>
                     </Button>

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 
-import { Mail, Phone, UserPen, UserRound } from "lucide-react"
+import { Mail, Phone, UserPen, UserRound } from "@/components/icons"
 
 import { formatContactPhone } from "@/lib/contact-format"
 import { useClientData, useClientUser } from "@/lib/client-data-context"

@@ -2,7 +2,13 @@ import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import * as React from "react"
 import { SendNamecardButton } from "@/components/send-namecard-button"
 import { useNavigate } from "react-router"
-import { Loader2Icon, Mail, Phone, UserPen, UserRound } from "lucide-react"
+import {
+  LoaderCircle,
+  Mail,
+  Phone,
+  UserPen,
+  UserRound,
+} from "@/components/icons"
 import { toast } from "sonner"
 
 import { formatContactPhone } from "@/lib/contact-format"
@@ -256,7 +262,7 @@ function UserProfilePopoverContent({
                 type="button"
               >
                 {openingConversation && (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
                 )}
                 发消息
               </Button>

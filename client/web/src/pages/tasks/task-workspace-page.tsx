@@ -6,10 +6,10 @@ import {
   CircleDot,
   CircleX,
   ListTodo,
-  Loader2,
+  LoaderCircle,
   Plus,
   Search,
-} from "lucide-react"
+} from "@/components/icons"
 import { useNavigate, useParams } from "react-router"
 import { toast } from "sonner"
 
@@ -473,7 +473,7 @@ function LoadedTaskWorkspace({
                   type="button"
                   variant="ghost"
                 >
-                  {loadingMore && <Loader2 className="animate-spin" />}
+                  {loadingMore && <LoaderCircle className="animate-spin" />}
                   加载更多
                 </Button>
               )}
@@ -637,7 +637,7 @@ function WorkspaceState({
 }) {
   return (
     <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 p-4 text-center text-sm text-muted-foreground">
-      {loading && <Loader2 className="size-4 animate-spin" />}
+      {loading && <LoaderCircle className="size-4 animate-spin" />}
       <span>{message}</span>
       {children}
     </div>

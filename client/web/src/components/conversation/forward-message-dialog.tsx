@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Loader2Icon, Search } from "lucide-react"
+import { LoaderCircle, Search } from "@/components/icons"
 import { toast } from "sonner"
 
 import type {
@@ -281,7 +281,7 @@ export function ForwardMessageDialog({
                 type="submit"
               >
                 {submitting && (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
                 )}
                 {verb}
                 {selectedConversationIds.size > 0

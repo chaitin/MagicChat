@@ -1,5 +1,5 @@
 import * as React from "react"
-import { BellOff, Bot, Pin } from "lucide-react"
+import { BellOff, Bot, Pin } from "@/components/icons"
 import { ConversationListItemMenu } from "@/components/conversation-list-item-menu"
 import { ConversationAvatar } from "@/components/conversation/conversation-avatar"
 import { Badge } from "@/components/ui/badge"

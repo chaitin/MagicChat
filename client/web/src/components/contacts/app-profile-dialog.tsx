@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useSdk } from "@/sdk/context"
-import { Blocks, Camera, X } from "lucide-react"
+import { Blocks, Camera, X } from "@/components/icons"
 import { toast } from "sonner"
 
 import { AppAccessUserCombobox } from "@/components/contacts/app-access-user-combobox"

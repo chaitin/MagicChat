@@ -15,10 +15,10 @@ import {
   ListTodo,
   Minus,
   Pencil,
-  Redo2,
+  Redo,
   Strikethrough,
-  Undo2,
-} from "lucide-react"
+  Undo,
+} from "@/components/icons"
 import { useTheme } from "next-themes"
 import * as Y from "yjs"
 import { yCollab, yUndoManagerKeymap } from "y-codemirror.next"
@@ -122,13 +122,13 @@ export function MarkdownDocumentEditor({
         <div className="mx-auto flex h-full w-max items-center justify-center gap-1">
           <MarkdownToolbarButton
             disabled={editingDisabled || !historyState.canUndo}
-            icon={Undo2}
+            icon={Undo}
             label="撤销"
             onClick={undo}
           />
           <MarkdownToolbarButton
             disabled={editingDisabled || !historyState.canRedo}
-            icon={Redo2}
+            icon={Redo}
             label="重做"
             onClick={redo}
           />

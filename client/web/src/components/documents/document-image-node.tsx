@@ -5,11 +5,11 @@ import {
   AlignLeft,
   AlignRight,
   ImageIcon,
-  Link2,
-  Loader2,
+  Link,
+  LoaderCircle,
   RotateCw,
   Upload,
-} from "lucide-react"
+} from "@/components/icons"
 import { toast } from "sonner"
 
 import { DocumentControlSeparator } from "@/components/documents/document-control-separator"
@@ -153,7 +153,7 @@ export function DocumentImageNodeView({
               />
             ) : imageLoading ? (
               <DocumentImagePlaceholder
-                icon={<Loader2 className="animate-spin" />}
+                icon={<LoaderCircle className="animate-spin" />}
               >
                 正在加载图片
               </DocumentImagePlaceholder>
@@ -161,7 +161,7 @@ export function DocumentImageNodeView({
               <DocumentImagePlaceholder
                 icon={
                   uploading ? (
-                    <Loader2 className="animate-spin" />
+                    <LoaderCircle className="animate-spin" />
                   ) : (
                     <ImageIcon />
                   )
@@ -298,7 +298,7 @@ function DocumentImageControls({
           type="button"
           variant="ghost"
         >
-          {uploading ? <Loader2 className="animate-spin" /> : <Upload />}
+          {uploading ? <LoaderCircle className="animate-spin" /> : <Upload />}
           {uploading ? "正在上传" : "上传图片"}
         </Button>
         <Popover onOpenChange={onOnlineURLOpenChange} open={onlineURLOpen}>
@@ -309,7 +309,7 @@ function DocumentImageControls({
               type="button"
               variant="ghost"
             >
-              <Link2 />
+              <Link />
               在线图片
             </Button>
           </PopoverTrigger>

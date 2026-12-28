@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LoaderCircle, X } from "lucide-react"
+import { LoaderCircle, X } from "@/components/icons"
 import { toast } from "sonner"
 import { type ClientMessage } from "@/lib/client-data-api"
 import { getClientDataErrorMessage } from "@/lib/client-data-state"

@@ -7,7 +7,7 @@ import {
   CircleDot,
   CircleX,
   Equal,
-} from "lucide-react"
+} from "@/components/icons"
 
 import { UpdateProjectTaskAssigneeDialog } from "@/components/projects/update-project-task-assignee-dialog"
 import { UpdateProjectTaskDateDialog } from "@/components/projects/update-project-task-date-dialog"

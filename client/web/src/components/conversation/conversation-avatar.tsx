@@ -1,5 +1,5 @@
 import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
-import { Bot } from "lucide-react"
+import { Bot } from "@/components/icons"
 import { useSdk } from "@/sdk/context"
 
 import { GroupAvatar } from "@/components/group-avatar"

@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useState } from "react"
 import { useSdk } from "@/sdk/context"
 import { Link } from "react-router"
-import { BriefcaseBusiness, Loader2, Plus, Search, Unlink } from "lucide-react"
+import {
+  BriefcaseBusiness,
+  LoaderCircle,
+  Plus,
+  Search,
+  Unlink,
+} from "@/components/icons"
 import { toast } from "sonner"
 
 import {
@@ -282,7 +288,7 @@ export function GroupConversationProjects({
               onClick={() => void handleBind()}
               type="button"
             >
-              {binding && <Loader2 className="animate-spin" />}
+              {binding && <LoaderCircle className="animate-spin" />}
               确定
             </Button>
           </DialogFooter>
@@ -314,7 +320,7 @@ export function GroupConversationProjects({
               }}
               variant="destructive"
             >
-              {unbinding && <Loader2 className="animate-spin" />}
+              {unbinding && <LoaderCircle className="animate-spin" />}
               解除关联
             </AlertDialogAction>
           </AlertDialogFooter>

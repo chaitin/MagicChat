@@ -1,6 +1,6 @@
 import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import { useState } from "react"
-import { Blocks, RefreshCw, Search } from "lucide-react"
+import { Blocks, RefreshCw, Search } from "@/components/icons"
 import type {
   DirectorySelection,
   DirectoryTab,

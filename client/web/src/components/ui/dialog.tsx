@@ -1,6 +1,6 @@
 import * as React from "react"
 import { Dialog as DialogPrimitive } from "radix-ui"
-import { XIcon } from "lucide-react"
+import { X } from "@/components/icons"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -74,7 +74,7 @@ function DialogContent({
             className="absolute top-4 right-4"
             size="icon-sm"
           >
-            <XIcon />
+            <X />
             <span className="sr-only">Close</span>
           </Button>
         </DialogPrimitive.Close>

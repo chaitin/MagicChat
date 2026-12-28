@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LoaderCircle } from "lucide-react"
+import { LoaderCircle } from "@/components/icons"
 
 import { formatFileSize } from "@/lib/file-format"
 import { Button } from "@/components/ui/button"
