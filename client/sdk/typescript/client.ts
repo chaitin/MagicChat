@@ -117,7 +117,7 @@ export async function prepareClient(config: Config) {
     messages: messagesAPI(call, subscribe),
     topics: topicsAPI(call),
     conversations: conversationsAPI(call, subscribe),
-    presence: presenceAPI(call, subscribe),
+    presence: presenceAPI(call, subscribe, channel.state.api),
     drafts: drafts.api,
   }
   return {

@@ -127,6 +127,13 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ success: true, data: { owner } }))
     return
   }
+  if (req.url === '/api/client/v2/resolve/apps') {
+    let raw = ''
+    for await (const chunk of req) raw += chunk
+    const apps = JSON.parse(raw).items.map(({ id }) => ({ id, version: 1, name: '合成应用', online: true }))
+    res.end(JSON.stringify({ success: true, data: { apps, removed: [], unchanged: [], deferred: [] } }))
+    return
+  }
   if (req.url === '/api/client/v2/resolve/users') {
     requests++
     let raw = ''
@@ -264,6 +271,17 @@ try {
       photo.src = avatar.localUri
       await photo.decode()
       if (photo.naturalWidth !== 32) throw new Error('SVG 头像未解码')
+      const state = Promise.withResolvers()
+      const stop = c.presence.watch('app', crypto.randomUUID(), (v) => {
+        if (v.online !== null) state.resolve(v.online)
+      }, state.reject)
+      const timeout = setTimeout(() => state.reject(Error('Web 在线状态补查超时')), 8000)
+      try {
+        if ((await state.promise) !== true) throw Error('Web 应用在线状态不正确')
+      } finally {
+        clearTimeout(timeout)
+        stop()
+      }
       const file = await c.attachments.get(fileId)
       const { builtinItems, items } = await c.stickers.refresh()
       const remote = await c.stickers.getImage(items[0].id)

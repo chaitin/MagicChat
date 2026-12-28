@@ -96,7 +96,7 @@ test('原生引擎关闭回执前保持等待，停止派发迟到结果，重�
   await closed
   assert.equal(returned, true)
 })
-test('移动宿主接口：独立工作线程中的 WASM 访问 SQLite 和 HTTP，拒绝不安全整数', async (t) => {
+test('移动宿主接口：独立工作线程中的 WASM 访问 SQLite 和 HTTP、补查在线状态，拒绝不安全整数', { timeout: 15000 }, async (t) => {
   const host = mobileHost({
     async open(target, receive) {
       const worker = new Worker(new URL('mobile-worker.mjs', import.meta.url), {
@@ -122,6 +122,13 @@ test('移动宿主接口：独立工作线程中的 WASM 访问 SQLite 和 HTTP�
   await c.start()
   const id = crypto.randomUUID()
   assert.equal((await c.contacts.getUser(id)).name, '测试成员')
+  const peer = crypto.randomUUID(),
+    initial = Promise.withResolvers()
+  const stop = c.presence.watch('user', peer, (state) => {
+    if (state.online !== null) initial.resolve(state.online)
+  }, initial.reject)
+  assert.equal(await initial.promise, false)
+  stop()
   assert.deepEqual(await c.request({ method: 'GET', path: '/push/status' }), {
     owner: userId,
   })

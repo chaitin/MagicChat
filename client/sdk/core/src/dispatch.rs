@@ -62,7 +62,9 @@ impl Client {
             "storage.usage" => self.storage_usage(request).await,
             "storage.clear" => self.clear_cache().await,
             "storage.clearAttachments" => self.clear_attachment_kind(&a).await,
-            "users" | "groups" | "apps" | "presence.get" => self.profiles_query(op, &a, p).await,
+            "users" | "groups" | "apps" | "presence.get" => {
+                self.profiles_query(op, &a, p, request).await
+            }
             "drafts.list" | "drafts.get" | "drafts.save" | "drafts.saveVersion"
             | "drafts.snapshot" | "drafts.clear" => self.draft(op, &a).await,
 

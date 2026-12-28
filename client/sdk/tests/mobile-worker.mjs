@@ -26,7 +26,7 @@ const client = await runMobileEngine(
         return JSON.stringify({
           success: true,
           data: {
-            users: body.items.map(({ id }) => ({ id, version: 1, name: '测试成员' })),
+            users: body.items.map(({ id }) => ({ id, version: 1, name: '测试成员', online: false })),
             removed: [],
             deferred: [],
             unchanged: [],
