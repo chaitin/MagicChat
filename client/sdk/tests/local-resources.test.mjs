@@ -38,11 +38,14 @@ test('待发资源来自 SDK 持久化副本，重启、重复释放、清缓存
   const client = await open()
   const row = await client.messages.sendImage({ conversationId, source, contentType: 'image/png' })
   assert.deepEqual(row.attachmentRef, { type: 'pending', localId: row.localId })
+  assert.equal(row.parsedBody.type, 'image')
+  assert.equal(row.parsedBody.sizeBytes, 6)
   assert.equal(row.seq, undefined)
   rmSync(source)
   await client.close()
   const next = await open()
   const [pending] = await next.messages.pending()
+  assert.deepEqual(pending.parsedBody, row.parsedBody)
   const [a, b] = await Promise.all([
     next.attachments.acquire(pending.attachmentRef),
     next.attachments.acquire(row.attachmentRef),

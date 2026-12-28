@@ -15,6 +15,7 @@
     "./web": "./dist/hosts/web.js",
     "./mobile": "./dist/hosts/mobile.js",
     "./runtime": "./dist/hosts/runtime.js",
+    "./messages": "./dist/typescript/messages/public.js",
     "./core.wasm": "./dist/core.wasm"
   },
   "types": "./dist/typescript/index.d.ts",

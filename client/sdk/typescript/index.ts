@@ -17,6 +17,7 @@ export type { Host, Channel } from './common/channel.js'
 export type { ClientState, ClientStateAPI, ConnectionState } from './common/state.js'
 export type { SendStatusChanged } from './common/events.js'
 export { readMessageBody, type MessageBody } from './messages.js'
+export { readConfirmedBody, type ConfirmedBody } from './portable/message-body.js'
 export type { BusinessRequest } from './business.js'
 export type { AccountStorageUsage, StorageUsage, CachedAttachmentKind, CacheClearResult } from './storage.js'
 export type * from './stickers.js'
@@ -30,6 +31,9 @@ export type {
   SearchQuery,
   FileQuery,
   Message,
+  PendingMessage,
+  FailedMessage,
+  ConfirmedMessage,
   Page,
   MessageQuery,
   LocateQuery,

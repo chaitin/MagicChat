@@ -257,3 +257,62 @@ test('失效、故障、迟到启动回执都不能把旧状态改回活动，�
     assert.equal(calls, 1)
   }
 })
+
+test('消息和会话标准字段跨查询与订阅一致，保留历史字段并区分真实已读与离线进度', async (t) => {
+  const date = '2026-12-15T18:00:00+08:00',
+    replyId = uid()
+  const chat = group({ last_read_seq: 2, last_message_at: date, history_visible_from_seq: 3 })
+  chat.last_mentioned_seq = 8
+  chat.last_choice_seq = 9
+  const row = { ...message(chat.id, 10), reply_to_message_id: replyId, sender_name: '甲' }
+  const { start } = await fixture(t, ({ path }) => {
+    if (path === '/v2/sync/state') return { conversations: [chat], has_more: false }
+    if (path === '/v2/sync/messages')
+      return {
+        conversations: [
+          { id: chat.id, messages: [row], page: { has_more_before: false, next_seq: 10, through_seq: 10 } },
+        ],
+      }
+  })
+  const c = await start()
+  await c.conversations.list()
+  const page = await c.messages.list({ conversationId: chat.id })
+  await c.setOnline(false)
+  await c.conversations.markRead(chat.id, 7)
+  const first = Promise.withResolvers()
+  const off = c.conversations.watch({}, (rows) => first.resolve(rows[0]), first.reject)
+  const seen = await first.promise
+  off()
+  for (const v of [seen, await c.conversations.get(chat.id), (await c.conversations.list())[0]]) {
+    assert.equal(v.historyVisibleFromSeq, 3)
+    assert.equal(v.lastMentionedSeq, 8)
+    assert.equal(v.lastChoiceSeq, 9)
+    assert.equal(v.lastEventSeq, v.last_event_seq)
+    assert.equal(v.lastMessageAt, Date.parse(date))
+    assert.equal(v.lastReadSeq, 7)
+    assert.equal(v.confirmedReadSeq, 2)
+    assert.equal(v.last_read_seq, 2)
+    assert.equal(v.readPending, true)
+  }
+  for (const v of [page.messages.at(-1), await c.messages.get(row.id)]) {
+    assert.equal(v.replyToMessageId, replyId)
+    assert.equal(v.reply_to_message_id, replyId)
+    assert.equal(v.senderId, row.sender.id)
+    assert.equal(v.senderType, 'user')
+    assert.equal(v.revoked, false)
+    assert.equal(v.revokedAt, null)
+    assert.equal(v.senderName, '甲')
+    assert.equal(v.createdAt, Date.parse(row.created_at))
+  }
+  const pending = waitFor(c, 'message.send_status_changed', (x) => x.status === 'pending')
+  const accepted = await c.messages.send({
+    conversationId: chat.id,
+    body: { type: 'text', content: '回复' },
+    replyToMessageId: replyId,
+  })
+  for (const v of [accepted, await pending, (await c.messages.pending())[0]]) {
+    assert.equal(v.replyToMessageId, replyId)
+    assert.equal(v.createdAt, null)
+    assert.ok(v.localCreatedAt > 0)
+  }
+})

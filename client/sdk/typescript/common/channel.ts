@@ -2,6 +2,7 @@ import type { Target, Frame } from '../../hosts/common/protocol.js'
 import type { ClientCommand, Reply } from '../../hosts/common/frames.js'
 import { isJsonInput } from './arguments.js'
 import { stateProjection } from './state.js'
+import { projectMessage, type Message } from '../messages/model.js'
 import { SDKError, errorInfo, type Options, type JsonObject, type Event } from './types.js'
 
 export interface Channel {
@@ -128,13 +129,17 @@ export async function openChannel(host: Host, target: Target) {
       if (frame.name === 'message.send_status_changed') {
         const m = frame.data as JsonObject
         data = {
-          ...m,
+          ...(m.body && (m.sendStatus !== 'sent' || m.seq) ? projectMessage(m as Message) : m),
           conversationId: m.conversation_id ?? m.conversationId,
           clientMessageId: m.client_message_id,
           status: m.sendStatus,
           ...(m.id ? { messageId: m.id } : {}),
           ...(typeof m.error === 'string' ? { errorInfo: errorInfo(m.error) } : {}),
         }
+      }
+      if (frame.name === 'messages.changed') {
+        const value = frame.data as { message?: Message }
+        if (value?.message?.sendStatus) data = { ...value, message: projectMessage(value.message) }
       }
       for (const handler of observers) {
         try {
