@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig, type Plugin } from "vite"
+import { sdkEntries } from "./sdk-entries"
 
 const clientApiProxyTarget =
   process.env.TARGET?.trim() || "http://localhost:20080"
@@ -67,7 +68,17 @@ function sdkAssets(): Plugin {
       for (const name of [
         "core.wasm",
         "hosts/web.js",
+        "hosts/web/client.js",
+        "hosts/web/speech.js",
+        "typescript/common/state.js",
+        "typescript/common/projection.js",
+        "typescript/messages/model.js",
+        "typescript/resources/handle.js",
+        "hosts/web/drafts.js",
+        "typescript/portable/speech.js",
+        "typescript/portable/message-body.js",
         "typescript/drafts.js",
+        "typescript/draft-session.js",
         "typescript/stickers.js",
         "hosts/web-worker.js",
         "hosts/sqlite/index.mjs",
@@ -81,6 +92,11 @@ function sdkAssets(): Plugin {
       // 旧版同样有 stickers.image，但会忽略 variant，打开面板就下载所有可见原图。
       const stickerModule = files.get(base + "typescript/stickers.js")
       const wasm = files.get(base + "core.wasm")
+      if (!wasm?.includes("previousFollowing") || !wasm.includes("messages.sendWithDraft") || !wasm.includes("attachments.preview") ||
+          !files.get(base + "typescript/draft-session.js")?.includes("pendingReview") ||
+          !files.get(base + "typescript/drafts.js")?.includes("drafts.saveVersion")) {
+        throw Error("SDK 缺少原子草稿或待发预览能力，请重新构建 SDK 0.21 及对应 WASM")
+      }
       if (!stickerModule?.includes("variant:") ||
           !files.get(base + "hosts/runtime.js")?.includes("stickerVariants") ||
           !wasm?.includes("stickerVariants") || !wasm.includes("originalFallback")) {
@@ -128,6 +144,7 @@ export default defineConfig({
         __dirname,
         path.resolve(__dirname, "../../assets"),
         path.resolve(__dirname, "../shared"),
+        path.resolve(__dirname, "../sdk/dist"),
       ],
     },
     allowedHosts: ["maosite.cc"],
@@ -172,6 +189,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      ...sdkEntries,
       "@": path.resolve(__dirname, "./src"),
     },
   },

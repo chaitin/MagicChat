@@ -10,11 +10,13 @@
     "rootDir": "../sdk",
     "outDir": "node_modules/.tmp/sdk",
     "tsBuildInfoFile": "node_modules/.tmp/sdk.tsbuildinfo",
+    "allowImportingTsExtensions": true,
     "emitDeclarationOnly": true
   },
   "include": [
     "../sdk/typescript",
     "../sdk/hosts/web.ts",
+    "../sdk/hosts/web",
     "../sdk/hosts/runtime.ts",
     "../sdk/hosts/common",
     "../sdk/hosts/auth"

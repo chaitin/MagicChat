@@ -15,6 +15,7 @@ import {
 import { useState } from "react"
 import { NavLink, Outlet, useMatch, useNavigate } from "react-router"
 import { toast } from "sonner"
+import { isStorageFailure, sdkError } from "@/sdk/errors"
 
 import { ProfileSettingsDialog } from "@/components/profile-settings-dialog"
 import type { CroppedAvatar } from "@/components/custom-avatar-picker"
@@ -159,8 +160,14 @@ function UserAvatarMenu({
       setAuthenticated(false)
       navigate("/login", { replace: true })
     } catch (error) {
-      toast.error(getLogoutErrorMessage(error))
-      if(sdk)location.reload()
+      if (sdk && isStorageFailure(error)) {
+        toast.error(sdkError(error), { id: "sdk-close-storage" })
+        setAuthenticated(false)
+        navigate("/login", { replace: true })
+      } else {
+        toast.error(getLogoutErrorMessage(error))
+        if(sdk)location.reload()
+      }
     } finally {
       setLogoutPending(false)
     }

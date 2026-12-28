@@ -1,7 +1,6 @@
-import type { Client } from "@sdk"
-import type { WebIdentity } from "@sdk/web"
+import type { WebClient, WebIdentity } from "@sdk/web"
 
-export type Session = { client: Client; identity: WebIdentity }
+export type Session = { client: WebClient; identity: WebIdentity }
 const base = import.meta.env.SDK_BASE
 
 async function loadWeb() {
@@ -25,7 +24,10 @@ export async function webAuth() {
 
 // StrictMode 重挂载及路由切换必须等待上一实例真正释放 Web Lock。
 let closing: Promise<void> = Promise.resolve()
-export function openSession(onEvent: Parameters<Client["subscribe"]>[0]) {
+export function openSession(
+  onCloseError: (error: unknown) => void,
+  onHistoryFailure: () => void
+) {
   const cancel = new AbortController()
   const opened = closing.then(async () => {
     const { signal } = cancel
@@ -34,30 +36,38 @@ export function openSession(onEvent: Parameters<Client["subscribe"]>[0]) {
     if (!navigator.locks || !navigator.storage?.getDirectory)
       throw Error("web_storage_unavailable")
     const identity = await worker.auth.restore(signal)
-    const sdk: typeof import("@sdk") = await import(
-      /* @vite-ignore */ base + "typescript/index.js"
-    )
     signal.throwIfAborted()
-    const client = await sdk.createClient({
-      ...identity,
+    const client = await worker.createClient(identity.userId, {
       online: navigator.onLine,
-      host: worker.host,
     })
     try {
       signal.throwIfAborted()
-      client.subscribe(onEvent)
+      if (!client.state?.current || !client.state.subscribe)
+        throw Error("sdk_upgrade_required")
+      // Web 独立 Worker 不经过托管账号管理器。历史隔离故障可能早于首屏，不能作为普通离线继续展示。
+      client.subscribe((event) => {
+        if (signal.aborted || event.name !== "sync.failed") return
+        if (event.data.scope === "history" || event.data.marked === false) {
+          close()
+          onHistoryFailure()
+        }
+      })
       await client.start()
+      signal.throwIfAborted()
       return { client, identity }
     } catch (e) {
-      await client.close()
+      await client.close().catch(onCloseError)
       throw e
     }
   })
-  return {
-    opened,
-    close() {
-      cancel.abort()
-      closing = opened.then((s) => s.client.close()).catch(() => {})
-    },
+  function close() {
+    if (cancel.signal.aborted) return
+    cancel.abort()
+    // 打开失败已由 opened 的订阅方处理，关闭失败单独提示且不能卡住下一次打开。
+    closing = opened.then(
+      (s) => s.client.close().catch(onCloseError),
+      () => undefined
+    )
   }
+  return { opened, close }
 }

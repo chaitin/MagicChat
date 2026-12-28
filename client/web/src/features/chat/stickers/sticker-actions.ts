@@ -1,9 +1,13 @@
 import type { Client, SDKError } from "@sdk"
 import { toast } from "sonner"
 import { sdkError } from "@/sdk/errors"
+import { sdkWriteNeedsReview } from "../../../../../shared/sdk-write"
 
 // 上传是非幂等操作。明确未开始或参数被拒绝时可修正重试，其余未知结果先核对。
 export function uploadNeedsConfirmation(error: unknown) {
+  const review = sdkWriteNeedsReview(error)
+  if (review !== undefined) return review
+  // 兼容旧宿主未附执行证据的异常。
   const info = error as Partial<SDKError> | null
   if (
     info?.outcome === "not_started" ||
@@ -47,6 +51,10 @@ export async function changeFavorite(client: Client, id: string, add: boolean) {
     if (result.syncPending) toast.info("服务端已保存，请重新打开我的收藏核对")
     else toast.success(add ? "已添加到我的收藏" : "已从我的收藏移除")
   } catch (error) {
-    toast.error(stickerError(error))
+    toast.error(
+      sdkWriteNeedsReview(error)
+        ? "结果未确认，请重新打开我的收藏核对"
+        : stickerError(error)
+    )
   }
 }

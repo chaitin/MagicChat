@@ -1,5 +1,12 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react"
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react"
 import { useNavigate } from "react-router"
+import { toast } from "sonner"
 import { useAppInfo } from "@/lib/app-info-context"
 import { ClientLoadingPage } from "@/components/client-loading-page"
 import {
@@ -7,8 +14,11 @@ import {
   type RealtimeContextValue,
 } from "@/lib/realtime-context"
 import { SdkContext } from "@/sdk/context"
-import { sdkError } from "@/sdk/errors"
+import { isStorageFailure, sdkError } from "@/sdk/errors"
 import { openSession, type Session } from "@/sdk/runtime"
+
+const noSession = () => undefined
+const idle = () => noSession
 
 // 独立业务窗口和 SDK 主窗口都不建立旧版实时连接。
 const inactive: RealtimeContextValue = {
@@ -31,7 +41,12 @@ export function SdkProvider({ children }: { children: ReactNode }) {
   const { setAuthenticated } = useAppInfo()
   const [session, setSession] = useState<Session>()
   const [failure, setFailure] = useState("")
-  const [status, setStatus] = useState("connecting")
+  const state = session?.client.state
+  const snapshot = useSyncExternalStore(
+    state?.subscribe ?? idle,
+    state?.current ?? noSession
+  )
+  const status = snapshot?.connection
   useEffect(() => {
     if (!session) return
     function updateForeground() {
@@ -54,18 +69,27 @@ export function SdkProvider({ children }: { children: ReactNode }) {
     navigate("/login", { replace: true })
   })
   useEffect(() => {
+    if (snapshot?.lifecycle === "expired") onExpired()
+  }, [snapshot?.lifecycle])
+  useEffect(() => {
     let active = true
     let client: Session["client"] | undefined
-    const expire = () => {
-      if (active) onExpired()
-    }
-    const runtime = openSession((event) => {
-      if (!active) return
-      if (event.name === "auth.expired") expire()
-      if (event.name === "connection.changed") setStatus(event.data)
-    })
+    const runtime = openSession(
+      (error) => {
+        if (isStorageFailure(error))
+          toast.error(sdkError(error), { id: "sdk-close-storage" })
+        else toast.error("账号未能正常关闭，请刷新页面后重试")
+      },
+      () => {
+        if (!active) return
+        active = false
+        setFailure("历史记录隔离失败，已停止聊天。请检查本地存储后重试。")
+      }
+    )
     function online() {
-      void client?.setOnline(navigator.onLine).catch(() => {})
+      // 恢复命令尚未返回时快照仍可能是离线。每次真实网络变化都交给 SDK 排序。
+      if (client?.state.current().lifecycle === "active")
+        void client.setOnline(navigator.onLine).catch(() => {})
     }
     window.addEventListener("online", online)
     window.addEventListener("offline", online)
@@ -73,12 +97,17 @@ export function SdkProvider({ children }: { children: ReactNode }) {
       (value) => {
         if (!active) return
         client = value.client
-        online()
+        if (client.state.current().online !== navigator.onLine) online()
         setSession(value)
       },
       (e) => {
         if (!active) return
-        if (e?.code === "unauthorized") expire()
+        if (
+          e?.recovery === "reauthenticate" ||
+          e?.code === "unauthorized" ||
+          e?.code === "account_mismatch"
+        )
+          onExpired()
         else setFailure(sdkError(e))
       }
     )
@@ -89,14 +118,14 @@ export function SdkProvider({ children }: { children: ReactNode }) {
       runtime.close()
     }
   }, [])
-  if (failure)
+  if (failure || snapshot?.lifecycle === "failed")
     return (
       <main role="alert" className="grid h-svh place-content-center gap-4">
-        {failure}
+        {failure || "聊天服务已停止，请重新加载"}
         <button onClick={() => location.reload()}>重试</button>
       </main>
     )
-  if (!session) return <ClientLoadingPage />
+  if (!session || snapshot?.lifecycle !== "active") return <ClientLoadingPage />
   return (
     <SdkContext.Provider value={session}>
       <WorkspaceOnly>
