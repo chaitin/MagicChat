@@ -12,6 +12,7 @@ import type { ServerTarget } from "@/core/server-target"
 import type { ClientVideoMessageBody } from "@/core/models"
 import type { ResourceLoadState } from "@/core/resource-models"
 import { MessageBody } from "@/features/conversation/messages/message-body"
+import { StickerMessage } from "@/features/conversation/stickers/sticker-message"
 import { MessageChoice } from "@/features/conversation/messages/message-choice"
 import { MessageHighlightOutline } from "@/features/conversation/messages/message-highlight-outline"
 import { MessageReactionChips } from "@/features/conversation/messages/message-reactions"
@@ -136,6 +137,8 @@ export const MessageBubble = memo(function MessageBubble({
       ? `magicchat-message:${message.canRevoke ? "1" : "0"}:${allowsTopicCreation ? "1" : "0"}:${message.id}`
       : undefined
   const sender = message.sender
+  const sticker = message.body.type === "sticker"
+  const canChangeReaction = !sticker && message.body.type !== "forward_bundle" && message.body.type !== "revoked"
   const flushImageBubble =
     (message.body.type === "image" || message.body.type === "video") &&
     !message.replyTo &&
@@ -187,6 +190,7 @@ export const MessageBubble = memo(function MessageBubble({
       style={{ height: 36, width: 36 }}
     >
       <MessageAvatar
+        chatMessageId={message.id}
         entityId={sender.id}
         avatar={message.avatar}
         name={fromMe ? "我" : message.author}
@@ -196,6 +200,7 @@ export const MessageBubble = memo(function MessageBubble({
     </Pressable>
   ) : (
     <MessageAvatar
+      chatMessageId={message.id}
       avatar={message.avatar}
       name={fromMe ? "我" : message.author}
       server={server}
@@ -263,7 +268,17 @@ export const MessageBubble = memo(function MessageBubble({
               )}
             </View>
           ) : null}
-          <View style={{ backgroundColor: fromMe ? colors.brand1 : colors.background2, borderBottomLeftRadius: 10, borderBottomRightRadius: 10, borderTopLeftRadius: fromMe ? 10 : 3, borderTopRightRadius: fromMe ? 3 : 10, maxWidth: "100%", overflow: "hidden", padding: flushImageBubble ? 0 : 13, width: structuredBubbleWidth ? "100%" : undefined }}>
+          <View style={{
+            backgroundColor: sticker ? "transparent" : fromMe ? colors.brand1 : colors.background2,
+            borderBottomLeftRadius: 10,
+            borderBottomRightRadius: 10,
+            borderTopLeftRadius: fromMe ? 10 : 3,
+            borderTopRightRadius: fromMe ? 3 : 10,
+            maxWidth: "100%",
+            overflow: sticker ? "visible" : "hidden",
+            padding: sticker || flushImageBubble ? 0 : 13,
+            width: structuredBubbleWidth ? "100%" : undefined,
+          }}>
             {message.replyTo ? (
               <Pressable
                 accessibilityRole="button"
@@ -302,7 +317,13 @@ export const MessageBubble = memo(function MessageBubble({
                 )}
               </Pressable>
             ) : null}
-            {message.body.type === "choice" ? (
+            {message.body.type === "sticker" ? (
+              <StickerMessage
+                body={message.body}
+                messageId={message.id}
+                onLongPress={messageActionsEnabled && !optimisticStatus ? () => onMessageLongPress(message) : undefined}
+              />
+            ) : message.body.type === "choice" ? (
               <MessageChoice
                 body={message.body}
                 canRespond={canRespondToChoice}
@@ -324,6 +345,7 @@ export const MessageBubble = memo(function MessageBubble({
                 imagePreview={imagePreview}
                 onOpenRecord={onOpenRecord ? () => onOpenRecord(message.id) : undefined}
                 useTextActionSheet={readOnlyCopy || (useTextActionSheet && messageActionsEnabled)}
+                onMarkdownMenu={messageSelectionNativeId ? () => onMessageLongPress(message) : undefined}
                 bubbleTone={fromMe ? "mine" : "other"}
                 currentUserId={currentUserId}
                 flushImage={flushImageBubble}
@@ -346,10 +368,10 @@ export const MessageBubble = memo(function MessageBubble({
                   onViewUsers={onReactionUsers ? text=>onReactionUsers(message.id,text) : undefined}
                   align={fromMe ? "end" : "start"}
                   canAdd={
-                    canAddReaction && message.body.type !== "revoked"
+                    canAddReaction && canChangeReaction
                   }
                   onSetReaction={
-                    onSetReaction && message.body.type !== "revoked"
+                    onSetReaction && canChangeReaction
                       ? (text, reacted) =>
                           onSetReaction(message.id, text, reacted)
                       : undefined
@@ -395,16 +417,18 @@ export const MessageBubble = memo(function MessageBubble({
 
 function MessageAvatar({
   avatar,
+  chatMessageId,
   entityId,
   name,
   server,
   type,
 }: {
   avatar: string
+  chatMessageId: string
   entityId?: string
   name: string
   server: ServerTarget
   type: "app" | "user"
 }) {
-  return <AppAvatar accessibilityLabel={name} avatar={avatar} entityId={entityId} server={server} size="$3" type={type} reuseInChat />
+  return <AppAvatar accessibilityLabel={name} avatar={avatar} entityId={entityId} server={server} size="$3" type={type} chatMessageId={chatMessageId} />
 }

@@ -15,9 +15,10 @@ type RecordProps = Pick<ComponentProps<typeof MessageBubble>,
   "onResourcePress" | "onVoiceResourcePress" | "readOnlyCopy"
 >
 
-export function ChatRecordView({ items, goBack, children, ...bubble }: RecordProps & {
+export function ChatRecordView({ items, goBack, children, onVisible, ...bubble }: RecordProps & {
   items: ReturnType<typeof presentChatRecordMessages> | null
   goBack: () => void
+  onVisible: (ids: ReadonlySet<string>) => void
   children?: ReactNode
 }) {
   const { colors } = useXGUITheme()
@@ -32,6 +33,14 @@ export function ChatRecordView({ items, goBack, children, ...bubble }: RecordPro
           initialNumToRender={12}
           ItemSeparatorComponent={MessageSeparator}
           keyExtractor={(item) => item.message.id}
+          onViewableItemsChanged={({ viewableItems, changed }) => {
+            if (!changed.some(({ item }) => item.message.body.type === "sticker")) return
+            const ids = new Set<string>()
+            for (const { item } of viewableItems) {
+              if (item.message.body.type === "sticker") ids.add(item.message.id)
+            }
+            onVisible(ids)
+          }}
           ListEmptyComponent={<ContentState message="暂无聊天记录" />}
           renderItem={({ item }) => (
             <MessageBubble

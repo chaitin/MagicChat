@@ -33,7 +33,7 @@ export function Diagnostics({ sdk, session, onClose }: Props & { onClose: () => 
       </XGUIButton>
     )
   }
-  const offline = connection === "离线"
+  const offline = !client.state.current().online
   return (
     <Modal visible onRequestClose={onClose}>
       <AppHeader title="SDK 诊断" onBackPress={onClose} />
@@ -68,7 +68,7 @@ export function Diagnostics({ sdk, session, onClose }: Props & { onClose: () => 
           <Text style={{ color: colors.textSecondary }}>网络恢复后将自动复核当前账号身份。</Text>
         ) : (
           check(offline ? "恢复联网" : "模拟离线", async () => {
-            await client.setOnline(offline)
+            await sdk.setDiagnosticOnline(offline)
             if (offline) return "已请求联网"
             try {
               await client.account.getMe()

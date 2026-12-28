@@ -20,18 +20,12 @@ import {
 } from "@/domain/audio/pcm-audio"
 import { getVoiceRecordingFormat } from "@/domain/audio/voice-recording-format"
 import { stopActiveVoicePlayback } from "@/features/conversation/voice/voice-message-player-state"
-import {
-  ASRRealtimeClient,
-  buildASRWebSocketUrl,
-  type ASRSocket,
-} from "@/realtime/asr-realtime-client"
+import type { SpeechAPI, SpeechStream } from "@/adapters/sdk/contracts"
 
 export const VOICE_MESSAGE_MAX_BYTES = 1 * 1024 * 1024
 export const VOICE_MESSAGE_MAX_DURATION_MS = 60_000
 
 const VOICE_MESSAGE_MIN_DURATION_MS = 500
-const ASR_CONNECT_TIMEOUT_MS = 10_000
-const ASR_COMPLETION_TIMEOUT_MS = 15_000
 const VOICE_TRANSCRIPT_GRACE_MS = 500
 
 const VOICE_RECORDING_FORMAT = getVoiceRecordingFormat(Platform.OS)
@@ -67,17 +61,15 @@ export type VoiceMessageRecorderStatus =
   | "recorded"
 
 export function useVoiceMessageRecorder({
-  createSpeechSocket,
+  speech,
   transcriptionEnabled = true,
   onTranscript,
   onError,
-  serverUrl,
 }: {
   transcriptionEnabled?: boolean
-  createSpeechSocket?: () => ASRSocket
+  speech?: SpeechAPI
   onTranscript?: (text: string) => void
   onError?: (message: string) => void
-  serverUrl: string
 }) {
   const recorder = useAudioRecorder(VOICE_RECORDING_OPTIONS)
   const mountedRef = useRef(true)
@@ -94,8 +86,7 @@ export function useVoiceMessageRecorder({
   const onTranscriptRef = useRef(onTranscript)
   const onErrorRef = useRef(onError)
   const finalTranscriptRef = useRef("")
-  const asrClientRef = useRef<ASRRealtimeClient | null>(null)
-  const asrConnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const asrClientRef = useRef<SpeechStream | null>(null)
   const asrCompletionTimerRef =
     useRef<ReturnType<typeof setTimeout> | null>(null)
   const voiceDeadlineRef = useRef(0)
@@ -157,10 +148,6 @@ export function useVoiceMessageRecorder({
   }, [audioStream])
 
   const clearASRTimers = useCallback(() => {
-    if (asrConnectTimerRef.current !== null) {
-      clearTimeout(asrConnectTimerRef.current)
-      asrConnectTimerRef.current = null
-    }
     if (asrCompletionTimerRef.current !== null) {
       clearTimeout(asrCompletionTimerRef.current)
       asrCompletionTimerRef.current = null
@@ -216,7 +203,7 @@ export function useVoiceMessageRecorder({
     [clearMaxDurationTimer, closeASR, discardPreparedRecording, releaseRecordingMode, setStatus]
   )
 
-  function failASR(asrClient: ASRRealtimeClient, message: string) {
+  function failASR(asrClient: SpeechStream, message: string) {
     if (asrClientRef.current !== asrClient) return
 
     asrClientRef.current = null
@@ -284,9 +271,8 @@ export function useVoiceMessageRecorder({
   }
 
   function startASR() {
-    if (createSpeechSocket && AppState.currentState !== "active") return
-    const asrClient = new ASRRealtimeClient({
-      createSocket: createSpeechSocket,
+    if (!speech?.available || AppState.currentState !== "active") return
+    const asrClient = speech.create({
       onCompleted: (text) => {
         if (asrClientRef.current !== asrClient) return
         asrClientRef.current = null
@@ -300,13 +286,12 @@ export function useVoiceMessageRecorder({
         if (mountedRef.current) onTranscriptRef.current?.(text)
         publishPendingRecording()
       },
-      onError: (message) => failASR(asrClient, createSpeechSocket ? "语音转写未完成" : message),
+      onError: () => failASR(asrClient, "语音转写未完成"),
       onTranscript: (text) => {
         if (asrClientRef.current === asrClient && mountedRef.current) {
           onTranscriptRef.current?.(text)
         }
       },
-      url: buildASRWebSocketUrl(serverUrl),
     })
 
     asrClientRef.current = asrClient
@@ -317,18 +302,11 @@ export function useVoiceMessageRecorder({
     pcmSourceSampleRateRef.current = 0
     pendingPCMFramesRef.current = []
     clearASRTimers()
-    asrConnectTimerRef.current = setTimeout(() => {
-      failASR(asrClient, "连接语音识别服务超时")
-    }, ASR_CONNECT_TIMEOUT_MS)
 
     void asrClient
       .connect()
       .then(() => {
         if (asrClientRef.current !== asrClient) return
-        if (asrConnectTimerRef.current !== null) {
-          clearTimeout(asrConnectTimerRef.current)
-          asrConnectTimerRef.current = null
-        }
         asrReadyRef.current = true
         const pendingFrames = pendingPCMFramesRef.current
         pendingPCMFramesRef.current = []
@@ -347,16 +325,14 @@ export function useVoiceMessageRecorder({
     }
     // 从松手开始计时，和录音文件收尾并行。到时长上限先停录，仍须等用户松手决定去向。
     const client = asrClientRef.current
-    if (client && asrPendingRef.current && (statusRef.current === "recording" || action === "voice")) {
-      if (action === "voice") voiceDeadlineRef.current = currentTimestampMS() + VOICE_TRANSCRIPT_GRACE_MS
+    if (client && asrPendingRef.current && action === "voice") {
+      voiceDeadlineRef.current = currentTimestampMS() + VOICE_TRANSCRIPT_GRACE_MS
       if (asrCompletionTimerRef.current !== null) clearTimeout(asrCompletionTimerRef.current)
       asrCompletionTimerRef.current = setTimeout(() => {
         if (client !== asrClientRef.current) return
-        if (action === "voice") {
-          closeASR()
-          publishPendingRecording()
-        } else failASR(client, "语音识别响应超时")
-      }, action === "voice" ? VOICE_TRANSCRIPT_GRACE_MS : ASR_COMPLETION_TIMEOUT_MS)
+        closeASR()
+        publishPendingRecording()
+      }, VOICE_TRANSCRIPT_GRACE_MS)
     }
     if (statusRef.current !== "recording") return
 

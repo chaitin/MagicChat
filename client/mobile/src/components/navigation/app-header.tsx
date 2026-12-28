@@ -25,6 +25,7 @@ export function AppHeader({
   headerAction,
   onBackPress,
   onMenuPress,
+  sideWidth = 72,
   title,
   titleFontSize,
 }: {
@@ -33,6 +34,7 @@ export function AppHeader({
   headerAction?: ReactNode
   onBackPress?: () => void
   onMenuPress?: () => void
+  sideWidth?: number
   title: string
   titleFontSize?: number
 }) {
@@ -42,7 +44,7 @@ export function AppHeader({
   return (
     <View style={{ backgroundColor: colors.background0, paddingTop: insets.top }}>
       <View style={styles.header}>
-        <View style={styles.leading}>
+        <View style={[styles.leading, { width: sideWidth }]}>
           {onBackPress ? (
             <CompactIconButton
               accessibilityLabel="返回"
@@ -77,7 +79,7 @@ export function AppHeader({
           </ConnectionTitle>
         </View>
 
-        <View style={styles.actions}>
+        <View style={[styles.actions, { width: sideWidth }]}>
           {headerAction ?? actions.slice(0, 2).map((action) => (
             <CompactIconButton
               accessibilityLabel={action.label}
@@ -105,13 +107,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     gap: 2,
-    width: 72,
   },
   titleRow: { alignItems: "center", flex: 1, flexDirection: "row", justifyContent: "center", minWidth: 0 },
   actions: {
     flexDirection: "row",
     gap: 2,
     justifyContent: "flex-end",
-    width: 72,
   },
 })

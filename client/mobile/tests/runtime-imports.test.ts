@@ -47,6 +47,14 @@ function fromRoutes(platform: "android" | "ios") {
   return paths
 }
 
+test("项目页面和数据层不直接依赖 IM SDK、请求通道或原生引擎", () => {
+  for (const file of files) {
+    if (!/^(?:features|data)\/projects\//.test(file) && file !== "app/(app)/office/projects.tsx") continue
+    const source = readFileSync(new URL(file, root), "utf8")
+    assert.doesNotMatch(source, /@magicchat\/client-sdk|adapters\/sdk|modules\/magicchat-sdk|\.request\s*[<(]/, file)
+  }
+})
+
 for (const platform of ["android", "ios"] as const)
   test(platform + " 路由不得带入旧业务，必须包含重置、SDK 和共用媒体", () => {
     const paths = fromRoutes(platform)
@@ -74,7 +82,8 @@ for (const platform of ["android", "ios"] as const)
       "data/messages/message-normalizer.ts",
       "data/messages/message-image.ts",
       "data/projects/project-normalizer.ts",
-      "realtime/asr-realtime-client.ts",
+      "features/conversation/voice/use-voice-message-recorder.ts",
     ])
       assert.ok(paths.has(file), file)
+    assert.ok(!paths.has("realtime/asr-realtime-client.ts"))
   })

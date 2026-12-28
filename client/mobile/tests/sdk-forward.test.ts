@@ -81,10 +81,11 @@ test("多选只接受同一会话已确认的普通消息，撤回、系统、�
     row(6, { virtualType: "topic_source" }),
     row(5, { body: { type: "revoked" } }),
     row(4, { sender: { type: "system", id: "" } }),
+    row(3, { body: { type: "sticker", stickerId: "builtin:0002" } }),
     row(1),
     row(0),
   ]
-  assert.deepEqual([...forwardableIds(rows, "room")], ["1", "8"])
+  assert.deepEqual([...forwardableIds(rows, "room")], ["1", "3", "8"])
 })
 
 test("合并转发固定源消息、顺序、模式和请求键；单条合并或超过 50 条在提交前拒绝", async () => {

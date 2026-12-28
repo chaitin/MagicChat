@@ -111,6 +111,12 @@ class MagicChatSDKModule : Module() {
     Constant("supportsNetworkRecovery") { true }
     OnStartObserving("onNetworkAvailable") { watchNetwork() }
     OnStopObserving("onNetworkAvailable") { stopWatchingNetwork() }
+    AsyncFunction("readAppData") Coroutine { id: String, operation: String, value: String? ->
+      val engine = checkNotNull(synchronized(engines) { engines[id] }) { "closed" }
+      val response = withContext(Dispatchers.IO) { AppReads.read(engine, operation, value) }
+      check(synchronized(engines) { !destroyed && engines[id] === engine }) { "closed" }
+      response
+    }
     AsyncFunction("openSpeech") { id: String, stream: String ->
       val engine = checkNotNull(synchronized(engines) { engines[id] })
       engine.openSpeech(stream) { frame ->

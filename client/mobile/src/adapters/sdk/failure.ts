@@ -30,7 +30,8 @@ const reasons = new Map([
   ["sdk_account_key_failed", "原生模块计算账号标识失败。"],
   ["mobile_open_failed", "原生引擎初始化失败，请检查本地存储。"],
   ["mobile_failure", "原生引擎或桥接调用失败。"],
-  ["storage", "读写本机账号存储失败。"],
+  ["storage", "本机存储读写失败，草稿可能未保存，请检查存储空间。"],
+  ["draft_changed", "草稿内容已变化，请核对后再发送。"],
   ["history_blocked", "本机历史数据未能安全隔离，已停止使用。请检查存储空间，联网后重新打开该账号。"],
   ["sdk_close_unconfirmed", "无法确认旧连接已关闭，已停止账号交接。请完全关闭应用后重试。"],
   ["local_logout_unconfirmed", "未能确认此账号的本机登录已移除。请检查存储并在账号管理中复核。"],
@@ -44,6 +45,10 @@ const identityIssues = new Map([
   ["login_id", "登录响应中的用户 ID 缺失或格式不正确。"],
   ["me_id", "本人资料中的用户 ID 缺失或格式不正确。"],
 ])
+
+export function isStorageFailure(error: unknown) {
+  return (error as { code?: string } | null)?.code === "storage" || (error instanceof Error && error.message === "storage")
+}
 
 export function sdkFailureMessage(error: unknown) {
   const { code, loginStage, responseIssue } = (error ?? {}) as {

@@ -5,10 +5,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
 import { APP_HEADER_HEIGHT, AppHeader } from "@/components/navigation/app-header"
 import type { ClientConversation } from "@/core/models"
-import { XGUIBadge, useXGUITheme } from "@/xgui"
+import { XGUIBadge, XGUIButton, useXGUITheme } from "@/xgui"
 
 export function ConversationView({
   conversation,
+  selection,
   statusTitle,
   onDetails,
   onFiles,
@@ -17,6 +18,7 @@ export function ConversationView({
   children,
 }: React.PropsWithChildren<{
   conversation?: ClientConversation | null
+  selection?: { count: number; onForward: () => void }
   statusTitle?: string
   onDetails?: () => void
   onFiles?: () => void
@@ -32,6 +34,21 @@ export function ConversationView({
   return (
     <View style={{ backgroundColor: colors.background0, flex: 1 }}>
       <AppHeader
+        sideWidth={selection ? 104 : undefined}
+        headerAction={selection ? (
+          <>
+            <XGUIButton
+              size="mini" variant="secondary" accessibilityLabel="取消" onPress={onBack}
+              hitSlop={{ top: 6, bottom: 6 }}
+              style={{ width: 48, paddingHorizontal: 6, marginRight: 6, backgroundColor: colors.background2 }}
+            >取消</XGUIButton>
+            <XGUIButton
+              size="mini" accessibilityLabel="转发" disabled={selection.count < 2} onPress={selection.onForward}
+              hitSlop={{ top: 6, bottom: 6 }}
+              style={{ width: 48, paddingHorizontal: 6 }}
+            >转发</XGUIButton>
+          </>
+        ) : undefined}
         actions={[
           ...(onFiles
             ? [{ icon: FolderOpenIcon, iconColor: colors.textPrimary, label: "聊天文件", onPress: onFiles }]
@@ -59,7 +76,7 @@ export function ConversationView({
           ) : undefined
         }
         onBackPress={onBack}
-        title={statusTitle || title}
+        title={selection ? `已选 ${selection.count} 条` : statusTitle || title}
       />
       <View style={{ backgroundColor: colors.background1, flex: 1, paddingBottom: insets.bottom }}>
         {Platform.OS === "android" ? (

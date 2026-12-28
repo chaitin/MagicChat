@@ -91,6 +91,11 @@ export function buildPresentedMessages(input: PresentationContext & { messages: 
 
 type PresentationCache = WeakMap<ClientMessage, { reply?: ClientMessage; row: PresentedMessage }>
 
+// 收藏表情的名称是用户提供的纯文本，不能把名称里的占位符展开为提及。
+function formatSnapshotSummary(summary: string, resolve: MessageMentionLabelResolver) {
+  return summary.startsWith("[表情]") ? summary : formatMentionTemplateText(summary, resolve)
+}
+
 // 每个会话和资料快照独占一个弱缓存。引用的原消息可能在后续翻页才出现，或被撤回。
 export function createHistoryPresenter(context: PresentationContext) {
   const cache: PresentationCache = new WeakMap()
@@ -109,6 +114,8 @@ function presentMessages(
     contacts.apps.map((app) => [app.id.toLowerCase(), app] as const)
   )
   const messagesById = new Map(messages.map((message) => [message.id, message]))
+  const selfId = currentUser.id.toLowerCase()
+  const selfName = currentUser.nickname?.trim() || currentUser.name?.trim()
 
   return messages.map((message) => {
     const replyMessage = message.replyToMessageId
@@ -145,18 +152,27 @@ function presentMessages(
       createdAt: message.createdAt,
       delegatedByName: message.delegatedBy?.name ?? "",
       id: message.id,
-      reactions: message.reactions.map((reaction) => ({
-        ...reaction,
-        users: reaction.users.map((user) => {
+      reactions: message.reactions.map((reaction) => {
+        let includesSelf = false
+        const users = reaction.users.map((user) => {
           if (user.type === "app") {
             const name = appsById.get(user.id.toLowerCase())?.name.trim()
             return name ? { ...user, name } : user
           }
+          // 当前账号不在批量通讯录查询里，直接用本次会话的用户资料。
+          if (user.id.toLowerCase() === selfId) {
+            includesSelf = true
+            return { ...user, name: selfName || user.name?.trim() || "我" }
+          }
           const profile = usersById.get(user.id.toLowerCase())
           const name = profile?.nickname.trim() || profile?.name.trim()
           return name ? { ...user, name } : user
-        }),
-      })),
+        })
+        if (reaction.reactedByMe && !includesSelf && users.length < reaction.count) {
+          users.unshift({ id: currentUser.id, name: selfName || "我" })
+        }
+        return { ...reaction, users }
+      }),
       replyTo: message.replyTo
         ? {
             id: message.replyTo.id,
@@ -167,10 +183,7 @@ function presentMessages(
               usersById,
               appsById
             ),
-            summary: formatMentionTemplateText(
-              message.replyTo.summary,
-              resolveMentionLabel
-            ),
+            summary: formatSnapshotSummary(message.replyTo.summary, resolveMentionLabel),
           }
         : replyMessage
           ? {
@@ -214,10 +227,7 @@ function presentMessages(
                 appsById
               ),
               id: reply.id,
-              summary: formatMentionTemplateText(
-                reply.summary,
-                resolveMentionLabel
-              ),
+              summary: formatSnapshotSummary(reply.summary, resolveMentionLabel),
               time: formatMessageTime(reply.createdAt),
             })),
           }
@@ -306,10 +316,7 @@ export function buildPresentedTopicSourceMessage({
       ? {
           id: sourceMessage.replyTo.id,
           author: replyAuthor,
-          summary: formatMentionTemplateText(
-            sourceMessage.replyTo.summary,
-            resolveMentionLabel
-          ),
+          summary: formatSnapshotSummary(sourceMessage.replyTo.summary, resolveMentionLabel),
         }
       : undefined,
     role: fromCurrentUser ? "me" : "other",
@@ -407,6 +414,7 @@ export function formatClientMessageBodySummary(
   if (body.type === "card") return `[卡片] ${body.title}`
   if (body.type === "chart") return `[图表] ${body.title}`
   if (body.type === "file") return `[文件] ${body.name}`
+  if (body.type === "sticker") return body.summary || "[表情]"
   if (body.type === "image") {
     if (!body.caption) return "[图片]"
     const caption =

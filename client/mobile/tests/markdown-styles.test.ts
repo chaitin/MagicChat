@@ -7,10 +7,10 @@ import ts from "typescript"
 import { xguiColors } from "../src/xgui/theme/colors.ts"
 
 type Element = { type: string | Function; props: Record<string, any>; children: any[] }
-const source = readFileSync(new URL("../src/features/conversation/messages/markdown-message.tsx", import.meta.url), "utf8")
+const source = readFileSync(new URL("../src/features/conversation/messages/markdown-fallback.tsx", import.meta.url), "utf8")
 const ast = ts.createSourceFile("markdown-message.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 const code = ast.statements.filter((node) => !ts.isImportDeclaration(node)).map((node) => node.getText(ast)).join("\n")
-const compiled = ts.transpileModule(`${code}\nexport { MarkdownImage, MarkdownTable, MarkdownInlineCode, getInlineCodeGeometry, getMarkdownImageFrame, parseTaskListItem, buildTokenTree }`, {
+const compiled = ts.transpileModule(`${code}\nexport { MarkdownImage, MarkdownTable, getMarkdownImageFrame, parseTaskListItem, buildTokenTree }`, {
   fileName: "markdown-message.tsx", compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React },
 }).outputText
 const flatten = (style: any): Record<string, any> => Array.isArray(style) ? Object.assign({}, ...style.map(flatten)) : style ?? {}
@@ -25,7 +25,6 @@ const findAll = (root: Element, type: string | Function) => [...walk(root)].filt
 function fixture() {
   let scheme: "light" | "dark" = "light"
   let viewportWidth = 360
-  let fontScale = 1
   let cursor = 0
   const states: any[] = []
   const pushes: string[] = []
@@ -33,7 +32,7 @@ function fixture() {
   const exports: any = {}
   runInNewContext(compiled, {
     exports, URL, Number, Math, JSON, MarkdownIt,
-    React: { createElement: (type: string | Function, props: any, ...children: any[]) => type === exports.MarkdownInlineCode ? exports.MarkdownInlineCode(props) : ({ type, props: props ?? {}, children }) },
+    React: { createElement: (type: string | Function, props: any, ...children: any[]) => ({ type, props: props ?? {}, children }) },
     memo: (fn: Function) => fn, useMemo: (fn: Function) => fn(),
     useState: (initial: any) => {
       const index = cursor++
@@ -41,20 +40,18 @@ function fixture() {
       return [states[index], (next: any) => { states[index] = typeof next === "function" ? next(states[index]) : next }]
     },
     useXGUITheme: () => ({ colors: xguiColors[scheme], colorScheme: scheme }),
-    useWindowDimensions: () => ({ width: viewportWidth, fontScale, scale: 3 }),
+    useWindowDimensions: () => ({ width: viewportWidth }),
     useRouter: () => ({ push: (href: string) => pushes.push(href) }),
     buildUrlImagePreviewHref: (url: string) => `preview:${url}`,
     View: "View", Text: "Text", ScrollView: "ScrollView", Image: "Image", Pressable: "Pressable", MessageMentionText: "Mentions", AppIcon: "AppIcon", CheckIcon: "Check",
     StyleSheet: { create: (style: unknown) => style, hairlineWidth: 1 },
     Linking: { openURL: (url: string) => { opened.push(url); return Promise.resolve() } },
   })
-  const render = (content: string, selectable = true): Element => { cursor = 0; return exports.MarkdownMessage({ content, selectable, currentUserId: "me", serverUrl: "https://example.test", onMentionPress() {}, resolveMentionLabel: () => "Alice" }) }
+  const render = (content: string, selectable = true): Element => { cursor = 0; return exports.MarkdownFallback({ content, selectable, currentUserId: "me", serverUrl: "https://example.test", onMentionPress() {}, resolveMentionLabel: () => "Alice" }) }
   return {
     ...exports, render, pushes, opened,
     setScheme: (value: typeof scheme) => { scheme = value },
     setViewport: (value: number) => { viewportWidth = value },
-    setFontScale: (value: number) => { fontScale = value },
-    renderInlineCode: (props: any): Element => { cursor = 0; return exports.MarkdownInlineCode(props) },
     renderImage: (token: any): Element => { cursor = 0; return exports.MarkdownImage({ serverUrl: "https://example.test", token }) },
     renderTable: (props: any): Element => { cursor = 0; return exports.MarkdownTable(props) },
   }
@@ -82,7 +79,7 @@ test("正文保留15/23，段落间距16，H1到H6采用desktop层级且内联�
   }
 })
 
-test("行内代码使用foreground/8和圆角，随正文/标题比例缩放；引用块与删除线使用次要文字色", () => {
+test("行内代码在文字上使用主题底色，随正文和标题比例缩放；引用块与删除线使用次要文字色", () => {
   const f = fixture()
   for (const scheme of ["light", "dark"] as const) {
     f.setScheme(scheme)
@@ -93,17 +90,9 @@ test("行内代码使用foreground/8和圆角，随正文/标题比例缩放；�
     assert.deepEqual(inlineCode.map((text) => flatten(text.props.style).fontSize), [14, 22])
     for (const text of inlineCode) {
       const style = flatten(text.props.style)
-      const container = findAll(root, "View").find((view) => view.children.includes(text))!
-      const containerStyle = flatten(container.props.style)
-      assert.equal(containerStyle.backgroundColor, expectedCode)
-      assert.equal(containerStyle.borderRadius, 4)
-      assert.equal(containerStyle.paddingHorizontal, 4)
-      assert.equal(containerStyle.paddingVertical, 2)
-      assert.equal(containerStyle.overflow, "hidden")
-      assert.equal(containerStyle.maxWidth, "100%")
+      assert.equal(style.backgroundColor, expectedCode)
       assert.equal(style.color, xguiColors[scheme].textPrimary)
-      assert.equal(style.paddingHorizontal, undefined)
-      assert.equal(style.includeFontPadding, false)
+      assert.equal(style.lineHeight, undefined, "行内代码继承所在段落的行高")
       assert.equal(text.props.selectable, true)
     }
     const quote = findAll(root, "View").find((view) => view.props.style?.borderLeftWidth === 2)!
@@ -118,7 +107,7 @@ test("行内代码使用foreground/8和圆角，随正文/标题比例缩放；�
   }
 })
 
-test("行内代码保留粗体、斜体、删除线和标题继承，背景高度小于正文行高", () => {
+test("行内代码保留粗体、斜体、删除线、标题字重和选区设置", () => {
   const f = fixture()
   const root = f.render("`code`\n\n**`bold`**\n\n*`italic`*\n\n~~`deleted`~~\n\n# `heading`", false)
   const code = findAll(root, "Text").filter((text) => flatten(text.props.style).fontFamily?.startsWith("JetBrainsMono"))
@@ -128,71 +117,41 @@ test("行内代码保留粗体、斜体、删除线和标题继承，背景高�
   assert.equal(flatten(code[3].props.style).textDecorationLine, "line-through")
   assert.equal(flatten(code[3].props.style).color, xguiColors.light.textSecondary)
   assert.equal(flatten(code[4].props.style).fontFamily, "JetBrainsMono-SemiBold")
-  for (const [index, text] of code.entries()) {
-    assert.equal(text.props.selectable, false)
-    assert.ok(flatten(text.props.style).lineHeight + 4 < (index === 4 ? 33 : 23))
-  }
+  for (const text of code) assert.equal(text.props.selectable, false)
   const combined = f.render("***`bold italic`***")
   const combinedCode = findAll(combined, "Text").find((text) => flatten(text.props.style).fontFamily?.startsWith("JetBrainsMono"))!
   assert.equal(flatten(combinedCode.props.style).fontFamily, "JetBrainsMono-SemiBoldItalic")
   assert.equal(flatten(combinedCode.props.style).fontWeight, "400")
   assert.equal(flatten(combinedCode.props.style).fontStyle, "normal")
-  const paragraph = f.render("之前 `inline` 之后")
-  const inlineText = findAll(paragraph, "Text").find((text) => flatten(text.props.style).fontFamily?.startsWith("JetBrainsMono"))!
-  const container = findAll(paragraph, "View").find((view) => view.children.includes(inlineText))!
-  const attachment = findAll(paragraph, "View").find((view) => view.children.includes(container))!
-  assert.equal(attachment.props.collapsable, false)
-  assert.ok(findAll(paragraph, "Text").some((text) => text.children[0]?.includes?.(attachment)))
 })
 
-test("行内代码按正文升降部实测居中，按完整背景宽度占位，不受0.85系统字号影响", () => {
-  for (const fontScale of [0.85, 1, 1.3, 2]) {
-    const f = fixture()
-    f.setFontScale(fontScale)
-    const props = { backgroundColor: "gray", bodyFontSize: 15, color: "black", content: "code", fontFamily: "JetBrainsMono", lineHeight: 23, selectable: true }
-    let root = f.renderInlineCode(props)
-    const probe = findAll(root, "Text").find((text) => text.props.onTextLayout)!
-    assert.equal(probe.props.accessible, false)
-    assert.equal(probe.props.pointerEvents, "none")
-    assert.equal(probe.props.style.opacity, 0)
-    probe.props.onTextLayout({ nativeEvent: { lines: [{ ascender: 17, descender: 6 }] } })
-    const box = findAll(root, "View").find((view) => view.props.onLayout)!
-    box.props.onLayout({ nativeEvent: { layout: { width: 241 / 3, height: 21 } } })
-    root = f.renderInlineCode(props)
-    const background = findAll(root, "View").find((view) => view.props.onLayout)!
-    assert.equal(root.props.collapsable, false)
-    assert.equal(root.props.style.maxWidth, undefined)
-    assert.equal(background.props.style.position, "absolute")
-    assert.equal(background.props.style.width, 241 / 3)
-    assert.equal(root.props.style.width, background.props.style.width, "View自身不放大，不能靠超出段落最大宽度来补偿")
-    assert.equal(background.props.style.top, 1)
-    const spWidth = Math.floor(Math.ceil((root.props.style.width + 0.01) * 3) * fontScale)
-    const spHeight = Math.floor(Math.ceil((root.props.style.height + 0.01) * 3) * fontScale)
-    const reservedWidth = Math.ceil((spWidth + 1) / fontScale) / 3
-    const reservedAscent = Math.round(spHeight / fontScale) / 3
-    assert.ok(reservedWidth >= background.props.style.width, "包含左右padding的背景不得侵入后续文字占位")
-    assert.ok(Math.abs(reservedAscent - 17) <= 1 / 3 + 1e-9)
-    assert.equal(background.props.style.top + 21 / 2 - 17, (6 - 17) / 2, "背景中心和正文行中心相同，而非底边贴基线")
-    assert.equal(findAll(background, "Text")[0].props.selectable, true)
-    assert.equal(f.renderInlineCode(props).props.style.width, root.props.style.width)
-    f.setViewport(600)
-    assert.equal(f.renderInlineCode(props).props.style.width, undefined)
+test("行内代码与前后正文共用一个文本段落，长内容不截断、不插入额外断行字符", () => {
+  const f = fixture()
+  for (const content of ["npm install react-native", "src/目录/" + "long_name_".repeat(12), "a  b😄"]) {
+    const root = f.render("执行 `" + content + "` 后继续")
+    const paragraph = findAll(root, "Text")[0]
+    const parts = paragraph.children.flat()
+    assert.deepEqual(parts.map((part) => part.type), ["Mentions", "Text", "Mentions"])
+    const [before, code, after] = parts
+    assert.equal(before.props.content, "执行 ")
+    assert.deepEqual(code.children, [content])
+    assert.equal(after.props.content, " 后继续")
+    assert.equal(findAll(paragraph, "View").length, 0)
+    assert.equal(code.props.numberOfLines, undefined)
+    assert.equal(code.props.onTextLayout, undefined)
+    assert.equal(flatten(code.props.style).width, undefined)
   }
 })
 
-test("行内代码使用完整盒子实测宽高，长代码不挤占下一行，内容/字体变化重新测量", () => {
+test("列表项里的多段行内代码保持同一文本流，代码内容不解析成链接或提及", () => {
   const f = fixture()
-  const geometry = f.getInlineCodeGeometry({ width: 180, height: 48 }, { ascender: 17, descender: 6 })
-  assert.equal(geometry.ascent + 6, 48)
-  assert.equal(geometry.top, 0)
-  assert.equal(geometry.width, 180)
-  const props = { backgroundColor: "gray", bodyFontSize: 15, color: "black", content: "code", fontFamily: "JetBrainsMono", lineHeight: 23, selectable: false }
-  const root = f.renderInlineCode(props)
-  findAll(root, "Text").find((text) => text.props.onTextLayout)!.props.onTextLayout({ nativeEvent: { lines: [{ ascender: 17, descender: 6 }] } })
-  findAll(root, "View").find((view) => view.props.onLayout)!.props.onLayout({ nativeEvent: { layout: { width: 180, height: 48 } } })
-  assert.equal(f.renderInlineCode(props).props.style.height, 42)
-  assert.equal(f.renderInlineCode({ ...props, content: "changed" }).props.style.height, undefined)
-  assert.equal(f.renderInlineCode({ ...props, fontFamily: "JetBrainsMono-SemiBold" }).props.style.width, undefined)
+  const root = f.render("- 地址 `https://example.invalid/path` 和 `{(@user/all)}`。")
+  const paragraph = findAll(root, "Text").find((node) => findAll(node, "Mentions").length > 0)!
+  const parts = paragraph.children.flat()
+  assert.deepEqual(parts.map((part) => part.type), ["Mentions", "Text", "Mentions", "Text", "Mentions"])
+  assert.deepEqual(parts[1].children, ["https://example.invalid/path"])
+  assert.deepEqual(parts[3].children, ["{(@user/all)}"])
+  assert.equal(parts[1].props.onPress, undefined)
 })
 
 test("有序/无序列表项间距4，保留起始序号与嵌套列表", () => {

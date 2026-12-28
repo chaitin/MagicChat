@@ -79,13 +79,16 @@ for (const mimeType of ["image/webp", "image/gif", "image/svg+xml"]) {
       let cursor = 0,
         mounted = false,
         reads = 0
+      // 实际 Provider 在同一客户端内复用加载器，换实例时才更换函数。
+      const loadAvatar = async () => {
+        reads++
+        return { uri: "file:///cache/local-id", mimeType }
+      }
+      let current = loadAvatar
       const modules: Record<string, unknown> = {
         react: {
           createContext: () => ({}),
-          useContext: () => async () => {
-            reads++
-            return { uri: "file:///cache/local-id", mimeType }
-          },
+          useContext: (context: unknown) => context === avatarSource.AvatarSource ? current : null,
           useEffect: (effect: () => void) => {
             if (!mounted) effect()
           },
@@ -118,7 +121,8 @@ for (const mimeType of ["image/webp", "image/gif", "image/svg+xml"]) {
       for (const name of ["Briefcase01Icon", "Robot01Icon", "UserIcon", "UserMultipleIcon"]) {
         modules["@hugeicons/core-free-icons/dist/esm/" + name] = { __esModule: true, default: name }
       }
-      modules["./avatar-source"] = load("avatar-source.tsx", modules)
+      const avatarSource = load("avatar-source.tsx", modules)
+      modules["./avatar-source"] = avatarSource
       const { AppAvatar } = load("app-avatar.tsx", modules)
       const group = mimeType === "image/webp"
       const props = {
@@ -147,6 +151,9 @@ for (const mimeType of ["image/webp", "image/gif", "image/svg+xml"]) {
       assert.equal(child.props.source.uri, "file:///cache/local-id")
       if (mimeType === "image/gif") assert.equal(child.props.autoplay, false)
       assert.equal(ready.props.style.backgroundColor, "#CDF3DF")
+      current = async () => ({ uri: "file:///cache/other", mimeType })
+      assert.equal(draw("avatar.png").props.children.props.icon, fallback, "新实例首帧不能显示旧图")
+      current = loadAvatar
       ready.props.children.props.onError()
       assert.equal(draw("avatar.png").props.children.props.icon, fallback)
     }

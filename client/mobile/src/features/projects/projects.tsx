@@ -4,36 +4,33 @@ import { ContentState } from "@/components/feedback/content-state"
 import { AppHeader } from "@/components/navigation/app-header"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
 import { ProjectList } from "@/features/projects/project-list"
-import { OfficeView } from "@/features/projects/office-view"
 import { buildProjectListSections } from "@/features/projects/project-list-model"
 import { XGUIList, XGUIListItem, useXGUITheme } from "@/xgui"
-import type { AccountScope } from "@/adapters/sdk/contracts"
-import { projectReader, projectDetails, type ProjectsAPI, type ProjectsSnapshot } from "./sdk-projects"
-import { sdkAvatarServer } from "@/adapters/sdk/target"
+import type { ClientUser } from "@/core/models"
+import type { ServerTarget } from "@/core/server-target"
+import { projectReader, projectDetails, type ProjectRead, type ProjectsSnapshot } from "@/data/projects/project-reader"
 
-type ProjectScope = AccountScope<ProjectsAPI>
-
-export function useSDKProjects(client: ProjectsAPI) {
+function useProjects(read: ProjectRead) {
   const [view, setView] = useState<ProjectsSnapshot>({ page: null, loading: true, failed: false })
   const reader = useRef<ReturnType<typeof projectReader> | null>(null)
   useEffect(() => {
-    const current = projectReader(client, setView)
+    const current = projectReader(read, setView)
     reader.current = current
     void current.refresh()
     return () => {
       reader.current = null
       current.close()
     }
-  }, [client])
+  }, [read])
   return { ...view, refresh: () => void reader.current?.refresh(), more: () => void reader.current?.more() }
 }
 
-export function ProjectDetail({
-  client,
+function ProjectDetail({
+  read,
   id,
   onBack,
 }: {
-  client: ProjectsAPI
+  read: ProjectRead
   id: string
   onBack: () => void
 }) {
@@ -41,7 +38,7 @@ export function ProjectDetail({
   const { colors } = useXGUITheme()
   useEffect(() => {
     const cancel = new AbortController()
-    void projectDetails(client, id, cancel.signal).then(
+    void projectDetails(read, id, cancel.signal).then(
       (row) => {
         if (!cancel.signal.aborted) setValue(row)
       },
@@ -50,7 +47,7 @@ export function ProjectDetail({
       },
     )
     return () => cancel.abort()
-  }, [client, id])
+  }, [read, id])
   return (
     <Modal visible onRequestClose={onBack}>
       <View style={{ flex: 1, backgroundColor: colors.background0 }}>
@@ -80,27 +77,12 @@ export function ProjectDetail({
   )
 }
 
-export function SDKOffice({ session, onClose }: { session: ProjectScope; onClose: () => void }) {
-  const [listing, setListing] = useState(false)
-  const { colors } = useXGUITheme()
-  const back = () => (listing ? setListing(false) : onClose())
-  return (
-    <Modal visible onRequestClose={back}>
-      <View style={{ flex: 1, backgroundColor: colors.background0 }}>
-        <AppHeader title={listing ? "项目" : "办公"} onBackPress={back} />
-        {listing ? (
-          <Projects session={session} />
-        ) : (
-          <OfficeView projectsOnly onEntry={() => setListing(true)} />
-        )}
-      </View>
-    </Modal>
-  )
-}
-
-export function Projects({ session: { client, account } }: { session: ProjectScope }) {
-  const { page, failed, loading, more, refresh } = useSDKProjects(client)
-  const [server] = useState(() => sdkAvatarServer(account))
+export function Projects({ read, server, user }: {
+  read: ProjectRead
+  server: ServerTarget
+  user: Pick<ClientUser, "id" | "name" | "nickname" | "avatar">
+}) {
+  const { page, failed, loading, more, refresh } = useProjects(read)
   const [id, setId] = useState("")
   const sections = useMemo(
     () =>
@@ -117,7 +99,7 @@ export function Projects({ session: { client, account } }: { session: ProjectSco
       <ProjectList
         server={server}
         currentUser={{
-          ...account.user,
+          ...user,
           email: "",
           phone: "",
           createdAt: "",
@@ -134,7 +116,7 @@ export function Projects({ session: { client, account } }: { session: ProjectSco
         onRefresh={refresh}
         onOpen={(row) => setId(row.id)}
       />
-      {id ? <ProjectDetail client={client} id={id} onBack={() => setId("")} /> : null}
+      {id ? <ProjectDetail read={read} id={id} onBack={() => setId("")} /> : null}
     </>
   )
 }

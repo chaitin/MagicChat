@@ -27,7 +27,7 @@ const icons: Record<AppAvatarType, IconData> = {
 }
 
 export type AppAvatarProps = {
-  reuseInChat?: boolean
+  chatMessageId?: string
   entityId?: string
   accessibilityLabel?: string
   avatar?: string | null
@@ -38,7 +38,7 @@ export type AppAvatarProps = {
 }
 
 export function AppAvatar({
-  reuseInChat = false,
+  chatMessageId,
   entityId,
   accessibilityLabel,
   avatar,
@@ -49,6 +49,7 @@ export function AppAvatar({
 }: AppAvatarProps) {
   const { colors } = useXGUITheme()
   const load = useContext(AvatarSource)
+  const chat = chatMessageId !== undefined
   const resolvedSize = typeof size === "number" ? size : AVATAR_TOKEN_SIZES[size]
   const radius = rounded ? resolvedSize / 2 : Math.max(4, resolvedSize * 0.12)
   const glyph = icons[type]
@@ -61,7 +62,7 @@ export function AppAvatar({
         accessibilityRole={accessibilityLabel ? "image" : undefined}
         style={{
           alignItems: "center",
-          backgroundColor: image ? AVATAR_IMAGE_BACKGROUND : colors[getAvatarFallbackColor(type)],
+          backgroundColor: chat ? colors.background0 : image ? AVATAR_IMAGE_BACKGROUND : colors[getAvatarFallbackColor(type)],
           borderRadius: radius,
           height: resolvedSize,
           justifyContent: "center",
@@ -69,21 +70,21 @@ export function AppAvatar({
           width: resolvedSize,
         }}
       >
-        {image ?? (
+        {image ?? (!chat && (
           <AppIcon
             icon={glyph}
             color={colors.textOnColor}
             size={getAvatarFallbackIconSize(resolvedSize)}
             strokeWidth={AVATAR_FALLBACK_ICON_STROKE_WIDTH}
           />
-        )}
+        ))}
       </View>
     )
   }
 
-  if (!avatar?.trim()) return render()
-  const key = JSON.stringify([server.id, server.url, type, entityId, avatar])
-  if (type === "project" && !entityId) {
+  if (!chat && !avatar?.trim()) return render()
+  const key = JSON.stringify([server.id, server.url, type, entityId, avatar, chatMessageId])
+  if (type === "project" && !entityId && avatar) {
     return <ProjectCover key={key} avatar={avatar} server={server} render={render} />
   }
   if (!load || !entityId) return render()
@@ -94,7 +95,8 @@ export function AppAvatar({
       id={entityId}
       kind={type === "project" ? "user" : type}
       server={server}
-      chatVersion={reuseInChat ? avatar : undefined}
+      chatMessageId={chatMessageId}
+      chatVersion={chat ? avatar?.trim() ?? "" : undefined}
       render={render}
     />
   )

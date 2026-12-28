@@ -1,3 +1,4 @@
+import { withDraftEditors } from "./draft-editor-fixture.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ConversationSnapshot } from "../src/adapters/sdk/contracts.ts"
@@ -6,6 +7,7 @@ import { draftPreview, watchDraftPreviews, withDraftPreviews } from "../src/feat
 import { createTextSession } from "../src/features/conversation/composer/text-session.ts"
 import {
   observeActiveCard,
+  sdkConversationCard,
   sdkConversationItems,
 } from "../src/features/messages/sdk-conversation-model.ts"
 import { openDirectoryChat } from "../src/features/contacts/directory/directory-actions.ts"
@@ -351,6 +353,28 @@ test("SDK 资料和末条摘要直接驱动会话行，保留未读、免打扰�
   assert.ok(items[1].lastMessageTime)
 })
 
+test("会话按标准时间、提及、投票、话题和本地有效已读显示，不误用已确认值", () => {
+  const card = sdkConversationCard(row("topic", {
+    type: "topic", topicName: "新名称", lastReadSeq: 6, confirmedReadSeq: 3,
+    lastMentionedSeq: 7, lastChoiceSeq: 8, lastMessageAt: 1000,
+    last_mentioned_seq: 1, last_choice_seq: 1, last_message_at: "旧时间",
+  }))
+  assert.equal(card.name, "新名称")
+  assert.equal(card.lastReadSeq, 6)
+  assert.equal(card.lastMessageAt, new Date(1000).toISOString())
+  assert.equal(card.lastMentionedSeq, 7)
+  assert.equal(card.lastChoiceSeq, 8)
+})
+
+test("在线表情摘要保留名称，没有名称时回退为表情，撤回不泄露旧名称", () => {
+  const description = (summary: string, revoked = false) => sdkConversationItems([
+    row("peer", { lastMessage: { ...last, type: "sticker", summary, revoked }, lastMessageSeq: 1 }),
+  ], "me", now)[0].description
+  assert.equal(description("[表情] 庆祝"), "[表情] 庆祝")
+  assert.equal(description(""), "[表情]")
+  assert.equal(description("[表情] 庆祝", true), "该消息已被撤回")
+})
+
 test("草稿覆盖群聊署名和未读提示，不改动排序、时间、真实摘要和未读数，清空后恢复", () => {
   const rows = [
     row("group", { type: "group", pinned: true, lastMessage: last, mentioned: true, unreadCount: 2 }),
@@ -396,12 +420,22 @@ test("冷启动读取已存草稿，离开会话后更新，受理或手动清�
       async list() { return Object.fromEntries(stored) },
       async get(id: string) { return stored.get(id) ?? null },
       async save(id: string, draft: Record<string, unknown>) { stored.set(id, draft); changed(id) },
+      async saveVersion(id: string, draft: Record<string, unknown>) {
+        await this.save(id, draft)
+        return { revision: 1 }
+      },
       async clear(id: string) { stored.delete(id); changed(id) },
     },
-    messages: { async send() { return { localId: 1 } } },
+    messages: { async send(input: { conversationId: string; consumeDraft?: { revision: number } }) {
+      assert.equal(input.consumeDraft?.revision, 1)
+      stored.delete(input.conversationId)
+      changed(input.conversationId)
+      return { localId: 1, draftConsumed: true }
+    } },
   }
   const tick = () => new Promise((resolve) => setImmediate(resolve))
   let preview: string | undefined
+  withDraftEditors(client)
   const stop = watchDraftPreviews(client, (values) => { preview = values.get("room") })
   await tick()
   assert.equal(preview, "上次的草稿")

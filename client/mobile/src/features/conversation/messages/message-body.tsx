@@ -39,6 +39,7 @@ export const MessageBody = memo(function MessageBody({
   body,
   imagePreview,
   useTextActionSheet = false,
+  onMarkdownMenu,
   bubbleTone,
   currentUserId,
   flushImage,
@@ -58,6 +59,7 @@ export const MessageBody = memo(function MessageBody({
   body: ClientMessageBody
   imagePreview?: ImageRef
   useTextActionSheet?: boolean
+  onMarkdownMenu?: () => void
   bubbleTone: "mine" | "other"
   currentUserId: string
   flushImage: boolean
@@ -111,6 +113,7 @@ export const MessageBody = memo(function MessageBody({
         <MarkdownMessage
           content={body.content}
           selectable={!useTextActionSheet}
+          onMessageMenu={onMarkdownMenu}
           currentUserId={currentUserId}
           onMentionPress={onMentionPress}
           resolveMentionLabel={resolveMentionLabel}

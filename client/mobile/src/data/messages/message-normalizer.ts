@@ -1,7 +1,7 @@
 import { ApiRequestError } from "@/data/api-error"
-import { normalizeChartMessageBody } from "@/data/messages/chart-message-normalizer"
+import { readConfirmedBody } from "@/adapters/sdk/message-body"
+import type { ConfirmedMessage } from "@/adapters/sdk/contracts"
 import type {
-  ClientForwardableMessageBody,
   ClientMessage,
   ClientMessageBody,
   ClientMessageChoiceState,
@@ -9,15 +9,10 @@ import type {
   ClientMessageReaction,
   ClientMessageReactionUser,
   ClientMessageReplyTo,
-  ClientSystemEventMessageBody,
-  ClientSystemEventUserRef,
 } from "@/core/models"
 import { isMessageChoiceStateValidForBody } from "@/domain/messages/message-choices"
 
-const MAX_FORWARD_BUNDLE_DEPTH = 5
-const MAX_FORWARD_BUNDLE_ITEMS = 50
-
-export function normalizeClientMessage(value: unknown): ClientMessage {
+export function normalizeClientMessage(value: unknown, projected?: ConfirmedMessage["parsedBody"]): ClientMessage {
   const message = asRecord(value)
   const sender = asRecord(message?.sender)
   const senderType = normalizeSenderType(sender?.type)
@@ -41,9 +36,10 @@ export function normalizeClientMessage(value: unknown): ClientMessage {
   }
 
   const normalized: ClientMessage = {
-    body: revokedAt
+    body: revokedAt || message.revoked === true
       ? { type: "revoked" }
-      : normalizeMessageBodyOrUnsupported(message.body),
+      : !projected ? normalizeMessageBodyOrUnsupported(message.body)
+      : projected.type !== "unknown" ? projected : { type: "unsupported" },
     clientMessageId: asString(message.client_message_id) ?? "",
     conversationId,
     createdAt,
@@ -58,6 +54,10 @@ export function normalizeClientMessage(value: unknown): ClientMessage {
   }
   if (message.virtual_type === "topic_source") {
     normalized.virtualType = "topic_source"
+  }
+  if (normalized.body.type === "sticker") {
+    const summary = asString(message.summary)?.trim()
+    if (summary?.startsWith("[表情]")) normalized.body = { ...normalized.body, summary }
   }
   if (normalized.body.type === "choice") {
     const choice = normalizeMessageChoiceState(message.choice)
@@ -267,309 +267,7 @@ export function normalizeClientMessageBody(value: unknown): ClientMessageBody {
 }
 
 function normalizeMessageBodyOrUnsupported(value: unknown): ClientMessageBody {
-  try {
-    return normalizeMessageBody(value)
-  } catch {
-    return { type: "unsupported" }
-  }
-}
-
-function normalizeMessageBody(
-  value: unknown,
-  forwardBundleDepth = 0
-): ClientMessageBody {
-  const body = asRecord(value)
-  const type = asString(body?.type)
-
-  if (!body || !type) {
-    throw new Error("invalid message body")
-  }
-
-  if (type === "text" || type === "markdown") {
-    const content = asString(body.content)
-    if (content === undefined) throw new Error("invalid message body")
-    return { content, type }
-  }
-
-  if (type === "choice") {
-    const content = asString(body.content)
-    const contentType = asString(body.content_type)
-    const selection = asString(body.selection)
-    const options = Array.isArray(body.options) ? body.options : null
-    if (
-      !content?.trim() ||
-      (contentType !== "text" && contentType !== "markdown") ||
-      (selection !== "single" && selection !== "multiple") ||
-      !options ||
-      options.length < 2 ||
-      options.length > 20
-    ) {
-      throw new Error("invalid message body")
-    }
-    const normalizedOptions = options.map((candidate) => {
-      const option = asRecord(candidate)
-      const id = asString(option?.id)
-      const label = asString(option?.label)
-      if (!option || !id || !label) throw new Error("invalid message body")
-      return { id, label }
-    })
-    if (
-      new Set(normalizedOptions.map((option) => option.id)).size !==
-      normalizedOptions.length
-    ) {
-      throw new Error("invalid message body")
-    }
-    return {
-      content,
-      contentType,
-      options: normalizedOptions,
-      selection,
-      type,
-    }
-  }
-
-  if (type === "link") {
-    const title = asString(body.title)
-    const url = asString(body.url)
-    if (title === undefined || url === undefined) throw new Error("invalid message body")
-    return { title, type, url }
-  }
-
-  if (type === "card") {
-    const description = asString(body.description)
-    const title = asString(body.title)
-    const url = asString(body.url)
-    if (description === undefined || title === undefined || url === undefined) {
-      throw new Error("invalid message body")
-    }
-    return { description, title, type, url }
-  }
-
-  if (type === "chart") {
-    return normalizeChartMessageBody(body)
-  }
-
-  if (type === "file") {
-    const fileId = asString(body.file_id)
-    const name = asString(body.name)
-    const sizeBytes = asNumber(body.size_bytes)
-    if (!fileId || name === undefined || sizeBytes === undefined || sizeBytes < 0) {
-      throw new Error("invalid message body")
-    }
-    return { fileId, name, sizeBytes, type }
-  }
-
-  if (type === "image") {
-    const fileId = asString(body.file_id)
-    if (!fileId) throw new Error("invalid message body")
-    const image: Extract<ClientMessageBody, { type: "image" }> = { fileId, type }
-    const caption = asString(body.caption)?.trim() ?? ""
-    if (caption) {
-      image.caption = caption
-      image.captionType =
-        body.caption_type === "markdown" ? "markdown" : "text"
-    }
-    const width = asNumber(body.width)
-    const height = asNumber(body.height)
-    if (width !== undefined && width > 0) image.width = width
-    if (height !== undefined && height > 0) image.height = height
-    return image
-  }
-
-  if (type === "video") {
-    const contentType = asString(body.content_type)
-    const fileId = asString(body.file_id)
-    const name = asString(body.name)
-    const sizeBytes = asNumber(body.size_bytes)
-    if (
-      (contentType !== "video/mp4" && contentType !== "video/webm") ||
-      !fileId ||
-      !name ||
-      !sizeBytes ||
-      sizeBytes < 0
-    ) {
-      throw new Error("invalid message body")
-    }
-    const caption = asString(body.caption)?.trim() ?? ""
-    return {
-      ...(caption
-        ? {
-            caption,
-            captionType:
-              body.caption_type === "markdown" ? ("markdown" as const) : ("text" as const),
-          }
-        : {}),
-      contentType,
-      fileId,
-      name,
-      sizeBytes,
-      type,
-    }
-  }
-
-  if (type === "voice") {
-    const contentType = asString(body.content_type)
-    const durationMS = asNumber(body.duration_ms)
-    const fileId = asString(body.file_id)
-    const sizeBytes = asNumber(body.size_bytes)
-    if (
-      (contentType !== "audio/webm" && contentType !== "audio/mp4") ||
-      !durationMS ||
-      durationMS < 0 ||
-      durationMS > 60_000 ||
-      !fileId ||
-      !sizeBytes ||
-      sizeBytes < 0
-    ) {
-      throw new Error("invalid message body")
-    }
-    return {
-      contentType,
-      durationMS,
-      fileId,
-      sizeBytes,
-      transcript: asString(body.transcript)?.trim() ?? "",
-      type,
-    }
-  }
-
-  if (type === "forward_bundle") {
-    return normalizeForwardBundle(body, forwardBundleDepth)
-  }
-
-  if (type === "system_event") {
-    return normalizeSystemEvent(body)
-  }
-
-  throw new Error("invalid message body")
-}
-
-function normalizeForwardBundle(
-  body: Record<string, unknown>,
-  depth: number
-): Extract<ClientMessageBody, { type: "forward_bundle" }> {
-  const itemCount = asNumber(body.item_count)
-  const items = Array.isArray(body.items) ? body.items : null
-
-  if (
-    depth >= MAX_FORWARD_BUNDLE_DEPTH ||
-    !itemCount ||
-    itemCount > MAX_FORWARD_BUNDLE_ITEMS ||
-    !items ||
-    items.length !== itemCount
-  ) {
-    throw new Error("invalid message body")
-  }
-
-  return {
-    itemCount,
-    items: items.map((value) => {
-      const item = asRecord(value)
-      const senderName = asString(item?.sender_name)?.trim()
-      const senderType = asString(item?.sender_type)
-      const sentAt = asString(item?.sent_at)
-      const summary = asString(item?.summary)
-      const itemBody = normalizeMessageBody(item?.body, depth + 1)
-
-      if (
-        !item ||
-        !senderName ||
-        (senderType !== "user" && senderType !== "app") ||
-        !sentAt ||
-        summary === undefined ||
-        !isForwardableBody(itemBody)
-      ) {
-        throw new Error("invalid message body")
-      }
-
-      return { body: itemBody, senderName, senderType, sentAt, summary }
-    }),
-    type: "forward_bundle",
-  }
-}
-
-function normalizeSystemEvent(
-  body: Record<string, unknown>
-): ClientSystemEventMessageBody {
-  const event = asString(body.event)
-
-  if (event === "friendship_created") {
-    return { event, type: "system_event" }
-  }
-
-  if (event === "group_members_invited") {
-    const inviter = normalizeSystemUser(body.inviter)
-    const invitees = Array.isArray(body.invitees)
-      ? body.invitees.map(normalizeSystemUser)
-      : null
-    if (!inviter || !invitees || invitees.some((invitee) => !invitee)) {
-      throw new Error("invalid message body")
-    }
-    return {
-      event,
-      invitees: invitees as ClientSystemEventUserRef[],
-      inviter,
-      type: "system_event",
-    }
-  }
-
-  const actor = normalizeSystemUser(body.actor)
-  if (!actor) throw new Error("invalid message body")
-
-  if (
-    event === "group_avatar_updated" ||
-    event === "group_member_joined" ||
-    event === "group_member_left" ||
-    event === "message_revoked" ||
-    event === "topic_closed"
-  ) {
-    return { actor, event, type: "system_event" }
-  }
-
-  if (event === "group_visibility_changed") {
-    return {
-      actor,
-      event,
-      type: "system_event",
-      visibility: body.visibility === "public" ? "public" : "private",
-    }
-  }
-
-  if (event === "group_member_removed") {
-    const target = normalizeSystemUser(body.target)
-    if (!target) throw new Error("invalid message body")
-    return { actor, event, target, type: "system_event" }
-  }
-
-  if (event === "group_member_role_updated") {
-    const target = normalizeSystemUser(body.target)
-    const role = body.role
-    if (!target || (role !== "admin" && role !== "member")) {
-      throw new Error("invalid message body")
-    }
-    return { actor, event, role, target, type: "system_event" }
-  }
-
-  if (event === "group_announcement_updated") {
-    const announcement = asString(body.announcement)
-    if (announcement === undefined) throw new Error("invalid message body")
-    return { actor, announcement, event, type: "system_event" }
-  }
-
-  if (event === "group_name_updated") {
-    const name = asString(body.name)
-    if (name === undefined) throw new Error("invalid message body")
-    return { actor, event, name, type: "system_event" }
-  }
-
-  throw new Error("invalid message body")
-}
-
-function normalizeSystemUser(value: unknown): ClientSystemEventUserRef | null {
-  const user = asRecord(value)
-  const displayName = asString(user?.display_name)
-  const id = asString(user?.id)
-  return user && displayName && id ? { displayName, id } : null
+  return readConfirmedBody(value) ?? { type: "unsupported" }
 }
 
 function normalizeDelegatedBy(value: unknown) {
@@ -618,22 +316,6 @@ function normalizeReplyTo(value: unknown): ClientMessageReplyTo | undefined {
   }
 }
 
-function isForwardableBody(
-  body: ClientMessageBody
-): body is ClientForwardableMessageBody {
-  return (
-    body.type === "text" ||
-    body.type === "markdown" ||
-    body.type === "link" ||
-    body.type === "card" ||
-    body.type === "chart" ||
-    body.type === "file" ||
-    body.type === "image" ||
-    body.type === "video" ||
-    body.type === "voice" ||
-    body.type === "forward_bundle"
-  )
-}
 
 function normalizeSenderType(value: unknown): "user" | "app" | "system" {
   return value === "app" || value === "system" ? value : "user"

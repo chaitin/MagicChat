@@ -8,10 +8,11 @@ import {
 } from "@/features/messages/conversation-list-model"
 import type { ConversationSnapshot, SDKSession } from "@/adapters/sdk/contracts"
 import { conversationAccessLost } from "@/adapters/sdk/conversation-access"
+import { conversationActivity, displayTime } from "../../../../shared/sdk-display"
 
 function cardTitle(row: ConversationSnapshot) {
   const peer = row.entityProfile
-  if (row.type === "topic") return row.name || "话题"
+  if (row.type === "topic") return row.topicName || row.name || "话题"
   return (
     peer?.nickname?.trim() ||
     peer?.name ||
@@ -20,17 +21,12 @@ function cardTitle(row: ConversationSnapshot) {
   )
 }
 
-function asTime(ms: number | null | undefined) {
-  if (ms == null) return null
-  const date = new Date(ms)
-  return Number.isFinite(date.getTime()) ? date.toISOString() : null
-}
-
 export function sdkConversationCard(
   row: ConversationSnapshot,
   parent?: ConversationSnapshot,
 ): ClientConversation {
   const last = row.lastMessage
+  const activity = conversationActivity(row)
   const sender = last?.senderProfile
   const peer = row.entityProfile ?? parent?.entityProfile
   return {
@@ -38,11 +34,12 @@ export function sdkConversationCard(
     type: row.type,
     name: cardTitle(row),
     avatar: peer?.avatar || row.avatar || parent?.avatar || "",
-    createdAt: asTime(row.createdAt) ?? "",
-    lastMessageAt: row.last_message_at ?? asTime(last?.createdAt),
+    createdAt: displayTime(row.createdAt) ?? "",
+    ...activity,
+    lastMessageAt: activity.lastMessageAt ?? displayTime(last?.createdAt) ?? null,
     lastMessageSeq: row.lastMessageSeq,
     lastMessageId: last?.id ?? null,
-    lastMessageSummary: last?.revoked ? "该消息已被撤回" : (last?.summary ?? ""),
+    lastMessageSummary: last?.revoked ? "该消息已被撤回" : (last?.summary || (last?.type === "sticker" ? "[表情]" : "")),
     lastMessageSender:
       last?.type === "system_event"
         ? { id: "", type: "system", name: "系统", nickname: "" }
@@ -55,8 +52,6 @@ export function sdkConversationCard(
             }
           : null,
     lastReadSeq: row.lastReadSeq,
-    lastChoiceSeq: typeof row.last_choice_seq === "number" ? row.last_choice_seq : 0,
-    lastMentionedSeq: typeof row.last_mentioned_seq === "number" ? row.last_mentioned_seq : 0,
     isBuiltinAssistant: row.isBuiltinAssistant,
     pinned: row.pinned,
     notificationMuted: row.muted,

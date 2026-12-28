@@ -12,9 +12,14 @@ export function inspectLegacyInventory(official: string) {
   return native.inspectLegacy(official)
 }
 
+let sharedBridge: ReturnType<typeof createBridge> | undefined
+
 export function getSDKBridge() {
+  if (sharedBridge) return sharedBridge
   const native = requireOptionalNativeModule<SDKModule>("MagicChatSDK")
-  return native ? createBridge(native) : null
+  if (!native) return null
+  sharedBridge = createBridge(native)
+  return sharedBridge
 }
 
 // 只传递默认网络是否可用；旧宿主只上报可用信号，不提供网络标识、地址或账号信息。

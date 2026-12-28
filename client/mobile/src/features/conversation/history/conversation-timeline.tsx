@@ -75,6 +75,7 @@ export function ConversationTimeline({ page, position, display, events, media, e
       onLoadOlder={page.onLoadOlder}
       onRetry={page.onRetry}
       compactRenderWindow
+      avatarsActive={display.active}
       measureHistory={MOBILE_PERF_ENABLED && display.active && !anchor}
       key={anchor || "latest"}
       onReturnToLatest={anchor ? showLatest : undefined}

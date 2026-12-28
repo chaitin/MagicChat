@@ -33,6 +33,30 @@ test("应用回应更新不改变当前用户的回应状态", () => {
   assert.equal(result.message.reactions[0].users[0].type, "app")
 })
 
+test("本人不在通讯录时贴表情显示本人昵称，取消后不残留，同名应用不混用", () => {
+  const row = message()
+  const currentUser = { id: "user-1", nickname: "  小满  ", name: "张三" } as ClientUser
+  function participants() {
+    return buildPresentedMessages({
+      currentUser, conversation: { type: "group", id: "group-1" } as ClientConversation,
+      contacts: { users: [], apps: [], groups: [] }, messages: [row], resolveMentionLabel: () => undefined,
+    })[0].reactions[0].users.map(u => u.name)
+  }
+  const own = { id: "USER-1", name: "" }, other = { id: "user-2", name: "阿南" }
+  row.reactions = [{ text: "赞", count: 1, reactedByMe: true, users: [own] }]
+  assert.deepEqual(participants(), ["小满"])
+  row.reactions = [{ text: "赞", count: 3, reactedByMe: true, users: [other, own, { id: "user-1", type: "app", name: "助手" }] }]
+  assert.deepEqual(participants(), ["阿南", "小满", "助手"])
+  row.reactions = [{ text: "赞", count: 1, reactedByMe: false, users: [other] }]
+  assert.deepEqual(participants(), ["阿南"])
+  currentUser.nickname = ""
+  row.reactions = [{ text: "赞", count: 2, reactedByMe: true, users: [other] }]
+  assert.deepEqual(participants(), ["张三", "阿南"])
+  assert.deepEqual(row.reactions[0].users, [other])
+  currentUser.name = ""
+  assert.deepEqual(participants(), ["我", "阿南"])
+})
+
 test("应用回执使用应用通讯录名称，不使用用户通讯录", () => {
   const currentUser: ClientUser = {
     id: "user-1", name: "User", nickname: "", email: "user@example.com", phone: "", avatar: "",

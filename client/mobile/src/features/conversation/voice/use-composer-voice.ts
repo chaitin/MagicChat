@@ -5,31 +5,29 @@ import { AppState, Keyboard } from "react-native"
 
 import type { PreparedClientVoiceMessage } from "@/data/messages/message-upload"
 import { useVoiceMessageRecorder } from "@/features/conversation/voice/use-voice-message-recorder"
-import type { ASRSocket } from "@/realtime/asr-realtime-client"
+import type { SpeechAPI } from "@/adapters/sdk/contracts"
 import type { VoiceAction } from "./voice-gesture"
 
 export function useComposerVoice({
   suspended = false,
   initialVoiceMode = false,
-  createSpeechSocket,
+  speech,
   transcriptionEnabled,
   disabled,
   onBeforeModeToggle,
   onReturnToText,
   onTranscriptReady,
   onSendVoice,
-  serverUrl,
 }: {
   transcriptionEnabled: boolean
   initialVoiceMode?: boolean
   suspended?: boolean
-  createSpeechSocket?: () => ASRSocket
+  speech?: SpeechAPI
   disabled: boolean
   onBeforeModeToggle: () => void
   onReturnToText: () => void
   onTranscriptReady: (content: string) => void
   onSendVoice: (recording: PreparedClientVoiceMessage) => Promise<boolean>
-  serverUrl: string
 }) {
   const toast = useXGUIToast()
   const [transcript, setTranscript] = useState("")
@@ -45,10 +43,9 @@ export function useComposerVoice({
     setTranscript("")
   }, [])
   const recorder = useVoiceMessageRecorder({
-    createSpeechSocket,
+    speech,
     transcriptionEnabled,
     onTranscript: setTranscript,
-    serverUrl,
     onError(message) {
       clearGesture()
       toast.show({ message: "无法录音：" + message, modal: false, type: "text", duration: 1_000 })

@@ -27,6 +27,13 @@ test("话题角标校验父会话、来源序号与当前实例，不显示错�
   message.revoked = true
   assert.equal(await source.topicSender("topic", "parent", "s", 5, signal), undefined)
   message.revoked = false
+  Object.assign(message, { conversationId: "other", senderType: "user", senderId: "a" })
+  assert.equal(await source.topicSender("topic", "parent", "s", 5, signal), undefined)
+  Object.assign(message, { conversationId: "parent", sender: undefined })
+  assert.equal((await source.topicSender("topic", "parent", "s", 5, signal))?.name, "甲")
+  Object.assign(message, { revokedAt: 1000 })
+  assert.equal(await source.topicSender("topic", "parent", "s", 5, signal), undefined)
+  Object.assign(message, { revokedAt: null })
   const pending = source.topicSender("topic", "parent", "s", 5, signal)
   current = null
   assert.equal(await pending, undefined)
@@ -34,19 +41,21 @@ test("话题角标校验父会话、来源序号与当前实例，不显示错�
 
 test("同屏头像共享在途读取，单行离屏不取消其他行，最后一行离开取消且重挂不复用", async () => {
   const calls: AbortSignal[] = []
+  let releases = 0
   const pending = Promise.withResolvers<void>()
   const entity = { type: "user", id: "same" } as const
   const session = {
     account: { key: "account", userId: "a", serverUrl: "https://example.test", serverId: "sdk-debug:s" },
     client: {
       avatars: {
-        async get(_type: string, _id: string, { signal }: { signal: AbortSignal }) {
+        async acquire(_type: string, _id: string, { signal }: { signal: AbortSignal }) {
           calls.push(signal)
           await pending.promise
           return {
             id: "same",
             kind: "user",
             localUri: "file:///cache/one.webp",
+            async release() { releases++ },
             sizeBytes: 24,
             contentType: "image/webp",
           }
@@ -72,16 +81,21 @@ test("同屏头像共享在途读取，单行离屏不取消其他行，最后�
   assert.equal(await one, null)
   assert.equal(await two, null)
   assert.equal((await three)?.uri, "file:///cache/one.webp")
+  assert.equal(releases, 1, "已无人等待的迟到结果应归还")
+  c.abort()
+  await Promise.resolve()
+  assert.equal(releases, 2, "原图预览关闭后归还句柄")
 })
 
-test("相同版本聊天头像只在存在挂载行期间复用，原图、失效、换图和过期回退不能复用", async () => {
+test("聊天头像可在首帧复用上次的本地文件；原图、失效、换图和过期回退隔离", async () => {
   let calls = 0,
     stale = false
+  let released = 0
   const session = {
     account: { key: "user", serverId: "sdk-debug:test", userId: "user", serverUrl: "https://example.test" },
     client: {
       avatars: {
-        async get(kind: string, id: string) {
+        async acquire(kind: string, id: string) {
           calls++
           return {
             kind,
@@ -89,6 +103,7 @@ test("相同版本聊天头像只在存在挂载行期间复用，原图、失�
             localUri: "file:///thumb/" + calls,
             contentType: "image/webp",
             sizeBytes: 128,
+            async release() { released++ },
             stale,
           }
         },
@@ -103,17 +118,29 @@ test("相同版本聊天头像只在存在挂载行期间复用，原图、失�
     b = new AbortController()
   const thumb = (signal: AbortSignal, version = "v1") => loader(target, entity, signal, false, version)
   const first = await thumb(a.signal)
+  assert.equal(loader.peek(target, entity)?.uri, first?.uri)
+  assert.equal(loader.peek({ ...target, url: "https://other.invalid" }, entity), null)
+  assert.equal(loader.peek({ ...target, id: "other" }, entity), null)
+  assert.equal(loader.peek(target, { ...entity, type: "app" }), null)
   assert.equal((await thumb(b.signal))?.uri, first?.uri)
   a.abort()
+  await Promise.resolve()
+  assert.equal(released, 0)
   assert.equal((await thumb(b.signal))?.uri, first?.uri)
   assert.equal(calls, 1)
   assert.notEqual((await loader(target, entity, b.signal))?.uri, first?.uri)
-  assert.notEqual((await thumb(b.signal, "v2"))?.uri, first?.uri)
+  const newer = await thumb(b.signal, "v2")
+  assert.notEqual(newer?.uri, first?.uri)
   b.abort()
+  await Promise.resolve()
+  assert.equal(released, 2, "只为最近的头像保留文件句柄")
+  assert.equal(loader.peek(target, entity)?.uri, newer?.uri)
   const c = new AbortController()
-  const remount = await thumb(c.signal)
-  assert.notEqual(remount?.uri, first?.uri)
+  const remount = await thumb(c.signal, "v2")
+  assert.equal(remount?.uri, newer?.uri)
+  assert.equal(calls, 3)
   loader.invalidate()
+  assert.equal(loader.peek(target, entity), null)
   assert.notEqual((await thumb(c.signal))?.uri, remount?.uri)
   const refresh = await loader(target, entity, c.signal, true, "v1")
   stale = true
@@ -121,8 +148,128 @@ test("相同版本聊天头像只在存在挂载行期间复用，原图、失�
   assert.notEqual(fallback?.uri, refresh?.uri)
   assert.notEqual((await thumb(c.signal))?.uri, fallback?.uri)
   current = null
+  assert.equal(loader.peek(target, entity), null)
   assert.equal(await thumb(c.signal), null)
   c.abort()
+})
+
+test("聊天小头像只读本地缓存时不下载，容量受限且清理、失效和迟到结果不再复用", async () => {
+  const options: boolean[] = [], released: string[] = []
+  const gate = Promise.withResolvers<void>()
+  const session = {
+    account: { key: "account", userId: "a", serverUrl: "https://example.test", serverId: "sdk-debug:s" },
+    client: { avatars: { async acquire(kind: string, id: string, opts: { cacheOnly?: boolean }) {
+      options.push(!!opts.cacheOnly)
+      if (id === "late") await gate.promise
+      return { id, kind, localUri: "file:///cache/" + id, contentType: "image/png", sizeBytes: 50,
+        async release() { released.push(id) } }
+    } } },
+  } as unknown as SDKSession
+  let current: SDKSession | null = session
+  const loader = sdkAvatarLoader({ current: () => current }, session)
+  const server = sdkAvatarServer(session.account)
+  const target = (id: string) => ({ id, type: "user" } as const)
+  for (let i = 0; i < 33; i++) {
+    const a = new AbortController()
+    await loader(server, target(String(i)), a.signal, false, i === 0 ? "" : "v1")
+    a.abort()
+  }
+  await Promise.resolve()
+  assert.equal(options[0], true)
+  assert.equal(options[1], false)
+  assert.equal(loader.peek(server, target("0")), null)
+  assert.equal(loader.peek(server, target("32"))?.uri, "file:///cache/32")
+  assert.deepEqual(released, ["0"])
+  current = { ...session, client: { ...session.client } }
+  assert.equal(loader.peek(server, target("32")), null)
+  current = session
+  const request = new AbortController()
+  const late = loader(server, target("late"), request.signal, false, "v1")
+  loader.invalidate()
+  gate.resolve()
+  assert.equal(await late, null)
+  request.abort()
+  await Promise.resolve()
+  assert.equal(loader.peek(server, target("late")), null)
+  assert.equal(released.length, 34)
+  assert.equal(new Set(released).size, 34)
+})
+
+test("相同成员合并首屏请求；换图拒绝慢结果，移除和失效后只在最后一行离开时释放", async () => {
+  const gate = Promise.withResolvers<void>()
+  const released: number[] = []
+  let calls = 0
+  const session = {
+    account: { key: "a", userId: "u", serverUrl: "https://example.test", serverId: "sdk-debug:s" },
+    client: { avatars: {
+      async acquire(kind: string, id: string) {
+        const n = ++calls
+        if (n === 2) await gate.promise
+        if (n === 4) return null
+        return { id, kind, localUri: "file:///thumb/" + n, contentType: "image/webp", sizeBytes: 100,
+          async release() { released.push(n) } }
+      },
+    } },
+  } as unknown as SDKSession
+  const load = sdkAvatarLoader({ current: () => session }, session)
+  const server = sdkAvatarServer(session.account)
+  const entity = { type: "user", id: "member" } as const
+  const a = new AbortController(), b = new AbortController(), c = new AbortController()
+  const first = load(server, entity, a.signal, false, "v1")
+  const second = load(server, entity, b.signal, false, "v1")
+  a.abort()
+  assert.equal(await first, null)
+  assert.equal((await second)?.uri, "file:///thumb/1")
+  assert.equal(calls, 1)
+  const slow = load(server, entity, c.signal, false, "v2")
+  assert.equal(load.peek(server, entity)?.uri, "file:///thumb/1")
+  const current = await load(server, entity, c.signal, false, "v3")
+  gate.resolve()
+  assert.equal(await slow, null)
+  assert.equal(load.peek(server, entity)?.uri, current?.uri)
+  assert.equal(await load(server, entity, c.signal, false, ""), null)
+  assert.equal(load.peek(server, entity), null)
+  load.invalidate()
+  await Promise.resolve()
+  assert.deepEqual(released, [2])
+  b.abort()
+  c.abort()
+  await Promise.resolve()
+  assert.deepEqual(released, [2, 1, 3])
+})
+
+test("资料同步不会打断正在读取的头像；撤权或换图只取消对应实体", async () => {
+  const gate = Promise.withResolvers<void>()
+  const signals = new Map<string, AbortSignal>()
+  const session = {
+    account: { key: "u", userId: "u", serverUrl: "https://example.test", serverId: "sdk-debug:s" },
+    client: { avatars: {
+      async acquire(kind: string, id: string, { signal }: { signal: AbortSignal }) {
+        signals.set(id, signal)
+        await gate.promise
+        return { id, kind, localUri: "file:///cache/" + id, contentType: "image/png", sizeBytes: 50, async release() {} }
+      },
+    } },
+  } as unknown as SDKSession
+  const load = sdkAvatarLoader({ current: () => session }, session)
+  const target = sdkAvatarServer(session.account)
+  const user = { type: "user", id: "member" } as const
+  const other = { type: "user", id: "other" } as const
+  const cancel = new AbortController()
+  const request = load(target, user, cancel.signal, false, "v1")
+  const revoked = load(target, other, cancel.signal, false, "v1")
+  load.profileChanged(user)
+  load.profileChanged(other, true)
+  assert.equal(signals.get(user.id)?.aborted, false)
+  assert.equal(signals.get(other.id)?.aborted, true)
+  gate.resolve()
+  assert.equal((await request)?.uri, "file:///cache/member")
+  assert.equal(await revoked, null)
+  cancel.abort()
+  load.profileChanged({ ...user, type: "app" }, true)
+  assert.ok(load.peek(target, user))
+  load.profileChanged(user, true)
+  assert.equal(load.peek(target, user), null)
 })
 
 test("只按账号内实体读取本地头像，换服、换实例或取消时拒绝发布", async () => {
@@ -133,13 +280,14 @@ test("只按账号内实体读取本地头像，换服、换实例或取消时�
     kind: entity.type,
     sizeBytes: 8,
     localUri: "file:///cache/logo.webp",
+    async release() {},
     contentType: "image/webp",
   }
   const session = {
     account: { key: "account", userId: "a", serverUrl: "https://example.test", serverId: "sdk-debug:s" },
     client: {
       avatars: {
-        async get(kind: string, id: string) {
+        async acquire(kind: string, id: string) {
           calls.push({ kind, id })
           return image
         },

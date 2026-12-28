@@ -53,7 +53,10 @@ test("卸载停止回弹动画，迟到的手势不能继续更新已销毁视�
   let timings = 0
   const cancelled: { value: unknown }[] = []
   const handlers: Record<string, Function> = {}
+  const waits: unknown[] = []
+  const waitFor = (gesture: unknown) => waits.push(gesture)
   const pan = {
+    requireExternalGestureToFail: waitFor,
     manualActivation() { return this },
     onTouchesDown(callback: Function) { handlers.down = callback; return this },
     onTouchesMove(callback: Function) { handlers.move = callback; return this },
@@ -68,7 +71,7 @@ test("卸载停止回弹动画，迟到的手势不能继续更新已销毁视�
       if (name === "react") return { useEffect: (callback: typeof effect) => { effect = callback } }
       if (name === "react/jsx-runtime") return { jsx: (type: unknown, props: unknown) => ({ type, props }) }
       if (name === "react-native") return { Platform: { OS: "android" }, StyleSheet: { create: (value: unknown) => value }, View: "View" }
-      if (name === "react-native-gesture-handler") return { Gesture: { Pan: () => pan, Native: () => ({ simultaneousWithExternalGesture() {} }) }, GestureDetector: "GestureDetector" }
+      if (name === "react-native-gesture-handler") return { Gesture: { Pan: () => pan, Native: () => ({ simultaneousWithExternalGesture() {}, requireExternalGestureToFail: waitFor }) }, GestureDetector: "GestureDetector" }
       if (name === "react-native-reanimated") return {
         __esModule: true, default: { View: "AnimatedView" },
         Easing: { out: (value: unknown) => value, cubic: "cubic" },
@@ -82,6 +85,10 @@ test("卸载停止回弹动画，迟到的手势不能继续更新已销毁视�
     },
   })
   exports.ElasticOverscroll({ children: () => null })
+  assert.deepEqual(waits, [])
+  const hold = { name: "调试长按" }
+  exports.ElasticOverscroll({ children: () => null, waitForGesture: hold })
+  assert.deepEqual(waits, [hold, hold])
   const cleanup = effect()
   handlers.finalize()
   assert.equal(timings, 1)

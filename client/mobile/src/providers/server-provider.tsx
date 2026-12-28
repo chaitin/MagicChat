@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import { preferenceStrings } from "@/adapters/sdk/preferences"
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react"
 
 import { officialServer } from "@/config/server-config"
@@ -77,7 +77,7 @@ export function ServerProvider({ children }: React.PropsWithChildren) {
 
     async function hydrate() {
       try {
-        const storedValue = await AsyncStorage.getItem(SERVER_STORAGE_KEY)
+        const storedValue = await preferenceStrings.getItem(SERVER_STORAGE_KEY)
         const storedState = parsePersistedState(storedValue)
 
         if (isCancelled) return
@@ -107,8 +107,8 @@ export function ServerProvider({ children }: React.PropsWithChildren) {
         const value = JSON.stringify(next)
         if (confirmed.current === value) return true
         try {
-          await AsyncStorage.setItem(SERVER_STORAGE_KEY, value)
-          if ((await AsyncStorage.getItem(SERVER_STORAGE_KEY)) !== value) throw Error("server_write_failed")
+          await preferenceStrings.setItem(SERVER_STORAGE_KEY, value)
+          if ((await preferenceStrings.getItem(SERVER_STORAGE_KEY)) !== value) throw Error("server_write_failed")
         } catch {
           confirmed.current = null
           return false

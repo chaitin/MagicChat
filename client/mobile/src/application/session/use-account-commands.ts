@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import { preferenceStrings } from "@/adapters/sdk/preferences"
 import { useServers } from "@/providers/server-provider"
 import type { AccountDirectory, SDKManager, SDKSession } from "@/adapters/sdk/contracts"
 import type { ServerConfig } from "@/core/server-model"
@@ -23,17 +23,17 @@ type CommandContext = {
 export function useAccountCommands({ session, servers, signals, run, checkRecovery }: CommandContext) {
   const { selectServer, markServerAsRecentlyUsed } = useServers()
   const client = session?.client
-  const disableAuto = () => disableAutoRestore(AsyncStorage)
+  const disableAuto = () => disableAutoRestore(preferenceStrings)
   function activate(server: ServerConfig, action: AccountAction) {
     return run(async (sdk, signal) => {
       const { session: next, server: match } = await activateWorkspaceAccount({
         sdk,
-        storage: AsyncStorage,
+        storage: preferenceStrings,
         server,
         servers,
         action,
         signal,
-        wasOffline: signals?.link() === "offline",
+        wasOffline: client?.state.current().online === false,
         checkRecovery,
       })
       if (signal.aborted || sdk.current()?.client !== next.client) return
@@ -50,8 +50,8 @@ export function useAccountCommands({ session, servers, signals, run, checkRecove
         account,
         confirm,
         signal,
-        offline: () => signals?.link() === "offline",
-        storage: AsyncStorage,
+        offline: () => client?.state.current().online === false,
+        storage: preferenceStrings,
       })
       if (!result || signal.aborted) return
       return result.closed
@@ -93,6 +93,10 @@ export function useAccountCommands({ session, servers, signals, run, checkRecove
   }
   return {
     runCheck: (check: (signal: AbortSignal) => Promise<void>) => run((_, signal) => check(signal)),
+    async setDiagnosticOnline(online: boolean) {
+      if (!signals || !client) throw Error("account_changed")
+      await client.setOnline(online)
+    },
     inspectOutbox,
     activate,
     signOut,

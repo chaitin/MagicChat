@@ -4,6 +4,7 @@ import { Text } from "@/components/mi-sans-text"
 import type { ClientConversation, ClientForwardBundleMessageBody } from "@/core/models"
 import { XGUIOverlayHost, type XGUIOverlayHostHandle } from "@/xgui/components/xgui-overlay-host"
 import { useReadOnlyActions } from "@/features/conversation/messages/use-read-only-actions"
+import { StickerViewport } from "@/features/conversation/stickers/sticker-message"
 import {
   collectMessageResources,
   type MessageMentionLabelResolver,
@@ -71,6 +72,7 @@ function SDKRecord({
   const { colors } = useXGUITheme()
   const [server] = useState(() => sdkAvatarServer(session.account))
   const [nestedId, setNestedId] = useState("")
+  const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set())
   const items = useMemo(() => presentChatRecordMessages(body, recordId), [body, recordId])
   const actions = useReadOnlyActions(
     session,
@@ -88,40 +90,43 @@ function SDKRecord({
   const media = useAttachmentResources(session.client, refs)
   const view = (
     <XGUIOverlayHost ref={overlay}>
-      <ChatRecordView
-        readOnlyCopy
-        items={items}
-        goBack={onBack}
-        currentUserId={session.account.userId}
-        server={server}
-        resolveMentionLabel={resolveMentionLabel}
-        resourceStates={media.states}
-        onOpenRecord={setNestedId}
-        onImagePress={media.open}
-        onVideoPress={(video) => void media.open(video.fileId)}
-        onMentionPress={actions.openEntity}
-        onMessageLongPress={actions.onLongPress}
-        onResourceError={media.invalidate}
-        onResourcePress={media.open}
-        onVoiceResourcePress={media.open}
-      >
-        {actions.dialogs}
-        {media.error ? <Text style={{ color: colors.destructive, padding: 12 }}>{media.error}</Text> : null}
-        {media.preview ? (
-          <AttachmentPreview routed={routed} key={media.preview.fileId} media={media} />
-        ) : null}
-        {nested?.type === "forward_bundle" ? (
-          <SDKRecord
-            routed={routed}
-            session={session}
-            body={nested}
-            recordId={nestedId}
-            resolveMentionLabel={resolveMentionLabel}
-            onBack={() => setNestedId("")}
-            onNavigate={onNavigate}
-          />
-        ) : null}
-      </ChatRecordView>
+      <StickerViewport client={session.client} active={!nested && !media.preview} visible={visible}>
+        <ChatRecordView
+          readOnlyCopy
+          items={items}
+          onVisible={setVisible}
+          goBack={onBack}
+          currentUserId={session.account.userId}
+          server={server}
+          resolveMentionLabel={resolveMentionLabel}
+          resourceStates={media.states}
+          onOpenRecord={setNestedId}
+          onImagePress={media.open}
+          onVideoPress={(video) => void media.open(video.fileId)}
+          onMentionPress={actions.openEntity}
+          onMessageLongPress={actions.onLongPress}
+          onResourceError={media.invalidate}
+          onResourcePress={media.open}
+          onVoiceResourcePress={media.open}
+        >
+          {actions.dialogs}
+          {media.error ? <Text style={{ color: colors.destructive, padding: 12 }}>{media.error}</Text> : null}
+          {media.preview ? (
+            <AttachmentPreview routed={routed} key={media.preview.fileId} media={media} />
+          ) : null}
+          {nested?.type === "forward_bundle" ? (
+            <SDKRecord
+              routed={routed}
+              session={session}
+              body={nested}
+              recordId={nestedId}
+              resolveMentionLabel={resolveMentionLabel}
+              onBack={() => setNestedId("")}
+              onNavigate={onNavigate}
+            />
+          ) : null}
+        </ChatRecordView>
+      </StickerViewport>
     </XGUIOverlayHost>
   )
   if (routed)

@@ -1,4 +1,5 @@
 import type { SDKManager, SDKSession } from "@/adapters/sdk/contracts"
+import { sdkWriteNeedsReview } from "../../../../shared/sdk-write"
 
 type Owner = Pick<SDKManager, "current" | "remove" | "close">
 
@@ -60,13 +61,14 @@ export function deactivationActions(owner: Owner, session: SDKSession, signal: A
       )
         throw Error("bad_response")
     } catch (error) {
-      const info = error as { code?: string; outcome?: string }
-      if (
+      const info = error as { code?: string; outcome?: string; recovery?: string }
+      const review = sdkWriteNeedsReview(error)
+      const legacyRejected =
         info?.code === "invalid_code" ||
         info?.code === "invalid_request" ||
         info?.outcome === "not_started"
-      )
-        throw error
+      const rejected = review === undefined ? legacyRejected : !review
+      if (rejected && info?.recovery !== "reauthenticate") throw error
       // 回执丢失时不重发注销，也不当作注销成功。关闭这一实例后由用户主动复核。
       if (current()) await owner.close()
       throw Error("deactivation_uncertain")

@@ -3,11 +3,13 @@ import {
   collectMessageResources,
   createHistoryPresenter,
   buildPresentedMessages,
+  formatClientMessageBodySummary,
 } from "../src/domain/messages/message-presenter.ts"
 import type { ClientConversation, ClientMessage, ClientUser } from "../src/core/models.ts"
 import assert from "node:assert/strict"
 import {
   observeHistory,
+  normalizePage,
   visibleHistoryTargets,
   visibleReadSeq,
   type HistorySnapshot,
@@ -36,6 +38,68 @@ function message(seq: number) {
     sender: { id: "user", type: "user" },
   }
 }
+test("SDK 投影优先，表情可嵌入转发但撤回与未知正文仍不显示", () => {
+  const projected = {type:"text", content:"采用投影"}
+  const sticker = { type: "sticker", stickerId: "builtin:0002" }
+  const bundle = { type: "forward_bundle", itemCount: 1, items: [
+    { body: sticker, senderType: "user", senderName: "测试", sentAt: message(1).created_at, summary: "[表情] 🥳" },
+  ] }
+  const rows = [
+    {...message(1),parsedBody:projected},
+    {...message(2),parsedBody:sticker,revoked_at:"2026-01-01",summary:"[表情] 🥳"},
+    { ...message(3), parsedBody: bundle },
+    { ...message(4), parsedBody: { type: "unknown", raw: {} } },
+    { ...message(5), body: { type: "sticker", sticker_id: " " } },
+    { ...message(6), revoked: true, body: { type: "sticker", sticker_id: "builtin:0002" } },
+  ]
+  const result=normalizePage({messages:rows} as unknown as SDKMessagePage,"room")
+  assert.deepEqual(result.map(item=>item.body),[
+    {type:"revoked"}, {type:"unsupported"}, {type:"unsupported"}, bundle, {type:"revoked"}, projected,
+  ])
+})
+
+test("标准发送人、时间、回复可独立展示，撤回与冲突身份不暴露旧正文或待发任务", () => {
+  const { slots, current, controller } = fixture()
+  const row = {
+    ...message(6), sender: undefined, created_at: undefined, senderId: "user", senderType: "user",
+    createdAt: 1000, replyToMessageId: "quoted", clientMessageId: "standard",
+  }
+  const pending = { ...row, sendStatus: "failed", localId: 2, clientMessageId: "send", localCreatedAt: 2000 }
+  slots[0].receive({ messages: [
+    row, { ...row, id: "removed", seq: 7, revokedAt: 1500 }, pending,
+    { ...pending, localId: 3, clientMessageId: "other", sender: { id: "other", type: "user" } },
+  ], hasMoreBefore: false })
+  const { messages, outbox } = current()
+  assert.equal(messages[0]?.body.type, "revoked")
+  assert.equal(messages[1].createdAt, new Date(1000).toISOString())
+  assert.equal(messages[1].replyToMessageId, "quoted")
+  assert.equal(messages[1].clientMessageId, "standard")
+  assert.deepEqual(outbox.map(({ message }) => message.replyToMessageId), ["quoted"])
+  assert.equal(outbox[0].message.createdAt, new Date(2000).toISOString())
+  controller.close()
+})
+
+test("表情待发和失败沿用原队列，回执带名称，不作为聊天附件", () => {
+  const { slots, current, controller } = fixture()
+  const body = { type: "sticker", sticker_id: "builtin:0002" }
+  const draft = { ...message(0), body, id: undefined, localId: 19, localCreatedAt: 101, clientMessageId: "sticker-1" }
+  for (const sendStatus of ["pending", "failed", "retrying"]) {
+    slots[0].receive({ messages: [{ ...draft, sendStatus }], hasMoreBefore: false })
+    const [item] = current().outbox
+    assert.equal(item.status, sendStatus === "failed" ? "failed" : "sending")
+    assert.deepEqual(item.message.body, { type: "sticker", stickerId: body.sticker_id })
+    assert.equal(formatClientMessageBodySummary(item.message.body, () => undefined), "[表情]")
+  }
+  slots[0].receive({ messages: [
+    { ...message(7), body, summary: "[表情] 🥳", client_message_id: draft.clientMessageId },
+    { ...draft, sendStatus: "pending" },
+  ], hasMoreBefore: false })
+  assert.equal(current().outbox.length, 0)
+  assert.equal(formatClientMessageBodySummary(current().messages[0].body, () => undefined), "[表情] 🥳")
+  assert.deepEqual(collectMessageResources(current().messages), [])
+  controller.close()
+})
+
 test("定位以 SDK 的目标下标核对身份，按聊天列表顺序呈现；拒绝错号、错会话和已撤回的目标", async () => {
   const signal = new AbortController().signal
   const target = message(5)
@@ -130,6 +194,7 @@ test("本地搜索透传游标，剔除非已确认、跨会话和重复命中�
           { ...message(2), sendStatus: "pending" },
           { ...message(3), revoked_at: "now" },
           { ...message(4), conversation_id: "other" },
+          { ...message(5), revokedAt: 300 },
         ],
         nextCursor: "next",
       }
@@ -159,6 +224,9 @@ test("本地搜索透传游标，剔除非已确认、跨会话和重复命中�
   )
   assert.deepEqual(messageResults([{ ...row, hidden: true }], hits), [])
   assert.deepEqual(messageResults([{ ...row, history_visible_from_seq: 2 }], hits), [])
+  assert.deepEqual(messageResults([{ ...row, historyVisibleFromSeq: 2 }], hits), [])
+  assert.deepEqual(messageResults([{ ...row, historyVisibleFromSeq: 1, history_visible_from_seq: 2 }], hits), [])
+  assert.deepEqual(messageResults([{ ...row, historyVisibleFromSeq: Number.NaN }], hits), [])
   assert.deepEqual(messageResults([], hits), [])
 })
 
@@ -194,6 +262,11 @@ test("翻页复用未变气泡，但原消息补到、撤回或切换资料时�
   assert.equal(first[0], second[0])
   assert.notEqual(first[1], second[1])
   assert.equal(second[1].replyTo?.summary, "消息1")
+  const summary = "[表情] {(@user/all)}"
+  const sticker = { ...original, body: { type: "sticker" as const, stickerId: "builtin:0001", summary } }
+  assert.equal(present([reply, sticker])[0].replyTo?.summary, summary)
+  const snapshot = { id: original.id, seq: 1, sender: { ...original.sender, name: "测试" }, summary }
+  assert.equal(present([{ ...reply, replyTo: snapshot }])[0].replyTo?.summary, summary)
   const messages = [recent, reply, { ...original, body: { type: "revoked" as const } }]
   const third = present(messages)
   assert.deepEqual(third, buildPresentedMessages({ ...context, messages }))
@@ -220,6 +293,17 @@ test("滚动文字行不更新聊天页，可见图片、语音和最新消息�
   assert.deepEqual([...visible], ["new", "a"])
   assert.equal(select(visible, new Set(["a", "new"])), visible)
   assert.deepEqual([...select(visible, new Set(["c", "b"]))], ["b"])
+})
+
+test("待发表情和话题来源只决定图片可见性，不推进已读", () => {
+  const body = { type: "sticker", stickerId: "builtin:0001" } as const
+  const confirmed = [{ id: "latest", seq: 8, body }, { id: "older", seq: 7, body }] as ClientMessage[]
+  const displayed = [{ id: "local:1", body }, ...confirmed, { id: "source", body }]
+  const select = visibleHistoryTargets(confirmed, displayed)
+  const visible = select(new Set(), new Set(["local:1", "source", "older"]))
+  assert.deepEqual([...visible], ["local:1", "source", "older"])
+  assert.equal(visibleReadSeq(confirmed, visible), 0)
+  assert.equal(visibleReadSeq(confirmed, select(visible, new Set(["latest"]))), 8)
 })
 
 test("分页复用未变行，跨页的时间分隔随插入、撤回、时间修正和删除重新计算", () => {

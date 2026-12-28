@@ -23,6 +23,7 @@ export type XGUIListProps = {
 export type XGUIListItemProps = {
   accessibilityLabel?: string
   centerContent?: boolean
+  delayLongPress?: number
   description?: string
   descriptionFontSize?: number
   descriptionNumberOfLines?: number
@@ -107,6 +108,7 @@ export function XGUIList({
 export function XGUIListItem({
   accessibilityLabel,
   centerContent = false,
+  delayLongPress,
   description,
   descriptionFontSize,
   descriptionNumberOfLines = 1,
@@ -133,7 +135,7 @@ export function XGUIListItem({
   const large = useContext(XGUIListSizeContext) === "large"
   const accessibilityRole: ViewProps["accessibilityRole"] = radio
     ? "radio"
-    : onPress
+    : onPress || onLongPress
       ? "button"
       : undefined
 
@@ -142,6 +144,7 @@ export function XGUIListItem({
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityRole={accessibilityRole}
       accessibilityState={{ disabled }}
+      delayLongPress={delayLongPress}
       disabled={disabled}
       onLongPress={onLongPress}
       onPress={onPress}

@@ -5,6 +5,8 @@ import { test } from "node:test"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
 import { createElement, type ReactNode } from "react"
+import { createSessionSignals } from "../src/application/session/session-signals.ts"
+import { stateProjection } from "../../sdk/typescript/common/state.ts"
 
 const load = createRequire(import.meta.url)
 const { renderToStaticMarkup } = load("react-dom/server")
@@ -41,6 +43,51 @@ function screen<T = Record<string, React.ComponentType>>(
   })
   return exports
 }
+
+test("应用读取跟随本次联网周期：模拟离线不派发，恢复后拒绝旧回执，断线不误判为手动离线", async () => {
+  const sdk = stateProjection()
+  sdk.starting()
+  sdk.started(true)
+  const signals = createSessionSignals(sdk.api, false)
+  const pending = Promise.withResolvers<string>()
+  let calls = 0, current = true, local = false
+  const scope = { isCurrent: () => current, generation: 1, applicationCycle: signals.applicationCycle }
+  const { useApplicationAccess } = screen<
+    typeof import("../src/application/session/use-application-access.ts")
+  >("application/session/use-application-access.ts", {
+    "@/providers/sdk-workspace": { useSessionScope: () => scope },
+    "@/adapters/sdk/target": { sdkAvatarServer: () => ({}) },
+    "../../../modules/magicchat-sdk": {
+      getSDKBridge: () => ({ appReader: () => async () => (++calls === 1 ? pending.promise : "新数据") }),
+    },
+    "./accounts": { needsVerification: () => local },
+  })
+  let read!: ReturnType<typeof useApplicationAccess>["read"]
+  function Probe() {
+    read = useApplicationAccess({ client: {}, account: { user: { id: "test" } } } as never).read
+    return null
+  }
+  renderToStaticMarkup(createElement(Probe))
+  const load = () => read("projectList", null, new AbortController().signal)
+  sdk.event("connection.changed", "ready")
+  const late = load()
+  sdk.network(false)
+  signals.receive({ name: "connection.changed", data: "ready" }) // 旧连接事件不能覆盖 SDK 的许可
+  signals.network(true)
+  await assert.rejects(load(), /offline/)
+  assert.equal(calls, 1)
+  sdk.network(true)
+  pending.resolve("迟到的旧数据")
+  await assert.rejects(late, /offline/)
+  assert.equal(await load(), "新数据")
+  sdk.event("connection.changed", "disconnected")
+  assert.equal(await load(), "新数据")
+  local = true
+  await assert.rejects(load(), /offline/)
+  current = false
+  await assert.rejects(load(), { code: "account_changed" })
+  assert.equal(calls, 3)
+})
 
 test("存储升级只处理检查到的旧数据或断点，退出或检查异常时不执行清理，复核失败不放行", async () => {
   for (const [initial, active, result, allowed, writes] of [

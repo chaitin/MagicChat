@@ -36,7 +36,6 @@ import {
   type TextSelection,
 } from "@/features/conversation/composer/mention-draft"
 import type { MentionCandidate } from "@/features/conversation/composer/mention-model"
-import { restoreDraft } from "@/features/conversation/composer/text-session"
 import { MentionPickerSheet } from "@/features/conversation/composer/mention-picker-sheet"
 import {
   pickCameraImageMessage,
@@ -53,7 +52,8 @@ import {
 import { useComposerVoice } from "@/features/conversation/voice/use-composer-voice"
 import { VoiceRecordButton } from "@/features/conversation/voice/voice-record-button"
 import { XGUIButton, XGUIInput, useXGUITheme } from "@/xgui"
-import type { ASRSocket } from "@/realtime/asr-realtime-client"
+import type { SpeechAPI } from "@/adapters/sdk/contracts"
+import type { StickerPicker } from "@/features/conversation/stickers/sticker-resources"
 import { MediaPermissionSettingsDialog } from "@/components/permissions/media-permission-settings-dialog"
 
 export type MessageComposerHandle = {
@@ -88,10 +88,12 @@ export const MessageComposer = forwardRef<
     initialMentions?: DraftMention[]
     onDraftChange?: (value: string, mentions: DraftMention[]) => void
     onTypingChange?: (typing: boolean) => void
-    createSpeechSocket?: () => ASRSocket
+    speech?: SpeechAPI
+    stickerPicker?: StickerPicker
     mentionCandidates: MentionCandidate[]
     onClearReply: () => void
     onSend: (content: string) => Promise<boolean>
+    currentDraft: () => {value:string;mentions?:DraftMention[]} | undefined
     onSendUpload: (selection: PreparedClientMessageUpload) => Promise<boolean>
     onSendVoice: (recording: PreparedClientVoiceMessage) => Promise<boolean>
     replyTarget: MessageReplyTarget | null
@@ -107,10 +109,12 @@ export const MessageComposer = forwardRef<
     initialMentions = [],
     onDraftChange,
     onTypingChange,
-    createSpeechSocket,
+    speech,
+    stickerPicker,
     mentionCandidates,
     onClearReply,
     onSend,
+    currentDraft,
     onSendUpload,
     onSendVoice,
     replyTarget,
@@ -122,7 +126,7 @@ export const MessageComposer = forwardRef<
   const { colors } = useXGUITheme()
   const reducedMotion = useReducedMotion()
   const disabled = inputDisabled || suspended
-  const transcriptionEnabled = !!createSpeechSocket
+  const transcriptionEnabled = !!speech?.available
   const windowDimensions = useWindowDimensions()
   const inputRef = useRef<NativeTextInput>(null)
   const contentRef = useRef(initialContent)
@@ -134,6 +138,7 @@ export const MessageComposer = forwardRef<
   const shouldFocusAfterPickerCloseRef = useRef(false)
   const restoreKeyboardAfterMediaPickerRef = useRef(false)
   const [content, setContent] = useState(initialContent)
+  const [inputFocused, setInputFocused] = useState(false)
   const [accessoryMode, setAccessoryMode] = useState<ComposerAccessoryMode>(
     initialMode === "emoji" || initialMode === "attachments" ? initialMode : null,
   )
@@ -146,7 +151,7 @@ export const MessageComposer = forwardRef<
   const voice = useComposerVoice({
     suspended,
     initialVoiceMode: initialMode === "voice",
-    createSpeechSocket,
+    speech,
     transcriptionEnabled,
     disabled: disabled || sending || upload.preparing,
     onBeforeModeToggle: () => {
@@ -163,7 +168,6 @@ export const MessageComposer = forwardRef<
       focusInputAfterRender()
     },
     onSendVoice,
-    serverUrl: server.url,
   })
   const interactionDisabled = voice.interactionDisabled
 
@@ -195,6 +199,8 @@ export const MessageComposer = forwardRef<
 
   useImperativeHandle(ref, () => ({
     dismissAccessory() {
+      // 点聊天空白处时立即开始收起输入栏，不等输入法发出最后一帧。
+      setInputFocused(false)
       setAccessoryMode(null)
     },
     isFocused() {
@@ -349,11 +355,11 @@ export const MessageComposer = forwardRef<
     requestSelection({ end: 0, start: 0 })
 
     if (!(await onSend(message))) {
-      const following = { value: contentRef.current, mentions: mentionsRef.current }
-      const restored = restoreDraft({ value: draftValue, mentions: draftMentions }, following)
+      const restored = currentDraft()
+      if(!restored)return
       const end = restored.value.length
       updateDraft(restored.value, restored.mentions ?? [], false)
-      requestSelection(following.value ? { start: end, end } : draftSelection)
+      requestSelection(restored.value === draftValue ? draftSelection : { start: end, end })
     }
   }
 
@@ -423,9 +429,13 @@ export const MessageComposer = forwardRef<
           onChangeText={handleContentChange}
           onSelectionChange={handleSelectionChange}
           onFocus={() => {
+            if (Platform.OS === "android") setInputFocused(true)
             if (Platform.OS === "ios" && Keyboard.isVisible()) setAccessoryMode(null)
           }}
-          onBlur={() => onTypingChange?.(false)}
+          onBlur={() => {
+            setInputFocused(false)
+            onTypingChange?.(false)
+          }}
           onSend={() => void handleSend()}
           recordingActive={voice.interactionActive}
           leading={
@@ -480,6 +490,8 @@ export const MessageComposer = forwardRef<
         />
         <ComposerAccessoryPanel
           disabled={interactionDisabled}
+          stickerPicker={stickerPicker}
+          inputFocused={inputFocused}
           suspended={suspended}
           mode={accessoryMode}
           onKeyboardShow={handleKeyboardShow}

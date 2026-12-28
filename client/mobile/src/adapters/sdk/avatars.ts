@@ -5,6 +5,7 @@ import type { AvatarMetadata } from "@/components/avatar/avatar-source"
 import { trackResource } from "@/diagnostics/mobile-memory"
 import type { SDKManager, SDKSession } from "@/adapters/sdk/contracts"
 import { sdkAvatarServer } from "./target"
+import { isRevoked, messageSender } from "../../../../shared/sdk-display"
 
 export function sdkAvatarDetails(
   manager: Pick<SDKManager, "current">,
@@ -21,12 +22,14 @@ export function sdkAvatarDetails(
         if (
           message.id !== sourceId ||
           message.conversation_id !== parentId ||
+          (message.conversationId !== undefined && message.conversationId !== parentId) ||
           message.seq !== seq ||
-          message.revoked_at ||
-          message.revoked
+          isRevoked(message)
         )
           return
-        sender = message.sender as typeof sender
+        const author = messageSender(message)
+        if (!author || author.type === "system") return
+        sender = { id: author.id, type: author.type }
       } else {
         const detail = await client.topics.get(id, { signal })
         const topic = detail.conversation.topic
@@ -64,75 +67,69 @@ export function sdkAvatarLoader(
   record?: (name: "sdk.avatar_read" | "sdk.avatar_join" | "sdk.avatar_reuse") => void,
 ) {
   const scope = sdkAvatarServer(session.account)
-  type Image = Awaited<ReturnType<typeof session.client.avatars.get>>
+  type Image = Awaited<ReturnType<typeof session.client.avatars.acquire>>
   type Request = {
     request: Promise<Image>
     cancel: AbortController
+    key: string
+    version?: string
+    refresh: boolean
     readers: number
     settled: boolean
-    releaseCount?: () => void
   }
   const loading = new Map<string, Request>()
-  const visible = new Map<string, Request>()
+  const recent = new Map<string, { task: Request; resource: ResolvedResource; releaseCount?: () => void }>()
 
-  // 只共享当前仍有聊天行使用的文件描述，不持有位图。失效时不打断其他行已发出的读取。
+  function matches(server: ServerTarget) {
+    const current = manager.current()
+    return current?.client === session.client && current.account.key === session.account.key &&
+      server.id === scope.id && server.url === scope.url
+  }
+
+  const keyOf = (entity: EntityReference) => JSON.stringify([entity.type, entity.id])
+  function peek(server: ServerTarget, entity: EntityReference) {
+    return matches(server) ? recent.get(keyOf(entity))?.resource ?? null : null
+  }
+
+  // 缓存和每个正在展示的读者各持一份引用。淘汰不会提前归还屏幕上的文件。
+  function release(task: Request) {
+    if (--task.readers !== 0) return
+    if (loading.get(task.key) === task) loading.delete(task.key)
+    if (!task.settled) task.cancel.abort()
+    void task.request.then(image => image?.release()).catch(() => {})
+  }
+
+  function forget(key: string) {
+    const entry = recent.get(key)
+    if (!entry) return
+    recent.delete(key)
+    entry.releaseCount?.()
+    release(entry.task)
+  }
+
   function invalidate() {
+    for (const task of loading.values()) if (task.version !== undefined) task.cancel.abort()
     loading.clear()
-    for (const entry of visible.values()) entry.releaseCount?.()
-    visible.clear()
+    for (const key of recent.keys()) forget(key)
   }
 
-  async function load(entity: EntityReference, signal: AbortSignal, refresh: boolean, version?: string) {
-    const key = JSON.stringify([entity.type, entity.id, refresh, version])
-    if (refresh) invalidate()
-    let task = visible.get(key) ?? loading.get(key)
-    if (!task) {
-      record?.("sdk.avatar_read")
-      const cancel = new AbortController()
-      const request = session.client.avatars.get(entity.type, entity.id, { signal: cancel.signal, refresh })
-      task = { request, cancel, readers: 0, settled: false }
-      loading.set(key, task)
-    } else record?.(task.settled ? "sdk.avatar_reuse" : "sdk.avatar_join")
-    const shared = task
-    shared.readers++
-    const leave = () => {
-      if (--shared.readers !== 0) return
-      if (loading.get(key) === shared) loading.delete(key)
-      if (visible.get(key) === shared) {
-        visible.delete(key)
-        shared.releaseCount?.()
-      }
-      if (!shared.settled) shared.cancel.abort()
-    }
-    signal.addEventListener("abort", leave, { once: true })
-    try {
-      const image = await shared.request
-      if (
-        version &&
-        !refresh &&
-        loading.get(key) === shared &&
-        shared.readers &&
-        visible.size < 32 &&
-        image &&
-        !image.stale &&
-        image.kind === entity.type &&
-        image.id === entity.id &&
-        image.localUri.startsWith("file:///") &&
-        manager.current()?.client === session.client
-      ) {
-        shared.releaseCount = trackResource("avatarFiles")
-        visible.set(key, shared)
-      }
-      return image
-    } finally {
-      shared.settled = true
-      if (loading.get(key) === shared) loading.delete(key)
-      if (visible.get(key) !== shared && !signal.aborted) {
-        signal.removeEventListener("abort", leave)
-        leave()
-      }
+  // acquire 本身也可能触发资料同步。普通资料更新不能打断此次读取，换图或移除时才取消。
+  function profileChanged(entity: EntityReference, obsolete = false) {
+    const key = keyOf(entity)
+    forget(key)
+    if (obsolete) {
+      loading.get(key)?.cancel.abort()
+      loading.delete(key)
     }
   }
+
+  function remember(task: Request, resource: ResolvedResource) {
+    forget(task.key)
+    if (recent.size >= 32) forget(recent.keys().next().value!)
+    task.readers++
+    recent.set(task.key, { task, resource, releaseCount: trackResource("avatarFiles") })
+  }
+
   const resolve = async (
     server: ServerTarget,
     entity: EntityReference,
@@ -140,25 +137,69 @@ export function sdkAvatarLoader(
     refresh = false,
     version?: string,
   ): Promise<ResolvedResource | null> => {
-    const active = () => !signal.aborted && manager.current()?.client === session.client
-    if (!active() || !entity.id || server.id !== scope.id || server.url !== scope.url) return null
-    const image = await load(entity, signal, refresh, version)
-    if (
-      !active() ||
-      !image ||
-      image.kind !== entity.type ||
-      image.id !== entity.id ||
-      !image.localUri.startsWith("file:///") ||
-      !["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"].includes(image.contentType)
-    )
-      return null
-    return {
-      identity: JSON.stringify([scope.id, entity.type, entity.id]),
-      uri: image.localUri,
-      sizeBytes: image.sizeBytes,
-      mimeType: image.contentType,
-      source: "cache",
+    if (signal.aborted || !entity.id || !matches(server)) return null
+    // undefined 是普通头像或原图；空串是消息已到、资料未到，只查 SDK 本地文件。
+    const chat = version !== undefined
+    const key = chat ? keyOf(entity) : JSON.stringify([entity.type, entity.id, refresh])
+    if (refresh) forget(keyOf(entity))
+    const cached = recent.get(key)
+    if (cached && cached.task.version === version) {
+      record?.("sdk.avatar_reuse")
+      recent.delete(key)
+      recent.set(key, cached)
+      cached.task.readers++
+      signal.addEventListener("abort", () => release(cached.task), { once: true })
+      return cached.resource
+    }
+    let task = loading.get(key)
+    if (task && (task.version !== version || task.refresh !== refresh)) {
+      task.cancel.abort()
+      loading.delete(key)
+      task = undefined
+    }
+    if (!task) {
+      record?.("sdk.avatar_read")
+      const cancel = new AbortController()
+      const request = session.client.avatars.acquire(entity.type, entity.id, {
+        signal: cancel.signal, cacheOnly: version === "", refresh: refresh && version !== "",
+      })
+      task = { key, version, refresh, request, cancel, readers: 0, settled: false }
+      loading.set(key, task)
+    } else record?.("sdk.avatar_join")
+    const shared = task
+    shared.readers++
+    const leave = () => release(shared)
+    signal.addEventListener("abort", leave, { once: true })
+    let displaying = false
+    try {
+      const image = await shared.request
+      if (signal.aborted || shared.cancel.signal.aborted || !matches(server)) return null
+      if (!image) {
+        if (chat) forget(key)
+        return null
+      }
+      if (
+        image.kind !== entity.type || image.id !== entity.id || !image.localUri.startsWith("file:///") ||
+        !["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"].includes(image.contentType)
+      ) return null
+      const resource: ResolvedResource = {
+        identity: JSON.stringify([scope.id, entity.type, entity.id]),
+        uri: image.localUri,
+        sizeBytes: image.sizeBytes,
+        mimeType: image.contentType,
+        source: "cache",
+      }
+      if (chat && !refresh && !image.stale && loading.get(key) === shared) remember(shared, resource)
+      displaying = true
+      return resource
+    } finally {
+      shared.settled = true
+      if (!signal.aborted && loading.get(key) === shared) loading.delete(key)
+      if (!displaying && !signal.aborted) {
+        signal.removeEventListener("abort", leave)
+        leave()
+      }
     }
   }
-  return Object.assign(resolve, { invalidate })
+  return Object.assign(resolve, { invalidate, peek, profileChanged })
 }

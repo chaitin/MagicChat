@@ -17,6 +17,7 @@ import { useSDKRecord } from "@/features/chat-records/use-sdk-record"
 import { AttachmentPreview } from "@/features/conversation/attachments/attachment-preview"
 import { useSDKAttachments } from "@/features/conversation/attachments/use-attachments"
 import { useReadOnlyActions } from "@/features/conversation/messages/use-read-only-actions"
+import { StickerViewport } from "../stickers/sticker-message"
 import { readTopic } from "@/features/conversation/topic/topic-actions"
 
 type Props = {
@@ -159,51 +160,53 @@ function WindowContent({
           {topicError ? "话题暂不可用，请检查权限。" : media.error}
         </Text>
       ) : null}
-      <MessageList
-        {...presentation}
-        readOnly
-        allowHistoryNavigation
-        allowMedia
-        onVisibleMessageIdsChange={setVisible}
-        onImageWindowChange={media.onImageWindowChange}
-        pagingWindow={{
-          more: window.newer,
-          loading: !!window.loading,
-          failed: window.failed === "newer",
-          onNewer: () => more("newer"),
-        }}
-        onOpenRecord={record.onOpen}
-        initialMessageId={messageId}
-        server={server}
-        conversationId={conversation.id}
-        currentUserId={account.userId}
-        optimisticMessages={[]}
-        canAddReaction={false}
-        canCreateTopic={false}
-        canRespondToChoice={false}
-        error={null}
-        hasOlder={window.older}
-        olderCursor={window.messages.at(-1)?.seq}
-        olderError={window.failed === "older" ? Error("加载更早消息失败") : null}
-        isFetchingOlder={window.loading === "older"}
-        isLoading={false}
-        resourceStates={media.states}
-        onLoadOlder={() => more("older")}
-        onRetry={retry}
-        onMessageLongPress={actions.onLongPress}
-        onAvatarPress={actions.openEntity}
-        onImagePress={media.open}
-        onVideoPress={(video) => void media.open(video.fileId)}
-        onMentionPress={actions.openEntity}
-        onOpenTopic={openTopic}
-        onLocateReplyMessage={(m) => {
-          if (m.replyTo) onLocate(m.replyTo.id)
-        }}
-        onResourceError={media.invalidate}
-        onResourcePress={media.open}
-        onVoiceResourcePress={media.open}
-        onContentTouch={Keyboard.dismiss}
-      />
+      <StickerViewport client={client} active={!record.open && !media.preview} visible={visible}>
+        <MessageList
+          {...presentation}
+          readOnly
+          allowHistoryNavigation
+          allowMedia
+          onVisibleMessageIdsChange={setVisible}
+          onImageWindowChange={media.onImageWindowChange}
+          pagingWindow={{
+            more: window.newer,
+            loading: !!window.loading,
+            failed: window.failed === "newer",
+            onNewer: () => more("newer"),
+          }}
+          onOpenRecord={record.onOpen}
+          initialMessageId={messageId}
+          server={server}
+          conversationId={conversation.id}
+          currentUserId={account.userId}
+          optimisticMessages={[]}
+          canAddReaction={false}
+          canCreateTopic={false}
+          canRespondToChoice={false}
+          error={null}
+          hasOlder={window.older}
+          olderCursor={window.messages.at(-1)?.seq}
+          olderError={window.failed === "older" ? Error("加载更早消息失败") : null}
+          isFetchingOlder={window.loading === "older"}
+          isLoading={false}
+          resourceStates={media.states}
+          onLoadOlder={() => more("older")}
+          onRetry={retry}
+          onMessageLongPress={actions.onLongPress}
+          onAvatarPress={actions.openEntity}
+          onImagePress={media.open}
+          onVideoPress={(video) => void media.open(video.fileId)}
+          onMentionPress={actions.openEntity}
+          onOpenTopic={openTopic}
+          onLocateReplyMessage={(m) => {
+            if (m.replyTo) onLocate(m.replyTo.id)
+          }}
+          onResourceError={media.invalidate}
+          onResourcePress={media.open}
+          onVoiceResourcePress={media.open}
+          onContentTouch={Keyboard.dismiss}
+        />
+      </StickerViewport>
       <View style={{ padding: 8 }}>
         <XGUIButton variant="secondary" onPress={onOpen ?? onClose}>
           {(window.gap ? "上下文不完整 · " : "") + (onOpen ? "进入会话" : "返回当前消息")}

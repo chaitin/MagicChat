@@ -306,6 +306,23 @@ test("偏好存储故障不阻止退出，本机移除失败不能显示退出�
   await assert.rejects(endWorkspaceSession(sdk, next, true, fail), { code: "local_logout_unconfirmed" })
 })
 
+test("关闭或登出后发现本地存储失败必须告知草稿风险", async () => {
+  for (const logout of [false, true]) {
+    const { sdk, open } = fixture()
+    const current = open(a.key)
+    const close = sdk.close
+    const fail = async () => {
+      await close()
+      throw { code: "storage" }
+    }
+    if (logout) sdk.logout = fail
+    else sdk.close = fail
+    const result = await endWorkspaceSession(sdk, current, logout, async () => {})
+    assert.equal(result.confirmed, false)
+    assert.match(result.status, /草稿可能未保存/)
+  }
+})
+
 test("偏好清理迟迟没有返回时先执行安全退出，不阻塞撤销", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] })
   const { sdk, open } = fixture()

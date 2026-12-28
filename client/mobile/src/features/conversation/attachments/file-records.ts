@@ -1,6 +1,7 @@
 import type { CloudFile, SDKSession } from "@/adapters/sdk/contracts"
 import type { ClientMessage } from "@/core/models"
 import { normalizeClientMessage } from "@/data/messages/message-normalizer"
+import { displayMessage, isRevoked } from "../../../../../shared/sdk-display"
 
 type Client = SDKSession["client"]
 type Source = Pick<Client, "subscribe"> & {
@@ -27,10 +28,10 @@ async function loadPage(
       raw.conversationId !== conversationId ||
       raw.conversation_id !== conversationId ||
       raw.sendStatus !== "sent" ||
-      raw.revoked_at
+      isRevoked(raw)
     )
       continue
-    const message = normalizeClientMessage(raw)
+    const message = normalizeClientMessage(displayMessage(raw), raw.parsedBody)
     const body = message.body
     if (body.type !== type || message.seq <= 0) continue
     items.push({
@@ -79,7 +80,17 @@ export function observeFiles(
       if (!event.ids?.includes(row.message_id)) continue
       void client.messages.get(row.message_id).then(
         (m) => {
-          if (!m || m.revoked_at || m.conversationId !== conversationId) remove(row.seq)
+          if (signal.aborted) return
+          if (
+            !m ||
+            m.sendStatus !== "sent" ||
+            isRevoked(m) ||
+            m.id !== row.message_id ||
+            m.seq !== row.seq ||
+            m.conversationId !== conversationId ||
+            m.conversation_id !== conversationId
+          )
+            remove(row.seq)
         },
         () => remove(row.seq),
       )

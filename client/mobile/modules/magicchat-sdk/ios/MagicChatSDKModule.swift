@@ -48,6 +48,14 @@ public final class MagicChatSDKModule: Module {
         self.sendEvent("onSpeech", ["id": id, "stream": stream, "frame": frame])
       }
     }
+    AsyncFunction("readAppData") { (id: String, operation: String, value: String?) async throws -> String in
+      guard let engine = self.lookup(id) else { throw BridgeError.unavailable }
+      do {
+        let response = try await AppReads.read(engine, operation: operation, value: value)
+        guard self.lookup(id) === engine else { throw BridgeError.unavailable }
+        return response
+      } catch { throw BridgeError.unavailable }
+    }
     AsyncFunction("writeSpeech") { (id: String, stream: String, pcm: Data) in
       guard let engine = self.lookup(id) else { throw BridgeError.unavailable }
       engine.writeSpeech(stream, pcm: pcm)

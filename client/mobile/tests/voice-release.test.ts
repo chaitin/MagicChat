@@ -108,7 +108,6 @@ function fixture(t: TestContext, granted = true) {
     "@/domain/audio/pcm-audio": {},
     "@/domain/audio/voice-recording-format": { getVoiceRecordingFormat: () => ({ extension: ".m4a", mimeType: "audio/mp4" }) },
     "@/features/conversation/voice/voice-message-player-state": { stopActiveVoicePlayback() {} },
-    "@/realtime/asr-realtime-client": { ASRRealtimeClient: FakeASR, buildASRWebSocketUrl: () => "" },
   }
   function load(code: string) {
     const api: Record<string, Function> = {}
@@ -122,7 +121,7 @@ function fixture(t: TestContext, granted = true) {
     cursor = 0
     const state = renderVoice({
       suspended, initialVoiceMode: true, disabled: false, transcriptionEnabled: true,
-      serverUrl: "https://example.test", createSpeechSocket: () => {},
+      speech: { available: true, create: (handlers: FakeASR["events"]) => new FakeASR(handlers) },
       onTranscriptReady: (text: string) => drafts.push(text),
       onSendVoice: async (recording: { durationMS: number; transcript?: string; cleanup: () => void }) => {
         sent.push(recording)

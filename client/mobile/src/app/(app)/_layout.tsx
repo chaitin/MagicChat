@@ -38,6 +38,7 @@ export default function AppStackLayout() {
       <Stack.Screen name="debug" />
       <Stack.Screen name="debug/theme-colors" />
       <Stack.Screen name="debug/theme-colors/[scheme]" />
+      <Stack.Screen name="debug/markdown-layout" />
     </Stack>
   )
 }

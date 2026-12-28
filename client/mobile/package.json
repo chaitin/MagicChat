@@ -6,7 +6,13 @@
       "android": { "exclude": ["magicchat-jpush-registration", "expo-notifications"] }
     }
   },
-  "version": "3.0.0",
+  "enriched-markdown": {
+    "enableMath": true,
+    "enableVideo": false,
+    "enableCodeHighlight": true,
+    "codeHighlightLanguages": ["javascript", "typescript", "json", "python", "go", "bash"]
+  },
+  "version": "3.1.0",
   "engines": {
     "node": ">=22 <26"
   },
@@ -44,6 +50,7 @@
     "markdown-it": "^14.3.0",
     "react": "19.2.3",
     "react-native": "0.86.0",
+    "react-native-enriched-markdown": "1.2.0",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-reanimated": "4.5.0",
     "react-native-safe-area-context": "~5.7.0",

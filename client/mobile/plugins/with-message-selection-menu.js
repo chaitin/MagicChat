@@ -37,24 +37,21 @@ const activityMembers = `
     return super.dispatchTouchEvent(event)
   }
 
-  /**
-   * Keeps Android's native selection handles while replacing the floating toolbar used by
-   * selectable message text. Text inputs retain their platform menus.
-   */
+  // 保留系统选词和复制，只增加一个打开当前消息操作面板的入口。
   private inner class MessageTextSelectionActionModeCallback(
     private val textView: TextView
   ) : ActionMode.Callback2() {
     override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-      val context = findMessageSelectionContext(textView) ?: return false
+      if (findMessageSelectionContext(textView) == null) return false
       activeMessageSelectionActionMode?.takeIf { it !== mode }?.finish()
       activeMessageSelectionActionMode = mode
       activeMessageSelectionTextView = textView
-      configureMessageSelectionMenu(menu, context.canRevoke)
+      configureMessageSelectionMenu(menu)
       return true
     }
 
     override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
-      return false
+      return configureMessageSelectionMenu(menu)
     }
 
     override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
@@ -64,17 +61,10 @@ const activityMembers = `
         return handled
       }
 
-      val context = findMessageSelectionContext(textView) ?: return false
-      val action = when (item.itemId) {
-        MESSAGE_ACTION_REPLY -> "reply"
-        MESSAGE_ACTION_FORWARD -> "forward"
-        MESSAGE_ACTION_REVOKE -> "revoke"
-        else -> return false
-      }
-      if (action == "revoke" && !context.canRevoke) return false
-
-      MessageSelectionEvents.emit(action, context.messageId)
+      if (item.itemId != MESSAGE_ACTION_MORE) return false
+      val messageId = findMessageSelectionContext(textView) ?: return false
       mode.finish()
+      MessageSelectionEvents.emit("more", messageId)
       return true
     }
 
@@ -103,24 +93,11 @@ const activityMembers = `
     textView.clearFocus()
   }
 
-  private fun configureMessageSelectionMenu(menu: Menu, canRevoke: Boolean) {
-    menu.clear()
-    addMessageSelectionMenuItem(menu, android.R.id.copy, 0, R.string.message_action_copy)
-    addMessageSelectionMenuItem(menu, MESSAGE_ACTION_REPLY, 1, R.string.message_action_reply)
-    addMessageSelectionMenuItem(menu, MESSAGE_ACTION_FORWARD, 2, R.string.message_action_forward)
-    if (canRevoke) {
-      addMessageSelectionMenuItem(menu, MESSAGE_ACTION_REVOKE, 3, R.string.message_action_revoke)
-    }
-  }
-
-  private fun addMessageSelectionMenuItem(
-    menu: Menu,
-    itemId: Int,
-    order: Int,
-    titleRes: Int
-  ) {
-    menu.add(Menu.NONE, itemId, order, titleRes)
-      .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+  private fun configureMessageSelectionMenu(menu: Menu): Boolean {
+    if (menu.findItem(MESSAGE_ACTION_MORE) != null) return false
+    menu.add(Menu.NONE, MESSAGE_ACTION_MORE, 0, R.string.message_action_more)
+      .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+    return true
   }
 
   private fun installMessageSelectionCallbacks(view: View) {
@@ -143,7 +120,7 @@ const activityMembers = `
     }
   }
 
-  private fun findMessageSelectionContext(view: View): MessageSelectionContext? {
+  private fun findMessageSelectionContext(view: View): String? {
     var current: View? = view
     while (current != null) {
       val nativeId = current.getTag(
@@ -157,7 +134,7 @@ const activityMembers = `
 
   private fun parseMessageSelectionContext(
     nativeId: String?
-  ): MessageSelectionContext? {
+  ): String? {
     if (nativeId == null || !nativeId.startsWith(MESSAGE_NATIVE_ID_PREFIX)) {
       return null
     }
@@ -165,33 +142,19 @@ const activityMembers = `
     val parts = value.split(':', limit = 3)
     if (parts.size != 3 || parts[2].isEmpty()) return null
 
-    val canRevoke = when (parts[0]) {
-      "1" -> true
-      "0" -> false
-      else -> return null
-    }
+    if (parts[0] != "0" && parts[0] != "1") return null
     if (parts[1] != "0" && parts[1] != "1") return null
-    return MessageSelectionContext(canRevoke, parts[2])
+    return parts[2]
   }
 
-  private data class MessageSelectionContext(
-    val canRevoke: Boolean,
-    val messageId: String
-  )
-
   private companion object {
-    const val MESSAGE_ACTION_REPLY = 0x4D430001
-    const val MESSAGE_ACTION_FORWARD = 0x4D430002
-    const val MESSAGE_ACTION_REVOKE = 0x4D430003
+    const val MESSAGE_ACTION_MORE = 0x4D430004
     const val MESSAGE_NATIVE_ID_PREFIX = "magicchat-message:"
   }
 `
 
 const messageActionStrings = {
-  message_action_copy: "复制",
-  message_action_forward: "转发",
-  message_action_reply: "回复",
-  message_action_revoke: "撤回",
+  message_action_more: "消息操作",
 }
 
 const iosSource = `#import <UIKit/UIKit.h>
@@ -243,7 +206,6 @@ static NSDictionary<NSString *, id> *MagicChatMessageContextForView(UIView *view
     }
 
     return @{
-      @"canRevoke": @([revokeFlag isEqualToString:@"1"]),
       @"messageId": [value substringFromIndex:NSMaxRange(secondSeparator)],
     };
   }
@@ -281,17 +243,8 @@ static UIMenu *MagicChatCreateMessageSelectionMenu(
   }
 
   NSString *messageId = context[@"messageId"];
-  NSMutableArray<UIMenuElement *> *children = [NSMutableArray arrayWithArray:@[
-    MagicChatCreateMessageAction(@"复制", @"copy", messageId),
-    MagicChatCreateMessageAction(@"回复", @"reply", messageId),
-    MagicChatCreateMessageAction(@"转发", @"forward", messageId),
-  ]];
-  if ([context[@"canRevoke"] boolValue]) {
-    [children addObject:MagicChatCreateMessageAction(@"撤回", @"revoke", messageId)];
-  }
-  if ([[NSBundle mainBundle].bundleIdentifier isEqualToString:@"cloud.baizhi.chat.sdkdebug"]) {
-    [children addObject:MagicChatCreateMessageAction(@"更多", @"more", messageId)];
-  }
+  NSMutableArray<UIMenuElement *> *children = [suggestedActions mutableCopy] ?: [NSMutableArray array];
+  [children addObject:MagicChatCreateMessageAction(@"消息操作", @"more", messageId)];
 
   return [UIMenu menuWithTitle:@"" children:children];
 }
@@ -327,24 +280,16 @@ static UIMenu *MagicChatCreateMessageSelectionMenu(
 #endif
 `
 
-// 已预构建的独立包也需要升级；不改正式包的菜单和 Android 系统选区复制。
-function addSdkSelectionActions(source) {
-  if (!/^package cloud[.]baizhi[.]chat[.]sdkdebug$/m.test(source) || source.includes("MESSAGE_ACTION_MORE")) return source
-  const additions = [
-    ['        MESSAGE_ACTION_FORWARD -> "forward"', '        MESSAGE_ACTION_MORE -> "more"'],
-    ["    const val MESSAGE_ACTION_REVOKE = 0x4D430003", "    const val MESSAGE_ACTION_MORE = 0x4D430004"],
-    ["    addMessageSelectionMenuItem(menu, MESSAGE_ACTION_FORWARD, 2, R.string.message_action_forward)",
-      '    menu.add(Menu.NONE, MESSAGE_ACTION_MORE, 4, "更多").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)'],
-  ]
-  for (const [anchor, line] of additions) {
-    if (!source.includes(anchor)) throw new Error("独立包的文字菜单版本不匹配，请重新预构建")
-    source = source.replace(anchor, [anchor,line].join(String.fromCharCode(10)))
-  }
-  return source
-}
-
 function addMessageSelectionActivityCode(source) {
-  if (source.includes(ACTIVITY_MARKER)) return addSdkSelectionActions(source)
+  const members = activityMembers
+  if (source.includes(ACTIVITY_MARKER)) {
+    // 升级已预构建的工程：只更新本插件生成的区段，和全新预构建使用同一份菜单。
+    const start = source.indexOf("  private val configuredMessageTextViews = WeakHashMap<TextView, Unit>()")
+    const endMarker = '    const val MESSAGE_NATIVE_ID_PREFIX = "magicchat-message:"\n  }'
+    const end = source.indexOf(endMarker, start)
+    if (start < 0 || end < 0) throw new Error("文字菜单版本不匹配，请重新预构建")
+    return source.slice(0, start) + members.slice(1, -1) + source.slice(end + endMarker.length)
+  }
 
   const bundleImport = "import android.os.Bundle"
   const activityDeclaration = "class MainActivity : ReactActivity() {"
@@ -367,7 +312,7 @@ function addMessageSelectionActivityCode(source) {
   )
 
   const insertionIndex = result.lastIndexOf("\n}")
-  return addSdkSelectionActions(result.slice(0, insertionIndex) + activityMembers + result.slice(insertionIndex))
+  return result.slice(0, insertionIndex) + members + result.slice(insertionIndex)
 }
 
 function addMessageSelectionStrings(resources) {

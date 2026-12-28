@@ -78,7 +78,7 @@ async function mount(storage: {
     "react/jsx-runtime": { jsx: (_: unknown, props: { value: unknown }) => props.value },
     "@/config/server-config": { officialServer },
     "@/core/server-model": model,
-    "@react-native-async-storage/async-storage": {
+    "@/adapters/sdk/preferences": { preferenceStrings: {
       async getItem() {
         if (storage.fail) throw Error("模拟读取失败")
         return storage.value
@@ -91,7 +91,7 @@ async function mount(storage: {
         if (storage.ignoreWrite) return
         storage.value = value
       },
-    },
+    } },
   }
   const api: Record<string, Function> = {}
   runInNewContext(js, { exports: api, require: (id: string) => modules[id] ?? {} })

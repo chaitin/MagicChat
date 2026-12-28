@@ -2,6 +2,7 @@ import type { ConversationSnapshot, SDKClient } from "@/adapters/sdk/contracts"
 import { conversationAccessLost } from "@/adapters/sdk/conversation-access"
 import { sdkConversationCard } from "@/features/messages/sdk-conversation-model"
 import { normalizePage } from "./history"
+import { historyFloor, isRevoked } from "../../../../../shared/sdk-display"
 
 type Messages = SDKClient["messages"]
 export type MessageHit = { id: string; conversationId: string; summary: string; seq: number }
@@ -19,13 +20,12 @@ export async function findMessages(
     const { conversationId, id, seq, summary } = row
     if (
       row.sendStatus !== "sent" ||
-      row.revoked ||
-      row.revoked_at ||
+      isRevoked(row) ||
       typeof id !== "string" ||
       !id ||
       typeof conversationId !== "string" ||
       row.conversation_id !== conversationId ||
-      typeof seq !== "number" ||
+      !Number.isSafeInteger(seq) ||
       seq <= 0
     )
       continue
@@ -39,7 +39,7 @@ export function messageResults(rows: ConversationSnapshot[], hits: MessageHit[])
   const seen = new Set<string>()
   return hits.flatMap((hit) => {
     const row = cards.get(hit.conversationId)
-    if (!row || hit.seq < (row.history_visible_from_seq ?? 1)) return []
+    if (!row || hit.seq < historyFloor(row)) return []
     const parent = row.parentId ? cards.get(row.parentId) : undefined
     if (row.type === "topic" && (!parent || parent.type === "topic")) return []
     const key = hit.conversationId + ":" + hit.id
@@ -59,7 +59,7 @@ export async function locateMessage(
 ) {
   const page = await api.locate({ conversationId, messageId, before: 20, after: 20 }, { signal })
   const target = page.messages[page.targetIndex]
-  if (target?.id !== messageId || target.sendStatus !== "sent" || target.revoked || target.revoked_at)
+  if (target?.id !== messageId || target.sendStatus !== "sent" || isRevoked(target))
     throw Error("missing_target")
   const messages = normalizePage(page, conversationId)
   const row = messages.find((m) => m.id === messageId)

@@ -2,12 +2,18 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createTextSession, type TextState } from "../src/features/conversation/composer/text-session.ts"
 import { createDraftMentionTemplate } from "../src/features/conversation/composer/mention-draft.ts"
+import { withDraftEditors } from "./draft-editor-fixture.ts"
 
 function fixture() {
   const rows = new Map<string, Record<string, unknown>>()
   const sent: unknown[] = []
+  let revision = 0
   const client = {
     drafts: {
+      async saveVersion(id: string, value: Record<string, unknown>) {
+        await this.save(id, value)
+        return {revision: ++revision}
+      },
       async get(id: string) {
         return rows.get(id) ?? null
       },
@@ -20,11 +26,17 @@ function fixture() {
     },
     messages: {
       async send(value: unknown) {
-        sent.push(value)
+        const {consumeDraft, ...message} = value as { consumeDraft?: { revision: number }; conversationId: string }
+        assert.equal(consumeDraft?.revision, revision)
+        const following=rows.get(message.conversationId)?.following
+        if(following)rows.set(message.conversationId,following as Record<string,unknown>)
+        else rows.delete(message.conversationId)
+        sent.push(message)
         return { localId: 5 }
       },
     },
   }
+  withDraftEditors(client)
   function open(id = "room") {
     let state: TextState = { value: "", phase: "loading" }
     let replacements = 0
@@ -319,21 +331,23 @@ test("等待文字受理时可输入下一句，重复发送被拦截，旧回�
   assert.deepEqual(sent[1], { conversationId: "room", body: { type: "text", content: "{(@user/all)} 第二句" } })
 })
 
-test("清除旧草稿的写入尚未结束时继续输入并离开，重开后仍能读到新文字", async () => {
-  const { open, client } = fixture()
+test("原子受理尚未结束时切后台即持久化下一句，离开重开后仍可读取", async () => {
+  const { open, client,rows } = fixture()
   const editor = open()
   await editor.ready
   const clearing = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>()
-  const clear = client.drafts.clear
-  client.drafts.clear = async (id) => {
+  const send = client.messages.send
+  client.messages.send = async (value) => {
     clearing.resolve()
     await finish.promise
-    await clear(id)
+    return send(value)
   }
   editor.edit("第一句")
   const pending = editor.send()
   await clearing.promise
   editor.edit("第二句")
+  await editor.flush()
+  assert.deepEqual(rows.get("room"),{text:"第一句",review:"text",following:{text:"第二句"}})
   await editor.close()
   const reopened = open()
   finish.resolve()
@@ -381,13 +395,14 @@ test("回执不明时只核对上一句，重开后清除或恢复上一句都�
   }
 })
 
-test("发送结果不明不重放；清除失败不把成功受理的消息重新填回输入框", async () => {
+test("发送结果不明不重放；原子受理后不再单独清除草稿", async () => {
   const { open, client, rows } = fixture()
   let calls = 0
-  client.messages.send = async () => {
+  const send = client.messages.send
+  client.messages.send = async (value) => {
     calls++
     if (calls === 1) throw Object.assign(Error(), { outcome: "unknown" })
-    return { localId: 5 }
+    return send(value)
   }
   const a = open()
   await a.ready
@@ -410,7 +425,8 @@ test("发送结果不明不重放；清除失败不把成功受理的消息重�
   await a.send()
   assert.equal(calls, 2)
   assert.equal(a.state().value, "")
-  assert.match(a.state().warning!, /消息已受理/)
+  assert.equal(a.state().warning, undefined)
+  assert.equal(rows.has("room"), false)
   await a.close()
   assert.equal(calls, 2)
 })

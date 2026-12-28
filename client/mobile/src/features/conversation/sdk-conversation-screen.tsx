@@ -28,6 +28,7 @@ import { useXGUITheme, useXGUIToast } from "@/xgui"
 import type { SDKSession } from "@/adapters/sdk/contracts"
 import { sdkAvatarServer } from "@/adapters/sdk/target"
 import { useVisibleHistory } from "@/features/conversation/history/use-history"
+import { StickerViewport } from "./stickers/sticker-message"
 import { usePendingRetry } from "./messages/use-pending-retry"
 import { needsVerification } from "@/application/session/accounts"
 import { useAccountControls } from "@/providers/sdk-workspace"
@@ -42,7 +43,6 @@ import { useSDKRecord } from "@/features/chat-records/use-sdk-record"
 import { useTopicAccess, TopicParticipation } from "./topic/use-topic-access"
 import { SDKComposer, OfflineDraft } from "@/features/conversation/composer/sdk-composer"
 import { ConversationConsent } from "@/features/conversation/composer/conversation-consent"
-import { SelectionBar } from "@/features/conversation/messages/selection-bar"
 
 export function SDKConversation({
   routeActive = true,
@@ -116,7 +116,7 @@ export function SDKConversation({
       ? reaction
       : null
   const closeGroup = useCallback(() => setGroupOpen(false), [])
-  const { visible, update: setVisible } = useVisibleHistory(history.confirmed)
+  const { visible, update: setVisible } = useVisibleHistory(history.confirmed, history.messages)
   const media = useSDKAttachments(session.client, history.confirmed, visible, routeActive)
   const toast = useXGUIToast()
   const live = useRef(false)
@@ -165,6 +165,7 @@ export function SDKConversation({
   return (
     <ConversationView
       conversation={conversation}
+      selection={actions.selection ? { count: actions.selection.selected.size, onForward: actions.forwardSelected } : undefined}
       statusTitle={status.typing && status.label ? "对方正在输入…" : undefined}
       unreadOutsideCount={unreadOutsideCount}
       onBack={back}
@@ -190,6 +191,7 @@ export function SDKConversation({
       {showingReaction ? (
         <ReactionUsers
           api={session.client.messages}
+          account={session.account}
           conversationId={conversation.id}
           {...showingReaction}
           onClose={() => setReaction(null)}
@@ -221,49 +223,51 @@ export function SDKConversation({
           }}
         />
       ) : null}
-      <ConversationTimeline
-        page={history}
-        position={position}
-        display={{
-          server,
-          currentUserId: session.account.userId,
-          conversationId: conversation.id,
-          selection: actions.selection,
-          active: routeActive,
-        }}
-        media={media}
-        events={{
-          onVisible: setVisible,
-          onRecord: record.onOpen,
-          onReaction: (id, text) => setReaction({ id, text }),
-          onLongPress: actions.onLongPress,
-          dismissAccessory: actions.dismissAccessory,
-          isComposerFocused: focused && permissions.send ? actions.isComposerFocused : undefined,
-          openEntity,
-          openTopic: topics.openTopic,
-        }}
-        editing={
-          inChat && (permissions.forward || permissions.send || permissions.removeReaction)
-            ? {
-                canCreateTopic: permissions.createTopic,
-                canAddReaction: permissions.addReaction,
-                nativeSelection: permissions.reply,
-                react: permissions.addReaction || permissions.removeReaction ? actions.react : undefined,
-                vote: permissions.vote ? actions.vote : undefined,
-                retry: permissions.retry ? retry : undefined,
-                mention:
-                  permissions.send && mentions.groupId
-                    ? (target) => {
-                        const member = mentions.candidates.find(
-                          (c) => c.targetType === target.type && c.id === target.id,
-                        )
-                        if (member) actions.insertMention(member)
-                      }
-                    : undefined,
-              }
-            : undefined
-        }
-      />
+      <StickerViewport client={session.client} active={inChat && !actions.forward} visible={visible}>
+        <ConversationTimeline
+          page={history}
+          position={position}
+          display={{
+            server,
+            currentUserId: session.account.userId,
+            conversationId: conversation.id,
+            selection: actions.selection,
+            active: routeActive,
+          }}
+          media={media}
+          events={{
+            onVisible: setVisible,
+            onRecord: record.onOpen,
+            onReaction: (id, text) => setReaction({ id, text }),
+            onLongPress: actions.onLongPress,
+            dismissAccessory: actions.dismissAccessory,
+            isComposerFocused: focused && permissions.send ? actions.isComposerFocused : undefined,
+            openEntity,
+            openTopic: topics.openTopic,
+          }}
+          editing={
+            inChat && (permissions.forward || permissions.send || permissions.removeReaction)
+              ? {
+                  canCreateTopic: permissions.createTopic,
+                  canAddReaction: permissions.addReaction,
+                  nativeSelection: permissions.reply,
+                  react: permissions.addReaction || permissions.removeReaction ? actions.react : undefined,
+                  vote: permissions.vote ? actions.vote : undefined,
+                  retry: permissions.retry ? retry : undefined,
+                  mention:
+                    permissions.send && mentions.groupId
+                      ? (target) => {
+                          const member = mentions.candidates.find(
+                            (c) => c.targetType === target.type && c.id === target.id,
+                          )
+                          if (member) actions.insertMention(member)
+                        }
+                      : undefined,
+                }
+              : undefined
+          }
+        />
+      </StickerViewport>
       {media.preview ? <AttachmentPreview media={media} history={history} routed={!!onDetails} /> : null}
       {actions.forward ? (
         <SDKSendPicker
@@ -278,7 +282,6 @@ export function SDKConversation({
         />
       ) : null}
       {actions.sheets}
-      <SelectionBar actions={actions} />
       {localOnly ? (
         <OfflineDraft client={session.client} conversationId={conversation.id} />
       ) : permissions.topicReadOnly ? (
@@ -288,7 +291,7 @@ export function SDKConversation({
           disabled={topics.busy || history.isLoading || !!history.error}
           onJoin={topics.join}
         />
-      ) : grant === "none" || (grant === "limited" && conversation.canSend) ? (
+      ) : !actions.selection && (grant === "none" || (grant === "limited" && conversation.canSend)) ? (
         <ConversationConsent
           canSend={!!conversation.canSend}
           disabled={history.isLoading || !!history.error}
@@ -304,10 +307,9 @@ export function SDKConversation({
           <View style={{ display: actions.selection ? "none" : "flex" }}>
             <SDKComposer
               active={focused}
-              rememberPreview={history.rememberPreview}
               onAccepted={showLatest}
               initialMode={initialMode}
-              createSpeechSocket={session.createSpeechSocket}
+              speech={session.client.speech}
               onTypingChange={status.onTypingChange}
               candidates={mentions.candidates}
               client={session.client}

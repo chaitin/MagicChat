@@ -8,8 +8,8 @@ import {
   type AttachmentSender,
   type SelectedAttachment,
 } from "@/features/conversation/attachments/attachment-send"
-import { useXGUITheme } from "@/xgui"
-import type { SDKSession, SDKClient } from "@/adapters/sdk/contracts"
+import { useXGUITheme, useXGUIToast } from "@/xgui"
+import type { SDKClient } from "@/adapters/sdk/contracts"
 import { sdkAvatarServer } from "@/adapters/sdk/target"
 import { createTextSession, type TextClient, type TextState } from "./text-session"
 import { needsVerification } from "@/application/session/accounts"
@@ -50,11 +50,10 @@ export function OfflineDraft({
 }
 
 export function SDKComposer({
-  rememberPreview,
   onAccepted,
   active,
   initialMode,
-  createSpeechSocket,
+  speech,
   onTypingChange,
   candidates,
   client,
@@ -63,32 +62,35 @@ export function SDKComposer({
   actions: { attachComposer, replyTarget, clearReply },
 }: {
   client: TextClient &
-    Pick<SDKClient, "subscribe"> & { messages: AttachmentSender & Pick<SDKClient["messages"], "pending"> }
+    Pick<SDKClient, "subscribe" | "stickers"> & { messages: AttachmentSender & Pick<SDKClient["messages"], "pending" | "sendSticker"> }
   server: ReturnType<typeof sdkAvatarServer>
   conversationId: string
   actions: Pick<ReturnType<typeof useMessageActions>, "attachComposer" | "replyTarget" | "clearReply">
-  rememberPreview: (localId: number, uri: string) => Promise<void>
   active: boolean
   onAccepted: () => void
   initialMode?: ComposerEntryMode
-  createSpeechSocket?: SDKSession["createSpeechSocket"]
+  speech: SDKClient["speech"]
   candidates: MentionCandidate[]
   onTypingChange: (typing: boolean) => void
 }) {
   const { colors } = useXGUITheme()
+  const toast = useXGUIToast()
   const [state, setState] = useState<TextState>({ value: "", phase: "loading" })
   // 输入栏只在挂载时读取 initialContent。别页改过草稿才重建，隐藏期间不随每次击键重挂录音器。
   const [externalVersion, setExternalVersion] = useState(0)
   const [inputVersion, setInputVersion] = useState(0)
   if (active && inputVersion !== externalVersion) setInputVersion(externalVersion)
   const editor = useRef<ReturnType<typeof createTextSession> | null>(null)
-  const interactive = useRef(active)
+  const interactive = useRef<{ client: typeof client; conversationId: string } | null>(null)
   useLayoutEffect(() => {
-    interactive.current = active
+    interactive.current = active ? { client, conversationId } : null
     return () => {
-      interactive.current = false
+      interactive.current = null
     }
-  }, [active])
+  }, [active, client, conversationId])
+  function isInteractive() {
+    return interactive.current?.client === client && interactive.current.conversationId === conversationId
+  }
   useEffect(() => {
     const current = createTextSession(client, conversationId, (next, replaced) => {
       setState(next)
@@ -109,20 +111,37 @@ export function SDKComposer({
     if (!active) void editor.current?.flush()
   }, [active])
 
-  async function sendAttachment(selection: SelectedAttachment) {
+  // 表情是独立消息，但和附件一样须保留文字草稿，受理后才消耗引用。
+  async function submitMedia(dispatch: (replyId?: string) => Promise<void>) {
     const current = editor.current
-    if (!current || !interactive.current || needsVerification(client)) return false
+    if (!current || !isInteractive() || needsVerification(client)) return false
     const replyId = replyTarget?.id
-    const accepted = await current.sendOther("media", () =>
-      enqueueAttachment(client.messages, conversationId, selection, replyId, (localId) =>
-        rememberPreview(localId, selection.upload.uri),
-      ),
-    )
+    const accepted = await current.sendOther("media", () => {
+      // 草稿落盘期间可能已经离开原会话或切换账号。
+      if (current !== editor.current || !isInteractive() || needsVerification(client)) throw Error("inactive")
+      return dispatch(replyId)
+    })
     if (accepted && editor.current === current) {
       if (replyId) clearReply(replyId)
       onAccepted()
     }
     return accepted ?? false
+  }
+
+  function sendAttachment(selection: SelectedAttachment) {
+    return submitMedia((replyId) => enqueueAttachment(client.messages, conversationId, selection, replyId))
+  }
+
+  async function sendSticker(stickerId: string) {
+    if (!isInteractive() || AppState.currentState !== "active") return false
+    if (editor.current?.current().phase === "sending") {
+      toast.show({ type: "text", modal: false, message: "上一条消息正在发送，请稍后再试" })
+      return false
+    }
+    return submitMedia(async (replyToMessageId) => {
+      if (AppState.currentState !== "active") throw Error("inactive")
+      await client.messages.sendSticker({ conversationId, stickerId, replyToMessageId })
+    })
   }
 
   return (
@@ -138,7 +157,7 @@ export function SDKComposer({
           conversationId={conversationId}
           state={state}
           resolve={(restore) => {
-            if (interactive.current) void editor.current?.resolveReview(restore, state)
+            if (isInteractive()) void editor.current?.resolveReview(restore, state)
           }}
         />
       ) : null}
@@ -150,11 +169,12 @@ export function SDKComposer({
           onTypingChange={onTypingChange}
           ref={attachComposer}
           server={server}
-          createSpeechSocket={createSpeechSocket}
+          speech={speech}
           initialContent={state.value}
           initialMentions={state.mentions}
+          currentDraft={()=>editor.current?.current()}
           onDraftChange={(value, mentions) => {
-            if (interactive.current) editor.current?.edit(value, mentions)
+            if (isInteractive()) editor.current?.edit(value, mentions)
           }}
           disabled={state.phase === "sending" && !state.sendingText}
           sending={state.phase === "sending"}
@@ -163,7 +183,7 @@ export function SDKComposer({
           onClearReply={() => clearReply()}
           onSend={async (content) => {
             const current = editor.current
-            if (!current || !interactive.current || needsVerification(client)) return false
+            if (!current || !isInteractive() || needsVerification(client)) return false
             const replyId = replyTarget?.id
             const accepted = await current.send(replyId, content)
             if (accepted && editor.current === current) {
@@ -174,6 +194,7 @@ export function SDKComposer({
           }}
           onSendUpload={sendAttachment}
           onSendVoice={sendAttachment}
+          stickerPicker={client.stickers && { api: client.stickers, send: sendSticker }}
         />
       ) : null}
     </View>

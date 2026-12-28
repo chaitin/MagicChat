@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { AppState, Keyboard, ScrollView } from "react-native"
-import { addMessageSelectionActionListener } from "@/native/message-selection-actions"
+import { addMessageSelectionActionListener, type MessageSelectionAction } from "@/native/message-selection-actions"
 import * as Clipboard from "expo-clipboard"
 import {
   formatClientMessageBodySummary,
@@ -16,6 +16,7 @@ import {
 import { EmojiSection } from "@/features/conversation/composer/composer-accessory-panel"
 import { triggerMessageActionHaptic } from "@/features/conversation/messages/message-haptics"
 import { emojiItems } from "@/features/conversation/composer/emoji-catalog"
+import { addStickerFavorite, stickerError, type StickerFavoriteAPI } from "@/features/conversation/stickers/sticker-resources"
 import type { MessageComposerHandle } from "@/features/conversation/composer/message-composer"
 import type { MentionSelection } from "@/features/conversation/composer/mention-draft"
 import { XGUIActionSheet, XGUIDialog, useXGUIToast } from "@/xgui"
@@ -24,9 +25,19 @@ import type { ClientMessage } from "@/core/models"
 import { forwardableIds, type ForwardMode } from "@/features/send-to/forward-batch"
 
 const emojiValues = emojiItems.map(([value]) => value)
+const nativePermissions = {
+  copy: "copy",
+  create_topic: "createTopic",
+  forward: "forward",
+  more: undefined,
+  multi_select: "forward",
+  react: "addReaction",
+  reply: "reply",
+  revoke: "revoke",
+} as const satisfies Record<MessageSelectionAction, MessageAction | undefined>
 
 export function useMessageActions(
-  client: { messages: Pick<SDKClient["messages"], "vote" | "react" | "revoke"> },
+  client: { messages: Pick<SDKClient["messages"], "vote" | "react" | "revoke">; stickers: StickerFavoriteAPI },
   conversationId: string,
   history: {
     messages: PresentedMessage[]
@@ -81,8 +92,9 @@ export function useMessageActions(
     setError("")
     setSelected(next)
   }
-  function actionable(id: string, action?: MessageAction) {
+  function actionable(id: string, action?: MessageAction, owner = client) {
     if (
+      owner !== client ||
       !id ||
       !confirmed.some(
         (m) =>
@@ -99,8 +111,8 @@ export function useMessageActions(
   }
   const latest = useRef<typeof actionable>(() => undefined)
   useLayoutEffect(() => {
-    latest.current = (id, action) =>
-      interactive && AppState.currentState === "active" ? actionable(id, action) : undefined
+    latest.current = (id, action, owner) =>
+      interactive && AppState.currentState === "active" ? actionable(id, action, owner) : undefined
     return () => {
       latest.current = () => undefined
     }
@@ -114,44 +126,48 @@ export function useMessageActions(
   }
   if (replyId && !reply) setReplyId("")
   if (revokeId && !revoke) setRevokeId("")
-  if (choosingReaction && !permissions.addReaction) setChoosingReaction(false)
+  const canReact = !!menu && allowsMessageAction(permissions, "addReaction", menu)
+  if (choosingReaction && !canReact) setChoosingReaction(false)
   const summary = (row: PresentedMessage) => formatClientMessageBodySummary(row.body, resolveMentionLabel)
+
+  function startSelection(messageId: string) {
+    setSelected(new Set([messageId]))
+    setError("")
+  }
 
   useLayoutEffect(() => {
     if (!permissions.reply || !interactive || selecting || open || revokeId) return
     const subscription = addMessageSelectionActionListener(({ action, messageId }) => {
       if (AppState.currentState !== "active" || busy.current) return
-      const row = latest.current(
-        messageId,
-        action === "create_topic" ? "createTopic" : action === "more" ? undefined : action,
-      )
+      const row = latest.current(messageId, nativePermissions[action], client)
       if (!row || (row.body.type !== "text" && row.body.type !== "markdown")) return
       if (action === "copy") {
         void Clipboard.setStringAsync(summary(row)).then(
           () => toast.show({ message: "已复制", modal: false, type: "text", duration: 1000 }),
           () => toast.show({ message: "复制失败", modal: false, type: "error" }),
         )
-      } else if (action === "more") {
-        openMenu(row)
+      } else if (action === "more" || action === "react") {
+        openMenu(row, action === "react")
       } else if (action === "reply") {
         setReplyId(messageId)
         composer.current?.focus()
-      } else if (action === "forward") {
+      } else if (action === "forward" || action === "multi_select") {
         composer.current?.dismissAccessory()
         Keyboard.dismiss()
-        setForward({ mode: "separate", messageIds: [messageId] })
+        if (action === "multi_select") startSelection(messageId)
+        else setForward({ mode: "separate", messageIds: [messageId] })
       } else if (action === "revoke" && row.canRevoke) setRevokeId(messageId)
       else if (action === "create_topic" && !row.topic && onCreateTopic) void onCreateTopic(messageId)
     })
     return () => subscription?.remove()
   })
 
-  function openMenu(message: PresentedMessage) {
+  function openMenu(message: PresentedMessage, showReactions = false) {
     if (busy.current || !latest.current(message.id)) return
     void triggerMessageActionHaptic()
     Keyboard.dismiss()
     composer.current?.dismissAccessory()
-    setChoosingReaction(false)
+    setChoosingReaction(showReactions)
     setMenuId(message.id)
     setOpen(true)
   }
@@ -161,7 +177,7 @@ export function useMessageActions(
     action: MessageAction,
     operation: (row: PresentedMessage) => Promise<unknown>,
   ) {
-    const row = latest.current(id, action)
+    const row = latest.current(id, action, client)
     if (!row || busy.current) return
     busy.current = true
     setWorking(true)
@@ -169,6 +185,10 @@ export function useMessageActions(
     try {
       await operation(row)
     } catch (reason) {
+      if (action === "favorite") {
+        if (latest.current(id, action, client)) setError(stickerError(reason))
+        return
+      }
       const code = (reason as { code?: string })?.code
       setError(
         code === "offline"
@@ -181,6 +201,13 @@ export function useMessageActions(
       busy.current = false
       setWorking(false)
     }
+  }
+  function favorite(item: PresentedMessage) {
+    return perform(item.id, "favorite", async ({ body }) => {
+      if (body.type !== "sticker" || item.body.type !== "sticker" || body.stickerId !== item.body.stickerId) return
+      const message = await addStickerFavorite(client.stickers, body.stickerId)
+      if (latest.current(item.id, "favorite", client)) toast.show({ message, modal: false, type: "text" })
+    })
   }
   function react(id: string, text: string, reacted: boolean) {
     return perform(id, reacted ? "addReaction" : "removeReaction", async (row) => {
@@ -222,13 +249,10 @@ export function useMessageActions(
       setSelected(null)
       setError("")
     },
-    forwardSelected: (mode: ForwardMode) => {
-      if (
-        picked.length &&
-        picked.every((id) => latest.current(id, "forward")) &&
-        (mode === "separate" || picked.length > 1)
-      )
-        setForward({ mode, messageIds: picked })
+    forwardSelected: () => {
+      if (picked.length >= 2 && picked.every((id) => latest.current(id, "forward", client))) {
+        setForward({ mode: "merged", messageIds: picked })
+      }
     },
     replyTarget: reply ? { id: reply.id, author: reply.author, summary: summary(reply) } : null,
     clearReply: (id?: string) => setReplyId((previous) => (!id || id === previous ? "" : previous)),
@@ -238,7 +262,7 @@ export function useMessageActions(
       <>
         {menu && interactive ? (
           <XGUIActionSheet
-            title={choosingReaction ? "表情回应" : "消息操作"}
+            title={choosingReaction ? "贴表情" : "消息操作"}
             description={summary(menu)}
             descriptionNumberOfLines={2}
             open={open}
@@ -248,8 +272,11 @@ export function useMessageActions(
             }}
             actions={
               choosingReaction
-                ? [{ label: "返回消息操作", closeOnPress: false, onPress: () => setChoosingReaction(false) }]
+                ? []
                 : [
+                    ...(client.stickers && allowsMessageAction(permissions, "favorite", menu)
+                      ? [{ label: "收藏该表情", deferUntilClosed: true, onPress: () => void favorite(menu) }]
+                      : []),
                     ...(onCreateTopic && allowsMessageAction(permissions, "createTopic", menu)
                       ? [
                           {
@@ -287,10 +314,10 @@ export function useMessageActions(
                           },
                         ]
                       : []),
-                    ...(permissions.addReaction
+                    ...(canReact
                       ? [
                           {
-                            label: "表情回应",
+                            label: "贴表情",
                             closeOnPress: false,
                             onPress: () => setChoosingReaction(true),
                           },
@@ -302,10 +329,7 @@ export function useMessageActions(
                             label: "多选",
                             deferUntilClosed: true,
                             onPress: () => {
-                              if (latest.current(menu.id, "forward")) {
-                                setSelected(new Set([menu.id]))
-                                setError("")
-                              }
+                              if (latest.current(menu.id, "forward", client)) startSelection(menu.id)
                             },
                           },
                         ]

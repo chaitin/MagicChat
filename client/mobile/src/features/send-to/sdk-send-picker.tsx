@@ -15,6 +15,7 @@ import type { AccountScope, SDKClient } from "@/adapters/sdk/contracts"
 import { sdkAvatarServer } from "@/adapters/sdk/target"
 import { sdkConversationCard } from "@/features/messages/sdk-conversation-model"
 import { createForwardBatch, type ForwardMode } from "./forward-batch"
+import { sdkWriteNeedsReview } from "../../../../shared/sdk-write"
 
 type Batch = ReturnType<typeof createForwardBatch>
 
@@ -124,7 +125,7 @@ function Picker({ session, request, onClose, routed }: PickerProps) {
           }
         } catch (reason) {
           if (!live.current) return
-          if ((reason as { outcome?: string })?.outcome === "unknown") {
+          if (sdkWriteNeedsReview(reason) ?? (reason as { outcome?: string })?.outcome === "unknown") {
             onClose()
             Alert.alert("名片受理结果未确认", "请先核对目标会话，避免重复提交。")
           } else Alert.alert("名片未受理", "请检查目标会话的发送权限。")
@@ -181,11 +182,8 @@ function Picker({ session, request, onClose, routed }: PickerProps) {
           conversations={choices}
           request={request}
           title={
-            request.purpose === "forward" && request.messageIds.length > 1
-              ? (request.mode === "merged" ? "合并转发" : "逐条转发") +
-                "（" +
-                request.messageIds.length +
-                "）"
+            request.purpose === "forward" && request.mode === "merged"
+              ? `合并转发（${request.messageIds.length}）`
               : undefined
           }
           onBack={close}

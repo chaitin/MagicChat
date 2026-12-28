@@ -12,10 +12,11 @@ import RefreshIcon from "@hugeicons/core-free-icons/dist/esm/RefreshIcon"
 import Sun03Icon from "@hugeicons/core-free-icons/dist/esm/Sun03Icon"
 import { AppIcon } from "@/components/icons/app-icon"
 import { iconSizes } from "@/components/icons/icon-metrics"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { ServerTarget } from "@/core/server-target"
-import { useFocusEffect, useRouter, type Href } from "expo-router"
-import { Alert, Linking, Pressable, View } from "react-native"
+import { useIsFocused, useRouter, type Href } from "expo-router"
+import { Alert, AppState, Linking, Pressable, View } from "react-native"
+import { Gesture, GestureDetector } from "react-native-gesture-handler"
 import { Text } from "@/components/mi-sans-text"
 import { AppAvatar } from "@/components/avatar/app-avatar"
 import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
@@ -58,21 +59,16 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
   const { preference: themePreference, setPreference: setThemePreference } = useAppTheme()
   const [themePickerOpen, setThemePickerOpen] = useState(false)
   const [pendingTheme, setPendingTheme] = useState<ThemePreference>(themePreference)
-  const debugTaps = useRef({ count: 0, lastAt: 0 })
-
-  useFocusEffect(useCallback(() => {
-    debugTaps.current.count = 0
-  }, []))
-
-  function handleDebugPress() {
-    const now = performance.now()
-    const taps = debugTaps.current
-    taps.count = now - taps.lastAt > 1_000 ? 1 : taps.count + 1
-    taps.lastAt = now
-    if (taps.count !== 18) return
-    taps.count = 0
-    router.push("/debug" as Href)
-  }
+  const focused = useIsFocused()
+  // 计时交给原生手势。按住时允许手指轻微偏移，明显拖动则交还滚动容器。
+  const debugHold = useMemo(() => Gesture.LongPress()
+    .enabled(focused)
+    .minDuration(3_000)
+    .maxDistance(20)
+    .runOnJS(true)
+    .onStart(() => {
+      if (focused && AppState.currentState === "active") router.push("/debug" as Href)
+    }), [focused, router])
 
   function openThemePicker() {
     setPendingTheme(themePreference)
@@ -141,6 +137,7 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
         contentBackground={colors.background0}
         edges={[]}
         elastic
+        waitForGesture={debugHold}
       >
         <View style={{ alignSelf: "center", maxWidth: 440, paddingBottom: 18, paddingTop: 7, width: "100%" }}>
           <View style={{ backgroundColor: colors.background0, overflow: "hidden" }}>
@@ -201,12 +198,15 @@ export function SettingsView({ session, currentUserName, avatar, userId, organiz
                 onPress={openHelpCenter}
                 title="帮助与反馈"
               />
-              <XGUIListItem
-                separator
-                icon={({ size, strokeWidth }) => <AppIcon icon={CommandLineIcon} color={colors.brand} size={size} strokeWidth={strokeWidth} />}
-                onPress={handleDebugPress}
-                title="调试入口"
-              />
+              <GestureDetector gesture={debugHold}>
+                <View collapsable={false} accessible accessibilityRole="button" accessibilityLabel="调试">
+                  <XGUIListItem
+                    separator
+                    icon={({ size, strokeWidth }) => <AppIcon icon={CommandLineIcon} color={colors.brand} size={size} strokeWidth={strokeWidth} />}
+                    title="调试"
+                  />
+                </View>
+              </GestureDetector>
               <XGUIListItem
                 disabled={appUpdate.status !== "idle"}
                 separator

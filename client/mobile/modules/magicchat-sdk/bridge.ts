@@ -1,4 +1,4 @@
-import type { Target } from "../../../sdk/typescript/index"
+import type { Target } from "@magicchat/client-sdk"
 
 export type SpeechSocket = Pick<
   WebSocket,
@@ -8,6 +8,7 @@ type Frame = { id: string; frame: string; stream?: string }
 
 export interface SDKModule {
   accountKey(server: string, url: string, user: string): Promise<string>
+  readAppData?(id: string, operation: string, value: string | null): Promise<string>
   listAccounts(): Promise<string>
   canOpenOffline?(key: string): Promise<boolean>
   loadAccount(key: string): Promise<string | null>
@@ -27,9 +28,41 @@ export interface SDKModule {
 let sequence = 0
 export function createBridge(native: SDKModule) {
   let unconfirmed = false
-  const engines = new Map<string, { id: string; stop?: () => void }>()
+  type Instance = { id: string; stop?: () => void; lifetime: AbortController }
+  const engines = new Map<string, Instance>()
   const scope = (target: Target) => JSON.stringify([target.serverId, target.serverUrl, target.userId])
   return {
+    // 只绑定一次打开的原生实例。同一账号重登也不能让旧读取器借用新会话。
+    appReader(target: Target) {
+      const key = scope(target)
+      const engine = engines.get(key)
+      return async (operation: string, value: string | null, signal: AbortSignal): Promise<string> => {
+        const stale = () => Object.assign(Error("account_changed"), { code: "account_changed" })
+        if (!engine || engines.get(key) !== engine || engine.lifetime.signal.aborted) throw stale()
+        if (!native.readAppData) throw Error("native_upgrade_required")
+        if (signal.aborted) throw Error("cancelled")
+        const lifetime = engine.lifetime.signal
+        let cancel!: () => void, changed!: () => void
+        const stopped = new Promise<never>((_, reject) => {
+          cancel = () => reject(Error("cancelled"))
+          changed = () => reject(stale())
+          signal.addEventListener("abort", cancel, { once: true })
+          lifetime.addEventListener("abort", changed, { once: true })
+        })
+        try {
+          const raw = await Promise.race([stopped, native.readAppData(engine.id, operation, value)])
+          if (engines.get(key) !== engine) throw stale()
+          if (signal.aborted) throw Error("cancelled")
+          return raw
+        } catch {
+          if (engines.get(key) !== engine) throw stale()
+          throw Error(signal.aborted ? "cancelled" : "network")
+        } finally {
+          signal.removeEventListener("abort", cancel)
+          lifetime.removeEventListener("abort", changed)
+        }
+      }
+    },
     speechFactory(target: Target) {
       const key = scope(target),
         engine = engines.get(key)
@@ -122,10 +155,11 @@ export function createBridge(native: SDKModule) {
       // 以实例而非账号分流，防止同账号重开时收到旧回调。
       const id = String(++sequence)
       const key = scope(target)
-      const instance: { id: string; stop?: () => void } = { id }
+      const instance: Instance = { id, lifetime: new AbortController() }
       engines.set(key, instance)
-      function detachSpeech() {
+      function detach() {
         if (engines.get(key) === instance) engines.delete(key)
+        instance.lifetime.abort()
         instance.stop?.()
       }
       let closing: Promise<void> | undefined
@@ -145,7 +179,7 @@ export function createBridge(native: SDKModule) {
       function finish() {
         if (finished) return
         finished = true
-        detachSpeech()
+        detach()
         subscription.remove()
         Promise.resolve()
           .then(() => native.release(id))
@@ -157,7 +191,7 @@ export function createBridge(native: SDKModule) {
       function fail() {
         if (finished || failed) return
         failed = true
-        detachSpeech()
+        detach()
         emit('{"t":"fatal","error":"mobile_failure"}')
       }
       const { serverId, serverUrl, userId } = target
@@ -167,7 +201,7 @@ export function createBridge(native: SDKModule) {
       })
       function close() {
         if (closing) return closing
-        detachSpeech()
+        detach()
         let timer: ReturnType<typeof setTimeout>
         const timeout = new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(Error("sdk_close_unconfirmed")), 30_000)

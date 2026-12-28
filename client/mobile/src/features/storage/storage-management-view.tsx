@@ -5,6 +5,7 @@ import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
 import Image01Icon from "@hugeicons/core-free-icons/dist/esm/Image01Icon"
 import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
 import Mic01Icon from "@hugeicons/core-free-icons/dist/esm/Mic01Icon"
+import StickerIcon from "@hugeicons/core-free-icons/dist/esm/StickerIcon"
 import UserCircleIcon from "@hugeicons/core-free-icons/dist/esm/UserCircleIcon"
 import Video01Icon from "@hugeicons/core-free-icons/dist/esm/Video01Icon"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
@@ -31,6 +32,7 @@ const categoryIcons: Record<string, [IconData, keyof XGUIColors]> = {
   file: [File01Icon, "blue"],
   other: [Attachment01Icon, "textSecondary"],
   secondary: [UserCircleIcon, "indigo"],
+  stickers: [StickerIcon, "brand"],
 }
 
 export function StorageManagementView<Part extends string>({

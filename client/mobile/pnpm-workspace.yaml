@@ -1,4 +1,5 @@
 allowBuilds:
+  react-native-enriched-markdown@1.2.0: true
   unrs-resolver: true
 minimumReleaseAgeExclude:
   - '@expo/env@2.4.2'
@@ -12,4 +13,5 @@ minimumReleaseAgeExclude:
   - expo-image-picker@57.0.5
 patchedDependencies:
   'expo-audio@57.0.2': patches/expo-audio@57.0.2.patch
+  react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch
   react-native-reanimated@4.5.0: patches/react-native-reanimated@4.5.0.patch

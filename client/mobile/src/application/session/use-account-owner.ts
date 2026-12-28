@@ -1,4 +1,5 @@
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import { preferenceStrings } from "@/adapters/sdk/preferences"
+import { Alert } from "react-native"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react"
 import type { AccountDirectory, SDKManager, SDKSession } from "@/adapters/sdk/contracts"
 import { openSDKManager } from "@/adapters/sdk/runtime"
@@ -7,7 +8,7 @@ import type { ServerConfig } from "@/core/server-model"
 import { createRecoveryTiming, MOBILE_PERF_ENABLED } from "@/diagnostics/mobile-perf"
 import { traceMobileStartup } from "@/diagnostics/mobile-startup"
 import { needsVerification, subscribeAccount, terminalFailure } from "./accounts"
-import { sdkFailureMessage } from "@/adapters/sdk/failure"
+import { isStorageFailure, sdkFailureMessage } from "@/adapters/sdk/failure"
 import { automaticAccount, disableAutoRestore, resumeWorkspace } from "./account-recovery"
 import { createSessionSignals, type SessionSignals } from "./session-signals"
 import { useAccountCommands, type AccountControls, type AccountCommand } from "./use-account-commands"
@@ -23,11 +24,11 @@ const quarantined = new Set<string>()
 async function checkRecovery(manager: SDKManager, session: SDKSession) {
   const key = session.account.key
   try {
-    if (!quarantined.has(key) && !(await AsyncStorage.getItem(recoveryKey(key)))) return
+    if (!quarantined.has(key) && !(await preferenceStrings.getItem(recoveryKey(key)))) return
     if (needsVerification(session.client)) throw Error("history_blocked")
     const report = await session.client.sync()
     if (report.failed.length || manager.current()?.client !== session.client) throw Error("history_blocked")
-    await AsyncStorage.removeItem(recoveryKey(key))
+    await preferenceStrings.removeItem(recoveryKey(key))
     quarantined.delete(key)
   } catch {
     if (manager.current()?.client === session.client) await manager.close()
@@ -78,9 +79,14 @@ export function useAccountOwner(servers: ServerConfig[], enabled: boolean) {
         setSignals(null)
         return
       }
-      const projection = createSessionSignals(needsVerification(next.client), createRecoveryTiming())
+      const projection = createSessionSignals(
+        next.client.state,
+        needsVerification(next.client),
+        createRecoveryTiming(),
+      )
       setSignals(projection)
-      detach.current = subscribeAccount(sdk, next, (event) => {
+      // 终止原因仍由领域事件提供；不能把引擎停止等同于历史隔离失败或身份失效。
+      const stopAccount = subscribeAccount(sdk, next, (event) => {
         projection.receive(event)
         if (event.name === "auth.expired" || terminalFailure(event)) {
           const scope = event.name === "sync.failed" ? event.data?.scope : undefined
@@ -88,7 +94,7 @@ export function useAccountOwner(servers: ServerConfig[], enabled: boolean) {
           if (history) {
             const key = next.account.key
             quarantined.add(key)
-            void AsyncStorage.setItem(recoveryKey(key), "1").catch(() => {})
+            void preferenceStrings.setItem(recoveryKey(key), "1").catch(() => {})
           }
           detach.current?.()
           detach.current = null
@@ -105,12 +111,16 @@ export function useAccountOwner(servers: ServerConfig[], enabled: boolean) {
                 : "登录已失效，请重新登录。",
           })
           if (event.name === "auth.expired") prepareReauth(next.account)
-          void disableAutoRestore(AsyncStorage).catch(() => {})
+          void disableAutoRestore(preferenceStrings).catch(() => {})
         } else if (event.name === "account.changed") {
           const current = sdk.current()
           if (current?.client === next.client) setSession({ ...next, account: current.account })
         }
       })
+      detach.current = () => {
+        stopAccount()
+        projection.close()
+      }
     },
     [prepareReauth],
   )
@@ -122,10 +132,10 @@ export function useAccountOwner(servers: ServerConfig[], enabled: boolean) {
       if (!manager) return
       const started = MOBILE_PERF_ENABLED ? performance.now() : undefined
       if (started !== undefined) traceMobileStartup("sdk.restore.start")
-      const key = await automaticAccount(AsyncStorage)
+      const key = await automaticAccount(preferenceStrings)
       const restored = await resumeWorkspace(manager, initialServers, key, boot.signal, (account) => {
         prepareReauth(account)
-        void disableAutoRestore(AsyncStorage).catch(() => {})
+        void disableAutoRestore(preferenceStrings).catch(() => {})
       })
       if (boot.signal.aborted) return
       if (restored) {
@@ -155,7 +165,9 @@ export function useAccountOwner(servers: ServerConfig[], enabled: boolean) {
       tasks.current?.abort()
       detach.current?.()
       bound.current = null
-      void manager?.close().catch(() => {})
+      void manager?.close().catch((error) => {
+        if (isStorageFailure(error)) Alert.alert("账号关闭提醒", sdkFailureMessage(error))
+      })
     }
   }, [manager, bind, initialServers, prepareReauth])
 

@@ -7,18 +7,20 @@ import {
   createHistoryPresenter,
   collectMessageUserIds,
   createMessageMentionLabelResolver,
+  type PresentedMessage,
 } from "@/domain/messages/message-presenter"
 import type { SDKClient, SDKSession } from "@/adapters/sdk/contracts"
 import { observeHistory, visibleHistoryTargets, type HistorySnapshot } from "./history"
 import { historyPageSource } from "./history-page-source"
+import { pendingPreviews, previewTargets } from "./pending-previews"
 import { observeLocated, type LocatedWindow } from "./message-search"
 import { topicSource } from "@/features/conversation/topic/topic-actions"
 
 const emptyContacts: ClientContacts = { apps: [], users: [], groups: [] }
 
-export function useVisibleHistory(messages: HistorySnapshot["messages"]) {
+export function useVisibleHistory(messages: HistorySnapshot["messages"], displayed: PresentedMessage[]) {
   const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set())
-  const filter = useMemo(() => visibleHistoryTargets(messages), [messages])
+  const filter = useMemo(() => visibleHistoryTargets(messages, displayed), [messages, displayed])
   const update = useCallback(
     (ids: ReadonlySet<string>) => {
       setVisible((previous) => filter(previous, ids))
@@ -33,7 +35,9 @@ type ProfileScope = {
   client: { contacts: Pick<SDKClient["contacts"], "getUsers" | "getApps"> }
 }
 export type HistoryScope = ProfileScope & {
-  client: Pick<SDKClient, "subscribe"> & { messages: Pick<SDKClient["messages"], "list" | "locate"> }
+  client: Pick<SDKClient, "subscribe" | "attachments"> & {
+    messages: Pick<SDKClient["messages"], "list" | "locate">
+  }
 }
 
 export function useSDKHistory(
@@ -46,22 +50,31 @@ export function useSDKHistory(
   const rowCount = snapshot?.messages.length ?? 0
   useEffect(() => trackResource("historyRows", rowCount), [rowCount])
   // 缩略图只在当前会话内存中保留。SDK 确认或移除任务后，随下次快照释放引用。
-  const [previews, setPreviews] = useState(() => new Map<number, ImageRef>())
-  async function rememberPreview(localId: number, uri: string) {
-    const preview = await PreviewImage.loadAsync(uri, { maxWidth: 360, maxHeight: 450 })
-    setPreviews((current) => {
-      const next = new Map(current)
-      next.set(localId, preview)
-      if (next.size > 12) next.delete(next.keys().next().value!)
-      return next
-    })
-  }
+  const [previews, setPreviews] = useState<ReadonlyMap<number, ImageRef>>(new Map())
+  const loader = useRef<ReturnType<typeof pendingPreviews<ImageRef>> | null>(null)
+  const targets = useMemo(() => previewTargets(snapshot?.outbox ?? []), [snapshot?.outbox])
+  useEffect(() => {
+    setPreviews(new Map())
+    const current = pendingPreviews<ImageRef>(
+      (localId, signal) => client.attachments.acquire({ type: "pending", localId }, { signal }),
+      (uri) => PreviewImage.loadAsync(uri, { maxWidth: 360, maxHeight: 450 }),
+      setPreviews,
+    )
+    loader.current = current
+    return () => {
+      loader.current = null
+      current.close()
+    }
+  }, [client, conversation.id, anchor])
+  useEffect(() => {
+    loader.current?.update(targets)
+  }, [targets, client, conversation.id, anchor])
   const outbox = useMemo(
     () =>
       (snapshot?.outbox ?? []).map((item) =>
-        item.message.body.type === "image" ? { ...item, imagePreview: previews.get(item.localId) } : item,
+        targets.has(item.localId) ? { ...item, imagePreview: previews.get(item.localId) } : item,
       ),
-    [snapshot?.outbox, previews],
+    [snapshot?.outbox, previews, targets],
   )
   const window = page?.anchor === anchor ? page.window : undefined
   const [attempt, setAttempt] = useState(0)
@@ -99,12 +112,6 @@ export function useSDKHistory(
     const source = historyPageSource(client, conversation.id, parent)
     const subscription = observeHistory(source, conversation.id, account.userId, (snapshot) => {
       setPage({ anchor, snapshot })
-      setPreviews((current) => {
-        if (!current.size) return current
-        const ids = new Set(snapshot.outbox.map((item) => item.localId))
-        const kept = new Map([...current].filter(([id]) => ids.has(id)))
-        return kept.size === current.size ? current : kept
-      })
     })
     reader.current = subscription
     return () => {
@@ -122,7 +129,6 @@ export function useSDKHistory(
     ...presentation,
     confirmed: snapshot?.messages ?? [],
     outbox,
-    rememberPreview,
     isLoading: !snapshot || snapshot.isLoading,
     error: snapshot?.error ?? null,
     olderError: snapshot?.olderError ?? null,

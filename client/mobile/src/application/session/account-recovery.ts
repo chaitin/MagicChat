@@ -3,6 +3,7 @@ import type { SDKManager, SDKSession } from "@/adapters/sdk/contracts"
 import { activateAccount, serverForAccount, type AccountAction } from "./accounts"
 import { sdkServerId, sdkServerTarget } from "@/adapters/sdk/target"
 import { isExpiredLogin } from "./login-assistance"
+import { isStorageFailure, sdkFailureMessage } from "@/adapters/sdk/failure"
 
 export const autoKey = "@magicchat/sdk/auto-account/v1"
 const disabled = "off"
@@ -137,7 +138,12 @@ export async function endWorkspaceSession(
     }),
   ]).finally(() => clearTimeout(timer))
   if (!logout) {
-    await sdk.close()
+    try {
+      await sdk.close()
+    } catch (error) {
+      if (sdk.current() || !isStorageFailure(error)) throw error
+      return { confirmed: false, status: "连接已关闭。" + sdkFailureMessage(error) }
+    }
     return {
       confirmed: false,
       status: (await cleanup) ? "已关闭并保留登录。" : "连接已关闭，未能清除恢复记录，请检查本机存储。",
@@ -152,7 +158,8 @@ export async function endWorkspaceSession(
       (error as Error)?.message === "sdk_close_unconfirmed"
     )
       throw error
-    return { confirmed: false, status: "本机已退出，未能确认服务端会话是否已撤销。" }
+    const warning = isStorageFailure(error) ? sdkFailureMessage(error) : ""
+    return { confirmed: false, status: "本机已退出，未能确认服务端会话是否已撤销。" + warning }
   }
   const confirmed = await cleanup
   return {

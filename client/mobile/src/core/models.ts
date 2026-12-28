@@ -397,6 +397,8 @@ export type ClientVoiceMessageBody = {
   type: "voice"
 }
 
+export type ClientStickerMessageBody = { type: "sticker"; stickerId: string; summary?: string }
+
 export type ClientForwardableMessageBody =
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
@@ -407,6 +409,7 @@ export type ClientForwardableMessageBody =
   | ClientImageMessageBody
   | ClientVideoMessageBody
   | ClientVoiceMessageBody
+  | ClientStickerMessageBody
   | ClientForwardBundleMessageBody
 
 export type ClientForwardBundleMessageBody = {

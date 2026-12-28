@@ -24,6 +24,7 @@ test("在渲染更新前拒绝重复登录命令；异常后允许手动重试�
     manager: { current: () => null },
     ready: true,
     session: null,
+    signals: null,
     AbortController,
     bind() {},
     publish() {},

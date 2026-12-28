@@ -4,7 +4,8 @@ import type { ConversationListItemModel } from "./conversation-list-model"
 
 export function draftPreview(draft: Record<string, unknown> | null) {
   // 文字送出后可能只剩待核对标记，不能把已受理的消息当成未发送草稿。
-  if (draft?.review === "text" || typeof draft?.text !== "string") return ""
+  if (draft?.review === "text") draft = draft.following as Record<string, unknown> | null
+  if (typeof draft?.text !== "string") return ""
   let text = draft.text
   // 输入框通常保存的是 @显示名；仅对包含协议标记的草稿做转换。
   if (text.includes("{(@")) {

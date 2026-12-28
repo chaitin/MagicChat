@@ -26,6 +26,7 @@ const Accounts = createContext<AccountControls | null>(null)
 const Session = createContext<{
   session: SDKSession | null
   generation: number
+  applicationCycle?: SessionSignals["applicationCycle"]
   isCurrent: (candidate: SDKSession) => boolean
 } | null>(null)
 const Signals = createContext<SessionSignals | null>(null)
@@ -93,14 +94,16 @@ function Owner({
   )
   useEffect(() => {
     if (!load || !session) return
-    const stop = session.client.subscribe(({ name }) => {
-      if (
-        name === "avatar.changed" ||
-        name === "auth.expired" ||
-        name === "profiles.changed" ||
-        name === "members.revoked"
-      )
+    const stop = session.client.subscribe(({ name, data }) => {
+      if (name === "avatar.changed") {
+        load.profileChanged({ type: data.kind, id: data.id }, true)
+      } else if (name === "profiles.changed") {
+        const type = data.kind === "users" ? "user" : data.kind === "apps" ? "app" : "group"
+        for (const id of data.ids) load.profileChanged({ type, id })
+        for (const id of data.removed) load.profileChanged({ type, id }, true)
+      } else if (name === "auth.expired" || name === "members.revoked") {
         load.invalidate()
+      }
     })
     const sub = AppState.addEventListener("change", (state) => {
       if (state !== "active") load.invalidate()
@@ -119,9 +122,10 @@ function Owner({
     () => ({
       session,
       generation: workspace.generation,
+      applicationCycle: workspace.signals?.applicationCycle,
       isCurrent: (candidate: SDKSession) => manager?.current()?.client === candidate.client,
     }),
-    [session, manager, workspace.generation],
+    [session, manager, workspace.generation, workspace.signals],
   )
   if (!workspace.ready) return null
   return (

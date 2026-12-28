@@ -80,24 +80,28 @@ test("SDK 缓存清理限定已绑定账号，去重并区分部分失败，不�
       return { removed: 1 }
     },
   })
-  const account = (id: string, media: number, profile: number) => {
+  const account = (id: string, media: number, profile: number, stickerBytes: number) => {
     const attachments = cache(id + "-media", media), avatars = cache(id + "-avatar", profile)
+    const stickers = cache(id + "-stickers", stickerBytes)
     const empty = {count:0, sizeBytes:0}
-    return sdkStorage({ attachments, avatars, storage: {
+    return sdkStorage({ attachments, avatars, stickers, storage: {
       getUsage: async () => ({
         history: empty,
         attachments: { image: await attachments.getUsage(), video: empty, voice: empty, file: empty, other: empty },
         avatars: await avatars.getUsage(),
+        stickers: await stickers.getUsage(),
       }),
       clearAttachments: async () => assert.fail("整体清理不得重复按类别删除"),
     } })
   }
-  const a = account("A", 12, 0)
-  const b = account("B", 31, 2)
-  assert.equal((await a.readUsage()).totalBytes, 12)
+  const a = account("A", 12, 0, 8)
+  const b = account("B", 31, 2, 0)
+  assert.equal((await a.readUsage()).totalBytes, 20)
   assert.equal((await b.readUsage()).totalBytes, 33)
-  assert.deepEqual(await a.clear(["media", "media", "secondary"]), { failed: ["secondary"] })
-  assert.deepEqual(calls, ["A-media", "A-avatar"])
+  assert.deepEqual(await a.clear([...a.actions[0].parts, "image", "media", "stickers"]), { failed: ["secondary"] })
+  assert.deepEqual(calls, ["A-media", "A-avatar", "A-stickers"])
+  assert.deepEqual(await b.clear(b.actions[0].parts), { failed: ["stickers"] })
+  assert.deepEqual(calls.slice(3), ["B-media", "B-avatar", "B-stickers"])
 })
 
 test("分项统计不把历史算作缓存；分项清理只提交所选类型并报告跳过的文件", async () => {
@@ -106,21 +110,26 @@ test("分项统计不把历史算作缓存；分项清理只提交所选类型�
   const service = sdkStorage({
     attachments: { clearCache: async () => assert.fail("不能清理其他附件") },
     avatars: { clearCache: async () => assert.fail("不能清理头像") },
+    stickers: { clearCache: async () => { calls.push("stickers"); return { removed: 0, skipped: 2 } } },
     storage: {
-      getUsage: async () => ({ history: { count: 3, sizeBytes: 200 }, avatars: item,
+      getUsage: async () => ({ history: { count: 3, sizeBytes: 200 }, avatars: item, stickers: item,
         attachments: { image: item, video: item, voice: item, file: item, other: item } }),
       clearAttachments: async kind => { calls.push(kind); return { removed: 1, skipped: 1 } },
     },
   })
   const usage = await service.readUsage()
-  assert.equal(usage.totalBytes, 440)
-  assert.equal(usage.cacheBytes, 240)
+  assert.equal(usage.totalBytes, 480)
+  assert.equal(usage.cacheBytes, 280)
   assert.equal(usage.rows.find(row => row.messages)?.clear, undefined)
   const video = usage.rows.find(row => row.label === "视频")!
   assert.deepEqual(await service.clear([video.clear!, video.clear!]), { failed: [], skipped: 1 })
   assert.deepEqual(calls, ["video"])
   assert.deepEqual(await service.clear(["history" as never]), { failed: ["history"] })
   assert.deepEqual(calls, ["video"])
+  const stickers = usage.rows.find(row => row.label === "表情缓存")!
+  assert.equal(stickers.sizeBytes, 40)
+  assert.deepEqual(await service.clear([stickers.clear!, stickers.clear!]), { failed: [], skipped: 2 })
+  assert.deepEqual(calls, ["video", "stickers"])
 })
 
 test("文件记录只查当前会话，保留同文件的不同消息；撤回及离场后的迟到分页不再展示", async () => {
@@ -220,6 +229,7 @@ test("本机媒体分类只显示当前会话的已确认记录，撤回内容�
                 sample,
                 { ...sample, id: "other", conversationId: "another" },
                 { ...sample, id: "revoked", revoked_at: "now" },
+                { ...sample, id: "removed", revokedAt: 1000 },
               ],
               nextCursor: null,
             }

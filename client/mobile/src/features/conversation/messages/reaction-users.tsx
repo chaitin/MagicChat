@@ -9,6 +9,7 @@ import type { SDKSession } from "@/adapters/sdk/contracts"
 type API = SDKSession["client"]["messages"]
 export function ReactionUsers({
   api,
+  account,
   conversationId,
   id,
   text,
@@ -16,6 +17,7 @@ export function ReactionUsers({
   onOpen,
 }: {
   api: API
+  account: SDKSession["account"]
   conversationId: string
   id: string
   text: string
@@ -47,10 +49,12 @@ export function ReactionUsers({
             ListEmptyComponent={<ContentState message="暂无回应" />}
             renderItem={({ item, index }) => {
               const type = item.type ?? "user"
+              const self = type === "user" && item.id.toLowerCase() === account.userId.toLowerCase()
               const profile = item.profile?.id === item.id && item.profile.type === type ? item.profile : null
               return (
                 <XGUIListItem
-                  title={profile?.nickname?.trim() || profile?.name || item.name || "未命名"}
+                  title={self ? account.user.nickname?.trim() || account.user.name?.trim() || "我"
+                    : profile?.nickname?.trim() || profile?.name || item.name || "未命名"}
                   separator={index > 0}
                   description={type === "app" ? "应用" : undefined}
                   onPress={() => onOpen({ type, id: item.id })}

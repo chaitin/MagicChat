@@ -24,6 +24,8 @@ export function conversationPermissions(
     createTopic: send && type !== "topic",
     revoke: send,
     addReaction: send,
+    // 受限授权只覆盖已读、转发和取消自己的回应，不包含收藏写入。
+    favorite: send,
     // 服务端允许取消自己的回应，但应用私聊失权后的保留历史不可写。
     removeReaction: granted && (!appDirect || canSend === true),
     // 原会话只需有权读取；目标会话由选择器在提交前另行检查。
@@ -52,8 +54,13 @@ export function allowsMessageAction(
   )
     return false
   switch (action) {
+    case "addReaction":
+    case "removeReaction":
+      return row.body.type !== "sticker" && row.body.type !== "forward_bundle"
     case "copy":
       return row.body.type === "text" || row.body.type === "markdown"
+    case "favorite":
+      return row.body.type === "sticker" && !!row.body.stickerId.trim()
     case "revoke":
       return row.canRevoke
     case "createTopic":

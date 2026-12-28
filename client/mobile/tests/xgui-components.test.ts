@@ -194,7 +194,10 @@ test("全局头部保留安全区、标题及左右按钮规格", async () => {
   assert.match(header, /export const APP_HEADER_HEIGHT = 44/)
   assert.match(header, /paddingTop: insets\.top/)
   assert.match(header, /height: APP_HEADER_HEIGHT,[\s\S]*?paddingHorizontal: 13/)
-  assert.equal(header.match(/width: 72/g)?.length, 2)
+  assert.match(header, /sideWidth = 72/)
+  for (const side of ["leading", "actions"]) {
+    assert.ok(header.includes("[styles." + side + ", { width: sideWidth }]"))
+  }
   assert.match(header, /actions\.slice\(0, 2\)/)
   assert.match(header, /numberOfLines=\{1\}/)
 })
@@ -239,7 +242,7 @@ test("登录切换保留禁用态和选中项语义", async () => {
 test("消息正文保留长按、图片重试、链接和图表滚动", async () => {
   const [body, markdown, chart, list] = await Promise.all([
     source("features/conversation/messages/message-body.tsx"),
-    source("features/conversation/messages/markdown-message.tsx"),
+    source("features/conversation/messages/markdown-fallback.tsx"),
     source("features/conversation/messages/message-chart.tsx"),
     source("features/conversation/messages/message-list.tsx"),
   ])

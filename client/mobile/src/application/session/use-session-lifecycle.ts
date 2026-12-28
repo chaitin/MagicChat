@@ -1,7 +1,8 @@
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import { preferenceStrings } from "@/adapters/sdk/preferences"
 import { useEffect, type RefObject } from "react"
 import { AppState } from "react-native"
 import { watchDefaultNetwork } from "@/adapters/sdk/runtime"
+import { sdkFailureMessage } from "@/adapters/sdk/failure"
 import type { SDKManager, SDKSession, SDKClient } from "@/adapters/sdk/contracts"
 import { createNetworkRecovery } from "@/application/connectivity/network-recovery"
 import type { SessionSignals } from "./session-signals"
@@ -49,7 +50,7 @@ export function useSessionLifecycle({
       session: original,
       foreground: () => AppState.currentState === "active",
       busy: () => !!pending.current,
-      disconnected: () => signals.link() === "disconnected",
+      disconnected: () => client.state.current().connection === "disconnected",
       verified(next) {
         // 原生就绪事件可能先于 switchTo 返回，不能把已连接退回到连接中。
         signals.verified()
@@ -58,8 +59,12 @@ export function useSessionLifecycle({
       async rejected() {
         publish({ kind: "closed", status: "身份复核失败，请重新登录。" })
         prepareReauth(original.account)
-        void disableAutoRestore(AsyncStorage).catch(() => {})
-        await manager.close().catch(() => {})
+        void disableAutoRestore(preferenceStrings).catch(() => {})
+        try {
+          await manager.close()
+        } catch (error) {
+          if (bound.current?.client === client) publish({ kind: "closed", status: "身份复核失败。" + sdkFailureMessage(error) })
+        }
         if (bound.current?.client === client) bind(manager)
       },
     })

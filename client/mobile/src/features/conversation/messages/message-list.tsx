@@ -1,5 +1,5 @@
 import ArrowDown02Icon from "@hugeicons/core-free-icons/dist/esm/ArrowDown02Icon"
-import CheckmarkCircle02Icon from "@hugeicons/core-free-icons/dist/esm/CheckmarkCircle02Icon"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
 import CircleIcon from "@hugeicons/core-free-icons/dist/esm/CircleIcon"
 import { AppIcon } from "@/components/icons/app-icon"
 import { iconSizes } from "@/components/icons/icon-metrics"
@@ -7,6 +7,7 @@ import type { ImageRef } from "expo-image"
 import type { OptimisticMessage } from "@/features/conversation/optimistic-message-model"
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import {
+  AppState,
   FlatList,
   Keyboard,
   Pressable,
@@ -21,6 +22,8 @@ import { Text } from "@/components/mi-sans-text"
 import { measureMobilePerf, recordMobilePerf, startHistoryTiming } from "@/diagnostics/mobile-perf"
 
 import { ContentState } from "@/components/feedback/content-state"
+import { ChatAvatarViewport } from "@/components/avatar/avatar-source"
+import { createAvatarViewport } from "@/components/avatar/avatar-viewport"
 import { AppButton } from "@/components/forms/app-button"
 import { MessageBubble } from "@/features/conversation/messages/message-bubble"
 import { createMessageListBuilder, type MessageListItem } from "./message-list-items"
@@ -67,6 +70,7 @@ function MessageCell({ item, style, children, onLayout, onFocusCapture }: CellPr
 }
 
 export function MessageList({
+  avatarsActive = true,
   compactRenderWindow = false,
   measureHistory = false,
   readOnly = false,
@@ -118,6 +122,7 @@ export function MessageList({
   server,
 }: {
   readOnly?: boolean
+  avatarsActive?: boolean
   measureHistory?: boolean
   compactRenderWindow?: boolean
   useTextActionSheet?: boolean
@@ -195,6 +200,7 @@ export function MessageList({
   const listRef = useRef<FlatList<MessageListItem>>(null)
   const images = useMemo(() => onImageWindowChange ? createImageWindow(onImageWindowChange) : null, [onImageWindowChange])
   const nearBottomRef = useRef(true)
+  const atLatestRef = useRef(true)
   const initializedMessagesRef = useRef(false)
   const previousConversationIdRef = useRef("")
   const previousNewestMessageIdRef = useRef<string | null>(null)
@@ -207,7 +213,7 @@ export function MessageList({
   const scrollRetryTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const visibleMessageIdsRef = useRef(new Set<string>())
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [viewabilityConfig] = useState(() => ({ itemVisiblePercentThreshold: 50 }))
+  const [avatars] = useState(createAvatarViewport)
   const [highlightedMessageId, setHighlightedMessageId] = useState("")
   const completeMessageFocus = useCallback((messageId: string) => {
     pendingFocusedMessageIdRef.current = ""
@@ -229,6 +235,38 @@ export function MessageList({
     },
     [completeMessageFocus, onVisibleMessageIdsChange]
   )
+
+  // FlatList 要求回调对引用固定；已读与定位仍按 50%，头像只要消息与视口相交就取。
+  const reportVisible = useRef(handleViewableItemsChanged)
+  useLayoutEffect(() => { reportVisible.current = handleViewableItemsChanged }, [handleViewableItemsChanged])
+  const [viewabilityPairs] = useState(() => [
+    {
+      viewabilityConfig: { itemVisiblePercentThreshold: 50 },
+      onViewableItemsChanged: (info: { viewableItems: ViewToken<MessageListItem>[] }) => reportVisible.current(info),
+    },
+    {
+      viewabilityConfig: { viewAreaCoveragePercentThreshold: 0 },
+      onViewableItemsChanged: ({ viewableItems }: { viewableItems: ViewToken<MessageListItem>[] }) => {
+        const ids = new Set<string>()
+        for (const { isViewable, item } of viewableItems) {
+          if (isViewable && item.type === "message" && item.message.role !== "system" && item.message.sender)
+            ids.add(item.message.id)
+        }
+        avatars.update(ids)
+      },
+    },
+  ])
+  const hasMessages = messages.length > 0
+  useLayoutEffect(() => {
+    if (!hasMessages) avatars.update(new Set())
+    if (!avatarsActive || !hasMessages) return
+    avatars.setActive(AppState.currentState === "active")
+    const listener = AppState.addEventListener("change", state => avatars.setActive(state === "active"))
+    return () => {
+      listener.remove()
+      avatars.setActive(false)
+    }
+  }, [avatars, avatarsActive, hasMessages])
   const [pendingNewMessageCount, setPendingNewMessageCount] = useState(0)
 
   useEffect(() => {
@@ -238,6 +276,7 @@ export function MessageList({
       previousMessagesLengthRef.current = 0
       initializedMessagesRef.current = false
       nearBottomRef.current = true
+      atLatestRef.current = true
       pendingScrollRef.current = null
       focusedMessageIdRef.current = ""
       pendingFocusedMessageIdRef.current = ""
@@ -292,6 +331,7 @@ export function MessageList({
     clearTimeout(highlightTimerRef.current)
     if (initialMessageId) {
       nearBottomRef.current = false
+      atLatestRef.current = false
       pendingScrollRef.current = null
     }
   }, [initialMessageId, focusRequestKey])
@@ -361,6 +401,8 @@ export function MessageList({
         viewportHeight: event.nativeEvent.layoutMeasurement.height,
         offset: event.nativeEvent.contentOffset.y,
       })
+      // 倒序列表的最新端为 0。键盘弹起只忽略像素舍入，不沿用新消息的 80 dp 跟随区。
+      atLatestRef.current = event.nativeEvent.contentOffset.y <= 1
       const nearBottom = event.nativeEvent.contentOffset.y <= 80
       nearBottomRef.current = nearBottom
 
@@ -414,7 +456,7 @@ export function MessageList({
       if (visible) return
       visible = true
       if (initialMessageId && focusedMessageIdRef.current !== initialMessageId) return
-      if (isComposerFocused()) handleJumpToLatest()
+      if (!atLatestRef.current && isComposerFocused()) handleJumpToLatest()
     })
     const hide = Keyboard.addListener("keyboardDidHide", () => { visible = false })
     return () => {
@@ -504,7 +546,7 @@ export function MessageList({
         onScroll={handleScroll}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onTouchStart={onContentTouch}
-        onViewableItemsChanged={handleViewableItemsChanged}
+        viewabilityConfigCallbackPairs={viewabilityPairs}
         renderItem={({ item }) => {
           if (item.type === "time") return (
             <MessageTimeMarker
@@ -575,7 +617,6 @@ export function MessageList({
             const { id } = item.message
             const selectable = selection.eligible.has(id)
             const checked = selection.selected.has(id)
-            const glyph = checked ? CheckmarkCircle02Icon : CircleIcon
             return (
               <Pressable
                 accessibilityRole="checkbox"
@@ -585,7 +626,13 @@ export function MessageList({
                 onPress={() => selection.toggle(id)}
                 style={{ flexDirection: "row", alignItems: "center", paddingLeft: 12 }}
               >
-                {selectable ? <AppIcon icon={glyph} size={20} color={checked ? colors.brand : colors.foreground3} /> : <View style={{width: 20}} />}
+                {!selectable ? <View style={{ width: 20 }} /> : checked ? (
+                  <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: colors.brand, alignItems: "center", justifyContent: "center" }}>
+                    <AppIcon icon={CheckIcon} size={14} color={colors.background0} strokeWidth={2.5} />
+                  </View>
+                ) : (
+                  <AppIcon icon={CircleIcon} size={20} color={colors.foreground3} />
+                )}
                 <View style={{ flex: 1 }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                   {bubble}
                 </View>
@@ -611,7 +658,6 @@ export function MessageList({
         scrollEventThrottle={16}
         showsVerticalScrollIndicator={false}
         style={listStyle}
-        viewabilityConfig={viewabilityConfig}
       />
 
       {pendingNewMessageCount > 0 || (onReturnToLatest && !selection) ? (
@@ -638,7 +684,11 @@ export function MessageList({
       ) : null}
     </View>
   )
-  return <ImageWindowContext.Provider value={images}>{content}</ImageWindowContext.Provider>
+  return (
+    <ChatAvatarViewport.Provider value={avatars}>
+      <ImageWindowContext.Provider value={images}>{content}</ImageWindowContext.Provider>
+    </ChatAvatarViewport.Provider>
+  )
 }
 
 const maintainVisibleContentPosition = {

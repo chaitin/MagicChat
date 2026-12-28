@@ -1,7 +1,9 @@
 import type { ClientMessage, ClientMessageBody } from "@/core/models"
 import { normalizeClientMessage } from "@/data/messages/message-normalizer"
+import { readConfirmedBody } from "@/adapters/sdk/message-body"
 import type { OptimisticMessage } from "@/features/conversation/optimistic-message-model"
 import type { SDKClient, SDKMessagePage } from "@/adapters/sdk/contracts"
+import { displayMessage, displayTime, fromUser, isRevoked, messageReply } from "../../../../../shared/sdk-display"
 
 export type HistorySource = {
   watch(...args: Required<Parameters<SDKClient["messages"]["watch"]>>): () => void
@@ -37,6 +39,7 @@ function pendingBody(value: unknown): ClientMessageBody | null {
   if (body?.type === "text" && typeof body.content === "string")
     return { type: "text", content: body.content }
   if (body?.type === "entity_card") return { type: "text", content: "[名片]" }
+  if (body?.type === "sticker") return readConfirmedBody(body) ?? null
   if (!body) return null
   const sizeBytes =
     typeof body.size_bytes === "number" && Number.isSafeInteger(body.size_bytes) && body.size_bytes > 0
@@ -90,14 +93,15 @@ function pendingMessages(page: SDKMessagePage, conversationId: string, userId: s
     const { sendStatus, localId, localCreatedAt, clientMessageId } = raw
     if (sendStatus !== "pending" && sendStatus !== "retrying" && sendStatus !== "failed") continue
     if (raw.conversationId !== conversationId || raw.conversation_id !== conversationId) continue
-    const sender = raw.sender as { type?: string; id?: string } | undefined
+    if (!fromUser(raw, userId) || isRevoked(raw)) continue
+    const createdAt = displayTime(localCreatedAt)
     const body = pendingBody(raw.body)
-    if (sender?.type !== "user" || sender.id !== userId || !body) continue
+    if (!body) continue
     if (
       typeof localId !== "number" ||
       !Number.isSafeInteger(localId) ||
       localId <= 0 ||
-      typeof localCreatedAt !== "number" ||
+      !createdAt ||
       typeof clientMessageId !== "string" ||
       !clientMessageId
     )
@@ -109,10 +113,10 @@ function pendingMessages(page: SDKMessagePage, conversationId: string, userId: s
       id: "local:" + localId,
       seq: 0,
       clientMessageId,
-      createdAt: new Date(localCreatedAt).toISOString(),
+      createdAt,
       reactionVersion: 0,
       reactions: [],
-      replyToMessageId: typeof raw.reply_to_message_id === "string" ? raw.reply_to_message_id : undefined,
+      replyToMessageId: messageReply(raw),
     }
     result.push({
       localId,
@@ -123,11 +127,15 @@ function pendingMessages(page: SDKMessagePage, conversationId: string, userId: s
   return result.sort((a, b) => b.localId - a.localId)
 }
 
-// 已读只关心最新确认消息，资源管理只关心图片和语音。普通文字行滚动不需要更新整个聊天页。
-export function visibleHistoryTargets(messages: ClientMessage[]) {
+// 已读仍只关心最新确认消息。表情的可见范围还包括待发消息和话题来源，不参与附件预读。
+export function visibleHistoryTargets(
+  messages: ClientMessage[],
+  displayed: readonly Pick<ClientMessage, "id" | "body">[] = messages,
+) {
   const tracked = new Set<string>()
   if (messages.length) tracked.add(messages[0].id)
   for (const { id, body } of messages) if (body.type === "image" || body.type === "voice") tracked.add(id)
+  for (const { id, body } of displayed) if (body.type === "sticker") tracked.add(id)
   return (previous: ReadonlySet<string>, visible: ReadonlySet<string>) => {
     const next = new Set<string>()
     for (const id of visible) if (tracked.has(id)) next.add(id)
@@ -147,7 +155,7 @@ export function normalizePage(page: SDKMessagePage, conversationId: string, befo
     if (raw.sendStatus !== "sent") continue
     if (raw.conversation_id !== conversationId || raw.conversationId !== conversationId)
       throw Object.assign(Error("会话不匹配"), { code: "account_mismatch" })
-    const row = normalizeClientMessage(raw)
+    const row = normalizeClientMessage(displayMessage(raw), raw.parsedBody)
     if (row.seq > 0 && (before === undefined || row.seq < before)) rows.push(row)
   }
   return rows.sort((a, b) => b.seq - a.seq)

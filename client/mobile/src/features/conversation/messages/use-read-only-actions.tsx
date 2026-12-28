@@ -28,10 +28,12 @@ export function useReadOnlyActions(
   const [entity, setEntity] = useState<EntityReference | null>(null)
   const [copyId, setCopyId] = useState("")
   const target = messages.find((message) => message.id === copyId && message.body.type !== "revoked")
-  const text = target ? formatClientMessageBodySummary(target.body, resolve) : ""
+  const text = target && target.body.type !== "sticker" ? formatClientMessageBodySummary(target.body, resolve) : ""
   return {
     openEntity: (ref: EntityReference) => (routed ? router.push(buildEntityDetailHref(ref)) : setEntity(ref)),
-    onLongPress: (message: PresentedMessage) => setCopyId(message.id),
+    onLongPress: (message: PresentedMessage) => {
+      if (message.body.type !== "sticker") setCopyId(message.id)
+    },
     dialogs: (
       <>
         {entity ? (

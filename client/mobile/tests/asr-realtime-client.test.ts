@@ -1,17 +1,11 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import {
-  ASRRealtimeClient,
-  buildASRWebSocketUrl,
-} from "../src/realtime/asr-realtime-client.ts"
+import { SpeechSession } from "../../sdk/typescript/portable/speech.ts"
 
 test("waits for ready then sends PCM followed by one commit", async () => {
   const socket = new MockSocket()
-  const client = new ASRRealtimeClient({
-    createSocket: () => socket as unknown as WebSocket,
-    url: "ws://example.test/asr",
-  })
+  const client = new SpeechSession({open:()=>socket as unknown as WebSocket},new AbortController().signal,{})
   let connected = false
   const connecting = client.connect().then(() => {
     connected = true
@@ -29,17 +23,16 @@ test("waits for ready then sends PCM followed by one commit", async () => {
   assert.deepEqual(socket.sent, [audio, JSON.stringify({ type: "commit" })])
   assert.equal(client.getState(), "committed")
   assert.throws(() => client.commit(), /不能重复提交/)
+  client.close()
 })
 
 test("publishes transcript snapshots and completes cleanly", async () => {
   const socket = new MockSocket()
   const transcripts: string[] = []
   const completed: string[] = []
-  const client = new ASRRealtimeClient({
-    createSocket: () => socket as unknown as WebSocket,
+  const client = new SpeechSession({open:()=>socket as unknown as WebSocket},new AbortController().signal,{
     onCompleted: (text) => completed.push(text),
     onTranscript: (text) => transcripts.push(text),
-    url: "ws://example.test/asr",
   })
 
   const connecting = client.connect()
@@ -58,10 +51,8 @@ test("publishes transcript snapshots and completes cleanly", async () => {
 test("reports server errors and releases the socket", async () => {
   const socket = new MockSocket()
   const errors: string[] = []
-  const client = new ASRRealtimeClient({
-    createSocket: () => socket as unknown as WebSocket,
+  const client = new SpeechSession({open:()=>socket as unknown as WebSocket},new AbortController().signal,{
     onError: (message) => errors.push(message),
-    url: "ws://example.test/asr",
   })
 
   const connecting = client.connect()
@@ -73,15 +64,15 @@ test("reports server errors and releases the socket", async () => {
   assert.equal(socket.closed, true)
 })
 
-test("builds the ASR URL from the immutable server URL", () => {
-  assert.equal(
-    buildASRWebSocketUrl("https://chat.example.test/base"),
-    "wss://chat.example.test/base/api/client/asr/realtime"
-  )
-  assert.equal(
-    buildASRWebSocketUrl("http://10.0.2.2:8080"),
-    "ws://10.0.2.2:8080/api/client/asr/realtime"
-  )
+test("账号失效时关闭当前转写，不能重开已结束的通道", async () => {
+  const account = new AbortController()
+  const socket = new MockSocket()
+  const stream = new SpeechSession({ open: () => socket as unknown as WebSocket }, account.signal, {})
+  const ready = stream.connect()
+  account.abort()
+  await assert.rejects(ready, /已关闭/)
+  assert.equal(socket.closed, true)
+  await assert.rejects(stream.connect(), /已关闭/)
 })
 
 class MockSocket {

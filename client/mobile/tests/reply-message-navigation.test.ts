@@ -58,6 +58,7 @@ function callback(path: string, name: string, scope: Record<string, unknown>): F
     if (ts.isFunctionDeclaration(node) && node.name?.text === name) text = node.getText(source)
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === name && node.initializer && ts.isCallExpression(node.initializer)) text = `const ${name} = ${node.initializer.arguments[0].getText(source)}`
     if (name === "focusEffect" && ts.isCallExpression(node) && node.expression.getText(source) === "useEffect" && node.arguments[0]?.getText(source).includes("const targetIndex = listItems.findIndex")) text = `const focusEffect = ${node.arguments[0].getText(source)}`
+    if (name === "keyboardEffect" && ts.isCallExpression(node) && node.expression.getText(source) === "useEffect" && node.arguments[0]?.getText(source).includes("keyboardDidShow")) text = "const keyboardEffect = " + node.arguments[0].getText(source)
     ts.forEachChild(node, visit)
   }
   visit(source)
@@ -182,6 +183,37 @@ test("网络失败按既有退避重试，卸载后旧定时器不更新状态",
   timer.run()
   assert.equal(hook.updates(), count)
   assert.equal(hook.timers.size, 0)
+})
+
+test("键盘弹起时已到底不重复滚动，离底不足一行仍回到最新，高度变化不重复触发", () => {
+  const listeners = new Map<string, () => void>()
+  let jumps = 0
+  const atLatestRef = { current: true }
+  const file = "messages/message-list.tsx"
+  const scroll = callback(file, "handleScroll", {
+    atLatestRef, nearBottomRef: { current: true }, images: null, updateMetrics() {}, setPendingNewMessageCount() {},
+  })
+  const listen = callback(file, "keyboardEffect", {
+    atLatestRef, initialMessageId: undefined, isComposerFocused: () => true,
+    handleJumpToLatest: () => { jumps++ },
+    Keyboard: {
+      isVisible: () => false,
+      addListener(name: string, fn: () => void) {
+        listeners.set(name, fn)
+        return { remove: () => listeners.delete(name) }
+      },
+    },
+  })
+  const cleanup = listen()
+  for (const [y, expected] of [[0, 0], [-3, 0], [0.4, 0], [35, 1], [180, 2], [0, 2]]) {
+    scroll({ nativeEvent: { contentOffset: { y }, layoutMeasurement: { height: 600 }, contentSize: { height: 1800 } } })
+    listeners.get("keyboardDidShow")!()
+    listeners.get("keyboardDidShow")!()
+    assert.equal(jumps, expected)
+    listeners.get("keyboardDidHide")!()
+  }
+  cleanup()
+  assert.equal(listeners.size, 0)
 })
 
 test("原消息已可见时仍居中并重新高亮，未可见时等待视图可见回调", () => {

@@ -35,7 +35,7 @@ function bubbleRenderer() {
     memo: (component: unknown) => component, useRef: (current: unknown) => ({ current }),
     useXGUITheme: () => ({ colors: { brand1: "mine-bg", background2: "other-bg", textPlaceholder: "muted", foreground5: "pressed-bg", brand: "brand", separator: "separator" } }),
     View: "View", Text: "Text", Pressable: "Pressable", AppAvatar: "Avatar",
-    MessageBody: "MessageBody", MessageChoice: "MessageChoice", MessageHighlightOutline: "Outline",
+    MessageBody: "MessageBody", MessageChoice: "MessageChoice", StickerMessage: "StickerMessage", MessageHighlightOutline: "Outline",
     MessageReactionChips: "Reactions", TopicReplyPreview: "Topic", XGUILoadingIcon: "Loading", AppIcon: "AppIcon", AlertCircleIcon: "Error", iconSizes,
     formatClientMessageBodySummary: () => "系统消息",
   }).MessageBubble
@@ -48,6 +48,20 @@ function message(role: string, type = "text") {
   }
 }
 const props = { currentUserId: "me", server: { url: "https://example.test" }, resourceStates: new Map(), resolveMentionLabel: () => undefined }
+
+test("表情气泡无底色和内边距，待发和只读内容不开放长按写操作", () => {
+  const render = bubbleRenderer()
+  const row = { ...message("me"), body: { type: "sticker", stickerId: "builtin:0001" } }
+  for (const extra of [{ optimisticStatus: "sending" }, { optimisticStatus: "failed" }, { messageActionsEnabled: false }, {}]) {
+    const tree = render({ ...props, ...extra, message: row, onMessageLongPress: () => row.id })
+    const item = find(tree, "StickerMessage")!
+    assert.equal(item.props.body, row.body)
+    assert.equal(item.props.messageId, row.id)
+    assert.equal(item.props.onLongPress?.(), Object.keys(extra).length ? undefined : row.id)
+    assert.equal(parentOf(tree, item)!.props.style.backgroundColor, "transparent")
+    assert.equal(parentOf(tree, item)!.props.style.padding, 0)
+  }
+})
 
 test("待发与失败视频使用同一视频气泡，失败重试原任务，确认后才允许播放", () => {
   const render = bubbleRenderer()

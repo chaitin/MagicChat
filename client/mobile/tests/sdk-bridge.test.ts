@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createBridge, type SDKModule } from "../modules/magicchat-sdk/bridge.ts"
-import { ASRRealtimeClient } from "../src/realtime/asr-realtime-client.ts"
+import { SpeechSession } from "../../sdk/typescript/portable/speech.ts"
 
 const target = {
   serverId: "test",
@@ -41,6 +41,45 @@ function fixture() {
   }
   return { native, bridge: createBridge(native), emit, calls, ids, listeners }
 }
+
+test("应用读取只绑定当前引擎，取消、离页和同账号重开不会交付迟到数据", async () => {
+  const { bridge, native, ids, emit } = fixture()
+  const waiting = Promise.withResolvers<string>()
+  const calls: unknown[][] = []
+  native.readAppData = async (...args) => {
+    calls.push(args)
+    return waiting.promise
+  }
+  const a = bridge.openEngine(target, null, () => {})
+  const read = bridge.appReader(target)
+  const cancel = new AbortController()
+  const first = read("projectList", "next", cancel.signal)
+  cancel.abort()
+  await assert.rejects(first, /cancelled/)
+  const signal = new AbortController().signal
+  await assert.rejects(bridge.appReader({...target,serverId:"other"})("projectList",null,signal), {code:"account_changed"})
+  const late = read("projectDetail", "p", signal)
+  const closing = a.close()
+  await assert.rejects(late, {code:"account_changed"})
+  waiting.resolve("不再交付")
+  emit(ids[0], '{"t":"closed"}')
+  await closing
+  const b = bridge.openEngine(target,null,()=>{})
+  await assert.rejects(read("projectList",null,signal), {code:"account_changed"})
+  assert.deepEqual(calls, [[ids[0],"projectList","next"],[ids[0],"projectDetail","p"]])
+  native.readAppData = async () => "新实例"
+  assert.equal(await bridge.appReader(target)("projectList",null,signal), "新实例")
+  const end = b.close()
+  emit(ids[1], '{"t":"closed"}')
+  await end
+})
+
+test("旧原生包没有应用读取能力时不回落至聊天请求", async () => {
+  const { bridge, calls } = fixture()
+  bridge.openEngine(target, null, () => {})
+  await assert.rejects(bridge.appReader(target)("projectList",null,new AbortController().signal), /native_upgrade_required/)
+  assert.deepEqual(calls, [])
+})
 
 test("关闭等原生回执、消息有序，重开同一账号不会接收旧事件", async () => {
   const { bridge, emit, calls, ids, listeners } = fixture()
@@ -151,9 +190,7 @@ test("旧包不启用识别，原生通道只接受本实例的音频及一次�
   const createSocket = bridge.speechFactory(target)!
   assert.equal(bridge.speechFactory({ ...target, serverId: "other" }), undefined)
   const result: string[] = []
-  const client = new ASRRealtimeClient({
-    url: "wss://example.test/api/client/asr/realtime",
-    createSocket,
+  const client = new SpeechSession({open:createSocket}, new AbortController().signal, {
     onCompleted: (value) => result.push(value),
   })
   const ready = client.connect()
