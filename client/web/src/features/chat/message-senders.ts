@@ -4,6 +4,9 @@ import type {
   SendConversationMessageOptions,
 } from "@/lib/client-data-context"
 import { isValidCardSendInput } from "@/lib/card-input"
+import { normalizeConversationDraft } from "@/lib/conversation-drafts"
+import { createDraftMentionTemplate } from "@/lib/conversation-composer"
+import { normalizeSingleLinkMessageURL } from "./composer-send"
 import { sdkError } from "@/sdk/errors"
 import { toMessage, type RetryMessage } from "@/sdk/messages"
 import { toast } from "sonner"
@@ -41,12 +44,35 @@ export function messageSenders(
       const content = value.trim()
       if (!content) return null
       const body = type === "link" ? { type, url: content } : { type, content }
+      const editor = o?.draftEditor
+      if (!editor)
+        return accept(() =>
+          client.messages.send({
+            conversationId,
+            body,
+            replyToMessageId: o?.replyToMessageId,
+          })
+        )
       return accept(() =>
-        client.messages.send({
-          conversationId,
-          body,
-          replyToMessageId: o?.replyToMessageId,
-        })
+        editor.send(
+          editor.current(),
+          (saved) => {
+            const draft = normalizeConversationDraft(saved)
+            if (!draft || draft.replyTarget?.id !== o?.replyToMessageId)
+              throw Error("draft_changed")
+            const text = createDraftMentionTemplate(
+              draft.text,
+              draft.mentions
+            ).trim()
+            const normalized =
+              type === "link" ? normalizeSingleLinkMessageURL(text) : text
+            if (normalized !== content) throw Error("draft_changed")
+            return type === "link"
+              ? { type, url: normalized }
+              : { type, content: normalized }
+          },
+          o?.replyToMessageId
+        )
       )
     }
   }

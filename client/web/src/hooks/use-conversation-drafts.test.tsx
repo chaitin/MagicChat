@@ -1,44 +1,78 @@
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook } from "@testing-library/react"
+import { useLayoutEffect } from "react"
 import { expect, it, vi } from "vitest"
-import {
-  writeConversationDrafts,
-  readConversationDrafts,
-} from "@/lib/conversation-drafts"
+import { createClient } from "@sdk"
 import { SdkContext } from "@/sdk/context"
 import type { Session } from "@/sdk/runtime"
 import { useConversationDrafts } from "./use-conversation-drafts"
 
-it("迁移较新的旧版草稿，保留较新的 SDK 内容，清空项不会复活", async () => {
+it("读盘期间立即输入和清空，登出再卸载不回写旧草稿", async () => {
   const older = {
     text: "旧草稿",
     updatedAt: Date.now() - 1000,
     mentions: [],
     replyTarget: null,
   }
-  const newer = { ...older, text: "新草稿", updatedAt: Date.now() }
-  writeConversationDrafts("alice", { one: newer, two: older })
-  localStorage.setItem("magicchat:draft-clear:alice:three", "1")
-  const save = vi.fn(async () => {})
-  const clear = vi.fn(async () => {})
+  const writes = vi.fn()
+  const client = await createClient({
+    serverId: "web",
+    serverUrl: "https://example.test",
+    userId: crypto.randomUUID(),
+    host: async (_, receive) => ({
+      post({ op, id, args }) {
+        if (op === "drafts.saveVersion" || op === "drafts.clear")
+          writes(op, args)
+        const value =
+          op === "drafts.snapshot"
+            ? { body: older, revision: 1 }
+            : { revision: 2 }
+        queueMicrotask(() => receive({ t: "reply", id, value }))
+      },
+      close() {},
+    }),
+  })
   const session = {
     client: {
       drafts: {
-        list: async () => ({ one: older, two: newer, three: older }),
-        save,
-        clear,
+        ...client.drafts,
+        restore: async () => ({ one: older, two: older, three: older }),
       },
     },
   } as unknown as Session
-  const { result } = renderHook(() => useConversationDrafts("alice"), {
-    wrapper: ({ children }) => (
-      <SdkContext.Provider value={session}>{children}</SdkContext.Provider>
-    ),
-  })
-  await waitFor(() =>
-    expect(result.current.drafts).toEqual({ one: newer, two: newer })
+  const { result, unmount } = renderHook(
+    () => {
+      const drafts = useConversationDrafts()
+      const { connect } = drafts
+      useLayoutEffect(() => connect("one"), [connect])
+      return drafts
+    },
+    {
+      wrapper: ({ children }) => (
+        <SdkContext.Provider value={session}>{children}</SdkContext.Provider>
+      ),
+    }
   )
-  expect(save).toHaveBeenCalledExactlyOnceWith("one", newer)
-  expect(clear).toHaveBeenCalledExactlyOnceWith("three")
-  expect(readConversationDrafts("alice")).toEqual({})
-  expect(localStorage.getItem("magicchat:draft-clear:alice:three")).toBeNull()
+  await act(async () => {
+    result.current.updateConversationDraft("one", (d) => ({
+      ...d,
+      text: "新草稿",
+    }))
+    result.current.clearConversationDraft("two")
+  })
+  expect(result.current.drafts.one.text).toBe("新草稿")
+  expect(result.current.drafts.two).toBeUndefined()
+  expect(result.current.drafts.three).toEqual(older)
+  await act(async () => {
+    await client.logout()
+  })
+  expect(writes).toHaveBeenCalledWith(
+    "drafts.saveVersion",
+    expect.objectContaining({
+      conversationId: "one",
+      body: result.current.drafts.one,
+    })
+  )
+  expect(writes).toHaveBeenCalledWith("drafts.clear", { conversationId: "two" })
+  unmount()
+  expect(writes).toHaveBeenCalledTimes(2)
 })

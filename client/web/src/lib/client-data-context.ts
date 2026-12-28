@@ -40,6 +40,7 @@ export type ClientConversationMessageFocus = {
 }
 
 export type SendConversationMessageOptions = {
+  draftEditor?: import("@sdk").DraftEditor
   clientMessageId?: string
   replyToMessageId?: string
 }

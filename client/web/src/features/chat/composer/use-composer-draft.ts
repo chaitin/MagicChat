@@ -2,184 +2,88 @@ import * as React from "react"
 import type { ConversationDraftMention } from "@/lib/conversation-drafts"
 import { createDraftMentionTemplate } from "@/lib/conversation-composer"
 
-const draftSyncDelayMs = 400
-
-function areDraftMentionsEqual(
-  left: ConversationDraftMention[],
-  right: ConversationDraftMention[]
-) {
-  return JSON.stringify(left) === JSON.stringify(right)
-}
 export function useComposerDraft({
   conversationId,
   draft,
   draftMentions,
   onDraftChange,
   onDraftPresenceChange,
-  onDraftBlur,
   onSendMessage,
 }: {
   conversationId: string
   draft: string
   draftMentions: ConversationDraftMention[]
-  onDraftBlur?: () => void
   onDraftPresenceChange?: (draft: string) => void
   onDraftChange: (draft: string, mentions: ConversationDraftMention[]) => void
   onSendMessage: (content?: string) => Promise<boolean>
 }) {
-  const [localDraft, setLocalDraft] = React.useState(draft)
-  const [localDraftMentions, setLocalDraftMentions] =
-    React.useState(draftMentions)
-  const localDraftRef = React.useRef({ mentions: draftMentions, text: draft })
-  const draftSyncTimerRef = React.useRef<number | null>(null)
-  const onDraftChangeRef = React.useRef(onDraftChange)
-  const lastEmittedDraftRef = React.useRef<{
-    mentions: ConversationDraftMention[]
-    text: string
-  } | null>(null)
-  const externalDraftRef = React.useRef({
-    mentions: draftMentions,
+  const [local, setLocal] = React.useState({
     text: draft,
+    mentions: draftMentions,
   })
-  const previousConversationIdRef = React.useRef(conversationId)
-  const sendInFlightRef = React.useRef(false)
-  // 上一会话的清理先写回旧草稿，再切换到当前会话的回调。
-  React.useEffect(() => {
-    onDraftChangeRef.current = onDraftChange
-  }, [onDraftChange])
-  const cancelScheduledDraftSync = React.useCallback(() => {
-    if (draftSyncTimerRef.current !== null) {
-      window.clearTimeout(draftSyncTimerRef.current)
-      draftSyncTimerRef.current = null
-    }
-  }, [])
-
-  const flushLocalDraft = React.useCallback(() => {
-    cancelScheduledDraftSync()
-    const current = localDraftRef.current
-    lastEmittedDraftRef.current = current
-    onDraftChangeRef.current(current.text, current.mentions)
-  }, [cancelScheduledDraftSync])
-
+  const localDraftRef = React.useRef(local)
+  const previous = React.useRef({ conversationId, draft, draftMentions })
+  const sending = React.useRef<symbol | null>(null)
+  React.useLayoutEffect(() => {
+    const prev = previous.current
+    if (
+      prev.conversationId === conversationId &&
+      prev.draft === draft &&
+      JSON.stringify(prev.draftMentions) === JSON.stringify(draftMentions)
+    )
+      return
+    previous.current = { conversationId, draft, draftMentions }
+    const next = { text: draft, mentions: draftMentions }
+    localDraftRef.current = next
+    setLocal(next)
+  }, [conversationId, draft, draftMentions])
+  React.useLayoutEffect(
+    () => () => {
+      sending.current = null
+    },
+    [conversationId]
+  )
   const setLocalDraftContent = React.useCallback(
     (text: string, mentions: ConversationDraftMention[]) => {
-      localDraftRef.current = { mentions, text }
-      setLocalDraft(text)
-      setLocalDraftMentions(mentions)
+      const next = { text, mentions }
+      localDraftRef.current = next
+      setLocal(next)
+      // 同步进入 SDK，关页时不依赖 React 的卸载顺序或另一个防抖定时器。
+      onDraftChange(text, mentions)
       onDraftPresenceChange?.(text)
-      cancelScheduledDraftSync()
-      draftSyncTimerRef.current = window.setTimeout(
-        flushLocalDraft,
-        draftSyncDelayMs
-      )
     },
-    [cancelScheduledDraftSync, flushLocalDraft, onDraftPresenceChange]
+    [onDraftChange, onDraftPresenceChange]
   )
-  React.useEffect(() => {
-    // Flush the old conversation before adopting the next conversation's draft.
-    return flushLocalDraft
-  }, [conversationId, flushLocalDraft])
-
-  React.useEffect(() => {
-    if (previousConversationIdRef.current === conversationId) return
-    previousConversationIdRef.current = conversationId
-    cancelScheduledDraftSync()
-    const incoming = { mentions: draftMentions, text: draft }
-    externalDraftRef.current = incoming
-    lastEmittedDraftRef.current = null
-    localDraftRef.current = incoming
-    setLocalDraft(draft)
-    setLocalDraftMentions(draftMentions)
-  }, [cancelScheduledDraftSync, conversationId, draft, draftMentions])
-
-  React.useEffect(() => {
-    const previous = externalDraftRef.current
-    const externallyChanged =
-      previous.text !== draft ||
-      !areDraftMentionsEqual(previous.mentions, draftMentions)
-    if (!externallyChanged) return
-
-    const incoming = { mentions: draftMentions, text: draft }
-    externalDraftRef.current = incoming
-    const emitted = lastEmittedDraftRef.current
-    if (
-      emitted &&
-      emitted.text === draft &&
-      areDraftMentionsEqual(emitted.mentions, draftMentions)
-    ) {
-      return
-    }
-    cancelScheduledDraftSync()
-    localDraftRef.current = incoming
-    setLocalDraft(draft)
-    setLocalDraftMentions(draftMentions)
-  }, [cancelScheduledDraftSync, draft, draftMentions])
-
-  React.useEffect(() => {
-    function handlePageHide() {
-      flushLocalDraft()
-      onDraftBlur?.()
-    }
-    window.addEventListener("pagehide", handlePageHide)
-    return () => window.removeEventListener("pagehide", handlePageHide)
-  }, [flushLocalDraft, onDraftBlur])
   async function submitDraft(onSubmit: () => void) {
-    if (!localDraft.trim() || sendInFlightRef.current) return
-
     const submitted = localDraftRef.current
-    const empty = { mentions: [] as ConversationDraftMention[], text: "" }
-    sendInFlightRef.current = true
-    flushLocalDraft()
+    if (!submitted.text.trim() || sending.current) return
+    const token = Symbol()
+    sending.current = token
+    const empty = { text: "", mentions: [] as ConversationDraftMention[] }
     localDraftRef.current = empty
-    lastEmittedDraftRef.current = empty
-    setLocalDraft("")
-    setLocalDraftMentions([])
-    onDraftChangeRef.current("", [])
+    setLocal(empty)
     onSubmit()
+    let accepted = false
     try {
-      let accepted = false
-      try {
-        accepted = await onSendMessage(
-          createDraftMentionTemplate(submitted.text, submitted.mentions)
-        )
-      } catch {
-        // The page owns error presentation.
-      }
-      if (accepted) {
-        if (localDraftRef.current !== empty) flushLocalDraft()
-        return
-      }
-      if (previousConversationIdRef.current !== conversationId) return
-      const current = localDraftRef.current
-      const offset = submitted.text.length + 1
-      // 本地受理失败时 SDK 没有副本；保留等待期间输入的下一条及其提及位置。
-      const restored = current.text
-        ? {
-            text: submitted.text + "\n" + current.text,
-            mentions: [
-              ...submitted.mentions,
-              ...current.mentions.map((mention) => ({
-                ...mention,
-                start: mention.start + offset,
-                end: mention.end + offset,
-              })),
-            ],
-          }
-        : submitted
-      localDraftRef.current = restored
-      setLocalDraft(restored.text)
-      setLocalDraftMentions(restored.mentions)
-      flushLocalDraft()
+      accepted = await onSendMessage(
+        createDraftMentionTemplate(submitted.text, submitted.mentions)
+      )
     } finally {
-      sendInFlightRef.current = false
+      if (sending.current === token) {
+        sending.current = null
+        // 未通过提交前检查时 SDK 没有状态变化，只还原本控件。合并和清除都由会话发布。
+        if (!accepted && localDraftRef.current === empty) {
+          localDraftRef.current = submitted
+          setLocal(submitted)
+        }
+      }
     }
   }
   return {
-    localDraft,
-    localDraftMentions,
+    localDraft: local.text,
+    localDraftMentions: local.mentions,
     localDraftRef,
     setLocalDraftContent,
-    flushLocalDraft,
     submitDraft,
   }
 }

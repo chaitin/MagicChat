@@ -72,7 +72,7 @@ export const ConversationPanelComposer = React.forwardRef<
     onSendSticker?: SendSticker
     onSendVoice: (voice: VoiceMessageRecording) => Promise<ClientMessage | null>
     onRichTextModeChange: (richTextMode: boolean) => void
-    onSendMessage: (content?: string) => Promise<boolean>
+    onSendMessage: (content?: string, preserveDraft?: boolean) => Promise<boolean>
     richTextMode: boolean
     sending: boolean
   }
@@ -110,7 +110,6 @@ export const ConversationPanelComposer = React.forwardRef<
     localDraftMentions,
     localDraftRef,
     setLocalDraftContent,
-    flushLocalDraft,
     submitDraft,
   } = useComposerDraft({
     conversationId: conversation.id,
@@ -118,7 +117,6 @@ export const ConversationPanelComposer = React.forwardRef<
     draftMentions,
     onDraftChange,
     onDraftPresenceChange,
-    onDraftBlur,
     onSendMessage,
   })
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null)
@@ -437,10 +435,7 @@ export const ConversationPanelComposer = React.forwardRef<
             <InputGroupTextarea
               ref={textareaRef}
               value={localDraft}
-              onBlur={() => {
-                flushLocalDraft()
-                onDraftBlur?.()
-              }}
+              onBlur={onDraftBlur}
               onFocus={() => {
                 onDraftPresenceChange?.(localDraftRef.current.text)
                 onDraftFocus?.()
@@ -594,7 +589,7 @@ export const ConversationPanelComposer = React.forwardRef<
         />
       )}
       <VoiceInputDialog
-        onSendText={onSendMessage}
+        onSendText={(text) => onSendMessage(text, true)}
         onSendVoice={onSendVoice}
         onOpenChange={setVoiceInputDialogOpen}
         open={voiceInputDialogOpen}

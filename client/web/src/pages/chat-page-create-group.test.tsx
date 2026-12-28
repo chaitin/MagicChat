@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { TopicDrawer } from "@/components/conversation/topic-drawer"
+import { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -135,6 +136,10 @@ it("话题发送受理后保留等待期间新选的回复", async () => {
         accept = resolve
       })
   )
+  function Topic(){
+    const draftState=useConversationDrafts()
+    return <TopicDrawer draftState={draftState} conversationId={topic.id} open onOpenChange={vi.fn()} />
+  }
   const data = createClientDataValue({
     sendConversationText,
     getConversationMessageState: () => ({
@@ -147,7 +152,7 @@ it("话题发送受理后保留等待期间新选的回复", async () => {
     <MemoryRouter>
       <RealtimeContext.Provider value={createRealtimeValue()}>
         <ClientDataContext.Provider value={data}>
-          <TopicDrawer conversationId={topic.id} open onOpenChange={vi.fn()} />
+          <Topic />
         </ClientDataContext.Provider>
       </RealtimeContext.Provider>
     </MemoryRouter>

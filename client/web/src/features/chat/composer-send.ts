@@ -5,7 +5,7 @@ import type {
 import type { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import type { ClientMessage, ImageCaptionType } from "@/lib/client-data-api"
 import type { VoiceMessageRecording } from "@/lib/voice-message"
-function normalizeSingleLinkMessageURL(content: string) {
+export function normalizeSingleLinkMessageURL(content: string) {
   const value = content.trim()
   if (!value || /\s/.test(value)) {
     return null
@@ -46,9 +46,10 @@ export function composerSend(
   {
     flushDrafts,
     updateConversationDraft,
+    editorFor,
   }: Pick<
     ReturnType<typeof useConversationDrafts>,
-    "flushDrafts" | "updateConversationDraft"
+    "flushDrafts" | "updateConversationDraft" | "editorFor"
   >,
   {
     conversationId,
@@ -70,6 +71,7 @@ export function composerSend(
     draft,
     replyToMessageId,
     richTextMode,
+    editorFor,
     onAccepted() {
       // 受理期间用户可能已切换会话或选择了新引用。
       if (replyToMessageId) {
@@ -92,6 +94,7 @@ export function createComposerSenders(
     replyToMessageId,
     richTextMode,
     onAccepted,
+    editorFor,
   }: {
     conversationId: string
     state?: State
@@ -99,17 +102,24 @@ export function createComposerSenders(
     replyToMessageId?: string
     richTextMode: boolean
     onAccepted: () => void
+    editorFor?: ReturnType<typeof useConversationDrafts>["editorFor"]
   }
 ) {
-  async function submit(send: () => Promise<ClientMessage | null>) {
+  async function submit(
+    send: () => Promise<ClientMessage | null>,
+    consumeText = false
+  ) {
     if (!conversationId) return null
+    const owner = editorFor?.(conversationId)
     if (state?.viewMode === "history")
       actions.returnToLatestConversationMessages(conversationId)
     const accepted = await send()
-    if (accepted) onAccepted()
+    // 普通正文连同引用由编辑会话消费。临时转写、表情和附件只消费同一视图的引用。
+    if (accepted && !consumeText && owner === editorFor?.(conversationId))
+      onAccepted()
     return accepted
   }
-  async function sendMessage(contentOverride?: string) {
+  async function sendMessage(contentOverride?: string, preserveDraft = false) {
     const content = (contentOverride ?? draft).trim()
     if (!content || state?.sending) return false
     const link = normalizeSingleLinkMessageURL(content)
@@ -118,9 +128,15 @@ export function createComposerSenders(
       : richTextMode
         ? actions.sendConversationMarkdown
         : actions.sendConversationText
+    const draftEditor = preserveDraft ? undefined : editorFor?.(conversationId)
     return Boolean(
-      await submit(() =>
-        send(conversationId, link ?? content, { replyToMessageId })
+      await submit(
+        () =>
+          send(conversationId, link ?? content, {
+            replyToMessageId,
+            ...(draftEditor ? { draftEditor } : {}),
+          }),
+        Boolean(draftEditor)
       )
     )
   }

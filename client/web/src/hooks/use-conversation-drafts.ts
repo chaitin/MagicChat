@@ -1,239 +1,172 @@
 import * as React from "react"
 import { toast } from "sonner"
+import type { DraftEditor, DraftSubmission } from "@sdk"
 import { useSdk } from "@/sdk/context"
-
+import { sdkError } from "@/sdk/errors"
 import {
   emptyConversationDraft,
   conversationDraftMaxAgeMs,
   normalizeConversationDraft,
   isConversationDraftEmpty,
-  readConversationDrafts,
-  writeConversationDrafts,
   type ConversationDraftContent,
   type ConversationDrafts,
 } from "@/lib/conversation-drafts"
 
-const conversationDraftPersistDelayMs = 1000
-
 type ConversationDraftUpdater = (
   draft: ConversationDraftContent
 ) => ConversationDraftContent
+function report(error: unknown) {
+  const code = (error as { code?: string })?.code
+  if (code !== "closed" && code !== "unauthorized" && code !== "cancelled")
+    toast.error(sdkError(error), { id: "draft-write" })
+}
 
-export function useConversationDrafts(userId: string) {
-  const client = useSdk()?.client
+export function useConversationDrafts() {
+  const store = useSdk()?.client.drafts
   const [drafts, setDrafts] = React.useState<ConversationDrafts>({})
-  const draftsRef = React.useRef(drafts)
-  const persistTimerRef = React.useRef<number | null>(null)
-  const changed = React.useRef(new Set<string>())
-  const edits = React.useRef(new Set<string>())
-  const pending = React.useRef(new Map<string, Promise<void>>())
-  const clearPrefix = "magicchat:draft-clear:" + userId + ":"
-
-  const syncDraft = React.useCallback(
-    (id: string) => {
-      if (!client) return
-      const value = draftsRef.current[id]
-      const write = () =>
-        value ? client.drafts.save(id, value) : client.drafts.clear(id)
-      const previous = pending.current.get(id)
-      const operation = previous ? previous.then(write, write) : write()
-      pending.current.set(id, operation)
-      void operation.then(
-        () => {
-          if (pending.current.get(id) !== operation) return
-          pending.current.delete(id)
-          if (changed.current.has(id)) return
-          // 只清理已由 SDK 确认的迁移或退出恢复记录。
-          const backup = readConversationDrafts(userId)
-          if (
-            backup[id] &&
-            (!value || backup[id].updatedAt <= value.updatedAt)
-          ) {
-            delete backup[id]
-            writeConversationDrafts(userId, backup)
-          }
-          try {
-            localStorage.removeItem(clearPrefix + id)
-          } catch {
-            /* 禁用了浏览器存储 */
-          }
+  const [reviews, setReviews] = React.useState<
+    Record<string, DraftSubmission | undefined>
+  >({})
+  const editors = React.useRef(
+    new Map<
+      string,
+      { editor: DraftEditor; readers: number; stop: () => void }
+    >()
+  )
+  const changed = React.useRef<Set<string> | null>(null)
+  const project = React.useCallback((id: string, body: unknown) => {
+    changed.current?.add(id)
+    const draft = normalizeConversationDraft(body)
+    setDrafts((previous) => {
+      if (!draft && !previous[id]) return previous
+      const next = { ...previous }
+      if (draft) next[id] = draft
+      else delete next[id]
+      return next
+    })
+  }, [])
+  React.useEffect(() => {
+    if (!store) return
+    const edits = new Set<string>()
+    changed.current = edits
+    void store
+      .restore(normalizeConversationDraft, conversationDraftMaxAgeMs)
+      .then(
+        (rows) => {
+          if (changed.current !== edits) return
+          changed.current = null
+          setDrafts((previous) => {
+            const next = { ...previous }
+            for (const [id, draft] of Object.entries(rows))
+              if (!edits.has(id)) next[id] = draft
+            return next
+          })
         },
-        () => {
-          if (pending.current.get(id) !== operation) return
-          pending.current.delete(id)
-          changed.current.add(id)
+        (error) => {
+          if (changed.current === edits) report(error)
         }
       )
-    },
-    [client, userId, clearPrefix]
-  )
-
-  React.useEffect(() => {
-    if (!client) return
-    let active = true
-    void client.drafts
-      .list()
-      .then((rows) => {
-        if (!active) return
-        const legacy = readConversationDrafts(userId)
-        const next = { ...draftsRef.current }
-        const migrate = new Set<string>()
-        for (const id of new Set([
-          ...Object.keys(rows),
-          ...Object.keys(legacy),
-        ])) {
-          if (edits.current.has(id)) continue
-          let cleared = false
-          try {
-            cleared = !!localStorage.getItem(clearPrefix + id)
-          } catch {
-            /* 只读 SDK */
-          }
-          const stored = normalizeConversationDraft(rows[id])
-          const local = legacy[id]
-          if (cleared) migrate.add(id)
-          else if (local && (!stored || local.updatedAt > stored.updatedAt)) {
-            next[id] = local
-            migrate.add(id)
-          } else {
-            if (local) delete legacy[id]
-            if (
-              stored &&
-              Date.now() - stored.updatedAt <= conversationDraftMaxAgeMs
-            )
-              next[id] = stored
-            else if (stored) migrate.add(id)
-          }
-        }
-        writeConversationDrafts(userId, legacy)
-        draftsRef.current = next
-        setDrafts(next)
-        for (const id of migrate) syncDraft(id)
-      })
-      .catch(() => {
-        if (active) toast.error("读取草稿失败，请刷新重试")
-      })
     return () => {
-      active = false
+      changed.current = null
     }
-  }, [client, clearPrefix, syncDraft, userId])
+  }, [store])
 
-  const flushDrafts = React.useCallback(() => {
-    if (persistTimerRef.current !== null) {
-      window.clearTimeout(persistTimerRef.current)
-      persistTimerRef.current = null
-    }
-    for (const id of changed.current) syncDraft(id)
-    changed.current.clear()
-  }, [syncDraft])
-
-  const scheduleDraftPersist = React.useCallback(
+  const connect = React.useCallback(
     (id: string) => {
-      edits.current.add(id)
-      changed.current.add(id)
-
-      if (persistTimerRef.current !== null) {
-        window.clearTimeout(persistTimerRef.current)
+      if (!store || !id) return
+      const active = editors.current
+      const existing = active.get(id)
+      if (existing) {
+        existing.readers++
+        return existing.stop
       }
-
-      persistTimerRef.current = window.setTimeout(() => {
-        persistTimerRef.current = null
-        flushDrafts()
-      }, conversationDraftPersistDelayMs)
-    },
-    [flushDrafts]
-  )
-
-  const updateConversationDraft = React.useCallback(
-    (conversationId: string, update: ConversationDraftUpdater) => {
-      if (!conversationId) {
-        return
-      }
-
-      const currentDraft =
-        draftsRef.current[conversationId] ?? emptyConversationDraft
-      const updatedContent = update({
-        mentions: currentDraft.mentions,
-        replyTarget: currentDraft.replyTarget,
-        text: currentDraft.text,
+      const editor = store.bind(id)
+      let last: unknown = undefined
+      let lastError: string | undefined
+      const stop = editor.watch((state) => {
+        if (state.error && state.error !== lastError)
+          report({ code: state.error })
+        lastError = state.error
+        if (state.loading && !state.dirty) return
+        if (last !== state.body) {
+          last = state.body
+          project(id, last)
+        }
+        setReviews((current) =>
+          current[id] === state.pendingReview
+            ? current
+            : { ...current, [id]: state.pendingReview }
+        )
       })
-      const nextDrafts = { ...draftsRef.current }
-
-      if (isConversationDraftEmpty(updatedContent)) {
-        if (!(conversationId in nextDrafts)) {
-          return
-        }
-
-        delete nextDrafts[conversationId]
-      } else {
-        nextDrafts[conversationId] = {
-          ...updatedContent,
-          updatedAt: Date.now(),
-        }
+      void editor.ready.catch(report)
+      function release() {
+        const entry = active.get(id)
+        if (!entry || entry.editor !== editor || --entry.readers) return
+        active.delete(id)
+        stop()
+        void editor.close().catch(report)
       }
-
-      draftsRef.current = nextDrafts
-      setDrafts(nextDrafts)
-      scheduleDraftPersist(conversationId)
+      active.set(id, { editor, readers: 1, stop: release })
+      return release
     },
-    [scheduleDraftPersist]
+    [store, project]
   )
-
-  const clearConversationDraft = React.useCallback(
-    (conversationId: string) => {
-      if (!conversationId || !(conversationId in draftsRef.current)) {
+  const editorFor = React.useCallback(
+    (id: string) => editors.current.get(id)?.editor,
+    []
+  )
+  const flushDrafts = React.useCallback(() => {
+    void store?.flushAll().catch(report)
+  }, [store])
+  const updateConversationDraft = React.useCallback(
+    (id: string, update: ConversationDraftUpdater) => {
+      if (!id) return
+      const updatedAt = Date.now()
+      const next = (before?: ConversationDraftContent | null) => {
+        const content = update(before ?? emptyConversationDraft)
+        return isConversationDraftEmpty(content)
+          ? null
+          : { ...content, updatedAt }
+      }
+      if (!store) {
+        setDrafts((previous) => {
+          const value = next(previous[id])
+          const result = { ...previous }
+          if (value) result[id] = value
+          else delete result[id]
+          return result
+        })
         return
       }
-
-      const nextDrafts = { ...draftsRef.current }
-      delete nextDrafts[conversationId]
-      draftsRef.current = nextDrafts
-      setDrafts(nextDrafts)
-      scheduleDraftPersist(conversationId)
+      const editor = editors.current.get(id)?.editor
+      try {
+        if (editor)
+          editor.update(next(normalizeConversationDraft(editor.current().body)))
+      } catch (error) {
+        report(error)
+      }
     },
-    [scheduleDraftPersist]
+    [store]
   )
-
-  React.useEffect(() => {
-    function handlePageHide() {
-      flushDrafts()
-      // 页面退出时 Worker 可能还没写完，只暂存未确认项而非整份列表。
-      if (!pending.current.size) return
-      const backup = readConversationDrafts(userId)
-      for (const id of pending.current.keys()) {
-        const value = draftsRef.current[id]
-        if (value) backup[id] = value
-        else delete backup[id]
-        try {
-          if (value) localStorage.removeItem(clearPrefix + id)
-          else localStorage.setItem(clearPrefix + id, "1")
-        } catch {
-          /* 仍由 SDK 尝试提交 */
-        }
+  const clearConversationDraft = React.useCallback(
+    (id: string) => {
+      const release = editors.current.has(id) ? undefined : connect(id)
+      try {
+        updateConversationDraft(id, () => emptyConversationDraft)
+      } finally {
+        release?.()
       }
-      writeConversationDrafts(userId, backup)
-    }
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === "hidden") {
-        flushDrafts()
-      }
-    }
-
-    window.addEventListener("pagehide", handlePageHide)
-    document.addEventListener("visibilitychange", handleVisibilityChange)
-
-    return () => {
-      window.removeEventListener("pagehide", handlePageHide)
-      document.removeEventListener("visibilitychange", handleVisibilityChange)
-      handlePageHide()
-    }
-  }, [flushDrafts, clearPrefix, userId])
-
+    },
+    [connect, updateConversationDraft]
+  )
   return {
-    clearConversationDraft,
+    connect,
+    editorFor,
     drafts,
+    reviews,
+    clearConversationDraft,
     flushDrafts,
     updateConversationDraft,
   }
 }
+export type DraftController = ReturnType<typeof useConversationDrafts>

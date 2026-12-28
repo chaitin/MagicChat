@@ -97,7 +97,7 @@ type ConversationPanelProps = {
   onLoadBeforeMessages: () => void
   onOpenTopic?: (conversationId: string) => void
   onRichTextModeChange: (richTextMode: boolean) => void
-  onSendMessage: (content?: string) => Promise<boolean>
+  onSendMessage: (content?: string, preserveDraft?: boolean) => Promise<boolean>
   onStartMessageSelection?: (message: ConversationPanelMessage) => void
   onToggleMessageSelection?: (message: ConversationPanelMessage) => void
   replyTarget: ConversationPanelReplyTarget | null

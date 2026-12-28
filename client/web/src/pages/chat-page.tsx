@@ -1,6 +1,7 @@
 import * as React from "react"
 import { useClientData } from "@/lib/client-data-context"
 import { useConversationDrafts } from "@/hooks/use-conversation-drafts"
+import { draftReview } from "@/features/chat/composer/draft-review"
 import { useConversationStatus } from "@/hooks/use-conversation-status"
 import { emptyConversationDraft } from "@/lib/conversation-drafts"
 import { CreateGroupConversationDialog } from "@/components/conversation/create-group-conversation-dialog"
@@ -39,7 +40,7 @@ export function ChatPage() {
   const topics = useChatTopics()
   const { openTopicDrawer, closeTopicDrawer, topicDrawerConversationId } =
     topics
-  const draftState = useConversationDrafts(me.id)
+  const draftState = useConversationDrafts()
   const { drafts, flushDrafts, updateConversationDraft } = draftState
   const {
     activeConversation,
@@ -50,6 +51,8 @@ export function ChatPage() {
     deleteConversation,
     startGroupConversation,
   } = useChatNavigation(draftState, openTopicDrawer)
+  const {connect}=draftState
+  React.useLayoutEffect(()=>connect(activeConversationId),[connect,activeConversationId])
   const activeConversationType = activeConversation?.type
   const conversationStatus = useConversationStatus({
     conversationId: activeConversationId,
@@ -200,6 +203,7 @@ export function ChatPage() {
           activeConversation?.canSend === false
         }
         readOnlyReason={activeConversationReadOnlyReason}
+        readOnlyFooter={activeConversationReadOnlyReason ? undefined : draftReview(draftState,activeConversationId)}
         sending={Boolean(activeMessageState?.sending)}
       />
 
@@ -227,6 +231,7 @@ export function ChatPage() {
         />
       )}
       <TopicDrawer
+        draftState={draftState}
         conversationId={topicDrawerConversationId}
         onOpenChange={(open) => {
           if (!open) {

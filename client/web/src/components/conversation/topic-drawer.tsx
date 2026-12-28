@@ -5,10 +5,9 @@ import { type ClientMessage } from "@/lib/client-data-api"
 import { getClientDataErrorMessage } from "@/lib/client-data-state"
 import { createConversationMentionLabelResolver } from "@/lib/conversation-mention-labels"
 import { useClientData } from "@/lib/client-data-context"
-import type {
-  ConversationDraftMention,
-  ConversationDraftReplyTarget,
-} from "@/lib/conversation-drafts"
+import { emptyConversationDraft,type ConversationDraftMention } from "@/lib/conversation-drafts"
+import {type DraftController} from "@/hooks/use-conversation-drafts"
+import {draftReview} from "@/features/chat/composer/draft-review"
 import {
   formatConversationMessageSummary,
   toConversationPanelMessage,
@@ -26,7 +25,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { useHistoryNavigation } from "@/features/chat/history/use-history-navigation"
-import { createComposerSenders } from "@/features/chat/composer-send"
+import { composerSend } from "@/features/chat/composer-send"
 import {
   TopicArchiveMenu,
   TopicArchiveConfirmDialog,
@@ -36,6 +35,7 @@ import { useTopicDetail } from "@/features/topics/use-topic-detail"
 
 const emptyMessages: ClientMessage[] = []
 type TopicDrawerProps = {
+  draftState: DraftController
   conversationId: string
   onOpenChange: (open: boolean) => void
   open: boolean
@@ -51,6 +51,7 @@ export function TopicDrawer(props: TopicDrawerProps) {
 }
 
 function TopicDrawerContent({
+  draftState,
   conversationId,
   onOpenChange,
   open,
@@ -82,12 +83,10 @@ function TopicDrawerContent({
     archiveConfirmOpen,
     setArchiveConfirmOpen,
   } = useTopicDetail(conversationId, open)
-  const [draft, setDraft] = React.useState("")
-  const [draftMentions, setDraftMentions] = React.useState<
-    ConversationDraftMention[]
-  >([])
-  const [replyTarget, setReplyTarget] =
-    React.useState<ConversationDraftReplyTarget | null>(null)
+  const {connect,updateConversationDraft}=draftState
+  const id=open && conversation?.id===conversationId ? conversationId : ""
+  React.useLayoutEffect(()=>connect(id),[connect,id])
+  const {text:draft,mentions:draftMentions,replyTarget}=draftState.drafts[id] ?? emptyConversationDraft
   const [richTextMode, setRichTextMode] = React.useState(false)
   const compactTopicMessages = React.useCallback(() => {
     compactConversationMessages(conversation?.id ?? "")
@@ -164,16 +163,15 @@ function TopicDrawerContent({
   }, [conversation, markConversationRead, messageState, open])
 
   function updateDraft(value: string, mentions: ConversationDraftMention[]) {
-    setDraft(value)
-    setDraftMentions(mentions)
+    updateConversationDraft(id,current=>({...current,text:value,mentions}))
   }
 
   function replyToMessage(message: ConversationPanelMessage) {
-    setReplyTarget({
+    updateConversationDraft(id,current=>({...current,replyTarget:{
       author: message.author,
       id: message.id,
       summary: formatConversationMessageSummary(message, mentionLabelResolver),
-    })
+    }}))
   }
 
   const {
@@ -183,13 +181,12 @@ function TopicDrawerContent({
     sendStickerMessage: sendSticker,
     sendVideoMessage: sendVideo,
     sendVoiceMessage: sendVoice,
-  } = createComposerSenders(data, {
-    conversationId: conversation?.id ?? "",
+  } = composerSend(data,draftState, {
+    conversationId: id,
+    state: messageState ?? undefined,
     draft,
     richTextMode,
     replyToMessageId: replyTarget?.id,
-    onAccepted: () =>
-      setReplyTarget((current) => (current === replyTarget ? null : current)),
   })
   return (
     <Sheet onOpenChange={onOpenChange} open={open}>
@@ -254,7 +251,8 @@ function TopicDrawerContent({
             historyNavigation={historyNavigation}
             mentionLabelResolver={mentionLabelResolver}
             messages={messages}
-            onCancelReply={() => setReplyTarget(null)}
+            onCancelReply={() => updateConversationDraft(id,current=>({...current,replyTarget:null}))}
+            onDraftBlur={draftState.flushDrafts}
             onCompactMessages={compactTopicMessages}
             onRegisterMessageView={registerConversationMessageView}
             onDraftChange={updateDraft}
@@ -309,7 +307,7 @@ function TopicDrawerContent({
                     参与话题
                   </Button>
                 </div>
-              ) : undefined
+              ) : conversation.canSend!==false && !conversation.topic?.archived ? draftReview(draftState,id):undefined
             }
             readOnly={
               conversation.topic?.archived || conversation.canSend === false

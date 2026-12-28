@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest"
 import { renderHook } from "@testing-library/react"
 import { useConversationMessageRetention } from "@/hooks/use-conversation-message-retention"
-import type { Client, Message, Page } from "@sdk"
+import type { Client, DraftEditor, Message, Page } from "@sdk"
 import { createConversationMessageState } from "@/lib/client-data-state"
 import { mergeWindow, restrictWindow } from "./message-window"
 import { messageSenders } from "./message-senders"
@@ -15,6 +15,19 @@ it("使用 SDK 已校验正文，但撤回消息不能通过投影恢复内容",
   row.parsedBody = { type: "text", content: "已投影" }
   expect(toMessage(retry,row).body).toEqual(row.parsedBody)
   expect(toMessage(retry,{...row,revoked_at:"2026-01-01"}).body.type).toBe("revoked")
+})
+
+it("只提交相符的 SDK 草稿快照，过期请求不能回退到普通发送", async () => {
+  const snapshot = { revision: 7, body: { text:"当前草稿", updatedAt:Date.now(), mentions:[],replyTarget:null } }
+  const send = vi.fn(async (saved,compose) => ({...page(1,1).messages[0],body:compose(saved.body)}))
+  const raw = vi.fn()
+  const draftEditor={current:()=>snapshot,send} as unknown as DraftEditor
+  const client = {messages:{send:raw}} as unknown as Client
+  const actions=messageSenders(client,retry)
+  const submit=(text:string)=>actions.sendConversationText("c",text,{draftEditor})
+  expect(await submit("旧内容")).toBeNull()
+  expect((await submit("当前草稿"))?.body).toEqual({type:"text",content:"当前草稿"})
+  expect(raw).not.toHaveBeenCalled()
 })
 
 it("最后一个视图释放后，历史窗口只保留最近 300 条", () => {
