@@ -35,6 +35,7 @@ pub(crate) struct State {
     pub(crate) profile_edits: Mutex<()>,
     pub(crate) app_edits: Mutex<()>,
     pub(crate) avatars: contacts::Avatars,
+    pub(crate) stickers: stickers::Stickers,
     pub(crate) directory: contacts::DirectorySync,
     pub(crate) files: attachments::Attachments,
     pub(crate) conversations: RefCell<conversations::Conversations>,
@@ -52,6 +53,7 @@ impl Client {
                 profile_edits: Mutex::new(()),
                 app_edits: Mutex::new(()),
                 avatars: Default::default(),
+                stickers: Default::default(),
                 directory: Default::default(),
                 files: Default::default(),
                 conversations: RefCell::default(),
@@ -102,7 +104,8 @@ impl Client {
         *self.account.borrow_mut() = id(a, "userId")?;
         self.migration.set(migration);
         if migration && a["online"] == true {
-            self.account_profile("account.verify", &Value::Null, HIGH).await?;
+            self.account_profile("account.verify", &Value::Null, HIGH)
+                .await?;
         }
         self.init_db().await?;
         self.restore().await?;

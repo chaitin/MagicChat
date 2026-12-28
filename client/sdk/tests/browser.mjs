@@ -11,6 +11,8 @@ const fileId = crypto.randomUUID(),
 let fileRequests = 0,
   avatarRequests = 0
 let deviceRequests = 0
+const remoteId = crypto.randomUUID()
+const remoteSticker = { id: remoteId, name: '跨域图片', url: 'https://assets.example.test/mygod-public/stickers/' + remoteId + '.webp' }
 let currentUser,
   switchDuringResponse,
   requests = 0
@@ -19,6 +21,29 @@ const server = createServer(async (req, res) => {
     deviceRequests++
     res.writeHead(400)
     res.end()
+    return
+  }
+  if (req.url === '/api/client/me/stickers') {
+    const builtin = { id: 'builtin:0002', name: '收到', url: '/assets/sticker.webp' }
+    if (req.method === 'GET') {
+      res.end(JSON.stringify({ success: true, data: { builtin_items: [builtin], items: [remoteSticker] } }))
+      return
+    }
+    const parts = []
+    for await (const chunk of req) parts.push(chunk)
+    const form = await new Response(Buffer.concat(parts), {
+      headers: { 'content-type': req.headers['content-type'] },
+    }).formData()
+    assert.equal(form.get('name'), '上传表情')
+    assert.equal(form.get('file').type, 'image/webp')
+    res.end(JSON.stringify({ success: true, data: { id: crypto.randomUUID(), name: '上传表情', url: '/assets/not-needed.webp' } }))
+    return
+  }
+  if (req.url === '/assets/sticker.webp') {
+    assert.equal(req.headers.cookie, undefined)
+    assert.equal(req.headers.authorization, undefined)
+    res.setHeader('content-type', 'image/webp')
+    res.end(Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64'))
     return
   }
   if (req.url === '/assets/user.webp') {
@@ -146,6 +171,17 @@ let browser
 try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true })
   const context = await browser.newContext()
+  const origin = 'http://127.0.0.1:' + server.address().port
+  const publicRequests = []
+  await context.addCookies([{ name: 'test_cookie', value: 'never-send', url: remoteSticker.url }])
+  await context.route(remoteSticker.url, async (route) => {
+    publicRequests.push(await route.request().allHeaders())
+    await route.fulfill({
+      status: 200,
+      headers: { 'access-control-allow-origin': origin, 'content-type': 'image/webp' },
+      body: Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64'),
+    })
+  })
   const page = await context.newPage()
   page.on('pageerror', (err) => console.error(err.message))
   page.on('console', (m) => {
@@ -217,6 +253,15 @@ try {
       await photo.decode()
       if (photo.naturalWidth !== 32) throw new Error('SVG 头像未解码')
       const file = await c.attachments.get(fileId)
+      const { builtinItems, items } = await c.stickers.refresh()
+      const remote = await c.stickers.getImage(items[0].id)
+      if ((await (await fetch(remote.localUri)).blob()).type !== 'image/webp') throw new Error('跨域表情类型错误')
+      const sticker = await c.stickers.acquireImage(builtinItems[0].id)
+      const webp = await (await fetch(sticker.localUri)).blob()
+      if (webp.type !== 'image/webp') throw new Error('表情文件类型错误')
+      const added = await c.stickers.upload({ name: '上传表情', source: webp })
+      if (added.syncPending) throw new Error('表情目录同步失败')
+      await sticker.release()
       const first = await (await fetch(file.localUri)).text()
       const upload = await c.attachments.upload({ source: new File(['web'], 'example.txt') })
       await c.close()
@@ -224,6 +269,11 @@ try {
       await offline.start()
       if ((await offline.contacts.listUsers())[0]?.id !== currentUser) throw new Error('目录未持久化')
       const restored = await offline.avatars.get('user', currentUser)
+      const pinned = await offline.stickers.acquireImage(added.sticker.id)
+      const cleared = await offline.stickers.clearCache()
+      if (cleared.removed !== 2 || cleared.skipped !== 1) throw new Error('表情缓存保护失败')
+      if ((await (await fetch(pinned.localUri)).blob()).size !== webp.size) throw new Error('离线表情不一致')
+      await pinned.release()
       const cachedAvatar = await (await fetch(restored.localUri)).blob()
       if (cachedAvatar.type !== 'image/svg+xml' || cachedAvatar.size !== avatar.sizeBytes)
         throw new Error('离线头像内容不一致')
@@ -237,13 +287,19 @@ try {
         await (await fetch(next.localUri)).text(),
         await (await fetch(own.localUri)).text(),
       ]
-      await offline.attachments.clearCache()
+      const all = await offline.storage.clearCache()
+      if (all.removed !== 3 || all.skipped !== 0 || !(await offline.stickers.list()).initialized)
+        throw new Error('统一清理应移除图片但保留表情列表')
       await offline.close()
       return values
     },
     { currentUser, fileId },
   )
   assert.deepEqual(cached, ['hello', 'hello', 'web'])
+  assert.equal(publicRequests.length, 1)
+  assert.equal(publicRequests[0].origin, origin)
+  assert.equal(publicRequests[0].cookie, undefined)
+  assert.equal(publicRequests[0].authorization, undefined)
   assert.equal(fileRequests, 1)
   assert.equal(avatarRequests, 2)
   assert.equal(deviceRequests, 0)

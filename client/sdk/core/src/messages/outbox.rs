@@ -43,8 +43,9 @@ impl Client {
             body["content_type"] = upload["contentType"].clone();
             msg["body"] = body;
             msg["attachment"] = upload;
-        } else {
-            text(&a["body"], "type")?;
+        } else if text(&a["body"], "type")? == "sticker" {
+            let key = protocol::sticker_id(&a["body"]["sticker_id"])?;
+            msg["body"] = json!({"type":"sticker","sticker_id":key});
         }
         let _guard = self.writer().await;
         let stmt = sql(

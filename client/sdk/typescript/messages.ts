@@ -42,6 +42,7 @@ export type FileQuery = {
 }
 export type MessageBody =
   | { type: 'text' | 'markdown'; content: string }
+  | { type: 'sticker'; stickerId: string }
   | {
       type: AttachmentKind
       fileId?: string
@@ -63,6 +64,8 @@ export type MessageBody =
 export function readMessageBody(body: JsonObject | undefined): MessageBody | undefined {
   if (!body) return undefined
   const { type, content, selection, options } = body
+  if (type === 'sticker' && typeof body.sticker_id === 'string' && body.sticker_id.length > 0)
+    return { type, stickerId: body.sticker_id }
   if ((type === 'text' || type === 'markdown') && typeof content === 'string') return { type, content }
   if (type === 'system') return { type, content: typeof content === 'string' ? content : undefined }
   if (
@@ -88,7 +91,7 @@ export function readMessageBody(body: JsonObject | undefined): MessageBody | und
 }
 export interface Message extends JsonObject {
   localId: number
-  /** 读取时根据正文生成，不写入消息记录。 */
+  /** 一般根据正文生成；表情优先使用服务端的名称快照。 */
   summary?: string
   id?: string
   seq?: number
@@ -131,6 +134,27 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
   }
   return {
     sendAttachment,
+    sendSticker: (
+      {
+        conversationId,
+        stickerId,
+        replyToMessageId,
+      }: {
+        conversationId: string
+        stickerId: string
+        replyToMessageId?: string
+      },
+      o?: Options,
+    ) =>
+      call<Message>(
+        'messages.send',
+        {
+          conversationId,
+          body: { type: 'sticker', sticker_id: stickerId },
+          replyToMessageId,
+        },
+        o,
+      ),
     sendFile: (input: AttachmentMessage, o?: Options) => sendAttachment('file', input, o),
     sendImage: (input: AttachmentMessage, o?: Options) => sendAttachment('image', input, o),
     sendVideo: (input: AttachmentMessage, o?: Options) => sendAttachment('video', input, o),

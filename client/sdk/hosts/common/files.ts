@@ -71,7 +71,7 @@ export function fileRuntime(files: Files | undefined, send: (frame: Frame) => vo
       })
       if (response.status !== 200 || !response.body) {
         await response.body?.cancel()
-        throw new TransportError('avatar_download')
+        throw new TransportError([401, 403, 404, 410].includes(response.status) ? 'url_expired' : 'avatar_download')
       }
       const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? ''
       if (!contentType.startsWith('image/') || Number(response.headers.get('content-length')) > limit) {

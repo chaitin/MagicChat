@@ -16,6 +16,7 @@ import { topicsAPI } from './topics.js'
 import { conversationsAPI } from './conversations.js'
 import { draftsAPI } from './drafts.js'
 import { storageAPI } from './storage.js'
+import { stickersAPI } from './stickers.js'
 
 export type Config = Target & {
   host: Host
@@ -52,6 +53,7 @@ export async function prepareClient(config: Config) {
     apps: appsAPI(call),
     attachments: attachmentAPI(call, subscribe),
     storage: storageAPI(call),
+    stickers: stickersAPI(call, subscribe),
     setOnline: (online: boolean) => call<void>('online', { online }),
     /** 主动重建在线连接。返回表示已受理，实时就绪以 connection.changed 为准。 */
     reconnect: () => call<void>('reconnect'),

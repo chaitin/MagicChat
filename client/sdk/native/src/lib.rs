@@ -112,7 +112,7 @@ impl Machine {
             let version: i64 = self
                 .db
                 .query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            if (0..5).contains(&version) {
+            if (0..7).contains(&version) && args["version"] == 7 {
                 let tx = self.db.transaction()?;
                 if version == 0 {
                     tx.execute_batch(args["schema"].as_str().ok_or("schema")?)?;
@@ -126,7 +126,13 @@ impl Machine {
                 if version < 4 {
                     tx.execute_batch(args["p0"].as_str().ok_or("p0")?)?;
                 }
-                tx.execute_batch(args["avatars"].as_str().ok_or("avatars")?)?;
+                if version < 5 {
+                    tx.execute_batch(args["avatars"].as_str().ok_or("avatars")?)?;
+                }
+                if version < 6 {
+                    tx.execute_batch(args["stickers"].as_str().ok_or("stickers")?)?;
+                }
+                tx.execute_batch(args["stickerVariants"].as_str().ok_or("stickerVariants")?)?;
                 tx.commit()?;
             } else if args["version"] != version {
                 return Err("schema_version".into());
@@ -229,6 +235,11 @@ mod tests {
                 json!({"t":"call","id":1,"op":"start","args":{"userId":key,"online":false}}),
             )?;
             assert!(out.iter().any(|v| v["value"]["userId"] == key));
+            let catalog = core.pump(json!({"t":"call","id":6,"op":"stickers.list","args":{}}))?;
+            assert_eq!(
+                catalog[0]["value"],
+                json!({"initialized":false,"builtinItems":[],"items":[]})
+            );
             if round == 0 {
                 core.pump(json!({"t":"call","id":2,"op":"drafts.save","args":{"conversationId":key,"body":{"content":"草稿"}}}))?;
                 let ops=core.pump(json!({"t":"call","id":3,"op":"messages.send","args":{"conversationId":key,"body":{"type":"text","content":"测试"}}}))?;

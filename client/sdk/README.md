@@ -1,4 +1,4 @@
-# MagicChat Client SDK · 0.19.0
+# MagicChat Client SDK · 0.20.0
 
 升级顺序：先部署兼容旧请求头的服务端，再更新客户端。新版原生端只发送 `X-MagicChat-Native-Session: 2`，浏览器仍使用 Cookie。升级前请发完待发消息、保存草稿并关闭旧页面。新存储目录和原生凭据标识不迁移旧数据，可能需要重新登录。
 
@@ -6,10 +6,10 @@
 
 ## 1. 发行包与运行环境
 
-安装 `magicchat-client-sdk-0.19.0.tgz` 即可使用已编译内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 另见 `client-sdk-0.19.0-mobile.zip`。从 0.18.0 升级沿用 SQLite v5 和现有服务端协议。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包，不能将新附件句柄与旧内核混用。
+构建的 `magicchat-client-sdk-0.20.0.tgz` 包含内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 需分别重建。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包。
 
 ```sh
-npm install ./magicchat-client-sdk-0.19.0.tgz
+npm install ./magicchat-client-sdk-0.20.0.tgz
 ```
 
 | 入口 | 作用与要求 |
@@ -20,6 +20,12 @@ npm install ./magicchat-client-sdk-0.19.0.tgz
 | `@magicchat/client-sdk/mobile` | `nativeMobileHost` 对接随包交付的 Android、iOS 引擎；`mobileHost` 和 `runMobileEngine` 供其他自有宿主使用 |
 | `@magicchat/client-sdk/runtime` | 自有平台接入的协议驱动，定义 `Platform`、`Database`、`Core` 及帧类型 |
 | `@magicchat/client-sdk/core.wasm` | 三端共用的内核模块，单实例对应一个账号，禁止跨账号复用已初始化的模块实例 |
+
+### 从 0.19.0 升级
+
+- 先部署支持表情接口的服务端。SQLite 由 v5 或 v6 原地升级到 v7，不能再用旧内核打开该账号库。不得只热更新移动端 JS。
+- `Client` 新增 `stickers`、`messages.sendSticker` 和 `storage.clearCache`；手写完整 Client 或存储统计模拟对象需要补全新增字段。使用 `readMessageBody` 和事件的穷举分支需处理 `sticker`、`stickers.changed`、`stickers.error`。旧版完整声明和新版不双向兼容。
+- 运行 `npm run check:consumer` 分别编译 0.19 和 0.20 调用示例。严格的 `check:api` 对比 0.19 基线时仍会报告上述类型变化。
 
 ### 从 0.18.0 升级（2026-12-17）
 
@@ -199,6 +205,39 @@ const usage = await client.avatars.getUsage()
 - 仅访问公开资源，不附带 Cookie 或 Bearer，不跟随重定向。生产环境使用 HTTPS；跨域 Web 资源须允许 CORS。单张头像下载上限 10 MiB，静态 SVG 另限 256 KiB，响应须声明受支持的图片类型，返回和缓存的 `contentType` 按文件内容识别，允许支持的类型之间错标（如声明为 PNG 的 GIF），不接受 HTML。每账号最多 1024 项和 64 MiB，按缓存写入时间淘汰。`avatars.remove(kind, id)` 移除单项，`avatars.clearCache()` 清理头像；不会清理聊天附件或更改服务端头像。
 - PNG、JPEG、WebP、GIF、AVIF 以文件头识别。静态 SVG 仅支持受限的 UTF-8 图形子集（最多 256 KiB、2048 个节点、32 层）；提交前校验完整临时文件，不接收脚本、外部引用、实体、动画、嵌入图片和样式表。自定义文件宿主需通过 `avatarPart` 提供下载临时文件的 Blob 才能支持 SVG。
 - Android 和带 SDWebImageWebPCoder 的 iOS 宿主仅在首次下载或重新获取时尝试将大静态头像缩到最长边 256 px，并以质量 85 编码 WebP。压缩失败或未变小时沿用原件，不改变头像来源、版本和账户隔离策略。返回的格式与大小反映实际缓存文件。动图和 SVG 不转码；不改变 Web 和桌面宿主的缓存行为。
+
+### 表情目录、图片与消息（SQLite v7）
+
+本节对应当前源码，旧版 0.19.0 发行包不含这些接口。升级时请同时更新 JS、Worker、WASM 和配套宿主。v7 将表情目录、元数据与缓存索引分开存储，原有 v6 原图文件和已保存的收藏顺序保持不变。
+
+```ts
+const stop = client.stickers.watch(renderList, onError) // 先返回本地快照，再响应本地变更
+const list = await client.stickers.list()
+if (!list.initialized) await client.stickers.refresh() // 由应用决定何时刷新
+
+const info = await client.stickers.get(stickerId)
+const cached = await client.stickers.getImage(info.id, { cacheOnly: true }) // 未缓存时为 null
+const held = await client.stickers.acquireImage(info.id, { variant: 'thumbnail' })
+try {
+  await displayUntilUnmounted(held.localUri)
+} finally {
+  await held.release()
+}
+const pending = await client.messages.sendSticker({ conversationId, stickerId, replyToMessageId })
+stop()
+```
+
+- 只有 `refresh()` 请求整个目录。`list()` 和 `watch()` 不联网，`initialized` 表示至少一次成功的全量刷新，未刷新时也可有本地新增的个人表情。刷新失败保留旧快照。其他设备的修改在下次主动刷新后可见。
+- `builtinItems` 和 `items` 均为有序的 `{id, name, url, thumbnailUrl?}` 列表。缩略图地址由服务端的 `thumbnail_url` 映射，不要自行拼地址或枚举编号。`get(id)` 只在没有元数据时查详情。
+- `getImage(id, options?)` 和 `acquireImage(id, options?)` 默认取原图，选择面板用 `{ variant: 'thumbnail' }`，聊天消息和悬停播放用 `{ variant: 'original' }`。相同地址只缓存一份。持续显示用独立句柄，释放后不要复用旧 URI。两个版本共享四个下载名额和 256 MiB 配额。
+- 已有独立缩略图地址但离线未命中或下载失败时，普通缩略图请求可借用本地原图，返回 `originalFallback: true`；不会为此下载原图。显式 `cacheOnly` 查询仍只检查指定版本。遇到借用原图或旧目录没有缩略图地址时，面板应静态绘制封面，不直接播放原图。
+- `add(id)` 收藏已有表情；`upload({ name, source })` 上传并收藏新表情。Web 使用 File/Blob，桌面和原生使用本地路径或 URI。服务端校验用户上传的 WebP：不超过 512 KiB、宽高分别不超过 512px，动画各帧面积之和不超过 33,554,432。SDK 不按文件大小拦截表情上传或下载，内置原图可以超过 512 KiB。名称去除首尾空白后为 1～32 个字符。上传成功直接复用暂存文件。`remove(id)` 只取消收藏，不删除图片或历史消息。
+- 以上写操作要求在线。添加与上传返回 `{sticker, syncPending}`，删除返回 `{syncPending}`。若 `syncPending` 为真，服务端已成功、本地未同步，应主动刷新；上传结果未知时先核对列表，不自动重传。`stickers.changed` 表示本地列表变化，`stickers.error` 报告缓存或本地同步异常。
+- 表情消息沿用普通消息队列和重试机制，`readMessageBody` 投影为 `{type: 'sticker', stickerId}`。发送和同步不会查询表情详情或加载图片，不计入聊天附件。
+- `stickers.getUsage()` 查询本地表情文件占用，`stickers.clearCache()` 仅清理未持有的空闲图片。按账号隔离，256 MiB 软上限触发按写入顺序清理，命中不更新时间，不做定期刷新。
+
+- 公开图片跨域访问时，存储桶或 CDN 必须允许 Web 应用来源的 CORS GET。下载返回 401、403、404 或 410 时，SDK 只重查一次当前表情详情，且仅在地址改变时重试一次。不刷新目录，不附带登录凭据。切到离线会取消在途下载，已缓存图片仍可读。
+- 上传没有幂等键。若上传错误的 `outcome` 为 `unknown`，`retryable` 为 `false`；请先核对列表，不要仅按通用网络错误码重传。重复收藏不改变顺序，名称或地址变化仍通知订阅者。清理图片失败时保留索引，可在恢复后重试。
 
 ### 桌面端或 Node.js：自行管理凭据
 
@@ -474,7 +513,7 @@ Android 与 iOS 使用相同的 Rust 原生宿主，在后台串行队列中通�
 
 ```kotlin
 dependencies {
-    implementation(files("libs/magicchat-sdk-0.19.0.aar"))
+    implementation(files("libs/magicchat-sdk-0.20.0.aar"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 ```
@@ -612,7 +651,8 @@ await client.messages.sendVoice({ conversationId, source: voiceSource, contentTy
 
 ### 7.3 缓存、权限与容量
 
-- `client.storage.getUsage({ signal }?)` 返回本账号的 `history`、`avatars` 和 `attachments` 分项，每项为 `{ count, sizeBytes }`。历史只估算本地已确认消息的 JSON 字节，不包含 SQLite 索引、空闲页、草稿或待发记录。分批读取期间数据可能变化，不作为精确磁盘用量。
+- `client.storage.getUsage({ signal }?)` 返回本账号的 `history`、`avatars`、`stickers` 和 `attachments` 分项，每项为 `{ count, sizeBytes }`。历史只估算本地已确认消息的 JSON 字节，不包含 SQLite 索引、空闲页、草稿或待发记录。分批读取期间数据可能变化，不作为精确磁盘用量。
+- `client.storage.clearCache()` 统一清理当前账号的空闲附件、头像和表情图片，返回 `{ removed, skipped }`。不会删除聊天记录、草稿、待发文件、表情目录和元数据，也不会更改服务端收藏。正在使用的资源待释放后可再次清理。
 - `client.storage.clearAttachments(kind)` 按 `image / video / voice / file / other` 分项清理，返回 `{ removed, skipped }`。统计和清理均按文件 ID 去重，按最近的有效直接消息引用归类；没有直接引用的文件归入 `other`。清理沿用草稿、待发、下载任务和已持有句柄的保护，非法类别不会退化为全部清理。此接口需要新版内核；普通清理和头像接口不变。
 
 - 先查缓存，缺失才向 `POST /api/client/temporary-files/read-urls` 批量申请短期地址（单次最多 100 个 ID）。个别 ID 不存在时拆批隔离；签名失效时可重新取址一次。对象存储下载不携带业务认证头或 Cookie。Web 端需要对象存储允许对应来源跨域读取。

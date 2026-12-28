@@ -45,6 +45,8 @@ interface EventData {
   'presence.changed': Presence & { kind: Entity; id: string }
   'presence.reset': null
   'avatar.changed': { kind: Entity; id: string }
+  'stickers.changed': null
+  'stickers.error': ErrorData
   'attachment.changed': AttachmentState
   'attachment.progress': TransferProgress
   'conversations.changed': ChangedIds

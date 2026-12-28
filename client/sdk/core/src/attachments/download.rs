@@ -147,13 +147,6 @@ impl Client {
         }
         result
     }
-    pub(crate) async fn discard(&self, key: &str, staged: bool) -> Result {
-        self.io(
-            "files",
-            json!({"action":"discard","fileId":key,"staged":staged}),
-        )
-        .await
-    }
     async fn check_file_access(&self, fid: &str) -> Result<()> {
         if !self.ready.get() {
             return Err("closed".into());

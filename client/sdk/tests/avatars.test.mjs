@@ -178,7 +178,7 @@ test('v4 升级增加头像索引，不重建或丢弃原有账号数据', async
   await upgraded.close()
   const db = new DatabaseSync(file, { readOnly: true })
   try {
-    assert.equal(db.prepare('pragma user_version').get().user_version, 5)
+    assert.equal(db.prepare('pragma user_version').get().user_version, 7)
   } finally {
     db.close()
   }

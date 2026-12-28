@@ -101,7 +101,7 @@ final class AttachmentIO {
         String id = args.getString("fileId");
         try (Response res = call.execute()) {
             int status = res.code();
-            if (status == 401 || status == 403 || status == 404)
+            if (status == 401 || status == 403 || status == 404 || status == 410)
                 throw new Failure("url_expired");
             if (status != 200 || res.body() == null)
                 throw new Failure("network");

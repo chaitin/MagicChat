@@ -92,16 +92,21 @@ export async function openChannel(host: Host, target: Target) {
     return new Promise((resolve, reject) => {
       function cancel() {
         // 保留型读取可能已经在 Worker 完成。接收迟到的成功回执并归还本次引用。
-        if (op === 'attachments.get' && args.retain === true) {
+        if ((op === 'attachments.get' || op === 'stickers.image') && args.retain === true) {
           signal?.removeEventListener('abort', cancel)
           reject(new SDKError('cancelled'))
           waiting.set(id, (reply) => {
             waiting.delete(id)
-            if (!reply.error)
-              void call('attachments.release', {
-                fileId: args.fileId,
-                lease: args.lease,
-              }).catch(() => {})
+            if (!reply.error) {
+              const release =
+                op === 'stickers.image'
+                  ? call('stickers.release', { id: args.id, lease: args.lease })
+                  : call('attachments.release', {
+                      fileId: args.fileId,
+                      lease: args.lease,
+                    })
+              void release.catch(() => {})
+            }
           })
           return
         }
@@ -111,7 +116,8 @@ export async function openChannel(host: Host, target: Target) {
       function finish(reply: Reply) {
         waiting.delete(id)
         signal?.removeEventListener('abort', cancel)
-        if (reply.error) reject(new SDKError(reply.error))
+        // 新建表情没有服务端幂等键。已投递的请求不能仅凭网络错误自动重放。
+        if (reply.error) reject(new SDKError(reply.error, 'unknown', op !== 'stickers.upload'))
         else if (expired) reject(new SDKError('unauthorized'))
         else resolve(reply.value as T)
       }

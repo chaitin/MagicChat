@@ -24,6 +24,8 @@ interface Operations {
     contacts: string
     p0: string
     avatars: string
+    stickers: string
+    stickerVariants: string
   }
   db: { statements: Statement[]; write: boolean }
   files: FileOperation

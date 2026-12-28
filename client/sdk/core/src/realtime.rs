@@ -53,6 +53,7 @@ impl Client {
         self.device_connection();
         if !online {
             self.stop_transfers();
+            self.stop_sticker_transfers();
             self.live.dirty.borrow_mut().clear();
         }
         let c = self.clone();

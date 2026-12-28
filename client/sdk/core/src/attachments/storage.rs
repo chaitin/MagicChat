@@ -14,30 +14,7 @@ const CACHE_ROWS: &str = "SELECT a.file_id, a.size_bytes,
 const KINDS: [&str; 5] = ["image", "video", "voice", "file", "other"];
 
 impl Client {
-    pub(crate) async fn storage_usage(&self, request: u64) -> Result {
-        // 对已确认消息的 JSON 字节估算，不含数据库页、索引、WAL、草稿或待发数据。
-        // 分批释放数据库许可；只跨桥传输聚合数值，不传消息正文。
-        let mut before = 9_007_199_254_740_991_i64;
-        let (mut count, mut bytes) = (0_i64, 0_i64);
-        loop {
-            if !self.active.borrow().contains(&request) {
-                return Err("cancelled".into());
-            }
-            let rows = self.rows(
-                "SELECT min(local_id) AS oldest,count(*) AS n,coalesce(sum(bytes),0) AS size FROM (
-                    SELECT local_id,length(CAST(data AS BLOB)) AS bytes FROM messages
-                    WHERE local_id<=? AND status=0 AND seq IS NOT NULL
-                    ORDER BY local_id DESC LIMIT 1024)",
-                json!([before]),
-            ).await?;
-            let n = seq(&rows[0]["n"])?;
-            count += n;
-            bytes += seq(&rows[0]["size"])?;
-            if n < 1024 {
-                break;
-            }
-            before = seq(&rows[0]["oldest"])? - 1;
-        }
+    pub(crate) async fn attachment_usage(&self) -> Result {
         self.reconcile_cache().await?;
         let rows = self.rows(
             &format!("SELECT kind,count(*) AS n,sum(size_bytes) AS size FROM ({CACHE_ROWS}) GROUP BY kind"),
@@ -51,10 +28,26 @@ impl Client {
             let kind = text(&row, "kind")?;
             attachments[kind] = json!({"count":seq(&row["n"])?,"sizeBytes":seq(&row["size"])?});
         }
-        let avatars = self.avatars("avatars.usage", &Value::Null, request).await?;
-        Ok(
-            json!({"history":{"count":count,"sizeBytes":bytes},"attachments":attachments,"avatars":avatars}),
-        )
+        Ok(attachments)
+    }
+
+    pub(crate) async fn clear_cached_attachments(&self) -> Result<(usize, usize)> {
+        let _guard = self.files.index.lock().await;
+        let rows = self
+            .rows(
+                "SELECT file_id FROM attachments ORDER BY last_accessed_at",
+                json!([]),
+            )
+            .await?;
+        let mut removed = 0;
+        for chunk in rows.chunks(200) {
+            let ids = chunk
+                .iter()
+                .map(|row| id(row, "file_id"))
+                .collect::<Result<Vec<_>>>()?;
+            removed += self.evict(&ids).await?;
+        }
+        Ok((removed, rows.len() - removed))
     }
 
     pub(crate) async fn clear_attachment_kind(&self, args: &Value) -> Result {

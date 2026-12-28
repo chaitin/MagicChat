@@ -35,12 +35,7 @@ impl Client {
         if !self.valid_job(key, request) {
             return Err("stale_avatar".into());
         }
-        let downloaded = self
-            .io(
-                "files",
-                json!({"action":"avatar","fileId":file,"url":source,"limit":MAX_BYTES}),
-            )
-            .await?;
+        let downloaded = self.download_public_image(file, source, MAX_BYTES).await?;
         let (mime, size) = identify(&downloaded)?;
         if mime == "image/svg+xml" {
             let text = self

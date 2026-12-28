@@ -142,7 +142,10 @@ struct AttachmentOperation: Decodable, Sendable {
         defer {net.invalidateAndCancel()}
         let (temp,res)=try await net.download(for:URLRequest(url:url),delegate:progress)
         defer {try? FileManager.default.removeItem(at:temp)}
-        guard let status=(res as? HTTPURLResponse)?.statusCode,status==200 else {throw TransportError("url_expired")}
+        guard let status = (res as? HTTPURLResponse)?.statusCode else { throw TransportError("network") }
+        guard status == 200 else {
+            throw TransportError([401, 403, 404, 410].contains(status) ? "url_expired" : "network")
+        }
         let actual=try temp.resourceValues(forKeys:[.fileSizeKey]).fileSize
         guard let actual,(avatar ? Int64(actual)<=bound : Int64(actual)==bound) else {throw TransportError("size_mismatch")}
         try Task.checkCancellation()

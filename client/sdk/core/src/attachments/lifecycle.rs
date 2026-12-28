@@ -9,25 +9,6 @@ impl Client {
         }
         recent.insert(key.to_owned(), self.now.get());
     }
-    // 只恢复 SQLite 已提交的文件。进程被杀后遗留的临时文件和未提交副本不算缓存。
-    pub(crate) async fn recover_files(&self) -> Result<()> {
-        let rows=self.db(vec![
-            sql("SELECT file_id AS id FROM attachments UNION ALL SELECT file_id AS id FROM avatar_cache", json!([])),
-            sql("SELECT client_message_id AS id FROM messages WHERE seq IS NULL AND json_type(data,'$.attachment')='object'",json!([]))
-        ], false).await?;
-        let keys = |index: usize| -> Result<Vec<String>> {
-            array(&rows[index])?
-                .iter()
-                .map(|row| id(row, "id"))
-                .collect()
-        };
-        self.io(
-            "files",
-            json!({"action":"sweep","uploads":keys(1)?,"cached":keys(0)?}),
-        )
-        .await?;
-        self.release_denied().await
-    }
     pub(crate) async fn release_denied(&self) -> Result<()> {
         let _guard = self.files.index.lock().await;
         let rows = self

@@ -229,6 +229,27 @@ impl Client {
         Ok(None)
     }
 
+    // 统一清理只移除空闲缓存，不取消正在换图的请求。
+    pub(crate) async fn clear_idle_avatars(&self) -> Result<(usize, usize)> {
+        let _guard = self.writer().await;
+        let mut files = Vec::new();
+        let skipped = {
+            let jobs = self.avatars.jobs.borrow();
+            let mut entries = self.avatars.entries.borrow_mut();
+            entries.retain(|key, entry| {
+                if jobs.contains_key(key) {
+                    return true;
+                }
+                files.push(entry.file.clone());
+                false
+            });
+            entries.len()
+        };
+        let removed = files.len();
+        self.erase_avatars(files).await?;
+        Ok((removed, skipped))
+    }
+
     pub(crate) async fn avatars(&self, op: &str, a: &Value, request: u64) -> Result {
         if op == "avatars.usage" {
             let map = self.avatars.entries.borrow();

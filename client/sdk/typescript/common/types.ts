@@ -32,7 +32,13 @@ export function errorInfo(code: string): SDKErrorInfo {
   else if (['forbidden', 'conversation_unavailable', 'attachment_unavailable'].includes(code))
     category = 'permission'
   else if (code === 'storage') category = 'storage'
-  else if (code.startsWith('invalid_') || code === 'unsafe_integer') category = 'validation'
+  else if (
+    code.startsWith('invalid_') ||
+    ['unsafe_integer', 'sticker_limit_reached', 'sticker_animation_too_large', 'request_too_large'].includes(
+      code,
+    )
+  )
+    category = 'validation'
   else if (code === 'cancelled') category = 'cancelled'
   else if (['busy', 'internal_error', 'worker_failure', 'bad_response'].includes(code))
     category = 'internal'
@@ -48,10 +54,11 @@ export class SDKError extends Error implements SDKErrorInfo {
   constructor(
     public readonly code: string,
     public readonly outcome: 'not_started' | 'unknown' = 'unknown',
+    allowRetry = true,
   ) {
     super(code)
     const info = errorInfo(code)
     this.category = info.category
-    this.retryable = info.retryable
+    this.retryable = allowRetry && info.retryable
   }
 }

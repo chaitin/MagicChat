@@ -55,13 +55,17 @@ impl Client {
             "contacts.refresh" => self.refresh_directory().await,
             "contacts.list" => self.list_contacts(&a).await,
             _ if op.starts_with("avatars.") => self.avatars(op, &a, request).await,
+            _ if op.starts_with("stickers.") => self.stickers(op, &a).await,
             _ if op.starts_with("apps.") => self.manage_app(op, &a).await,
             _ if op.starts_with("groups.") => self.group_command(op, &a, p).await,
             _ if op.starts_with("attachments.") => self.attachments(op, &a).await,
             "storage.usage" => self.storage_usage(request).await,
+            "storage.clear" => self.clear_cache().await,
             "storage.clearAttachments" => self.clear_attachment_kind(&a).await,
             "users" | "groups" | "apps" | "presence.get" => self.profiles_query(op, &a, p).await,
-            "drafts.list" | "drafts.get" | "drafts.save" | "drafts.clear" => self.draft(op, &a).await,
+            "drafts.list" | "drafts.get" | "drafts.save" | "drafts.clear" => {
+                self.draft(op, &a).await
+            }
 
             "conversations.get" | "conversations.list" => self.query_conversations(op, &a, p).await,
             "conversations.unread" => self.unread_summary(),

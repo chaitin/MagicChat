@@ -106,7 +106,17 @@ final class Transport {
         if (retry)
             renew(session, false);
         JSONObject used = session;
-        Call call = net.newCall(builder(path, used).method(method, content).build());
+        // 表情上传没有幂等键。阻止 OkHttp 在服务端可能已接收正文后自行重放。
+        RequestBody body = content;
+        if (path.equals("/me/stickers") && content instanceof MultipartBody) {
+            body = new RequestBody() {
+                @Override public boolean isOneShot() { return true; }
+                @Override public MediaType contentType() { return content.contentType(); }
+                @Override public long contentLength() throws IOException { return content.contentLength(); }
+                @Override public void writeTo(okio.BufferedSink sink) throws IOException { content.writeTo(sink); }
+            };
+        }
+        Call call = net.newCall(builder(path, used).method(method, body).build());
         if (content instanceof MultipartBody)
             call.timeout().timeout(30, TimeUnit.MINUTES);
         try (Response res = call.execute()) {
