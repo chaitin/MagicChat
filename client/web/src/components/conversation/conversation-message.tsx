@@ -111,8 +111,15 @@ export const MessageBubble = React.memo(function MessageBubble(
       conversation.topic?.parentConversationType === "group") &&
     message.mentionTarget !== null
   const unavailable =
-    message.body.type === "revoked" || message.body.type === "unsupported"
-  const canAddReaction = canReply && message.body.type !== "revoked"
+    message.role === "system" ||
+    message.body.type === "system_event" ||
+    message.body.type === "revoked" ||
+    message.body.type === "unsupported"
+  const showReactionButton =
+    canReply &&
+    message.body.type !== "sticker" &&
+    message.body.type !== "choice" &&
+    message.body.type !== "forward_bundle"
   const bubbleRef = React.useRef<HTMLDivElement | null>(null)
   useMessageHighlight(bubbleRef, highlightRequestKey)
   const {
@@ -271,7 +278,7 @@ export const MessageBubble = React.memo(function MessageBubble(
                 className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/message-row:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100"
                 data-slot="message-hover-actions"
               >
-                {onSetReaction && canAddReaction && (
+                {onSetReaction && showReactionButton && (
                   <MessageReactionAddButton
                     align={fromMe ? "end" : "start"}
                     onSetReaction={(text, reacted) =>

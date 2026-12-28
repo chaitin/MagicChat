@@ -16,6 +16,9 @@ const reactionMocks = vi.hoisted(() => ({
   listUsers: vi.fn(),
 }))
 
+vi.mock("@/sdk/use-sticker-image", () => ({
+  useStickerImage: () => ({ uri: "blob:sticker" }),
+}))
 vi.mock("@/sdk/context", () => ({ useSdk: () => ({client:{messages:{listReactionUsers:reactionMocks.listUsers}}}) }))
 vi.mock("@/components/user-profile-popover", () => ({
   UserProfilePopover: ({
@@ -213,17 +216,60 @@ describe("MessageBubble reactions", () => {
     )
   })
 
-  it("does not offer new reactions on revoked messages", () => {
-    const onSetReaction = vi.fn().mockResolvedValue(undefined)
-    renderBubble({
-      messageOverrides: { body: { type: "revoked" }, reactions: [] },
-      onSetReaction,
-    })
+  it.each([
+    { type: "sticker", stickerId: "builtin:0001" },
+    {
+      type: "choice",
+      contentType: "text",
+      content: "请选择",
+      selection: "single",
+      options: [
+        { id: "a", label: "选项一" },
+        { id: "b", label: "选项二" },
+      ],
+    },
+    {
+      type: "forward_bundle",
+      itemCount: 1,
+      items: [
+        {
+          body: { type: "text", content: "你好" },
+          senderName: "小明",
+          senderType: "user",
+          sentAt: "2026-07-21T00:00:00Z",
+          summary: "你好",
+        },
+      ],
+    },
+  ] satisfies ConversationPanelMessage["body"][])(
+    "$type 气泡旁只显示更多操作，保留已有的表情回应",
+    (body) => {
+      renderBubble({ messageOverrides: { body }, onSetReaction: vi.fn() })
 
-    expect(
-      screen.queryByRole("button", { name: "添加表情" })
-    ).not.toBeInTheDocument()
-  })
+      expect(screen.queryByRole("button", { name: "添加表情" })).toBeNull()
+      expect(screen.getByRole("button", { name: "更多操作" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "移除表情 自定义文本" })
+      ).toBeEnabled()
+    }
+  )
+
+  it.each([
+    { type: "system_event", event: "friendship_created" },
+    { type: "revoked" },
+    { type: "unsupported" },
+  ] satisfies ConversationPanelMessage["body"][])(
+    "$type 消息不显示贴表情和更多操作",
+    (body) => {
+      renderBubble({
+        messageOverrides: { body, reactions: [] },
+        onSetReaction: vi.fn(),
+      })
+
+      expect(screen.queryByRole("button", { name: "添加表情" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "更多操作" })).toBeNull()
+    }
+  )
 })
 
 function renderBubble({
