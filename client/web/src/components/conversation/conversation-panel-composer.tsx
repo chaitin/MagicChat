@@ -1,11 +1,13 @@
 import * as React from "react"
 import {
-  Film,
+  ArrowUp,
   ImageIcon,
   LoaderCircle,
+  MarkdownIcon,
   Mic,
   Paperclip,
   Smile,
+  Video,
   X,
 } from "@/components/icons"
 import {
@@ -38,7 +40,6 @@ import {
 } from "@/features/chat/stickers/sticker-picker"
 import { VoiceInputDialog } from "@/components/conversation/voice-input-dialog"
 import { MentionCandidateMenu } from "@/components/conversation/mention-candidate-menu"
-import { MarkdownIcon } from "@/components/icons/markdown-icon"
 import { Button } from "@/components/ui/button"
 import { SendFileMessageDialog } from "@/components/send-file-message-dialog"
 import { SendImageMessageDialog } from "@/components/send-image-message-dialog"
@@ -461,7 +462,19 @@ export const ConversationPanelComposer = React.forwardRef<
               className="justify-between gap-2"
               data-testid="conversation-panel-toolbar-row"
             >
-              <div className="flex items-center gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-1">
+                <Toggle
+                  aria-label="支持 Markdown"
+                  className="size-8 p-0 aria-pressed:text-xgui-brand"
+                  disabled={sending}
+                  onPressedChange={onRichTextModeChange}
+                  pressed={richTextMode}
+                  size="sm"
+                  title="支持 Markdown"
+                  type="button"
+                >
+                  <MarkdownIcon className="size-4" />
+                </Toggle>
                 <StickerPicker
                   key={conversation.id}
                   disabled={sending}
@@ -507,21 +520,9 @@ export const ConversationPanelComposer = React.forwardRef<
                     size="icon-sm"
                     title="插入视频"
                   >
-                    <Film className="size-4" />
+                    <Video className="size-4" />
                   </InputGroupButton>
                 )}
-                <Toggle
-                  aria-label="支持 markdown"
-                  className="size-8 p-0"
-                  disabled={sending}
-                  onPressedChange={onRichTextModeChange}
-                  pressed={richTextMode}
-                  size="sm"
-                  title="支持 markdown"
-                  type="button"
-                >
-                  <MarkdownIcon className="size-4" />
-                </Toggle>
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 <InputGroupButton
@@ -536,11 +537,12 @@ export const ConversationPanelComposer = React.forwardRef<
                 </InputGroupButton>
                 <InputGroupButton
                   aria-label="发送消息"
-                  className="bg-(--weui-brand-3) text-white hover:bg-(--weui-brand-4) dark:text-white"
+                  className="gap-1 bg-(--weui-brand-3) pr-4 pl-3 text-white hover:bg-(--weui-brand-4) dark:text-white"
                   onClick={handleSendMessage}
                   size="sm"
                   variant="default"
                 >
+                  <ArrowUp className="size-4" />
                   <span aria-hidden="true">发送</span>
                 </InputGroupButton>
               </div>

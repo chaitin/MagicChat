@@ -1,16 +1,16 @@
 import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
-  BriefcaseBusiness,
-  CircleUserRound,
+  Chat,
+  FolderClosed,
   House,
   LoaderCircle,
-  LogOut,
-  MessageCircleMore,
   Moon,
   Settings,
+  SignOut,
   Sun,
   SunMoon,
-  UserRound,
+  User,
+  UserSquare,
 } from "@/components/icons"
 import { useState } from "react"
 import { NavLink, Outlet, useMatch, useNavigate } from "react-router"
@@ -55,9 +55,9 @@ import { useAppInfo } from "@/lib/app-info-context"
 import { cn } from "@/lib/utils"
 
 const navItems = [
-  { label: "聊天", to: "/chat", icon: MessageCircleMore },
-  { label: "通讯录", to: "/contacts", icon: CircleUserRound },
-  { label: "项目", to: "/projects", icon: BriefcaseBusiness },
+  { label: "聊天", to: "/chat", icon: Chat },
+  { label: "通讯录", to: "/contacts", icon: UserSquare },
+  { label: "项目", to: "/projects", icon: FolderClosed },
 ]
 
 const themeItems = [
@@ -232,7 +232,7 @@ function UserAvatarMenu({
         <DropdownMenuContent side="right" align="start" className="w-64">
           <UserMenuProfileSummary user={user} />
           <DropdownMenuItem onSelect={() => setProfileOpen(true)}>
-            <UserRound className="size-4" />
+            <User className="size-4" />
             个人资料
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
@@ -245,7 +245,7 @@ function UserAvatarMenu({
             onSelect={() => setLogoutConfirmOpen(true)}
             variant="destructive"
           >
-            <LogOut className="size-4" />
+            <SignOut className="size-4" />
             退出登录
           </DropdownMenuItem>
         </DropdownMenuContent>

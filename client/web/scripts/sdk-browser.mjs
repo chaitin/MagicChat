@@ -519,16 +519,30 @@ try {
   assert.deepEqual(errors, [])
   await input.fill("失败后重试")
   await input.press("Enter")
+  const retryMessage = page.getByRole("button", { name: "重试发送消息" })
+  const failureIcon = retryMessage.locator("svg").first()
+  const retryIcon = retryMessage.locator("svg").nth(1)
+  await page.mouse.move(0, 0)
+  await failureIcon.waitFor()
+  assert.equal(await retryIcon.isVisible(), false)
+  await retryMessage.focus()
+  await retryIcon.waitFor()
+  assert.equal(await failureIcon.isVisible(), false)
+  await input.focus()
+  await failureIcon.waitFor()
+  await retryMessage.hover()
+  await retryIcon.waitFor()
+  assert.equal(await failureIcon.isVisible(), false)
   await Promise.all([
     page.waitForResponse(
       (r) => r.url().endsWith("/" + id + "/messages") && r.ok()
     ),
-    page.getByLabel("重试发送消息").click(),
+    retryMessage.click(),
   ])
   assert.equal(posts.length, 3)
   assert.equal(posts[1], posts[2])
   assert.ok(posts[1])
-  await page.getByLabel("重试发送消息").waitFor({ state: "hidden" })
+  await retryMessage.waitFor({ state: "hidden" })
   await page.context().setOffline(true)
   const name = "sdk-cache.txt",
     content = "离线附件内容"
@@ -540,17 +554,20 @@ try {
       mimeType: "text/plain",
       buffer: Buffer.from(content),
     })
-  await page
-    .getByRole("dialog", { name: "发送文件" })
-    .getByRole("button", { name: "发送", exact: true })
-    .click()
+  const fileDialog = page.getByRole("dialog", { name: "发送文件" })
+  const fileName = fileDialog.getByText(name, { exact: true })
+  await fileName.waitFor()
+  const fileIcon = fileDialog.locator("svg:not(button svg)")
+  await fileIcon.waitFor()
+  assert.ok((await fileIcon.boundingBox()).x < (await fileName.boundingBox()).x)
+  await fileDialog.getByRole("button", { name: "发送", exact: true }).click()
   await page
     .getByText("[文件] " + name, { exact: true })
     .first()
     .waitFor()
   assert.equal(uploads.length, 0)
   await page.context().setOffline(false)
-  await page.getByLabel("重试发送消息").click()
+  await retryMessage.click()
   const downloadButton = page.getByLabel("下载 " + name, { exact: true })
   await downloadButton.waitFor()
   assert.equal(uploads.length, 2)

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { UsersRound } from "@/components/icons"
+import { UserGroup } from "@/components/icons"
 
 import { getAvatarInitial } from "@/lib/avatar"
 import {
@@ -66,7 +66,7 @@ export function MentionCandidateMenu({
           >
             {candidate.targetType === "all" ? (
               <AvatarFallback className="rounded-sm bg-transparent text-background">
-                <UsersRound className="size-3.5" />
+                <UserGroup className="size-3.5" />
               </AvatarFallback>
             ) : candidate.avatar ? (
               <AvatarImage

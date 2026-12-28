@@ -1,5 +1,5 @@
 import * as React from "react"
-import { AlertCircle, Bot, LoaderCircle } from "@/components/icons"
+import { AlertCircle, Bot, LoaderCircle, UploadCircle } from "@/components/icons"
 import { getAvatarInitial } from "@/lib/avatar"
 import { cn } from "@/lib/utils"
 import { type MentionLabelResolver } from "@/lib/message-mentions"
@@ -256,13 +256,14 @@ export const MessageBubble = React.memo(function MessageBubble(
             {message.deliveryStatus === "failed" && (
               <Button
                 aria-label="重试发送消息"
-                className="size-6 text-destructive hover:text-destructive"
+                className="group/retry size-6 text-destructive hover:bg-destructive/10 hover:text-destructive"
                 onClick={message.retry}
                 size="icon"
                 title="发送失败，点击重试"
                 variant="ghost"
               >
-                <AlertCircle className="size-4 [&>circle]:fill-current [&>path]:stroke-white" />
+                <AlertCircle className="size-4 group-hover/retry:hidden group-focus-visible/retry:hidden [&>circle]:fill-current [&>path]:stroke-white" />
+                <UploadCircle className="hidden size-4 group-hover/retry:block group-focus-visible/retry:block" />
               </Button>
             )}
             {!selectionMode && !unavailable && (

@@ -5,7 +5,7 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react"
-import { Eye, EyeOff, LoaderCircle } from "@/components/icons"
+import { LoaderCircle, View, ViewOff } from "@/components/icons"
 import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
@@ -329,7 +329,7 @@ export function LoginForm({
                               }
                               size="icon-xs"
                             >
-                              {showPassword ? <EyeOff /> : <Eye />}
+                              {showPassword ? <ViewOff /> : <View />}
                             </InputGroupButton>
                           </InputGroupAddon>
                         </InputGroup>

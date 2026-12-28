@@ -1,5 +1,5 @@
 import * as React from "react"
-import { BellOff, Bot, Pin } from "@/components/icons"
+import { Bot, NotificationOff, Pin } from "@/components/icons"
 import { ConversationListItemMenu } from "@/components/conversation-list-item-menu"
 import { ConversationAvatar } from "@/components/conversation/conversation-avatar"
 import { Badge } from "@/components/ui/badge"
@@ -152,7 +152,7 @@ export const ConversationSidebarRow = React.memo(
                       <Pin aria-label="已置顶" className="size-3! shrink-0" />
                     )}
                     {conversation.notificationMuted && (
-                      <BellOff
+                      <NotificationOff
                         aria-label="消息免打扰"
                         className="size-3! shrink-0"
                       />

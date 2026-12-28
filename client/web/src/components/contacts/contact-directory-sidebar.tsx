@@ -1,6 +1,6 @@
 import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import { useState } from "react"
-import { Blocks, RefreshCw, Search } from "@/components/icons"
+import { Blocks, Refresh, Search } from "@/components/icons"
 import type {
   DirectorySelection,
   DirectoryTab,
@@ -100,7 +100,7 @@ export function ContactDirectorySidebar({
             disabled={refreshing}
             onClick={onRefresh}
           >
-            <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
+            <Refresh className={cn("size-4", refreshing && "animate-spin")} />
           </Button>
         </div>
       </SidebarHeader>

@@ -1,6 +1,6 @@
 import * as React from "react"
 import { useSdk } from "@/sdk/context"
-import { FolderClosed, LoaderCircle } from "@/components/icons"
+import { FolderAttachment, LoaderCircle } from "@/components/icons"
 
 import {
   type ClientConversation,
@@ -147,7 +147,7 @@ export function ConversationAttachmentsDialog({
           type="button"
           variant="ghost"
         >
-          <FolderClosed className="size-4" />
+          <FolderAttachment className="size-4" />
         </Button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[80vh] min-w-0 flex-col overflow-hidden sm:max-w-2xl">
@@ -170,7 +170,7 @@ export function ConversationAttachmentsDialog({
             </AttachmentListStatus>
           ) : attachments.length === 0 ? (
             <AttachmentListStatus>
-              <FolderClosed className="size-8 opacity-50" />
+              <FolderAttachment className="size-8 opacity-50" />
               暂无历史附件
             </AttachmentListStatus>
           ) : (

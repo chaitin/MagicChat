@@ -1,5 +1,5 @@
 import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
-import { UsersRound } from "@/components/icons"
+import { UserMultiple } from "@/components/icons"
 
 import { cn } from "@/lib/utils"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
@@ -35,7 +35,7 @@ export function GroupAvatar({
         className="overflow-hidden rounded-sm bg-muted p-0"
       >
         <div className="flex size-full items-center justify-center">
-          <UsersRound className="size-1/2 text-muted-foreground" />
+          <UserMultiple className="size-1/2 text-muted-foreground" />
         </div>
       </AvatarFallback>
     </Avatar>

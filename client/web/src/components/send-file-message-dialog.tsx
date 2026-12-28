@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LoaderCircle } from "@/components/icons"
+import { FileIcon, LoaderCircle } from "@/components/icons"
 
 import { formatFileSize } from "@/lib/file-format"
 import { Button } from "@/components/ui/button"
@@ -52,12 +52,17 @@ export function SendFileMessageDialog({
           </DialogDescription>
         </DialogHeader>
         {file && (
-          <div className="grid gap-3">
-            <div className="min-w-0 rounded-md border p-3">
-              <p className="truncate text-sm font-medium">{file.name}</p>
-              <p className="text-xs text-muted-foreground">
-                {formatFileSize(file.size)}
-              </p>
+          <div className="grid min-w-0 gap-3">
+            <div className="flex min-w-0 items-center gap-3 rounded-md border p-3">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                <FileIcon className="size-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{file.name}</p>
+                <p className="text-xs text-muted-foreground">
+                  {formatFileSize(file.size)}
+                </p>
+              </div>
             </div>
             <p className="min-w-0 text-sm text-muted-foreground">
               将要发送到{" "}

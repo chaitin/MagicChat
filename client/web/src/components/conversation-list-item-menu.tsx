@@ -1,9 +1,9 @@
 import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 import {
-  Bell,
-  BellOff,
   LoaderCircle,
+  NotificationOff,
+  NotificationOn,
   Pin,
   PinOff,
   Trash,
@@ -92,9 +92,9 @@ export function ConversationListItemMenu({
                 className="size-4 animate-spin"
               />
             ) : muted ? (
-              <Bell aria-hidden="true" className="size-4" />
+              <NotificationOn aria-hidden="true" className="size-4" />
             ) : (
-              <BellOff aria-hidden="true" className="size-4" />
+              <NotificationOff aria-hidden="true" className="size-4" />
             )}
             <span>{muted ? "取消免打扰" : "消息免打扰"}</span>
           </ContextMenuPrimitive.Item>

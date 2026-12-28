@@ -11,17 +11,17 @@ import ArrowUp02Icon from "@hugeicons/core-free-icons/dist/esm/ArrowUp02Icon"
 import DocumentAttachmentIcon from "@hugeicons/core-free-icons/dist/esm/DocumentAttachmentIcon"
 import AudioLinesIcon from "@hugeicons/core-free-icons/dist/esm/AudioLinesIcon"
 import BellIcon from "@hugeicons/core-free-icons/dist/esm/BellIcon"
-import BellOffIcon from "@hugeicons/core-free-icons/dist/esm/BellOffIcon"
 import BlocksIcon from "@hugeicons/core-free-icons/dist/esm/BlocksIcon"
 import BoldIcon from "@hugeicons/core-free-icons/dist/esm/BoldIcon"
 import BookOpen01Icon from "@hugeicons/core-free-icons/dist/esm/BookOpen01Icon"
 import BotIcon from "@hugeicons/core-free-icons/dist/esm/BotIcon"
-import BriefcaseBusinessIcon from "@hugeicons/core-free-icons/dist/esm/BriefcaseBusinessIcon"
+import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
 import CalendarCheckIcon from "@hugeicons/core-free-icons/dist/esm/CalendarCheckIcon"
 import CalendarClockIcon from "@hugeicons/core-free-icons/dist/esm/CalendarClockIcon"
 import CalendarDaysIcon from "@hugeicons/core-free-icons/dist/esm/CalendarDaysIcon"
 import Camera01Icon from "@hugeicons/core-free-icons/dist/esm/Camera01Icon"
 import ChartGanttIcon from "@hugeicons/core-free-icons/dist/esm/ChartGanttIcon"
+import ChatIcon from "@hugeicons/core-free-icons/dist/esm/ChatIcon"
 import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
 import ChevronDownIcon from "@hugeicons/core-free-icons/dist/esm/ChevronDownIcon"
 import ChevronLeftIcon from "@hugeicons/core-free-icons/dist/esm/ChevronLeftIcon"
@@ -33,7 +33,6 @@ import CircleIcon from "@hugeicons/core-free-icons/dist/esm/CircleIcon"
 import CircleCheckIcon from "@hugeicons/core-free-icons/dist/esm/CircleCheckIcon"
 import CircleCheckBigIcon from "@hugeicons/core-free-icons/dist/esm/CircleCheckBigIcon"
 import CircleDotIcon from "@hugeicons/core-free-icons/dist/esm/CircleDotIcon"
-import UserCircleIcon from "@hugeicons/core-free-icons/dist/esm/UserCircleIcon"
 import CircleXIcon from "@hugeicons/core-free-icons/dist/esm/CircleXIcon"
 import CodeIcon from "@hugeicons/core-free-icons/dist/esm/CodeIcon"
 import LayoutTwoColumnIcon from "@hugeicons/core-free-icons/dist/esm/LayoutTwoColumnIcon"
@@ -46,11 +45,11 @@ import EllipsisIcon from "@hugeicons/core-free-icons/dist/esm/EllipsisIcon"
 import EqualIcon from "@hugeicons/core-free-icons/dist/esm/EqualIcon"
 import ExternalLinkIcon from "@hugeicons/core-free-icons/dist/esm/ExternalLinkIcon"
 import EyeIcon from "@hugeicons/core-free-icons/dist/esm/EyeIcon"
-import EyeOffIcon from "@hugeicons/core-free-icons/dist/esm/EyeOffIcon"
+import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
 import FileCodeIcon from "@hugeicons/core-free-icons/dist/esm/FileCodeIcon"
 import FileTextIcon from "@hugeicons/core-free-icons/dist/esm/FileTextIcon"
-import Film01Icon from "@hugeicons/core-free-icons/dist/esm/Film01Icon"
 import Folder01Icon from "@hugeicons/core-free-icons/dist/esm/Folder01Icon"
+import FolderAttachmentIcon from "@hugeicons/core-free-icons/dist/esm/FolderAttachmentIcon"
 import FolderClosedIcon from "@hugeicons/core-free-icons/dist/esm/FolderClosedIcon"
 import FolderOpenIcon from "@hugeicons/core-free-icons/dist/esm/FolderOpenIcon"
 import FolderPlusIcon from "@hugeicons/core-free-icons/dist/esm/FolderPlusIcon"
@@ -61,7 +60,7 @@ import Heading01Icon from "@hugeicons/core-free-icons/dist/esm/Heading01Icon"
 import Heading02Icon from "@hugeicons/core-free-icons/dist/esm/Heading02Icon"
 import Heading03Icon from "@hugeicons/core-free-icons/dist/esm/Heading03Icon"
 import HeartIcon from "@hugeicons/core-free-icons/dist/esm/HeartIcon"
-import Home01Icon from "@hugeicons/core-free-icons/dist/esm/Home01Icon"
+import Home07Icon from "@hugeicons/core-free-icons/dist/esm/Home07Icon"
 import Image01Icon from "@hugeicons/core-free-icons/dist/esm/Image01Icon"
 import ImageOffIcon from "@hugeicons/core-free-icons/dist/esm/ImageOffIcon"
 import ImagePlusIcon from "@hugeicons/core-free-icons/dist/esm/ImagePlusIcon"
@@ -72,14 +71,13 @@ import ListIcon from "@hugeicons/core-free-icons/dist/esm/ListIcon"
 import ListChecksIcon from "@hugeicons/core-free-icons/dist/esm/ListChecksIcon"
 import ListOrderedIcon from "@hugeicons/core-free-icons/dist/esm/ListOrderedIcon"
 import ListTodoIcon from "@hugeicons/core-free-icons/dist/esm/ListTodoIcon"
-import LoaderCircleIcon from "@hugeicons/core-free-icons/dist/esm/LoaderCircleIcon"
 import Loading03Icon from "@hugeicons/core-free-icons/dist/esm/Loading03Icon"
 import LockIcon from "@hugeicons/core-free-icons/dist/esm/LockIcon"
-import LogInIcon from "@hugeicons/core-free-icons/dist/esm/LogInIcon"
+import Login03Icon from "@hugeicons/core-free-icons/dist/esm/Login03Icon"
 import LogOutIcon from "@hugeicons/core-free-icons/dist/esm/LogOutIcon"
 import Mail01Icon from "@hugeicons/core-free-icons/dist/esm/Mail01Icon"
+import SquareMIcon from "@hugeicons/core-free-icons/dist/esm/SquareMIcon"
 import MessageCircleIcon from "@hugeicons/core-free-icons/dist/esm/MessageCircleIcon"
-import MessageCircleMoreIcon from "@hugeicons/core-free-icons/dist/esm/MessageCircleMoreIcon"
 import MessageSquareIcon from "@hugeicons/core-free-icons/dist/esm/MessageSquareIcon"
 import MessageSquareOffIcon from "@hugeicons/core-free-icons/dist/esm/MessageSquareOffIcon"
 import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
@@ -89,11 +87,14 @@ import CircleMinusIcon from "@hugeicons/core-free-icons/dist/esm/CircleMinusIcon
 import SquareMinusIcon from "@hugeicons/core-free-icons/dist/esm/SquareMinusIcon"
 import MonitorIcon from "@hugeicons/core-free-icons/dist/esm/MonitorIcon"
 import MoonIcon from "@hugeicons/core-free-icons/dist/esm/MoonIcon"
+import MoreHorizontalIcon from "@hugeicons/core-free-icons/dist/esm/MoreHorizontalIcon"
+import NotificationOff01Icon from "@hugeicons/core-free-icons/dist/esm/NotificationOff01Icon"
+import Notification01Icon from "@hugeicons/core-free-icons/dist/esm/Notification01Icon"
 import OctagonXIcon from "@hugeicons/core-free-icons/dist/esm/OctagonXIcon"
 import PaintbrushIcon from "@hugeicons/core-free-icons/dist/esm/PaintbrushIcon"
 import PaintRollerIcon from "@hugeicons/core-free-icons/dist/esm/PaintRollerIcon"
 import PanelLeftIcon from "@hugeicons/core-free-icons/dist/esm/PanelLeftIcon"
-import PaperclipIcon from "@hugeicons/core-free-icons/dist/esm/PaperclipIcon"
+import Attachment01Icon from "@hugeicons/core-free-icons/dist/esm/Attachment01Icon"
 import PauseCircleIcon from "@hugeicons/core-free-icons/dist/esm/PauseCircleIcon"
 import PencilIcon from "@hugeicons/core-free-icons/dist/esm/PencilIcon"
 import PhoneIcon from "@hugeicons/core-free-icons/dist/esm/PhoneIcon"
@@ -104,6 +105,7 @@ import PlayCircle02Icon from "@hugeicons/core-free-icons/dist/esm/PlayCircle02Ic
 import PlusIcon from "@hugeicons/core-free-icons/dist/esm/PlusIcon"
 import QuoteIcon from "@hugeicons/core-free-icons/dist/esm/QuoteIcon"
 import Redo03Icon from "@hugeicons/core-free-icons/dist/esm/Redo03Icon"
+import RefreshIcon from "@hugeicons/core-free-icons/dist/esm/RefreshIcon"
 import RefreshCwIcon from "@hugeicons/core-free-icons/dist/esm/RefreshCwIcon"
 import RemoveFormattingIcon from "@hugeicons/core-free-icons/dist/esm/RemoveFormattingIcon"
 import RepeatIcon from "@hugeicons/core-free-icons/dist/esm/RepeatIcon"
@@ -116,6 +118,7 @@ import SearchXIcon from "@hugeicons/core-free-icons/dist/esm/SearchXIcon"
 import SendIcon from "@hugeicons/core-free-icons/dist/esm/SendIcon"
 import Settings02Icon from "@hugeicons/core-free-icons/dist/esm/Settings02Icon"
 import SheetIcon from "@hugeicons/core-free-icons/dist/esm/SheetIcon"
+import Logout03Icon from "@hugeicons/core-free-icons/dist/esm/Logout03Icon"
 import SmileIcon from "@hugeicons/core-free-icons/dist/esm/SmileIcon"
 import SmilePlusIcon from "@hugeicons/core-free-icons/dist/esm/SmilePlusIcon"
 import SquareIcon from "@hugeicons/core-free-icons/dist/esm/SquareIcon"
@@ -130,11 +133,19 @@ import UnderlineIcon from "@hugeicons/core-free-icons/dist/esm/UnderlineIcon"
 import Undo03Icon from "@hugeicons/core-free-icons/dist/esm/Undo03Icon"
 import Unlink01Icon from "@hugeicons/core-free-icons/dist/esm/Unlink01Icon"
 import Upload01Icon from "@hugeicons/core-free-icons/dist/esm/Upload01Icon"
+import UploadCircle01Icon from "@hugeicons/core-free-icons/dist/esm/UploadCircle01Icon"
+import UserIcon from "@hugeicons/core-free-icons/dist/esm/UserIcon"
+import UserGroupIcon from "@hugeicons/core-free-icons/dist/esm/UserGroupIcon"
+import UserMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/UserMultiple02Icon"
 import UserPenIcon from "@hugeicons/core-free-icons/dist/esm/UserPenIcon"
-import UserPlusIcon from "@hugeicons/core-free-icons/dist/esm/UserPlusIcon"
+import UserAdd01Icon from "@hugeicons/core-free-icons/dist/esm/UserAdd01Icon"
 import UserRoundIcon from "@hugeicons/core-free-icons/dist/esm/UserRoundIcon"
 import UsersRoundIcon from "@hugeicons/core-free-icons/dist/esm/UsersRoundIcon"
+import UserSquareIcon from "@hugeicons/core-free-icons/dist/esm/UserSquareIcon"
+import Video01Icon from "@hugeicons/core-free-icons/dist/esm/Video01Icon"
 import VideoOffIcon from "@hugeicons/core-free-icons/dist/esm/VideoOffIcon"
+import ViewIcon from "@hugeicons/core-free-icons/dist/esm/ViewIcon"
+import ViewOffSlashIcon from "@hugeicons/core-free-icons/dist/esm/ViewOffSlashIcon"
 import Volume02Icon from "@hugeicons/core-free-icons/dist/esm/Volume02Icon"
 import XIcon from "@hugeicons/core-free-icons/dist/esm/XIcon"
 import { createIcon } from "./create-icon"
@@ -153,17 +164,17 @@ export const ArrowUp = createIcon(ArrowUp02Icon)
 export const Attachment = createIcon(DocumentAttachmentIcon)
 export const AudioLines = createIcon(AudioLinesIcon)
 export const Bell = createIcon(BellIcon)
-export const BellOff = createIcon(BellOffIcon)
 export const Blocks = createIcon(BlocksIcon)
 export const Bold = createIcon(BoldIcon)
 export const BookOpen = createIcon(BookOpen01Icon)
 export const Bot = createIcon(BotIcon)
-export const BriefcaseBusiness = createIcon(BriefcaseBusinessIcon)
+export const BriefcaseBusiness = createIcon(Briefcase01Icon)
 export const CalendarCheck = createIcon(CalendarCheckIcon)
 export const CalendarClock = createIcon(CalendarClockIcon)
 export const CalendarDays = createIcon(CalendarDaysIcon)
 export const Camera = createIcon(Camera01Icon)
 export const ChartGantt = createIcon(ChartGanttIcon)
+export const Chat = createIcon(ChatIcon)
 export const Check = createIcon(CheckIcon)
 export const ChevronDown = createIcon(ChevronDownIcon)
 export const ChevronLeft = createIcon(ChevronLeftIcon)
@@ -175,7 +186,6 @@ export const Circle = createIcon(CircleIcon)
 export const CircleCheck = createIcon(CircleCheckIcon)
 export const CircleCheckBig = createIcon(CircleCheckBigIcon)
 export const CircleDot = createIcon(CircleDotIcon)
-export const CircleUserRound = createIcon(UserCircleIcon)
 export const CircleX = createIcon(CircleXIcon)
 export const Code = createIcon(CodeIcon)
 export const Columns2 = createIcon(LayoutTwoColumnIcon)
@@ -188,11 +198,11 @@ export const Ellipsis = createIcon(EllipsisIcon)
 export const Equal = createIcon(EqualIcon)
 export const ExternalLink = createIcon(ExternalLinkIcon)
 export const Eye = createIcon(EyeIcon)
-export const EyeOff = createIcon(EyeOffIcon)
 export const FileCode = createIcon(FileCodeIcon)
+export const FileIcon = createIcon(File01Icon)
 export const FileText = createIcon(FileTextIcon)
-export const Film = createIcon(Film01Icon)
 export const Folder = createIcon(Folder01Icon)
+export const FolderAttachment = createIcon(FolderAttachmentIcon)
 export const FolderClosed = createIcon(FolderClosedIcon)
 export const FolderOpen = createIcon(FolderOpenIcon)
 export const FolderPlus = createIcon(FolderPlusIcon)
@@ -203,7 +213,7 @@ export const Heading1 = createIcon(Heading01Icon)
 export const Heading2 = createIcon(Heading02Icon)
 export const Heading3 = createIcon(Heading03Icon)
 export const Heart = createIcon(HeartIcon)
-export const House = createIcon(Home01Icon)
+export const House = createIcon(Home07Icon)
 export const ImageIcon = createIcon(Image01Icon)
 export const ImageOff = createIcon(ImageOffIcon)
 export const ImagePlus = createIcon(ImagePlusIcon)
@@ -214,14 +224,13 @@ export const List = createIcon(ListIcon)
 export const ListChecks = createIcon(ListChecksIcon)
 export const ListOrdered = createIcon(ListOrderedIcon)
 export const ListTodo = createIcon(ListTodoIcon)
-export const LoaderCircle = createIcon(LoaderCircleIcon)
-export const Loading = createIcon(Loading03Icon)
+export const LoaderCircle = createIcon(Loading03Icon)
 export const Lock = createIcon(LockIcon)
-export const LogIn = createIcon(LogInIcon)
+export const LogIn = createIcon(Login03Icon)
 export const LogOut = createIcon(LogOutIcon)
 export const Mail = createIcon(Mail01Icon)
+export const MarkdownIcon = createIcon(SquareMIcon)
 export const MessageCircle = createIcon(MessageCircleIcon)
-export const MessageCircleMore = createIcon(MessageCircleMoreIcon)
 export const MessageSquare = createIcon(MessageSquareIcon)
 export const MessageSquareOff = createIcon(MessageSquareOffIcon)
 export const MessagesSquare = createIcon(MessageMultiple02Icon)
@@ -231,11 +240,14 @@ export const MinusCircle = createIcon(CircleMinusIcon)
 export const MinusSquare = createIcon(SquareMinusIcon)
 export const Monitor = createIcon(MonitorIcon)
 export const Moon = createIcon(MoonIcon)
+export const MoreHorizontal = createIcon(MoreHorizontalIcon)
+export const NotificationOff = createIcon(NotificationOff01Icon)
+export const NotificationOn = createIcon(Notification01Icon)
 export const OctagonX = createIcon(OctagonXIcon)
 export const Paintbrush = createIcon(PaintbrushIcon)
 export const PaintRoller = createIcon(PaintRollerIcon)
 export const PanelLeft = createIcon(PanelLeftIcon)
-export const Paperclip = createIcon(PaperclipIcon)
+export const Paperclip = createIcon(Attachment01Icon)
 export const PauseCircle = createIcon(PauseCircleIcon)
 export const Pencil = createIcon(PencilIcon)
 export const Phone = createIcon(PhoneIcon)
@@ -246,6 +258,7 @@ export const PlayCircle = createIcon(PlayCircle02Icon)
 export const Plus = createIcon(PlusIcon)
 export const Quote = createIcon(QuoteIcon)
 export const Redo = createIcon(Redo03Icon)
+export const Refresh = createIcon(RefreshIcon)
 export const RefreshCw = createIcon(RefreshCwIcon)
 export const RemoveFormatting = createIcon(RemoveFormattingIcon)
 export const Repeat = createIcon(RepeatIcon)
@@ -258,6 +271,7 @@ export const SearchX = createIcon(SearchXIcon)
 export const Send = createIcon(SendIcon)
 export const Settings = createIcon(Settings02Icon)
 export const Sheet = createIcon(SheetIcon)
+export const SignOut = createIcon(Logout03Icon)
 export const Smile = createIcon(SmileIcon)
 export const SmilePlus = createIcon(SmilePlusIcon)
 export const Square = createIcon(SquareIcon)
@@ -272,10 +286,18 @@ export const Underline = createIcon(UnderlineIcon)
 export const Undo = createIcon(Undo03Icon)
 export const Unlink = createIcon(Unlink01Icon)
 export const Upload = createIcon(Upload01Icon)
+export const UploadCircle = createIcon(UploadCircle01Icon)
+export const User = createIcon(UserIcon)
+export const UserGroup = createIcon(UserGroupIcon)
+export const UserMultiple = createIcon(UserMultiple02Icon)
 export const UserPen = createIcon(UserPenIcon)
-export const UserPlus = createIcon(UserPlusIcon)
+export const UserPlus = createIcon(UserAdd01Icon)
 export const UserRound = createIcon(UserRoundIcon)
 export const UsersRound = createIcon(UsersRoundIcon)
+export const UserSquare = createIcon(UserSquareIcon)
+export const Video = createIcon(Video01Icon)
 export const VideoOff = createIcon(VideoOffIcon)
+export const View = createIcon(ViewIcon)
+export const ViewOff = createIcon(ViewOffSlashIcon)
 export const Voice = createIcon(Volume02Icon)
 export const X = createIcon(XIcon)

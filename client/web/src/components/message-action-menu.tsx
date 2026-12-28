@@ -2,11 +2,11 @@ import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 import {
   Copy,
-  Ellipsis,
   Forward,
   Heart,
   ListChecks,
   MessagesSquare,
+  MoreHorizontal,
   Reply,
   type IconComponent,
   Revoke,
@@ -120,7 +120,7 @@ export function MessageMoreActionsMenu({
           title="更多操作"
           type="button"
         >
-          <Ellipsis className="size-3.5" />
+          <MoreHorizontal className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align} className="min-w-32">
