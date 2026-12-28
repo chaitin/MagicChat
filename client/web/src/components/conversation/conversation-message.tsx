@@ -43,7 +43,7 @@ export const SystemMessageBadge = React.memo(function SystemMessageBadge({
     >
       <Badge
         className={cn(
-          "h-auto max-w-[min(80%,36rem)] text-center leading-relaxed whitespace-normal",
+          "h-auto max-w-[min(80%,36rem)] rounded-xl text-center leading-relaxed whitespace-normal",
           highlightRequestKey !== undefined && "ring-2 ring-xgui-orange"
         )}
         ref={badgeRef}
