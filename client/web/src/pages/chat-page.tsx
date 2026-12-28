@@ -185,6 +185,7 @@ export function ChatPage() {
         onRichTextModeChange={setRichTextMode}
         onSendFile={send.sendFileMessage}
         onSendImage={send.sendImageMessage}
+        onSendSticker={send.sendStickerMessage}
         onSendVideo={send.sendVideoMessage}
         onSendVoice={send.sendVoiceMessage}
         onLoadBeforeMessages={loadBeforeMessages}

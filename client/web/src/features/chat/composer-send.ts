@@ -33,6 +33,7 @@ type Actions = Pick<
   Data,
   | "sendConversationFile"
   | "sendConversationImage"
+  | "sendConversationSticker"
   | "sendConversationVideo"
   | "sendConversationVoice"
   | "sendConversationLink"
@@ -129,6 +130,14 @@ export function createComposerSenders(
       if (state?.sending) return null
       return submit(() =>
         actions.sendConversationFile(conversationId, file, { replyToMessageId })
+      )
+    },
+    async sendStickerMessage(stickerId: string) {
+      if (state?.sending || !stickerId) return null
+      return submit(() =>
+        actions.sendConversationSticker(conversationId, stickerId, {
+          replyToMessageId,
+        })
       )
     },
     async sendImageMessage(

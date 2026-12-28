@@ -112,6 +112,12 @@ export function normalizeMessage(
   if (message.virtual_type === "topic_source") {
     normalized.virtualType = "topic_source"
   }
+  if (normalized.body.type === "sticker") {
+    normalized.summary =
+      typeof message.summary === "string" && message.summary.trim()
+        ? message.summary
+        : "[表情]"
+  }
   if (normalized.body.type === "choice") {
     normalized.choice = normalizeMessageChoiceState(message.choice)
   }
@@ -305,6 +311,13 @@ function normalizeMessageBody(
   body: MessageBodyResponse | undefined,
   forwardBundleDepth = 0
 ): ClientMessageBody {
+  if (
+    body?.type === "sticker" &&
+    typeof body.sticker_id === "string" &&
+    body.sticker_id.trim()
+  ) {
+    return { type: "sticker", stickerId: body.sticker_id }
+  }
   if (body?.type === "text" && typeof body.content === "string") {
     return {
       content: body.content,
@@ -564,6 +577,7 @@ function isForwardableMessageBody(
     body.type === "card" ||
     body.type === "chart" ||
     body.type === "file" ||
+    body.type === "sticker" ||
     body.type === "image" ||
     body.type === "video" ||
     body.type === "voice" ||

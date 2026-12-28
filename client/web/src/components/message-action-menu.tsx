@@ -4,6 +4,7 @@ import {
   Copy,
   Ellipsis,
   Forward,
+  Heart,
   ListChecks,
   MessagesSquare,
   Reply,
@@ -41,6 +42,7 @@ export function MessageActionMenu({
   children,
   copyDisabled = false,
   hideCopy = false,
+  onAddSticker,
   onCopy,
   onCreateTopic,
   onForward,
@@ -52,6 +54,7 @@ export function MessageActionMenu({
     canRevoke,
     copyDisabled,
     hideCopy,
+    onAddSticker,
     onCopy,
     onCreateTopic,
     onForward,
@@ -120,7 +123,7 @@ export function MessageMoreActionsMenu({
           <Ellipsis className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="w-32">
+      <DropdownMenuContent align={align} className="min-w-32">
         {actions.map((action) => (
           <React.Fragment key={action.key}>
             {action.separatorBefore && <DropdownMenuSeparator />}
@@ -143,6 +146,7 @@ function resolveMessageActions({
   canRevoke = false,
   copyDisabled = false,
   hideCopy = false,
+  onAddSticker,
   onCopy,
   onCreateTopic,
   onForward,
@@ -151,6 +155,15 @@ function resolveMessageActions({
   onRevoke,
 }: MessageActionOptions): MessageActionItem[] {
   const actions: MessageActionItem[] = []
+  if (onAddSticker) {
+    actions.push({
+      disabled: false,
+      icon: Heart,
+      key: "add-sticker",
+      label: "收藏表情",
+      onSelect: onAddSticker,
+    })
+  }
 
   if (!hideCopy) {
     actions.push({

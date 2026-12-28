@@ -12,6 +12,7 @@ import type { ConversationPanelMessage } from "@/lib/conversation-panel-types"
 import { TextMessageBody } from "./text-body"
 import { ImageMessageBody, VideoMessageBody } from "./media-body"
 import { ForwardBundleMessage } from "./forward-bundle"
+import { StickerImage } from "../stickers/sticker-image"
 import { messageBodyUsesMentionLabels } from "./message-equality"
 
 const MessageChart = React.lazy(async () => {
@@ -21,6 +22,8 @@ const MessageChart = React.lazy(async () => {
 
 type MessageBodyRendererProps = {
   body: ConversationPanelMessage["body"]
+  summary?: string
+  selectionMode?: boolean
   collapseLongContent?: boolean
   currentUserId: string
   flushImage?: boolean
@@ -31,6 +34,8 @@ type MessageBodyRendererProps = {
 
 export const MessageBodyRenderer = React.memo(function MessageBodyRenderer({
   body,
+  summary,
+  selectionMode,
   collapseLongContent = false,
   currentUserId,
   flushImage = false,
@@ -39,6 +44,15 @@ export const MessageBodyRenderer = React.memo(function MessageBodyRenderer({
   roundVideoBottom = true,
 }: MessageBodyRendererProps) {
   switch (body.type) {
+    case "sticker":
+      return (
+        <StickerImage
+          key={body.stickerId}
+          stickerId={body.stickerId}
+          name={summary?.replace(/^\[表情\]\s*/, "") || "表情"}
+          disabled={selectionMode}
+        />
+      )
     case "file":
       return <MessageAttachment file={body} />
     case "image":
@@ -124,9 +138,10 @@ export const MessageBodyRenderer = React.memo(function MessageBodyRenderer({
       return (
         <ForwardBundleMessage
           body={body}
-          renderBody={(item) => (
+          renderBody={(item, itemSummary) => (
             <MessageBodyRenderer
               body={item}
+              summary={itemSummary}
               currentUserId={currentUserId}
               mentionLabelResolver={mentionLabelResolver}
             />
@@ -162,6 +177,8 @@ function areMessageBodyRendererPropsEqual(
 ) {
   return (
     previous.body === next.body &&
+    previous.summary === next.summary &&
+    previous.selectionMode === next.selectionMode &&
     previous.collapseLongContent === next.collapseLongContent &&
     previous.currentUserId === next.currentUserId &&
     previous.flushImage === next.flushImage &&

@@ -65,6 +65,7 @@ export function getMessageCopyText(
   switch (message.body.type) {
     case "file":
       return message.body.name
+    case "sticker":
     case "image":
     case "video":
       return ""

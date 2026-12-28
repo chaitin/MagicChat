@@ -181,6 +181,7 @@ export function formatConversationMessageSummary(
   message: Pick<ClientMessage, "body" | "summary">,
   mentionLabelResolver: MentionLabelResolver
 ) {
+  if (message.body.type === "sticker") return getMessageSummary(message)
   return formatMentionTemplateText(
     getMessageSummary(message),
     mentionLabelResolver

@@ -47,6 +47,7 @@ export function workspaceMessageActions(
     sendConversationCard: unavailable,
     sendConversationFile: unavailable,
     sendConversationImage: unavailable,
+    sendConversationSticker: unavailable,
     sendConversationVideo: unavailable,
     sendConversationVoice: unavailable,
   }

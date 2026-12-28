@@ -180,6 +180,7 @@ function TopicDrawerContent({
     sendMessage,
     sendFileMessage: sendFile,
     sendImageMessage: sendImage,
+    sendStickerMessage: sendSticker,
     sendVideoMessage: sendVideo,
     sendVoiceMessage: sendVoice,
   } = createComposerSenders(data, {
@@ -283,6 +284,7 @@ function TopicDrawerContent({
             onRichTextModeChange={setRichTextMode}
             onSendFile={sendFile}
             onSendImage={sendImage}
+            onSendSticker={sendSticker}
             onSendMessage={sendMessage}
             onSendVideo={sendVideo}
             onSendVoice={sendVoice}

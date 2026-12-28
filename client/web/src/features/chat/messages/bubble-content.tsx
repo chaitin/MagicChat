@@ -68,6 +68,8 @@ export function BubbleContent({
       ) : (
         <MessageBodyRenderer
           body={message.body}
+          summary={message.summary}
+          selectionMode={selectionMode}
           collapseLongContent={!selectionMode}
           currentUserId={currentUserId}
           flushImage={flushImageBubble}

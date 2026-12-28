@@ -16,6 +16,7 @@ export type SendActions = Pick<
   | "sendConversationCard"
   | "sendConversationFile"
   | "sendConversationImage"
+  | "sendConversationSticker"
   | "sendConversationVideo"
   | "sendConversationVoice"
 >
@@ -81,6 +82,14 @@ export function messageSenders(
         client.messages.sendFile({
           conversationId,
           source,
+          replyToMessageId: o?.replyToMessageId,
+        })
+      ),
+    sendConversationSticker: (conversationId, stickerId, o) =>
+      accept(() =>
+        client.messages.sendSticker({
+          conversationId,
+          stickerId,
           replyToMessageId: o?.replyToMessageId,
         })
       ),

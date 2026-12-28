@@ -32,7 +32,10 @@ import {
   type MentionTrigger,
 } from "@/lib/conversation-composer"
 import { type ExpressionItem } from "@/components/expression-picker"
-import { ExpressionPickerPopover } from "@/components/expression-picker-popover"
+import {
+  StickerPicker,
+  type SendSticker,
+} from "@/features/chat/stickers/sticker-picker"
 import { VoiceInputDialog } from "@/components/conversation/voice-input-dialog"
 import { MentionCandidateMenu } from "@/components/conversation/mention-candidate-menu"
 import { MarkdownIcon } from "@/components/icons/markdown-icon"
@@ -65,6 +68,7 @@ export const ConversationPanelComposer = React.forwardRef<
     onDraftFocus?: () => void
     onDraftPresenceChange?: (draft: string) => void
     onDraftChange: (draft: string, mentions: ConversationDraftMention[]) => void
+    onSendSticker?: SendSticker
     onSendVoice: (voice: VoiceMessageRecording) => Promise<ClientMessage | null>
     onRichTextModeChange: (richTextMode: boolean) => void
     onSendMessage: (content?: string) => Promise<boolean>
@@ -84,6 +88,7 @@ export const ConversationPanelComposer = React.forwardRef<
     onDraftChange,
     onSendFile,
     onSendImage,
+    onSendSticker,
     onSendVideo,
     onSendVoice,
     onRichTextModeChange,
@@ -118,7 +123,6 @@ export const ConversationPanelComposer = React.forwardRef<
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null)
   const previousSendingRef = React.useRef(sending)
   const shouldFocusAfterSendingRef = React.useRef(false)
-  const [expressionPickerOpen, setExpressionPickerOpen] = React.useState(false)
   const [voiceInputDialogOpen, setVoiceInputDialogOpen] = React.useState(false)
   const [mentionTrigger, setMentionTrigger] =
     React.useState<MentionTrigger | null>(null)
@@ -361,12 +365,10 @@ export const ConversationPanelComposer = React.forwardRef<
 
     if (!textarea) {
       handleTextareaValueChange(localDraft + item.value)
-      setExpressionPickerOpen(false)
       return
     }
 
     insertTextareaText(textarea, item.value, handleTextareaValueChange)
-    setExpressionPickerOpen(false)
     window.requestAnimationFrame(() => {
       textarea.focus()
     })
@@ -460,11 +462,11 @@ export const ConversationPanelComposer = React.forwardRef<
               data-testid="conversation-panel-toolbar-row"
             >
               <div className="flex items-center gap-1">
-                <ExpressionPickerPopover
-                  align="start"
+                <StickerPicker
+                  key={conversation.id}
+                  disabled={sending}
                   onSelect={handleExpressionSelect}
-                  open={expressionPickerOpen}
-                  onOpenChange={setExpressionPickerOpen}
+                  onSendSticker={onSendSticker}
                 >
                   <InputGroupButton
                     aria-label="选择表情"
@@ -474,7 +476,7 @@ export const ConversationPanelComposer = React.forwardRef<
                   >
                     <Smile className="size-4" />
                   </InputGroupButton>
-                </ExpressionPickerPopover>
+                </StickerPicker>
                 <InputGroupButton
                   aria-label="上传文件"
                   disabled={sending}

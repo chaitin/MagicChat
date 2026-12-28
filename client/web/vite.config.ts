@@ -68,6 +68,7 @@ function sdkAssets(): Plugin {
         "core.wasm",
         "hosts/web.js",
         "typescript/drafts.js",
+        "typescript/stickers.js",
         "hosts/web-worker.js",
         "hosts/sqlite/index.mjs",
         "typescript/index.js",
@@ -77,8 +78,18 @@ function sdkAssets(): Plugin {
             "缺少 SDK 资源，请先在 client/sdk 运行 npm run build：" + name
           )
       }
+      // 旧版同样有 stickers.image，但会忽略 variant，打开面板就下载所有可见原图。
+      const stickerModule = files.get(base + "typescript/stickers.js")
+      const wasm = files.get(base + "core.wasm")
+      if (!stickerModule?.includes("variant:") ||
+          !files.get(base + "hosts/runtime.js")?.includes("stickerVariants") ||
+          !wasm?.includes("stickerVariants") || !wasm.includes("originalFallback")) {
+        throw Error("SDK 缺少表情缩略图支持，请在 client/sdk 重新构建并同步更新 JS、Worker 和 WASM")
+      }
       if (!files.get(base + "hosts/web.js")?.includes("createWebRuntime") ||
           !files.get(base + "typescript/drafts.js")?.includes("drafts.list") ||
+          !files.get(base + "typescript/stickers.js")?.includes("stickers.image") ||
+          !files.get(base + "typescript/messages.js")?.includes("sendSticker") ||
           !files.get(base + "typescript/attachments.js")?.includes("attachments.playbackUrl")) {
         throw Error("客户端 SDK 产物过旧，请在 client/sdk 重新执行 npm run build")
       }

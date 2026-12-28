@@ -219,6 +219,8 @@ export function formatClientMessageBodySummary(body: ClientMessageBody) {
     return `[文件] ${body.name}`
   }
 
+  if (body.type === "sticker") return "[表情]"
+
   if (body.type === "image") {
     if (!body.caption) {
       return "[图片]"

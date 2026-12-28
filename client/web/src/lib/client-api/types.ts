@@ -335,6 +335,11 @@ export type FileMessageBodyResponse = {
   type?: "file"
 }
 
+export type StickerMessageBodyResponse = {
+  type?: "sticker"
+  sticker_id?: string
+}
+
 export type ImageMessageBodyResponse = {
   caption?: string
   caption_type?: "text" | "markdown"
@@ -364,6 +369,7 @@ export type VoiceMessageBodyResponse = {
 }
 
 export type ForwardBundleItemBodyResponse =
+  | StickerMessageBodyResponse
   | TextMessageBodyResponse
   | MarkdownMessageBodyResponse
   | LinkMessageBodyResponse
@@ -473,6 +479,7 @@ export type FriendshipCreatedSystemEventBodyResponse = {
 }
 
 export type MessageBodyResponse =
+  | StickerMessageBodyResponse
   | TextMessageBodyResponse
   | MarkdownMessageBodyResponse
   | ChoiceMessageBodyResponse
@@ -499,6 +506,7 @@ export type MessageBodyResponse =
 
 export type MessageResponse = {
   body?: MessageBodyResponse
+  summary?: string
   choice?: MessageChoiceStateResponse | null
   client_message_id?: string
   conversation_id?: string
@@ -1059,6 +1067,8 @@ export type ClientFileMessageBody = {
 
 export type ImageCaptionType = "text" | "markdown"
 
+export type ClientStickerMessageBody = { type: "sticker"; stickerId: string }
+
 export type ClientImageMessageBody = {
   caption?: string
   captionType?: ImageCaptionType
@@ -1089,6 +1099,7 @@ export type ClientVoiceMessageBody = {
 }
 
 export type ClientForwardableMessageBody =
+  | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
   | ClientLinkMessageBody
@@ -1207,6 +1218,7 @@ export type ClientFriendshipCreatedSystemEventBody = {
 }
 
 export type ClientMessageBody =
+  | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
   | ClientChoiceMessageBody

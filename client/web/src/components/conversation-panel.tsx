@@ -92,6 +92,7 @@ type ConversationPanelProps = {
     caption: string,
     captionType: ImageCaptionType
   ) => Promise<ClientMessage | null>
+  onSendSticker?: (id: string) => Promise<ClientMessage | null>
   onSendVoice: (voice: VoiceMessageRecording) => Promise<ClientMessage | null>
   onLoadBeforeMessages: () => void
   onOpenTopic?: (conversationId: string) => void
@@ -140,6 +141,7 @@ export function ConversationPanel({
   onRespondToChoice,
   onSendFile,
   onSendImage,
+  onSendSticker,
   onSendVideo,
   onSendVoice,
   onLoadBeforeMessages,
@@ -404,6 +406,7 @@ export function ConversationPanel({
               onDraftChange={onDraftChange}
               onSendFile={onSendFile}
               onSendImage={onSendImage}
+              onSendSticker={onSendSticker}
               onSendVideo={onSendVideo}
               onSendVoice={onSendVoice}
               onSendMessage={onSendMessage}

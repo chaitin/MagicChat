@@ -1,4 +1,6 @@
 import * as React from "react"
+import { useSdk } from "@/sdk/context"
+import { changeFavorite } from "../stickers/sticker-actions"
 import type { MessageBubbleProps } from "./message-equality"
 import {
   copyMessageToClipboard,
@@ -11,6 +13,7 @@ export type MessageActionOptions = {
   copyDisabled?: boolean
   hideCopy?: boolean
   onCopy?: () => void
+  onAddSticker?: () => void
   onCreateTopic?: () => void
   onForward?: () => void
   onMultiSelect?: () => void
@@ -32,6 +35,10 @@ export function useMessageMenu(
   bubbleRef: React.RefObject<HTMLDivElement | null>
 ) {
   const copyText = getMessageCopyText(message, mentionLabelResolver)
+  const client = useSdk()?.client
+  const body = message.body
+  const canAddSticker =
+    client?.stickers && !message.deliveryStatus && !message.virtualType
   const selectedCopyTextRef = React.useRef("")
   function handleMessageContextMenu() {
     selectedCopyTextRef.current = getSelectedTextWithinElement(
@@ -60,7 +67,12 @@ export function useMessageMenu(
   const messageActionOptions: MessageActionOptions = {
     canRevoke: Boolean(onRevoke) && message.canRevoke,
     copyDisabled: !copyText,
-    hideCopy: message.body.type === "image" || message.body.type === "video",
+    hideCopy:
+      body.type === "image" || body.type === "video" || body.type === "sticker",
+    onAddSticker:
+      canAddSticker && body.type === "sticker"
+        ? () => void changeFavorite(client, body.stickerId, true)
+        : undefined,
     onCopy: handleCopyMessage,
     onCreateTopic:
       onCreateTopic && !message.topic

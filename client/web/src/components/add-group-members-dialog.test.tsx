@@ -153,6 +153,7 @@ function createClientDataContextValue(
     sendConversationImage: vi.fn(),
     sendConversationVideo: vi.fn(),
     sendConversationVoice: vi.fn(),
+    sendConversationSticker: vi.fn(),
     sendConversationLink: vi.fn(),
     sendConversationMarkdown: vi.fn(),
     sendConversationCard: vi.fn(),

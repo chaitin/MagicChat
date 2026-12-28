@@ -106,8 +106,16 @@ const root = resolve("dist-sdk"),
   sockets = [],
   uploads = [],
   posts = []
+const builtinSticker = {
+  id: "builtin:0002", name: "收到", url: "/assets/stickers/builtin/2.webp",
+  thumbnail_url: "/assets/stickers/builtin/thumbnails/2.webp",
+}
+const stickerDownloads = []
+const favorites = new Map()
+let stickerRefreshes = 0
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname
+  if (path.startsWith("/assets/stickers/")) stickerDownloads.push(path)
   if (path === groupImage) {
     imageDownloads++
     res.setHeader("content-type", "image/webp")
@@ -131,6 +139,7 @@ const server = createServer(async (req, res) => {
           ".mjs": "text/javascript",
           ".wasm": "application/wasm",
           ".css": "text/css",
+          ".webp": "image/webp",
         }[extname(file)] ?? "text/html"
       )
       res.end(data)
@@ -156,6 +165,24 @@ const server = createServer(async (req, res) => {
       ? JSON.parse(raw.toString())
       : {}
   let data = {}
+  if (p === "/me/stickers") {
+    if (req.method === "GET") {
+      stickerRefreshes++
+      data = { builtin_items: [builtinSticker], items: [...favorites.values()] }
+    } else if (multipart) {
+      assert.equal(body.file.type, "image/webp")
+      assert.ok(body.file.size <= 512 * 1024)
+      data = { id: uid(), name: body.name, url: "/assets/not-needed.webp", thumbnail_url: "/assets/stickers/builtin/thumbnails/1.webp" }
+      favorites.set(data.id, data)
+    } else {
+      assert.equal(body.sticker_id, builtinSticker.id)
+      favorites.set(builtinSticker.id, builtinSticker)
+      data = builtinSticker
+    }
+  }
+  if (req.method === "DELETE" && p.startsWith("/me/stickers/")) {
+    favorites.delete(p.split("/").pop())
+  }
   if (p === "/v2/sync/groups/" + id + "/projects")
     data = {
       projects: [
@@ -337,6 +364,7 @@ const server = createServer(async (req, res) => {
       ...body,
       sender: { id: user.id, type: "user" },
     }
+    if (m.body.type === "sticker") m.summary = "[表情] 收到"
     rows.push(m)
     data = { message: m }
   }
@@ -538,6 +566,116 @@ try {
   await page.context().setOffline(false)
   assert.deepEqual(errors, [])
   console.log("通过：文件离线受理、失败后原键重试、离线下载并核对文件内容")
+  const picker = page.getByRole("button", { name: "选择表情", exact: true })
+  const tab = (name) => page.getByRole("tab", { name, exact: true })
+  async function hoverSticker(button, name) {
+    await button.hover()
+    const tooltip = page.locator('[data-slot="tooltip-content"]').filter({
+      has: page.getByRole("tooltip", { name, exact: true }),
+    })
+    await tooltip.waitFor()
+    assert.equal(await tooltip.locator("img, canvas").count(), 0)
+    return tooltip
+  }
+  await input.fill("发送表情时保留草稿")
+  await picker.click()
+  await tab("静态表情").waitFor()
+  assert.equal(stickerRefreshes, 0)
+  await tab("我的收藏").click()
+  await tab("动图表情").click()
+  const sendSticker = page.getByRole("button", { name: "发送表情：收到" })
+  const poster = sendSticker.getByRole("img", { name: "收到" })
+  await poster.waitFor()
+  await poster.evaluate(img => img.decode())
+  assert.equal(await poster.evaluate(img => img.naturalWidth), 128)
+  assert.deepEqual(stickerDownloads, [builtinSticker.thumbnail_url])
+  const posterSize = await poster.boundingBox()
+  await sendSticker.hover()
+  const animation = sendSticker.locator('[data-playing="true"] img')
+  await animation.waitFor()
+  // 等过名称提示的 350ms 延迟，确保动图页只播放，不弹出名字。
+  await assert.rejects(
+    page.getByRole("tooltip", { name: builtinSticker.name, exact: true }).waitFor({ timeout: 500 }),
+    { name: "TimeoutError" }
+  )
+  assert.deepEqual(await animation.boundingBox(), posterSize)
+  assert.equal(await poster.isVisible(), false)
+  assert.deepEqual(stickerDownloads, [builtinSticker.thumbnail_url, builtinSticker.url])
+  await tab("动图表情").hover()
+  await animation.waitFor({state:"detached"})
+  await poster.waitFor()
+  await sendSticker.hover()
+  await animation.waitFor()
+  assert.equal(stickerDownloads.length, 2)
+  console.log("通过：默认只取静态缩略图，悬停原位播放，移开复位，再次悬停命中原图缓存")
+  await sendSticker.click()
+  await tab("动图表情").waitFor({ state: "hidden" })
+  const sentSticker = page.locator('img[data-slot="message-sticker"][alt="收到"]')
+  await sentSticker.waitFor()
+  assert.equal(await input.inputValue(), "发送表情时保留草稿")
+  assert.deepEqual(rows.at(-1).body, { type: "sticker", sticker_id: builtinSticker.id })
+  assert.equal(stickerRefreshes, 1)
+  await sentSticker.click()
+  assert.equal(await page.getByRole("dialog", { name: "收到", exact: true }).count(), 0)
+  await sentSticker.click({ button: "right" })
+  await page.getByRole("menuitem", { name: "收藏表情", exact: true }).click()
+  await page.getByText("已添加到我的收藏",{exact:true}).first().waitFor()
+  await picker.click()
+  await tab("我的收藏").click()
+  await hoverSticker(sendSticker, builtinSticker.name)
+  await animation.waitFor()
+  const addSticker = page.getByRole("tabpanel", { name: "我的收藏" }).getByRole("button", { name: "添加表情", exact: true })
+  const addBox = await addSticker.boundingBox()
+  const favoriteBox = await sendSticker.boundingBox()
+  assert.ok(addBox.x < favoriteBox.x && addBox.y === favoriteBox.y)
+  const addStyle = await addSticker.evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { border: style.borderTopWidth, background: style.backgroundColor }
+  })
+  assert.equal(addStyle.border, "0px")
+  assert.notEqual(addStyle.background, "rgba(0, 0, 0, 0)")
+  await page.getByRole("button", {name:"移除收藏：收到"}).click()
+  await page.getByRole("button", {name:"移除",exact:true}).click()
+  await page.getByRole("button", { name: "移除收藏：收到" }).waitFor({ state: "hidden" })
+  assert.equal(favorites.size, 0)
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    addSticker.click(),
+  ])
+  await chooser.setFiles({ name: "test.png", mimeType: "image/png", buffer: await page.screenshot({clip:{x:1,y:1,width:640,height:320}}) })
+  await page.getByLabel("表情名称", {exact:true}).fill("自定义表情")
+  const addDialog = page.getByRole("dialog", { name: "添加表情", exact: true })
+  await addDialog.getByRole("button", { name: "添加", exact: true }).click()
+  await addDialog.waitFor({ state: "hidden" })
+  assert.equal(favorites.size, 1)
+  // 此时只持有刚上传的原图，断网打开面板不能触发原图下载或直接播放动画。
+  const beforeOffline = stickerDownloads.length
+  await page.context().setOffline(true)
+  await picker.click()
+  await tab("我的收藏").click()
+  const offlineSticker = page.getByRole("button", { name: "发送表情：自定义表情" })
+  await offlineSticker.locator("canvas").waitFor()
+  await page.waitForFunction(() => document.querySelector('[aria-label="发送表情：自定义表情"] canvas')?.width === 128)
+  assert.equal(await offlineSticker.locator("img").count(), 0)
+  assert.equal(stickerDownloads.length, beforeOffline)
+  // 确认面板已收起且重连完成后再打开。
+  await input.click()
+  await tab("我的收藏").waitFor({state:"hidden"})
+  await Promise.all([
+    page.waitForResponse((r) => r.url().includes("/v2/sync/state") && r.ok()),
+    page.context().setOffline(false),
+  ])
+  await picker.click()
+  await tab("我的收藏").click()
+  const favorite = page.getByRole("button", { name: "发送表情：自定义表情" })
+  await favorite.locator("img").waitFor()
+  const favoriteName = await hoverSticker(favorite, "自定义表情")
+  await page.mouse.move(0, 0)
+  await favoriteName.waitFor({ state: "hidden" })
+  console.log("通过：仅在我的收藏中显示表情名称，收藏的内置动图和自定义表情均有提示")
+  await page.keyboard.press("Escape")
+  await input.fill("")
+  console.log("通过：表情列表按需刷新、发送保留草稿、单击不放大、右键收藏、移除、PNG 转 WebP 及复用上传缓存")
   const other = await page.context().newPage()
   await other.goto(origin + "/chat/" + id)
   await other.getByText(/已有聊天窗口/).waitFor({ timeout: 5000 })

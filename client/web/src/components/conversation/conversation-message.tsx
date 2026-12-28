@@ -157,11 +157,17 @@ export const MessageBubble = React.memo(function MessageBubble(
           : message.body.type === "text"
             ? "max-w-120"
             : "max-w-full",
-        flushImageBubble ? "overflow-hidden p-0" : "p-3",
-        fromMe
-          ? "bg-(--weui-brand-1) text-foreground hover:bg-(--weui-brand-1) data-[state=open]:bg-(--weui-brand-1)"
-          : "bg-zinc-100 text-foreground dark:bg-zinc-800",
-        !selectionMode &&
+        message.body.type === "sticker"
+          ? "p-0 shadow-none"
+          : flushImageBubble
+            ? "overflow-hidden p-0"
+            : "p-3",
+        message.body.type !== "sticker" &&
+          (fromMe
+            ? "bg-(--weui-brand-1) text-foreground hover:bg-(--weui-brand-1) data-[state=open]:bg-(--weui-brand-1)"
+            : "bg-zinc-100 text-foreground dark:bg-zinc-800"),
+        message.body.type !== "sticker" &&
+          !selectionMode &&
           !fromMe &&
           "hover:bg-zinc-200/60 data-[state=open]:bg-zinc-200 hover:dark:bg-zinc-700/60 dark:data-[state=open]:bg-zinc-700"
       )}

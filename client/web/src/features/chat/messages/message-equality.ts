@@ -76,6 +76,7 @@ function arePanelMessagesEqual(
     previous.author === next.author &&
     previous.avatar === next.avatar &&
     previous.body === next.body &&
+    previous.summary === next.summary &&
     areMessageChoicesEqual(previous.choice, next.choice) &&
     previous.canRevoke === next.canRevoke &&
     previous.delegatedByName === next.delegatedByName &&

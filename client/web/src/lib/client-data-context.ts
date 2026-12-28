@@ -216,6 +216,11 @@ export type ClientDataContextValue = {
     video: File,
     options?: SendConversationVideoOptions
   ) => Promise<ClientMessage | null>
+  sendConversationSticker: (
+    conversationId: string,
+    stickerId: string,
+    options?: SendConversationMessageOptions
+  ) => Promise<ClientMessage | null>
   sendConversationVoice: (
     conversationId: string,
     voice: VoiceMessageRecording,

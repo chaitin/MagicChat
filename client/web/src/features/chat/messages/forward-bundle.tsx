@@ -22,7 +22,10 @@ export function ForwardBundleMessage({
   mentionLabelResolver,
 }: {
   body: Extract<ConversationPanelMessage["body"], { type: "forward_bundle" }>
-  renderBody: (body: ConversationPanelMessage["body"]) => React.ReactNode
+  renderBody: (
+    body: ConversationPanelMessage["body"],
+    summary: string
+  ) => React.ReactNode
   mentionLabelResolver: MentionLabelResolver
 }) {
   const summary = formatClientMessageBodySummary(body)
@@ -74,6 +77,7 @@ export function ForwardBundleMessage({
               </div>
               <ForwardBundleItemBody
                 body={item.body}
+                summary={item.summary}
                 renderBody={renderBody}
                 mentionLabelResolver={mentionLabelResolver}
               />
@@ -87,11 +91,16 @@ export function ForwardBundleMessage({
 
 function ForwardBundleItemBody({
   body,
+  summary,
   renderBody,
   mentionLabelResolver,
 }: {
   body: ConversationPanelMessage["body"]
-  renderBody: (body: ConversationPanelMessage["body"]) => React.ReactNode
+  summary: string
+  renderBody: (
+    body: ConversationPanelMessage["body"],
+    summary: string
+  ) => React.ReactNode
   mentionLabelResolver: MentionLabelResolver
 }) {
   const elementRef = React.useRef<HTMLDivElement>(null)
@@ -111,7 +120,11 @@ function ForwardBundleItemBody({
     >
       <div
         ref={elementRef}
-        className="w-fit max-w-full rounded-md bg-muted p-3 hover:bg-foreground/5 data-[state=open]:bg-foreground/5"
+        className={
+          body.type === "sticker"
+            ? "w-fit max-w-full"
+            : "w-fit max-w-full rounded-md bg-muted p-3 hover:bg-foreground/5 data-[state=open]:bg-foreground/5"
+        }
         data-forward-bundle-item-body
         onContextMenu={() => {
           selectedTextRef.current = getSelectedTextWithinElement(
@@ -119,7 +132,7 @@ function ForwardBundleItemBody({
           )
         }}
       >
-        {renderBody(body)}
+        {renderBody(body, summary)}
       </div>
     </MessageActionMenu>
   )
