@@ -78,7 +78,11 @@ export type SignInInput = {
   secret: string
 }
 export type CodeResult = { expiresInSeconds: number; retryAfterSeconds: number }
-export type SignInResult = { user: AuthUser; savedLogin?: SavedLogin }
+export type SignInResult = {
+  user: AuthUser
+  savedLogin?: SavedLogin
+  sessionPersistence?: "persistent" | "session-only"
+}
 export type ThirdPartySignInInput = { targetId: string; providerKey: string }
 
 export interface AuthBridge {

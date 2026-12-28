@@ -9,12 +9,21 @@ function canProtectNativeSession() {
 
 export function protectNativeSession(credential: NativeSessionCredential): string | null {
   if (!canProtectNativeSession()) return null
-  return safeStorage.encryptString(JSON.stringify(credential)).toString("base64")
+  try {
+    return safeStorage.encryptString(JSON.stringify(credential)).toString("base64")
+  } catch {
+    // The keyring may lock after the availability check. Keep login usable
+    // for this process and report that it could not be persisted.
+    return null
+  }
 }
 
 export function restoreNativeSession(encrypted: string): NativeSessionCredential {
   if (!canProtectNativeSession())
-    throw new AuthFailure("secure_storage_unavailable", "系统安全存储不可用，请重新登录")
+    throw new AuthFailure(
+      "secure_storage_unavailable",
+      "请安装或解锁系统密钥环后重试，保存的登录状态将予以保留",
+    )
   try {
     const data: unknown = JSON.parse(safeStorage.decryptString(Buffer.from(encrypted, "base64")))
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("invalid session")

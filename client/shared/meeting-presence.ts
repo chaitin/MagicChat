@@ -25,10 +25,13 @@ export function meetingTakenOver(session: RTCSession | null | undefined, ownedCo
 export function watchActiveAccountMeeting(
   request: <T>(path: string) => Promise<T>,
   publish: (meeting: RTCSession | null) => void,
+  options: { maxStaleMs?: number } = {},
 ) {
   let stopped = false
   let loading = false
   let queued = false
+  let confirmedAt: number | undefined
+  let visible = false
   const refresh = async () => {
     if (stopped) return
     if (loading) { queued = true; return }
@@ -48,13 +51,24 @@ export function watchActiveAccountMeeting(
           if (meeting || next == null || next <= offset) break
           offset = next
         } while (!stopped)
-        if (!stopped) publish(meeting)
+        if (!stopped) {
+          confirmedAt = Date.now()
+          visible = meeting !== null
+          publish(meeting)
+        }
       } while (queued && !stopped)
     } catch {
       // Retain the last confirmed state across transient network failures.
     } finally { loading = false }
   }
-  const timer = setInterval(() => { void refresh() }, 5000)
+  const timer = setInterval(() => {
+    if (visible && confirmedAt !== undefined && options.maxStaleMs !== undefined &&
+        Date.now() - confirmedAt >= options.maxStaleMs) {
+      visible = false
+      publish(null)
+    }
+    void refresh()
+  }, 5000)
   void refresh()
   return { refresh: () => { void refresh() }, stop: () => { stopped = true; clearInterval(timer) } }
 }

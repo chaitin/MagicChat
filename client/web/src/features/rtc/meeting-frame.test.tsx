@@ -41,6 +41,7 @@ it.each([
     render(<MeetingFrame url={url} onClose={close} />)
     if (embedded) {
       const frame = screen.getByTitle("MagicMeet 会议")
+      expect(frame.getAttribute("allow")).toContain("speaker-selection")
       expect(
         new URL(frame.getAttribute("src")!).searchParams.get("embed_origin")
       ).toBe(location.origin)

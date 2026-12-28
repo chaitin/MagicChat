@@ -674,7 +674,7 @@ export function MeetingFrame({
                   }
                 : undefined
           }
-          allow="camera; microphone; display-capture; fullscreen; clipboard-write"
+          allow="camera; microphone; speaker-selection; display-capture; fullscreen; clipboard-write"
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads"
           referrerPolicy="no-referrer"
         />

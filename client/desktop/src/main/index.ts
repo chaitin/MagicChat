@@ -143,6 +143,7 @@ function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
+      backgroundThrottling: false,
     },
   })
   mainWindow = window
@@ -756,7 +757,8 @@ void app.whenReady().then(async () => {
     onMeetingLaunch: (targetId, launch) => {
       if (auth.isActiveTarget(targetId)) meetingWindow.rememberConfiguration(targetId, launch)
     },
-    readActiveMeetings: (targetId, offset) => meetingSettings.activeMeetings(auth.documentWorkspaceCredentials(targetId), offset),
+    readActiveMeetings: (targetId, offset) =>
+      meetingSettings.activeMeetings(auth.documentWorkspaceCredentials(targetId), offset),
   })
   registerContactIpc({
     handle: handleIpc,

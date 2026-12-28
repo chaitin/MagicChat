@@ -77,7 +77,12 @@ function fixture() {
                     csrf_token: "private-csrf",
                   }),
                 }
-              if (path.startsWith("/api/v1/meetings/active")) return { ok: presenceStatus === 200, status: presenceStatus, json: async () => ({ sessions: [{ id: "ongoing" }], next_offset: 1 }) }
+              if (path.startsWith("/api/v1/meetings/active"))
+                return {
+                  ok: presenceStatus === 200,
+                  status: presenceStatus,
+                  json: async () => ({ sessions: [{ id: "ongoing" }], next_offset: 1 }),
+                }
               if (input.method === "PATCH")
                 preferences = { ...preferences, ...JSON.parse(input.body) }
               return {
@@ -150,7 +155,9 @@ function fixture() {
     expired: (value: boolean) => {
       expired = value
     },
-    presenceStatus: (value: number) => { presenceStatus = value },
+    presenceStatus: (value: number) => {
+      presenceStatus = value
+    },
   }
 }
 
@@ -164,9 +171,32 @@ test("desktop presence reuses the authenticated read-only browser and cannot iss
     assert.equal(f.requests.at(-1).body, undefined)
     assert.equal(f.requests.at(-1).credentials, "same-origin")
     assert.equal(f.requests.at(-1).redirect, "error")
+    assert.equal(f.views[0].options.webPreferences.backgroundThrottling, false)
     await assert.rejects(() => f.manager.activeMeetings(f.credentials, -1), /分页/)
     await assert.rejects(() => f.manager.activeMeetings(f.credentials, Infinity), /分页/)
-  } finally { f.manager.close() }
+  } finally {
+    f.manager.close()
+  }
+})
+
+test("a hung presence renderer times out and the next read creates a fresh browser", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const f = fixture()
+  try {
+    await f.manager.activeMeetings(f.credentials, 0)
+    f.views[0].webContents.executeJavaScriptInIsolatedWorld = () => new Promise(() => {})
+    const pending = f.manager.activeMeetings(f.credentials, 0)
+    const rejected = assert.rejects(pending, /超时/)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    t.mock.timers.tick(15000)
+    await rejected
+    assert.equal(f.views[0].webContents.isDestroyed(), true)
+    await f.manager.activeMeetings(f.credentials, 0)
+    assert.equal(f.views.length, 2)
+  } finally {
+    f.manager.close()
+    t.mock.timers.reset()
+  }
 })
 
 for (const status of [401, 403]) {
@@ -184,7 +214,9 @@ for (const status of [401, 403]) {
       assert.equal(f.requests.at(-1).viewId, 2)
       await f.manager.activeMeetings(f.credentials, 1)
       assert.equal(f.views.length, 2, "successful polls reuse the reauthorized browser")
-    } finally { f.manager.close() }
+    } finally {
+      f.manager.close()
+    }
   })
 }
 
@@ -193,17 +225,22 @@ test("a failed old presence read cannot discard a newer account browser", async 
   try {
     await f.manager.activeMeetings(f.credentials, 0)
     let reject!: (error: Error) => void
-    f.views[0].webContents.executeJavaScriptInIsolatedWorld = () => new Promise((_resolve, fail) => { reject = fail })
+    f.views[0].webContents.executeJavaScriptInIsolatedWorld = () =>
+      new Promise((_resolve, fail) => {
+        reject = fail
+      })
     const pending = f.manager.activeMeetings(f.credentials, 0)
     const rejected = assert.rejects(pending, /expired/)
-    await new Promise<void>(resolve => setImmediate(resolve))
+    await new Promise<void>((resolve) => setImmediate(resolve))
     await f.manager.activeMeetings({ ...f.credentials, targetId: "bob" }, 0)
     reject(new Error("expired"))
     await rejected
     assert.equal(f.views[1].webContents.isDestroyed(), false)
     await f.manager.activeMeetings({ ...f.credentials, targetId: "bob" }, 0)
     assert.equal(f.views.length, 2)
-  } finally { f.manager.close() }
+  } finally {
+    f.manager.close()
+  }
 })
 
 test("inline preferences use an isolated view and return only public settings with device binding", async () => {

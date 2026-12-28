@@ -53,8 +53,10 @@ export function RTCProvider({
   } | null>(null)
   useEffect(() => {
     if (!launch?.enabled) return
-    const watch = watchActiveAccountMeeting(request, (meeting) =>
-      setPresence({ scope: presenceScope, meeting }),
+    const watch = watchActiveAccountMeeting(
+      request,
+      (meeting) => setPresence({ scope: presenceScope, meeting }),
+      { maxStaleMs: 30000 },
     )
     const stop = window.desktop?.accountData.onChanged((event) => {
       if (event.targetId === targetId && event.rtc) watch.refresh()

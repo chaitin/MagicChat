@@ -34,6 +34,45 @@ const meeting = (id: string) => ({
 })
 const page = (id: string) => ({ sessions: [meeting(id)] })
 
+test("desktop expires unconfirmed presence during an outage and restores it from a fresh report", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 0 })
+  const changes: unknown[] = []
+  let unavailable = false
+  let response: unknown = page("active")
+  const watch = watchActiveAccountMeeting(
+    async <T>() => {
+      if (unavailable) throw new Error("offline")
+      return response as T
+    },
+    (meeting) => changes.push(meeting),
+    { maxStaleMs: 30000 },
+  )
+  const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
+  try {
+    await flush()
+    assert.equal((changes.at(-1) as any).id, "active")
+    unavailable = true
+    t.mock.timers.tick(25000)
+    await flush()
+    assert.equal((changes.at(-1) as any).id, "active", "short outages keep the confirmed report")
+    t.mock.timers.tick(5000)
+    await flush()
+    assert.equal(changes.at(-1), null)
+    unavailable = false
+    response = page("current")
+    watch.refresh()
+    await flush()
+    assert.equal((changes.at(-1) as any).id, "current")
+    response = { sessions: [] }
+    watch.refresh()
+    await flush()
+    assert.equal(changes.at(-1), null, "a confirmed end removes the banner immediately")
+  } finally {
+    watch.stop()
+    t.mock.timers.reset()
+  }
+})
+
 function harness() {
   const states: any[] = [],
     memos: any[] = [],

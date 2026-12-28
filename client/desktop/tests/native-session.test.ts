@@ -11,9 +11,12 @@ registerHooks({
       return {
         shortCircuit: true,
         url: `data:text/javascript,export const safeStorage = {
-        isEncryptionAvailable: () => true,
+        isEncryptionAvailable: () => globalThis.__testStorageAvailable !== false,
         getSelectedStorageBackend: () => globalThis.__testStorageBackend ?? "secure",
-        encryptString: (value) => Buffer.from(value).reverse(),
+        encryptString: (value) => {
+          if (globalThis.__testStorageLocked) throw new Error("locked");
+          return Buffer.from(value).reverse();
+        },
         decryptString: (value) => Buffer.from(value).reverse().toString("utf8")
       }`,
       }
@@ -82,6 +85,22 @@ test("desktop encrypts persisted refresh credentials and rejects unprotected Lin
     }
   } finally {
     Object.assign(globalThis, { __testStorageBackend: "secure" })
+  }
+})
+
+test("a missing or newly locked keyring keeps credentials out of unprotected storage", () => {
+  const credential = parseNativeCredential(nativeCredential)
+  const encrypted = protectNativeSession(credential)!
+  try {
+    Object.assign(globalThis, { __testStorageAvailable: false })
+    assert.equal(protectNativeSession(credential), null)
+    assert.throws(() => restoreNativeSession(encrypted), /安装或解锁系统密钥环/)
+    Object.assign(globalThis, { __testStorageAvailable: true, __testStorageLocked: true })
+    assert.equal(protectNativeSession(credential), null)
+    Object.assign(globalThis, { __testStorageLocked: false })
+    assert.deepEqual(restoreNativeSession(encrypted), credential)
+  } finally {
+    Object.assign(globalThis, { __testStorageAvailable: true, __testStorageLocked: false })
   }
 })
 

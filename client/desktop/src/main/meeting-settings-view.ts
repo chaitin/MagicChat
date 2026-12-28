@@ -89,6 +89,7 @@ export class MeetingSettingsView {
         sandbox: true,
         nodeIntegration: false,
         webSecurity: true,
+        backgroundThrottling: false,
       },
     })
     const contents = view.webContents
@@ -236,13 +237,19 @@ export class MeetingSettingsView {
     }
   }
   async activeMeetings(credentials: Credentials, offset: number) {
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000) throw new Error("会议分页无效")
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1_000_000)
+      throw new Error("会议分页无效")
     const entry = await this.open(credentials)
     try {
       await credentials.assertCurrent()
       if (this.entry !== entry) throw new Error("账号已切换")
-      const value = await entry.view.webContents.executeJavaScriptInIsolatedWorld(1003, [{
-        code: `(async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let value: unknown
+      try {
+        value = await Promise.race([
+          entry.view.webContents.executeJavaScriptInIsolatedWorld(1003, [
+            {
+              code: `(async () => {
         if (location.origin !== ${JSON.stringify(entry.origin)}) throw new Error('会议服务地址已变化');
         const device = sessionStorage.getItem('magicmeet:tab-device') || ${JSON.stringify(randomUUID())};
         sessionStorage.setItem('magicmeet:tab-device', device);
@@ -253,7 +260,15 @@ export class MeetingSettingsView {
         if (!response.ok) throw new Error('无法读取进行中的会议');
         return response.json();
       })()`,
-      }])
+            },
+          ]),
+          new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => reject(new Error("读取进行中的会议超时，请重试")), 15000)
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
       await credentials.assertCurrent()
       if (this.entry !== entry) throw new Error("账号已切换")
       return value

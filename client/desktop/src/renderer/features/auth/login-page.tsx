@@ -67,6 +67,7 @@ export function LoginPage({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [quitOpen, setQuitOpen] = useState(false)
   const [quitPending, setQuitPending] = useState(false)
+  const [sessionNoticeOpen, setSessionNoticeOpen] = useState(false)
   const [refreshingAll, setRefreshingAll] = useState(false)
   const [supportsWebGL] = useState(() => {
     try {
@@ -331,6 +332,20 @@ export function LoginPage({
         {traySettingsDialog}
         </DesktopRTC>
         {quitConfirmDialog}
+        <AlertDialog open={sessionNoticeOpen} onOpenChange={setSessionNoticeOpen}>
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>登录状态仅在本次运行有效</AlertDialogTitle>
+              <AlertDialogDescription>
+                无法安全保存登录状态。请安装或解锁系统密钥环（Linux 可使用 Secret Service 或
+                KWallet），然后重新登录。 当前会话不会写入不受保护的文件，退出应用后需要重新登录。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogAction>知道了</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </>
     )
   }
@@ -416,7 +431,8 @@ export function LoginPage({
                     connection={connection}
                     isPreview={isPreview}
                     onBusyChange={setBusy}
-                    onSignedIn={({ user, savedLogin }) => {
+                    onSignedIn={({ user, savedLogin, sessionPersistence }) => {
+                      setSessionNoticeOpen(sessionPersistence === "session-only")
                       accept({
                         ...connection,
                         user,

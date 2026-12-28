@@ -1,6 +1,6 @@
 import { RTCActiveMeetingBanner, RTCMeetingMenuItems } from "@/features/rtc/rtc-provider"
 import * as React from "react"
-import { BellOff, Bot, Pin, Plus } from "lucide-react"
+import { BellOff, Bot, Pin, Plus, UserRoundPlus, UsersRound } from "lucide-react"
 import { toast } from "sonner"
 
 import { ConversationListItemMenu } from "@/components/conversation-list-item-menu"
@@ -335,11 +335,13 @@ export function ConversationSidebar({
                   selectedId={activeConversationId}
                 />
                 <DropdownMenuItem onSelect={onCreateGroup}>
+                  <UsersRound className="size-4" aria-hidden />
                   发起群聊
                 </DropdownMenuItem>
 
                 {onManageFriends && (
                   <DropdownMenuItem onSelect={onManageFriends}>
+                    <UserRoundPlus className="size-4" aria-hidden />
                     添加好友
                   </DropdownMenuItem>
                 )}

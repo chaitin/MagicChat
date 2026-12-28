@@ -237,12 +237,7 @@ export class AuthController {
       } catch (error) {
         if (
           error instanceof AuthFailure &&
-          [
-            "unauthorized",
-            "invalid_session",
-            "expired_session",
-            "secure_storage_unavailable",
-          ].includes(error.code)
+          ["unauthorized", "invalid_session", "expired_session"].includes(error.code)
         ) {
           await this.forgetStoredAccount(accountKey)
           return { catalog: this.servers.catalog(), connection: null }
@@ -821,15 +816,21 @@ export class AuthController {
         },
         active,
       )
+      let sessionPersisted = false
       try {
         await this.configStore.save(config)
         this.config = config
+        sessionPersisted = config.lastAccountKey !== null
         active.savedLogin = readSavedLogin(this.config.serverLogins[active.server.id])
       } catch {
         // 登录信息记忆失败不影响已建立的认证会话。
       }
       this.createAccountRuntime(active)
-      return { user, savedLogin: active.savedLogin }
+      return {
+        user,
+        savedLogin: active.savedLogin,
+        sessionPersistence: sessionPersisted ? "persistent" : "session-only",
+      }
     })
   }
 
@@ -887,15 +888,17 @@ export class AuthController {
         active.credential = credential
         active.user = user
         await clearServerAuthCookies(active.session, active.server.url)
+        let sessionPersisted = false
         try {
           const config = this.withRememberedAccount(this.config, active)
           await this.configStore.save(config)
           this.config = config
+          sessionPersisted = config.lastAccountKey !== null
         } catch {
           // Token 记忆失败不影响已建立的认证会话。
         }
         this.createAccountRuntime(active)
-        return { user }
+        return { user, sessionPersistence: sessionPersisted ? "persistent" : "session-only" }
       } catch (error) {
         active.credential = null
         if (credential) await this.revokeCredential(active, credential).catch(() => undefined)
