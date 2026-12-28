@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react"
+import { fireEvent, render, waitFor } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { MessageVideo } from "@/components/message-video"
@@ -14,6 +14,30 @@ vi.mock("@/sdk/context", () => {
 })
 
 beforeEach(() => vi.clearAllMocks())
+
+it("远端播放失败只向 SDK 重新申请一次临时地址", async () => {
+  mocks.playbackUrl
+    .mockResolvedValueOnce("/first")
+    .mockResolvedValueOnce("/second")
+  const { container } = render(
+    <MessageVideo
+      video={{
+        contentType: "video/mp4",
+        fileId: "video-1",
+        name: "demo.mp4",
+        sizeBytes: 5,
+        type: "video",
+      }}
+    />
+  )
+  const video = () => container.querySelector("video")!
+  await waitFor(() => expect(video()).toHaveAttribute("src", "/first"))
+  fireEvent.error(video())
+  await waitFor(() => expect(video()).toHaveAttribute("src", "/second"))
+  fireEvent.error(video())
+  expect(video()).toBeNull()
+  expect(mocks.playbackUrl).toHaveBeenCalledTimes(2)
+})
 
 it("uses the local preview and removes bottom rounding above a caption", () => {
   const { container } = render(

@@ -51,6 +51,9 @@ export function toMessage(retry: RetryMessage, row: Message): ClientMessage {
   if (row.summary && message.body.type !== "revoked")
     message.summary = row.summary
   if (pending) {
+    if (row.attachmentRef?.type === "pending" && row.body?.type === "image") {
+      message.pendingImageId = row.attachmentRef.localId
+    }
     message.deliveryStatus = row.sendStatus === "failed" ? "failed" : "sending"
     if (message.deliveryStatus === "failed")
       message.retry = () => retry(row.localId)

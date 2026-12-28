@@ -4,6 +4,7 @@ import type { MessageBubbleProps } from "./message-equality"
 import { MessageReplyReference, TopicReplyPreview } from "./message-references"
 import { MessageChoiceBody } from "./choice-body"
 import { MessageBodyRenderer } from "./message-body"
+import { PendingImage } from "./pending-image"
 export function BubbleContent({
   message,
   conversation,
@@ -49,7 +50,9 @@ export function BubbleContent({
           onLocate={() => onLocateReply?.(message)}
         />
       )}
-      {message.body.type === "choice" ? (
+      {message.pendingImageId && message.body.type === "text" ? (
+        <PendingImage localId={message.pendingImageId} fallback={message.body.content} />
+      ) : message.body.type === "choice" ? (
         <MessageChoiceBody
           align={fromMe ? "end" : "start"}
           body={message.body}

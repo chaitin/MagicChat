@@ -81,6 +81,7 @@ function arePanelMessagesEqual(
     previous.canRevoke === next.canRevoke &&
     previous.delegatedByName === next.delegatedByName &&
     previous.deliveryStatus === next.deliveryStatus &&
+    previous.pendingImageId === next.pendingImageId &&
     previous.retry === next.retry &&
     previous.reactionVersion === next.reactionVersion &&
     previous.role === next.role &&

@@ -59,6 +59,7 @@ export function toConversationPanelMessage(
     createdAt: message.createdAt,
     delegatedByName: message.delegatedBy?.name ?? "",
     deliveryStatus: message.deliveryStatus,
+    pendingImageId: message.pendingImageId,
     id: message.id,
     mentionTarget: getMessageMentionTarget(message, mentionLabelResolver),
     reactionVersion: message.reactionVersion ?? 0,

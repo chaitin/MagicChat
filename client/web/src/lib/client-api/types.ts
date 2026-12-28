@@ -1265,6 +1265,7 @@ export type ClientMessage = {
   topic?: ClientMessageTopic
   virtualType?: "topic_source"
   deliveryStatus?: "sending" | "failed"
+  pendingImageId?: number
   retry?: () => void
 }
 

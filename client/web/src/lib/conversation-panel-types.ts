@@ -14,6 +14,7 @@ export type ConversationPanelMessage = {
   createdAt: string
   delegatedByName: string
   deliveryStatus?: "sending" | "failed"
+  pendingImageId?: number
   mentionTarget: ConversationPanelMentionTarget | null
   reactionVersion: number
   reactions: ClientMessage["reactions"]
