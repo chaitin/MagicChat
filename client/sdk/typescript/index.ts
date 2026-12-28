@@ -5,6 +5,8 @@ export {
   errorInfo,
   type SDKErrorInfo,
   type ErrorCategory,
+  type ErrorExecution,
+  type ErrorRecovery,
   type Options,
   type Priority,
   type ProfileOptions,

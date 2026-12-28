@@ -160,7 +160,12 @@ test('显式空批次不联网；已取消的写入和已提交的等待取消�
   const ctrl = new AbortController(),
     p = c.messages.send(input, { signal: ctrl.signal })
   ctrl.abort()
-  await assert.rejects(p, { category: 'cancelled', outcome: 'unknown' })
+  await assert.rejects(p, {
+    category: 'cancelled',
+    outcome: 'unknown',
+    execution: 'unknown',
+    recovery: 'reconcile',
+  })
   const accepted = await event
   await reached
   const [item] = await c.messages.pending()

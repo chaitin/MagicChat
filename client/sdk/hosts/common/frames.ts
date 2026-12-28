@@ -3,12 +3,12 @@ import type { FileOperation } from './files.js'
 import type { Request } from './protocol.js'
 import type { Session } from '../auth/types.js'
 import type { Event } from '../../typescript/common/events.js'
-import type { Priority, JsonObject } from '../../typescript/common/types.js'
+import type { Priority, JsonObject, ErrorExecution } from '../../typescript/common/types.js'
 
 export type ClientCommand =
   | { t: 'call'; id: number; op: string; args: JsonObject; priority?: Priority }
   | { t: 'cancel'; id: number }
-export type Reply = { t: 'reply'; id: number; value?: unknown; error?: string }
+export type Reply = { t: 'reply'; id: number; value?: unknown; error?: string; execution?: ErrorExecution }
 export type ClientOutput = Reply | ({ t: 'event' } & Event) | { t: 'fatal'; error: string }
 export type WorkerOutput =
   | ClientOutput

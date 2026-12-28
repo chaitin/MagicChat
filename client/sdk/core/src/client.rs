@@ -8,6 +8,8 @@ use std::rc::Rc;
 pub(crate) struct Client {
     shared: Rc<State>,
     pub(crate) priority: usize,
+    // 只跟踪本命令的执行证据，不能让并发命令或后台任务修改它。
+    pub(crate) execution: Cell<runtime::Execution>,
 }
 impl Deref for Client {
     type Target = State;
@@ -77,18 +79,23 @@ impl Client {
                 db_io: Default::default(),
             }),
             priority: NORMAL,
+            execution: Cell::default(),
         }
     }
     pub(crate) fn at(&self, p: usize) -> Self {
         Self {
             shared: self.shared.clone(),
             priority: p,
+            execution: Cell::default(),
         }
     }
     pub(crate) async fn writer(&self) -> scheduler::Permit<'_> {
         self.db_lock.acquire(self.priority).await
     }
     pub(crate) fn spawn(&self, f: impl std::future::Future<Output = ()> + 'static) {
+        // 委托给另一个任务后，当前命令看不到它实际发出的 I/O（例如输入状态的 WS 帧）。
+        // 此后即使等待超时也不能声称尚未执行。新命令由 at() 建立独立的证据。
+        self.execution.set(runtime::Execution::Uncertain);
         self.spawner.spawn_local(f).expect("内核运行中");
     }
     pub(crate) fn emit(&self, name: &str, data: Value) {

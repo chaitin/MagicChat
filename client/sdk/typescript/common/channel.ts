@@ -9,6 +9,54 @@ export interface Channel {
 }
 export type Host = (target: Target, receive: (frame: Frame) => void) => Promise<Channel>
 
+const reads = new Set([
+  'account.me',
+  'account.verify',
+  'conversations.list',
+  'conversations.get',
+  'conversations.unread',
+  'messages.get',
+  'messages.list',
+  'messages.pending',
+  'messages.search',
+  'messages.attachments',
+  'messages.locate',
+  'messages.reactionUsers',
+  'messages.searchCloud',
+  'messages.cloudAttachments',
+  'users',
+  'groups',
+  'apps',
+  'presence.get',
+  'contacts.refresh',
+  'apps.get',
+  'apps.listOwned',
+  'apps.credentials',
+  'stickers.list',
+  'stickers.get',
+  'stickers.refresh',
+  'stickers.usage',
+  'avatars.get',
+  'avatars.usage',
+  'stickers.image',
+  'avatars.acquire',
+  'attachments.get',
+  'attachments.preview',
+  'typing.get',
+  'attachments.states',
+  'attachments.usage',
+  'attachments.playbackUrl',
+  'contacts.list',
+  'contacts.summary',
+  'topic.get',
+  'topic.list',
+  'drafts.get',
+  'drafts.list',
+  'drafts.snapshot',
+  'storage.usage',
+  'sync',
+])
+
 /** 每个实例独有等待表、事件订阅及关闭屏障。 */
 export async function openChannel(host: Host, target: Target) {
   let counter = 0,
@@ -48,6 +96,7 @@ export async function openChannel(host: Host, target: Target) {
         id: frame.id,
         value: frame.value,
         error: frame.error,
+        execution: frame.execution,
       })
       return
     }
@@ -89,12 +138,18 @@ export async function openChannel(host: Host, target: Target) {
       return Promise.reject(new SDKError('invalid_arguments', 'not_started'))
     }
     const id = ++counter
+    const repeat =
+      reads.has(op) || (op === 'business.request' && args.method === 'GET')
+        ? 'read'
+        : op === 'messages.forward' && typeof args.clientForwardId === 'string'
+          ? 'same_key'
+          : 'write'
     return new Promise((resolve, reject) => {
       function cancel() {
         // 保留型读取可能已经在 Worker 完成。接收迟到的成功回执并归还本次引用。
         if ((op === 'attachments.get' || op === 'stickers.image') && args.retain === true) {
           signal?.removeEventListener('abort', cancel)
-          reject(new SDKError('cancelled'))
+          reject(new SDKError('cancelled', 'unknown', false, 'unknown', 'read'))
           waiting.set(id, (reply) => {
             waiting.delete(id)
             if (!reply.error) {
@@ -117,8 +172,12 @@ export async function openChannel(host: Host, target: Target) {
         waiting.delete(id)
         signal?.removeEventListener('abort', cancel)
         // 新建表情没有服务端幂等键。已投递的请求不能仅凭网络错误自动重放。
-        if (reply.error) reject(new SDKError(reply.error, 'unknown', op !== 'stickers.upload'))
-        else if (expired) reject(new SDKError('unauthorized'))
+        if (reply.error) {
+          // 旧宿主只有错误码；在途取消、无回执和无法识别的标记都不得猜测尚未执行。
+          const execution =
+            reply.execution === 'not_started' || reply.execution === 'rejected' ? reply.execution : 'unknown'
+          reject(new SDKError(reply.error, 'unknown', op !== 'stickers.upload', execution, repeat))
+        } else if (expired) reject(new SDKError('unauthorized'))
         else resolve(reply.value as T)
       }
       waiting.set(id, finish)
@@ -132,6 +191,7 @@ export async function openChannel(host: Host, target: Target) {
           priority,
         } satisfies ClientCommand)
       } catch {
+        // 自定义 host 也可能在已投递后抛错，不能以异常推断未执行。
         finish({ t: 'reply', id, error: 'invalid_arguments' })
       }
     })

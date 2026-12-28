@@ -131,7 +131,16 @@ impl Client {
             }
         }
         // 只重建已经核准的请求，不能从外部传入 headers、upload、凭据或完整 URL。
-        self.http(&method, &path, input["body"].take(), self.priority)
-            .await
+        let result = self
+            .http(&method, &path, input["body"].take(), self.priority)
+            .await;
+        // 仅这个端点会把明确的验证码拒绝从 401 信封转换成传输错误。
+        if path == "/me/deactivation"
+            && self.execution.get() == runtime::Execution::SingleHttp
+            && result.as_ref().err().is_some_and(|e| e == "invalid_code")
+        {
+            self.execution.set(runtime::Execution::Rejected);
+        }
+        result
     }
 }

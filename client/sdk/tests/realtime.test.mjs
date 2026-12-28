@@ -176,7 +176,8 @@ test('断线立即停止输入并取消前台，重连只重新上报设备状�
 test('未收到响应的状态请求超时，错配回复不能确认本次请求', { timeout: 6500 }, async (t) => {
   const { c, ws, chat } = await setup(t)
   ws.on('message', () => ack(ws, 'different'))
-  await assert.rejects(c.typing.start(chat.id, '编辑中'), { code: 'timeout' })
+  // WS 操作委托给后台，状态回执超时不能被看作未执行。
+  await assert.rejects(c.typing.start(chat.id, '编辑中'), { code: 'timeout', execution: 'unknown' })
 })
 
 function incoming(ws, cid, seq, sender, body, fields = {}, extra = {}) {

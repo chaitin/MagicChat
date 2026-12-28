@@ -128,7 +128,8 @@ export async function runEngine(
       bytes = enc.encode(JSON.stringify({ ...frame, now: Date.now() }))
     } catch {
       // 自定义宿主也可以直接投递命令。编码错误发生在进入 WASM 之前，实例仍然可用。
-      if (frame.t === 'call') send({ t: 'reply', id: frame.id, error: 'invalid_arguments' })
+      if (frame.t === 'call')
+        send({ t: 'reply', id: frame.id, error: 'invalid_arguments', execution: 'not_started' })
       else {
         send({ t: 'fatal', error: 'core_failure' })
         close()

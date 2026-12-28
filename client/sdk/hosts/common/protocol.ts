@@ -24,6 +24,7 @@ export type Frame = {
   data?: unknown
   value?: unknown
   error?: string
+  execution?: 'not_started' | 'rejected' | 'unknown'
 }
 export interface Platform {
   device?: 'desktop' | 'android' | 'ios'
