@@ -33,6 +33,7 @@ export async function prepareClient(config: Config) {
   const target = normalizeTarget(config)
   const channel = await openChannel(config.host, target)
   const { call, subscribe, shutdown, device, lifetime } = channel
+  const drafts = draftsAPI(call, channel)
   let cycle = new AbortController()
   cycle.abort()
   lifetime.addEventListener('abort', () => cycle.abort(), { once: true })
@@ -108,7 +109,7 @@ export async function prepareClient(config: Config) {
     topics: topicsAPI(call),
     conversations: conversationsAPI(call, subscribe),
     presence: presenceAPI(call, subscribe),
-    drafts: draftsAPI(call),
+    drafts: drafts.api,
   }
   return {
     client,
@@ -124,6 +125,8 @@ export async function prepareClient(config: Config) {
         throw error
       }
     },
+    prepareHandoff: drafts.prepareHandoff,
+    draftRecovery: drafts.recovery,
     onDrain: channel.onDrain,
     block: channel.block,
     expire: channel.expire,

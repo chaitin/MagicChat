@@ -87,6 +87,28 @@ test('执行证据区分派发前拦截、内核未执行、明确拒绝和写�
   assert.deepEqual(await c.messages.pending(), [])
 })
 
+test('文本草稿明确未受理时恢复编辑，保留输入且不产生虚假待核对记录', async (t) => {
+  const { start } = await fixture(t, () => ({}))
+  const client = await start(false),
+    id = uid()
+  const editor = await client.drafts.open(id)
+  editor.update({ text: '保留输入' })
+  await assert.rejects(
+    editor.send(editor.current(), (row) => ({ type: 'text', content: row.text }), 'bad'),
+    {
+      code: 'invalid_id',
+      outcome: 'unknown',
+      execution: 'not_started',
+      recovery: 'none',
+    },
+  )
+  assert.equal(editor.current().pendingReview, undefined)
+  assert.equal(editor.current().body.text, '保留输入')
+  await editor.close()
+  assert.equal((await client.drafts.get(id)).text, '保留输入')
+  assert.deepEqual(await client.messages.pending(), [])
+})
+
 test('并发请求的执行证据互不污染，未知写入不会自动重放', async (t) => {
   const reached = Promise.withResolvers(),
     release = Promise.withResolvers()

@@ -142,10 +142,11 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
         conversationId: string
         body: JsonObject
         replyToMessageId?: string
+        consumeDraft?: { revision: number }
       },
       o?: Options,
     ) =>
-      call<Message>('messages.send', a, o).then(projectMessage),
+      call<Message>(a.consumeDraft ? 'messages.sendWithDraft' : 'messages.send', a, o).then(projectMessage),
     retry: (localId: number, o?: Options) =>
       call<Message>('messages.retry', { localId }, o).then(projectMessage),
     revoke: (conversationId: string, messageId: string, o?: Options) =>

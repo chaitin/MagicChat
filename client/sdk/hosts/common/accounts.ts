@@ -59,6 +59,7 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
     check: () => void
     verifyBeforeOnline?: () => Promise<Account['user']>
     flush: () => Promise<void>
+    prepareHandoff: () => Promise<void>
   }
   let binding: Binding | undefined
   let tail: Promise<void> | undefined
@@ -102,6 +103,7 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
     // 切换失败时保留可用实例；显式关闭则无论存储是否正常都必须释放锁。
     if (mode === 'handoff' && !previous.ended) {
       await previous.flush()
+      await previous.prepareHandoff()
     }
     binding = undefined
     if (mode === 'logout' && !previous.ended) await previous.client.logout()
@@ -175,6 +177,7 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
     const {
       client: engine,
       verifyAccount,
+      prepareHandoff,
       lifetime,
       onlineSignal,
       onDrain,
@@ -266,6 +269,7 @@ export function manage<R extends Account>(store: Platform<R>, attachments?: Atta
       record,
       client,
       flush,
+      prepareHandoff,
       check,
       get ended() {
         return expired || failed || !!stopping || lifetime.aborted

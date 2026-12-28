@@ -43,6 +43,9 @@ function fixture() {
         post(raw) {
           const { id, op, args } = JSON.parse(raw)
           engine.calls.push([op, args])
+          if (op === 'drafts.saveVersion') return emit(bridge.failDraft
+            ? { t:'reply',id,error:'storage' }
+            : { t:'reply',id,value:{revision:1} })
           if (op === 'online' && bridge.failOnline) return emit({ t: 'reply', id, error: 'network' })
           if (op === 'account.verify') {
             if (bridge.reject) return emit({ t: 'reply', id, error: 'network' })
@@ -262,6 +265,25 @@ test('退出失败区分本机凭据未清理和仅远端未撤销', async () =>
   }
   await assert.rejects(manager.logout(), { code: 'local_logout_unconfirmed' })
   assert.equal(manager.current(), null)
+})
+
+test('切换时草稿写入失败保留原账号，恢复后可编辑并再次交接',async()=>{
+  const {manager,bridge,engines,seed}=fixture()
+  const first=await seed(),second=await seed()
+  const {client}=await manager.restore(first)
+  const editor=await client.drafts.open(randomUUID(),{delayMs:60000})
+  editor.update({text:'未确认'})
+  bridge.failDraft=true
+  await assert.rejects(manager.switchTo(second),{code:'storage'})
+  assert.equal(manager.current()?.client,client)
+  assert.equal(editor.current().dirty,true)
+  assert.ok(!engines[1].calls.some(([op])=>op==='online'))
+  bridge.failDraft=false
+  editor.update({text:'修改后重试'})
+  await manager.switchTo(second)
+  assert.equal(engines[0].calls.filter(([op])=>op==='drafts.saveVersion').at(-1)[1].body.text,'修改后重试')
+  assert.throws(()=>editor.update(null),{code:'closed'})
+  await manager.close()
 })
 
 test('移动端跨服同用户切换：离线恢复不传凭据，旧账号关闭确认前新账号不上线', async () => {

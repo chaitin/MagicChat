@@ -60,3 +60,4 @@ export type {
   UploadInput,
 } from './attachments.js'
 export type { Target } from '../hosts/common/protocol.js'
+export type { DraftVersion, DraftSnapshot, DraftState, DraftSubmission, DraftEditor } from './draft-session.js'

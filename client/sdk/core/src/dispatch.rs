@@ -63,9 +63,8 @@ impl Client {
             "storage.clear" => self.clear_cache().await,
             "storage.clearAttachments" => self.clear_attachment_kind(&a).await,
             "users" | "groups" | "apps" | "presence.get" => self.profiles_query(op, &a, p).await,
-            "drafts.list" | "drafts.get" | "drafts.save" | "drafts.clear" => {
-                self.draft(op, &a).await
-            }
+            "drafts.list" | "drafts.get" | "drafts.save" | "drafts.saveVersion"
+            | "drafts.snapshot" | "drafts.clear" => self.draft(op, &a).await,
 
             "conversations.get" | "conversations.list" => self.query_conversations(op, &a, p).await,
             "conversations.unread" => self.unread_summary(),
@@ -86,6 +85,7 @@ impl Client {
             "messages.locate" => self.locate(&a, p).await,
             "messages.pending" => self.pending_messages().await,
             "messages.send" | "messages.sendAttachment" => self.send(&a, p).await,
+            "messages.sendWithDraft" if a["consumeDraft"].is_object() => self.send(&a, p).await,
             "messages.retry" => self.retry(seq(&a["localId"])?).await,
             "messages.revoke" | "react" | "vote" => self.message_action(op, &a, p).await,
             _ => self.conversation_command(op, &a, p).await,

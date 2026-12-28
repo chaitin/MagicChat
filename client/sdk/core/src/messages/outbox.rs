@@ -21,6 +21,10 @@ impl Client {
 
     pub(crate) async fn send(&self, a: &Value, p: usize) -> Result {
         let cid = id(a, "conversationId")?;
+        let consume = a
+            .get("consumeDraft")
+            .map(|v| seq(&v["revision"]))
+            .transpose()?;
         let generation = self.conversations.borrow().generation;
         let admission = self.outbox.admit(&cid).await?;
         self.check_send_access(&cid, generation)?;
@@ -48,13 +52,39 @@ impl Client {
             msg["body"] = json!({"type":"sticker","sticker_id":key});
         }
         let _guard = self.writer().await;
+        // 编辑会话提交必须仍拥有所观察的版本。普通 send + consumeDraft 允许只发送不清除。
+        let mut following = None;
+        if a["requireDraft"] == true {
+            let revision = consume.ok_or("invalid_revision")?;
+            let rows = self
+                .rows(
+                    "SELECT data FROM drafts WHERE conversation_id=? AND updated_at=?",
+                    json!([blob(&cid), revision]),
+                )
+                .await?;
+            let saved = store::decode(rows.first().ok_or("draft_changed")?)?;
+            if saved["review"] == "text" && saved["following"].is_object() {
+                following = Some(saved["following"].to_string());
+            }
+        }
         let stmt = sql(
             &format!("INSERT INTO messages(conversation_id,sender_type,sender_id,client_message_id,data,status,created)
                       VALUES (?,'user',?,?,?,1,?) RETURNING {FIELDS}"),
             json!([blob(&cid),blob(&sender),key,msg.to_string(),self.now.get()]),
         );
+        let mut writes = vec![stmt];
+        if let Some(revision) = consume {
+            // 受理与下一句的提升（或清空）必须共同提交或回滚。
+            writes.push(if let Some(next) = &following {
+                let next_revision = self.now.get().max(self.last_draft_revision.get()+1).max(revision+1);
+                sql("UPDATE drafts SET data=?,updated_at=? WHERE conversation_id=? AND updated_at=? RETURNING updated_at",json!([next,next_revision,blob(&cid),revision]))
+            } else { sql(
+                "DELETE FROM drafts WHERE conversation_id=? AND updated_at=? RETURNING updated_at",
+                json!([blob(&cid), revision]),
+            ) });
+        }
         let result = match self.check_send_access(&cid, generation) {
-            Ok(()) => self.db(vec![stmt], true).await,
+            Ok(()) => self.db(writes, true).await,
             Err(code) => Err(code),
         };
         drop(_guard);
@@ -62,7 +92,19 @@ impl Client {
             let _ = self.discard(&key, true).await;
         }
         let result = result?;
-        let pending = record(&result[0][0])?;
+        let mut pending = record(&result[0][0])?;
+        if consume.is_some() {
+            let consumed = !array(&result[1])?.is_empty();
+            if consumed && following.is_some() {
+                let revision = seq(&result[1][0]["updated_at"])?;
+                self.last_draft_revision.set(revision);
+                pending["draftRevision"] = json!(revision);
+            }
+            pending["draftConsumed"] = json!(consumed);
+            if consumed {
+                self.emit("draft.changed", json!({"conversationId":cid}));
+            }
+        }
         self.stop_typing(Some(&cid));
         self.emit("message.send_status_changed", pending.clone());
         drop(admission);

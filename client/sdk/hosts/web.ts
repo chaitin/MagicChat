@@ -11,6 +11,7 @@ import {
 } from './auth/index.js'
 export { AuthError } from './auth/index.js'
 export type { Server, Login, AuthUser, AppInfo, WebIdentity, WebAuthorize } from './auth/index.js'
+export type { WebClient } from './web/client.js'
 // 同源 Cookie 只有一个登录身份。让登录与运行中的 Worker 在所有标签页互斥。
 function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   return navigator.locks.request('magicchat:cookie', { ifAvailable: true }, (lock) => {
@@ -122,7 +123,12 @@ export function createWebRuntime(server: Server, workerURL?: URL) {
       if (fatal) discard(instance)
     })(target, receive)
   }
-  return { auth, host }
+  // 独立工作区只做认证，进入聊天后再加载账号客户端和浏览器专用能力。
+  async function createClient(userId: string, options: { online?: boolean } = {}) {
+    const { createWebClient } = await import('./web/client.js')
+    return createWebClient({ ...server, userId }, host, options.online ?? true)
+  }
+  return { auth, host, createClient }
 }
 
 export function webHost(workerURL?: URL): Host {
