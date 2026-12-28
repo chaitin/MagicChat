@@ -212,6 +212,7 @@ try {
     await c.start()
     const conversation = crypto.randomUUID()
     await c.drafts.save(conversation, { content: '重启仍可用' })
+    const upload = await c.messages.sendFile({conversationId:conversation, source:new File(['preview'], 'selected.txt')})
     let locked = false
     try {
       await createClient(target)
@@ -224,6 +225,12 @@ try {
     const second = await createClient(target)
     await second.start()
     const draft = await second.drafts.get(conversation)
+    const preview = await second.attachments.acquire(upload.attachmentRef)
+    try {
+      if (!preview.localUri.startsWith('blob:') || await (await fetch(preview.localUri)).text() !== 'preview') {
+        throw Error('重开后的离线暂存预览无效')
+      }
+    } finally { await preview.release() }
     await second.close()
     return { locked, draft }
   })

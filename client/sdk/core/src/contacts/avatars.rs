@@ -23,6 +23,8 @@ struct Job {
 #[derive(Default)]
 pub(crate) struct Avatars {
     entries: RefCell<HashMap<Key, Entry>>,
+    // 按文件版本而不是实体持有：刷新完成后旧视图仍可读，最后一次归还才回收旧文件。
+    leases: RefCell<HashMap<u64, (Key, String)>>,
     jobs: RefCell<HashMap<Key, Job>>,
     queue: RefCell<scheduler::Queue>,
 }
@@ -105,11 +107,18 @@ impl Entry {
             return Err("size_mismatch".into());
         }
         Ok(
-            json!({"kind":kind(key),"id":key.1,"localUri":text(info,"localUri")?,"sizeBytes":self.size,"contentType":self.mime}),
+            json!({"kind":kind(key),"id":key.1,"localUri":text(info,"localUri")?,"sizeBytes":self.size,"contentType":self.mime,"versionFile":self.file}),
         )
     }
 }
 impl Client {
+    fn avatar_held(&self, file: &str) -> bool {
+        self.avatars
+            .leases
+            .borrow()
+            .values()
+            .any(|(_, f)| f == file)
+    }
     fn avatar_source(&self, key: Key) -> Option<String> {
         self.profiles
             .borrow()
@@ -175,11 +184,28 @@ impl Client {
             .borrow()
             .get(&key)
             .is_some_and(|e| Some(e.source.as_str()) != source);
-        if obsolete && source.is_none_or(str::is_empty) {
-            let file = self.avatars.entries.borrow_mut().remove(&key).unwrap().file;
+        if source.is_none_or(str::is_empty) {
+            // 来源被撤销时，所有历史版本都失效，不能让句柄延长权限。
+            let mut files = HashSet::new();
+            self.avatars.leases.borrow_mut().retain(|_, (held, file)| {
+                if *held != key {
+                    return true;
+                }
+                files.insert(file.clone());
+                false
+            });
+            if let Some(entry) = self.avatars.entries.borrow_mut().remove(&key) {
+                files.insert(entry.file);
+            }
+            if files.is_empty() {
+                if stale {
+                    self.notify_avatar(key)
+                }
+                return;
+            }
             let c = self.at(LOW);
             self.spawn(async move {
-                if let Err(code) = c.erase_avatars(vec![file]).await {
+                if let Err(code) = c.erase_avatars(files.into_iter().collect()).await {
                     c.emit("avatar.error", json!({"code":code}))
                 }
             });
@@ -237,7 +263,7 @@ impl Client {
             let jobs = self.avatars.jobs.borrow();
             let mut entries = self.avatars.entries.borrow_mut();
             entries.retain(|key, entry| {
-                if jobs.contains_key(key) {
+                if jobs.contains_key(key) || self.avatar_held(&entry.file) {
                     return true;
                 }
                 files.push(entry.file.clone());
@@ -251,6 +277,30 @@ impl Client {
     }
 
     pub(crate) async fn avatars(&self, op: &str, a: &Value, request: u64) -> Result {
+        if op == "avatars.release" {
+            let lease = a["lease"].as_u64().ok_or("invalid_lease")?;
+            let _guard = self.writer().await;
+            let held = self.avatars.leases.borrow().get(&lease).cloned();
+            if let Some((owner, file)) = held {
+                let retired = self
+                    .avatars
+                    .entries
+                    .borrow()
+                    .get(&owner)
+                    .is_none_or(|e| e.file != file);
+                let last = !self
+                    .avatars
+                    .leases
+                    .borrow()
+                    .iter()
+                    .any(|(id, (_, f))| *id != lease && f == &file);
+                if retired && last {
+                    self.erase_avatars(vec![file]).await?;
+                }
+                self.avatars.leases.borrow_mut().remove(&lease);
+            }
+            return Ok(Value::Null);
+        }
         if op == "avatars.usage" {
             let map = self.avatars.entries.borrow();
             return Ok(
@@ -269,15 +319,30 @@ impl Client {
             for key in keys {
                 self.stop_avatar(key)
             }
-            let map = self.avatars.entries.take();
-            let n = map.len();
-            self.erase_avatars(map.into_values().map(|e| e.file).collect())
-                .await?;
+            let mut files = Vec::new();
+            self.avatars.entries.borrow_mut().retain(|_, entry| {
+                if self.avatar_held(&entry.file) {
+                    return true;
+                }
+                files.push(entry.file.clone());
+                false
+            });
+            let n = files.len();
+            self.erase_avatars(files).await?;
             return Ok(json!({"removed":n}));
         }
         let key = (kind_of(&text(a, "kind")?)?, Id::read(&a["id"])?);
         if op == "avatars.remove" {
             let _guard = self.writer().await;
+            if self
+                .avatars
+                .entries
+                .borrow()
+                .get(&key)
+                .is_some_and(|e| self.avatar_held(&e.file))
+            {
+                return Ok(json!(false));
+            }
             self.stop_avatar(key);
             let old = self.avatars.entries.borrow_mut().remove(&key);
             if let Some(entry) = old {
@@ -287,9 +352,32 @@ impl Client {
             }
             return Ok(json!(false));
         }
-        if op != "avatars.get" {
+        if !matches!(op, "avatars.get" | "avatars.acquire") {
             return Err("unknown_method".into());
         }
+        let mut value = self.get_avatar(key, a, request).await?;
+        if let Some(record) = value.as_object_mut() {
+            let file = record
+                .remove("versionFile")
+                .and_then(|id| id.as_str().map(str::to_owned))
+                .ok_or("stale_avatar")?;
+            if self
+                .avatars
+                .entries
+                .borrow()
+                .get(&key)
+                .is_none_or(|current| current.file != file)
+            {
+                return Err("stale_avatar".into());
+            }
+            if op == "avatars.acquire" {
+                let lease = a["lease"].as_u64().ok_or("invalid_lease")?;
+                self.avatars.leases.borrow_mut().insert(lease, (key, file));
+            }
+        }
+        Ok(value)
+    }
+    async fn get_avatar(&self, key: Key, a: &Value, request: u64) -> Result {
         let cache_only = a["cacheOnly"] == true;
         let refresh = a["refresh"] == true;
         if !cache_only

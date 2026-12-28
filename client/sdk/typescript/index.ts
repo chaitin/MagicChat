@@ -20,7 +20,8 @@ export { readMessageBody, type MessageBody } from './messages.js'
 export type { BusinessRequest } from './business.js'
 export type { AccountStorageUsage, StorageUsage, CachedAttachmentKind, CacheClearResult } from './storage.js'
 export type * from './stickers.js'
-export type { AvatarKind, LocalAvatar, AvatarOptions } from './avatars.js'
+export type { AvatarKind, LocalAvatar, AvatarOptions, HeldAvatar } from './avatars.js'
+export type { ResourceHandle } from './resources/handle.js'
 export type { Conversation, ConversationQuery, UnreadSummary } from './conversations.js'
 export type {
   ForwardInput,
@@ -48,6 +49,9 @@ export type {
   AttachmentStatus,
   LocalAttachment,
   HeldAttachment,
+  HeldPreview,
+  PendingAttachmentRef,
+  AttachmentRef,
   TransferProgress,
   UploadInput,
 } from './attachments.js'

@@ -72,13 +72,13 @@ export async function prepareClient(config: Config) {
     typing: typingAPI(call, subscribe),
     notifications: notificationsAPI(call, subscribe),
     device,
-    avatars: avatarsAPI(call),
+    avatars: avatarsAPI(call, lifetime),
     account: accountAPI(call),
     groups: groupsAPI(call),
     apps: appsAPI(call),
-    attachments: attachmentAPI(call, subscribe),
+    attachments: attachmentAPI(call, subscribe, lifetime),
     storage: storageAPI(call),
-    stickers: stickersAPI(call, subscribe),
+    stickers: stickersAPI(call, subscribe, lifetime),
     async setOnline(online: boolean) {
       const stamp = ++generation
       if (!online) cycle.abort()

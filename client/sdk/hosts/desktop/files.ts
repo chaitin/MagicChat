@@ -1,4 +1,4 @@
-import { mkdir, lstat, rm, rename, readdir, copyFile } from 'node:fs/promises'
+import { mkdir, lstat, rm, rename, readdir, copyFile, link } from 'node:fs/promises'
 import { createWriteStream, openAsBlob, constants } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { isAbsolute, join } from 'node:path'
@@ -35,6 +35,17 @@ export async function nodeFiles(directory: string, key: string): Promise<Files> 
       return info.size
     },
     staged: (id, type) => openAsBlob(temp(id, true), { type }),
+    async preview(id, source, size) {
+      const from = temp(source, true),
+        dest = path(id)
+      const info = await lstat(from)
+      if (!info.isFile() || info.size !== size) throw new TransportError('size_mismatch')
+      await link(from, dest).catch(async (error: NodeJS.ErrnoException) => {
+        if (!['EPERM', 'ENOTSUP', 'EXDEV'].includes(error.code ?? '')) throw error
+        await copyFile(from, dest, constants.COPYFILE_EXCL)
+      })
+      return { sizeBytes: size, localUri: pathToFileURL(dest).href }
+    },
     avatarPart: (id) => openAsBlob(temp(id, false)),
     async commit(id, source, staged, size) {
       const from = temp(source, staged),

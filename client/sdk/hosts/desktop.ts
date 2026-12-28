@@ -5,6 +5,7 @@ import type { Host } from '../typescript/index.js'
 import type { Credentials } from './common/network.js'
 import { manage, type AccountOptions } from './desktop/accounts.js'
 export type { SafeStorage, Account } from './desktop/account-store.js'
+export { desktopResources, type ReadRange } from './desktop/resources.js'
 export type { AccountOptions, ActiveAccount, SignIn } from './desktop/accounts.js'
 export function createAccountManager(options: AccountOptions) {
   return manage(options, desktopHost)

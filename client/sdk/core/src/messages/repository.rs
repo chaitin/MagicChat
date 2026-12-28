@@ -4,6 +4,11 @@ pub(super) fn record(row: &Value) -> Result {
     let mut msg = decode(row)?;
     msg["summary"] = json!(format_message_summary(&msg));
     msg["localId"] = row["local_id"].clone();
+    if row["status"] != 0 && msg["attachment"].is_object() {
+        msg["attachmentRef"] = json!({"type":"pending","localId":row["local_id"]});
+    } else if let Some(fid) = msg["body"]["file_id"].as_str() {
+        msg["attachmentRef"] = json!({"type":"remote","fileId":fid});
+    }
     msg["conversationId"] = msg["conversation_id"].clone();
     if msg["client_message_id"].is_string() {
         msg["clientMessageId"] = msg["client_message_id"].clone();

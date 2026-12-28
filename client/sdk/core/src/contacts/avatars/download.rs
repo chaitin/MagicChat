@@ -117,13 +117,14 @@ impl Client {
             let mut old = entries
                 .insert(key, entry)
                 .into_iter()
+                .filter(|e| !self.avatar_held(&e.file))
                 .map(|e| e.file)
                 .collect::<Vec<_>>();
             let mut bytes = entries.values().map(|e| e.size).sum::<i64>();
             while entries.len() > 1024 || bytes > CACHE_BYTES {
                 let Some((&victim, _)) = entries
                     .iter()
-                    .filter(|(k, _)| **k != key)
+                    .filter(|(k, entry)| **k != key && !self.avatar_held(&entry.file))
                     .min_by_key(|(_, v)| v.checked)
                 else {
                     break;

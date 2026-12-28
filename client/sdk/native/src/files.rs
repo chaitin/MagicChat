@@ -144,6 +144,15 @@ pub(super) fn execute(folder: &Path, a: &Value) -> Result<Value> {
                 }
             }
         }
+        Some("preview") => {
+            let source = folder.join(format!("{}.upload", key(&a["source"])?));
+            let dest = folder.join(key(&a["fileId"])?);
+            if stat(&source, false)?["sizeBytes"] != a["sizeBytes"] {
+                return Err("size_mismatch".into());
+            }
+            fs::hard_link(source, &dest)?;
+            return stat(&dest, true);
+        }
         Some("avatarText") => {
             let part = folder.join(format!("{}.part", key(&a["fileId"])?));
             let size = a["sizeBytes"].as_u64().ok_or("invalid_size")?;
@@ -244,6 +253,12 @@ fn native_commit_and_sweep() -> Result<()> {
     assert!(!folder.join(id).exists());
     args["sizeBytes"] = json!(4);
     assert_eq!(execute(&folder, &args)?["sizeBytes"], 4);
+    let local = "e5000000-0000-4000-8000-000000000002";
+    fs::write(folder.join(format!("{id}.upload")), b"held")?;
+    let preview = json!({"action":"preview","source":id,"fileId":local,"sizeBytes":4});
+    assert_eq!(execute(&folder, &preview)?["sizeBytes"], 4);
+    fs::remove_file(folder.join(format!("{id}.upload")))?;
+    assert_eq!(fs::read(folder.join(local))?, b"held");
     assert!(execute(&folder, &json!({"action":"remove","ids":["../foo"]})).is_err());
     execute(&folder, &sweep)?;
     fs::remove_dir(folder)?;

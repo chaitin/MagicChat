@@ -2,6 +2,7 @@ use super::*;
 use store::sql;
 mod download;
 mod lifecycle;
+mod pending;
 mod storage;
 mod upload;
 type URLWaiter = (String, oneshot::Sender<Result>);
@@ -19,6 +20,7 @@ pub(crate) struct Attachments {
     downloads: RefCell<scheduler::Queue>,
     pub(crate) uploads: RefCell<scheduler::Queue>,
     retained: RefCell<HashMap<String, Holds>>,
+    previews: Mutex<HashMap<i64, pending::Preview>>,
     budget: Cell<i64>,
     trimming: Cell<bool>,
     last_touch: RefCell<HashMap<String, i64>>,
@@ -72,6 +74,8 @@ impl Client {
     pub(crate) async fn attachments(&self, op: &str, a: &Value) -> Result {
         match op {
             "attachments.upload" => self.upload(a).await,
+            "attachments.preview" => self.pending_preview(a, false).await,
+            "attachments.releasePreview" => self.pending_preview(a, true).await,
             "attachments.playbackUrl" => {
                 let address = self.resolve_url(&id(a, "fileId")?).await?;
                 Ok(json!(text(&address, "url")?))

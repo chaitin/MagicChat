@@ -10,6 +10,7 @@ impl Client {
         recent.insert(key.to_owned(), self.now.get());
     }
     pub(crate) async fn release_denied(&self) -> Result<()> {
+        self.invalidate_previews().await?;
         let _guard = self.files.index.lock().await;
         let rows = self
             .rows(

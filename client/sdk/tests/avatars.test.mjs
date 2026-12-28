@@ -183,6 +183,26 @@ test('v4 升级增加头像索引，不重建或丢弃原有账号数据', async
     db.close()
   }
 })
+test('头像按文件版本独立持有，清缓存和新版本发布不能提前删除旧图',async t=>{
+  const {start,user}=await setup(t)
+  const c=await start()
+  assert.equal(await c.avatars.acquire('user',user,{cacheOnly:true}),null)
+  const [a,b]=await Promise.all([c.avatars.acquire('user',user),c.avatars.acquire('user',user)])
+  assert.equal(a.localUri,b.localUri)
+  assert.equal(await c.avatars.remove('user',user),false)
+  assert.equal((await c.avatars.clearCache()).removed,0)
+  const fresh=await c.avatars.acquire('user',user,{refresh:true})
+  assert.notEqual(a.localUri,fresh.localUri)
+  await a.release();await a.release()
+  await c.storage.clearCache()
+  assert.deepEqual(readFileSync(new URL(b.localUri)),image)
+  await b.release()
+  assert.throws(()=>readFileSync(new URL(b.localUri)),{code:'ENOENT'})
+  assert.deepEqual(readFileSync(new URL(fresh.localUri)),image)
+  await fresh.release()
+  assert.equal((await c.avatars.clearCache()).removed,1)
+})
+
 test('三类头像独立缓存、并发合并、文件损坏重取及按账号离线隔离', async (t) => {
   const { start, user, group, app, requests } = await setup(t)
   const c = await start()

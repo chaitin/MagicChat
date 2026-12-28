@@ -2,6 +2,7 @@ import type { Call, Subscribe, Options, OnError } from './common/types.js'
 import { watchQuery } from './common/subscription.js'
 import { withSource } from './attachments.js'
 import type { StorageUsage, CacheClearResult } from './storage.js'
+import { holdResource, type ResourceHandle } from './resources/handle.js'
 
 export interface Sticker {
   id: string
@@ -27,10 +28,8 @@ export interface LocalSticker {
   /** 缩略图不可达时借用已缓存原图，面板需提取静态帧，不能直接播放。 */
   originalFallback?: boolean
 }
-export interface HeldSticker extends LocalSticker {
-  /** 仅在图片解码失败时作废本次拿到的文件，其他持有者仍可使用旧副本。 */
-  release(options?: { invalid?: boolean }): Promise<void>
-}
+/** 仅在图片解码失败时作废本次拿到的文件，其他持有者仍可使用旧副本。 */
+export type HeldSticker = LocalSticker & ResourceHandle<{ invalid?: boolean }>
 export interface StickerChange {
   sticker: Sticker
   /** 服务端已确认但本地未同步，调用 refresh 校准，不要重复上传。 */
@@ -40,7 +39,7 @@ export type StickerVariant = 'original' | 'thumbnail'
 type ImageOptions = Options & { variant?: StickerVariant }
 export type StickerImageOptions = ImageOptions & { cacheOnly?: boolean }
 
-export function stickersAPI(call: Call, subscribe: Subscribe) {
+export function stickersAPI(call: Call, subscribe: Subscribe, lifetime: AbortSignal) {
   const list = (o?: Options) => call<StickerList>('stickers.list', {}, o)
   let sequence = 0
   function getImage(id: string, o?: ImageOptions & { cacheOnly?: false }): Promise<LocalSticker>
@@ -59,20 +58,9 @@ export function stickersAPI(call: Call, subscribe: Subscribe) {
       { id, variant: o?.variant, retain: true, lease },
       o,
     )
-    let releasing: Promise<void> | undefined
-    return {
-      ...image,
-      release(options) {
-        return (releasing ??= call<void>('stickers.release', {
-          id,
-          lease,
-          invalid: options?.invalid,
-        }).catch((err) => {
-          releasing = undefined
-          throw err
-        }))
-      },
-    }
+    return holdResource<LocalSticker, { invalid?: boolean }>(image, lifetime, (options) =>
+      call<void>('stickers.release', { id, lease, invalid: options?.invalid }),
+    )
   }
   return {
     list,
