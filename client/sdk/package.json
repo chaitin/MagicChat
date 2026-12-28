@@ -16,6 +16,8 @@
     "./mobile": "./dist/hosts/mobile.js",
     "./runtime": "./dist/hosts/runtime.js",
     "./messages": "./dist/typescript/messages/public.js",
+    "./preferences": "./dist/typescript/portable/preferences.js",
+    "./web/preferences": "./dist/hosts/web/preferences.js",
     "./core.wasm": "./dist/core.wasm"
   },
   "types": "./dist/typescript/index.d.ts",

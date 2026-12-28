@@ -11,6 +11,7 @@ import {
   type WebAuthorize,
 } from './auth/index.js'
 export { AuthError } from './auth/index.js'
+export { createWebPreferences } from './web/preferences.js'
 export type { Server, Login, AuthUser, AppInfo, WebIdentity, WebAuthorize } from './auth/index.js'
 export type { WebClient } from './web/client.js'
 export type { SpeechStream, SpeechHandlers } from '../typescript/portable/speech.js'

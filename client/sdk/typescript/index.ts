@@ -61,4 +61,5 @@ export type {
 } from './attachments.js'
 export type { Target } from '../hosts/common/protocol.js'
 export type { DraftVersion, DraftSnapshot, DraftState, DraftSubmission, DraftEditor } from './draft-session.js'
+export {createPreferences,type Preferences,type PreferenceBackend,type PreferenceValue} from './portable/preferences.js'
 export type { SpeechAPI, SpeechHandlers, SpeechStream, SpeechSocket, SpeechTransport } from './portable/speech.js'

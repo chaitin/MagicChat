@@ -1,4 +1,5 @@
 import type { Host, Channel } from '../typescript/index.js'
+export {createPreferences} from '../typescript/portable/preferences.js'
 import type { WorkerOutput } from './common/frames.js'
 import { manage, publicAccount, type Account } from './common/accounts.js'
 import { AuthError, serverTarget, userID, type Server } from './auth/index.js'

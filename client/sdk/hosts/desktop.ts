@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+export {createDesktopPreferences} from './desktop/preferences.js'
 import { desktopSpeechSocket } from './desktop/speech.js'
 import { accountKey } from './runtime.js'
 import type { WorkerOutput } from './common/frames.js'
