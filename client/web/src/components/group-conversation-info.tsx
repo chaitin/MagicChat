@@ -255,7 +255,6 @@ export function GroupConversationInfo({
             canManage={canManageGroup}
             conversationId={activeConversation.id}
             key={activeConversation.id}
-            linkedProjects={activeConversation.projects ?? []}
             onConversationsChanged={async () => {
               await refreshConversations()
             }}

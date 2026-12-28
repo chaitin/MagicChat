@@ -402,7 +402,7 @@ cdp.on("Network.requestWillBeSent", ({ request, initiator, type }) => {
   if (!path.startsWith("/api/client/") || !["Fetch", "XHR"].includes(type))
     return
   const caller = initiator.stack?.callFrames[0]?.url ?? ""
-  directRequests.push({ path, caller })
+  directRequests.push({ path, method: request.method, caller })
 })
 await page.addInitScript(() => {
   window.notices = []
@@ -423,7 +423,12 @@ try {
     page.goto(origin + "/login"),
   ])
   assert.equal(workers.length, 1)
-  const resources = () => workers[0].evaluate(() => performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname))
+  const resources = () => {
+    // 刷新页面会替换 Worker，不能再向首个已关闭的实例查询资源。
+    const active = page.workers().filter(worker => worker.url().endsWith("/hosts/web-worker.js"))
+    assert.equal(active.length, 1)
+    return active[0].evaluate(() => performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname))
+  }
   const beforeLogin = await resources()
   assert.ok(!beforeLogin.some(path => path.includes("/sqlite/") || path.endsWith(".wasm")))
   assert.equal(sockets.length, 0)
@@ -716,6 +721,9 @@ try {
   await other.close()
   await page.getByRole("button", { name: "会话设置" }).click()
   await page.getByText("群关联验收项目", { exact: true }).waitFor()
+  const projectPath = "/api/client/v2/sync/groups/" + id + "/projects"
+  assert.ok(directRequests.some(r => r.method === "GET" && r.path === projectPath))
+  assert.ok(!(await resources()).includes(projectPath), "聊天 Worker 不应加载群关联项目")
   await page.getByRole("button", { name: "修改群聊名称" }).click()
   await page.getByLabel("群聊名称", { exact: true }).fill("同步后的验收群")
   await page.getByRole("button", { name: "保存群聊名称" }).click()
@@ -861,8 +869,8 @@ try {
     "通过：重新加载聊天后断网首次进入通讯录可读本机名单，联网手动重试成功"
   )
   assert.ok(calls.includes("/auth/login") && calls.includes("/v2/sync/locate"))
-  assert.deepEqual(directRequests, [])
-  console.log("通过：主线程没有发起客户端 API 的 Fetch/XHR 请求")
+  assert.deepEqual(directRequests.filter(r => r.method !== "GET" || r.path !== projectPath), [])
+  console.log("通过：主线程仅读取群关联项目，认证与消息请求仍由 Worker 处理")
   console.log(
     "通过：登录、置顶、免打扰、双向翻页、定位、回到最新、实时收信、离线发送、原键重试、已读、刷新和多窗口互斥"
   )
