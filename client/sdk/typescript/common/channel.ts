@@ -1,6 +1,7 @@
 import type { Target, Frame } from '../../hosts/common/protocol.js'
 import type { ClientCommand, Reply } from '../../hosts/common/frames.js'
 import { isJsonInput } from './arguments.js'
+import { stateProjection } from './state.js'
 import { SDKError, errorInfo, type Options, type JsonObject, type Event } from './types.js'
 
 export interface Channel {
@@ -59,6 +60,8 @@ const reads = new Set([
 
 /** 每个实例独有等待表、事件订阅及关闭屏障。 */
 export async function openChannel(host: Host, target: Target) {
+  const state = stateProjection()
+  const lifetime = new AbortController()
   let counter = 0,
     closed = false,
     expired = false
@@ -66,16 +69,25 @@ export async function openChannel(host: Host, target: Target) {
   let signingOut = false
   const listeners = new Set<(event: Event) => void>()
   const waiting = new Map<number, (reply: Reply) => void>()
-  function detach(code: string) {
-    for (const [id, finish] of waiting) finish({ t: 'reply', id, error: code })
+  const draftWrites = new Map<number, Promise<unknown>>()
+  const drains: Array<() => Promise<void>> = []
+  function detach(code: string, keepWrites = false) {
+    lifetime.abort()
+    for (const [id, finish] of waiting) {
+      if (!keepWrites || !draftWrites.has(id)) finish({ t: 'reply', id, error: code })
+    }
     listeners.clear()
   }
-  const channel = await host(target, (frame) => {
+  function receive(frame: Frame) {
     if (closed) return
     if (frame.t === 'fatal') {
       closed = true
+      const observers = [...listeners]
+      // 状态观察者读取 manager.current() 时，不应再看到已终止的引擎。
+      lifetime.abort()
+      state.end('failed')
       // 在清空订阅前通知宿主撤下旧页面。不得把原生异常内容带入业务事件。
-      for (const handler of [...listeners]) {
+      for (const handler of observers) {
         try {
           void Promise.resolve(
             handler({
@@ -101,8 +113,17 @@ export async function openChannel(host: Host, target: Target) {
       return
     }
     if (expired) return
-    if (frame.t === 'event' && frame.name === 'auth.expired') expired = true
+    if (frame.t === 'event' && frame.name === 'auth.expired') {
+      expired = true
+      lifetime.abort()
+    }
     if (frame.t === 'event') {
+      const observers = [...listeners]
+      if (frame.name === 'auth.expired') state.end('expired')
+      else {
+        state.event(frame.name, frame.data)
+        if (closed || closing) return
+      }
       let data = frame.data
       if (frame.name === 'message.send_status_changed') {
         const m = frame.data as JsonObject
@@ -115,7 +136,7 @@ export async function openChannel(host: Host, target: Target) {
           ...(typeof m.error === 'string' ? { errorInfo: errorInfo(m.error) } : {}),
         }
       }
-      for (const handler of [...listeners]) {
+      for (const handler of observers) {
         try {
           void Promise.resolve(handler({ name: frame.name, data } as Event)).catch(() => {})
         } catch {
@@ -123,9 +144,35 @@ export async function openChannel(host: Host, target: Target) {
         }
       }
     }
-  })
+  }
+  const channel = await host(target, receive)
   function call<T>(op: string, args: JsonObject = {}, options: Options = {}): Promise<T> {
-    if (closed || closing) return Promise.reject(new SDKError('closed', 'not_started'))
+    // 管理器自动释放宿主后，认证失效仍是旧实例不可用的原因。
+    if (expired) return Promise.reject(new SDKError('unauthorized', 'not_started'))
+    if (closing) return Promise.reject(new SDKError('closed', 'not_started'))
+    if (op === 'drafts.save' || op === 'drafts.saveVersion' || op === 'drafts.clear')
+      return draftIO<T>(op, args, true)
+    return dispatch<T>(op, args, options)
+  }
+  // 编辑器初次读取也可能是保存前的必要步骤；关闭时保留已启动的读，不再接收新的读请求。
+  function draftIO<T>(
+    op: 'drafts.save' | 'drafts.saveVersion' | 'drafts.clear' | 'drafts.snapshot',
+    args: JsonObject,
+    direct = false,
+  ): Promise<T> {
+    const previous = counter
+    const task = dispatch<T>(op, args)
+    if (counter !== previous) {
+      const id = counter
+      // 编辑器自己等待整轮重试；不能用其中某次失败替代最后结果。
+      draftWrites.set(id, direct ? task : task.catch(() => {}))
+      const done = () => draftWrites.delete(id)
+      void task.then(done, done)
+    }
+    return task
+  }
+  function dispatch<T>(op: string, args: JsonObject = {}, options: Options = {}): Promise<T> {
+    if (closed) return Promise.reject(new SDKError('closed', 'not_started'))
     if (expired) return Promise.reject(new SDKError('unauthorized', 'not_started'))
     const { priority, signal } = options
     if (signal?.aborted) return Promise.reject(new SDKError('cancelled', 'not_started'))
@@ -210,24 +257,55 @@ export async function openChannel(host: Host, target: Target) {
       if (logout && !signingOut) return Promise.reject(new SDKError('closed'))
       return !logout && signingOut ? closing.catch(() => {}) : closing
     }
-    // 先切断业务入口和旧等待者，再等设备租约释放；只有本次关闭命令需要回执。
+    // 在触发任何用户回调之前建立关闭屏障。账号失效或引擎故障不能再请求落盘。
     signingOut = logout
-    detach('closed')
-    const final = logout
-      ? call<void>('logout')
-      : reportsDevice && !closed && !expired
-        ? call<void>('device.release').catch(() => {})
-        : Promise.resolve()
-    closing = final.finally(async () => {
-      closed = true
-      await channel.close()
-    })
+    const canDrain = !closed && !expired
+    const accepted = [...draftWrites.values()]
+    closing = Promise.resolve()
+      .then(async () => {
+        const results = canDrain
+          ? await Promise.allSettled([...accepted, ...drains.map((run) => Promise.resolve().then(run))])
+          : []
+        // 草稿失败也必须尝试撤销登录、释放宿主，绝不把网络登出重放成普通关闭。
+        if (logout) await dispatch<void>('logout')
+        else if (reportsDevice && !closed && !expired) await dispatch<void>('device.release').catch(() => {})
+        const failure = results.find((r) => r.status === 'rejected')
+        if (failure) throw failure.reason
+      })
+      .finally(async () => {
+        closed = true
+        try {
+          await channel.close()
+          state.end('closed')
+        } catch (error) {
+          state.end('failed')
+          throw error
+        }
+      })
+    state.end('closing')
+    detach(expired ? 'unauthorized' : 'closed', canDrain)
     return closing
   }
   return {
+    state,
     call,
     subscribe,
     shutdown,
+    expire() {
+      if (!closing) receive({ t: 'event', name: 'auth.expired', data: null })
+    },
+    // 终止故障先停止派发并回收资源，宿主由托管方在交接队列中释放。
+    block() {
+      if (closed) return
+      closed = true
+      state.end('failed')
+      detach('closed')
+    },
+    lifetime: lifetime.signal,
+    draftIO,
+    onDrain: (run: () => Promise<void>) => {
+      drains.push(run)
+    },
     device: {
       /** 上报本设备前台状态，不等同于网络可用性或用户的在线状态。 */
       setForeground: (foreground: boolean) => {

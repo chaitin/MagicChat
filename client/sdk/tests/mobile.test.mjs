@@ -126,6 +126,13 @@ test('移动宿主接口：独立工作线程中的 WASM 访问 SQLite 和 HTTP�
     owner: userId,
   })
   await c.setOnline(false)
+  assert.equal(c.state.current().online, false)
+  assert.equal(c.state.current().connection, 'offline')
+  await assert.rejects(c.request({ method: 'PUT', path: '/push/preferences', body: {} }), {
+    code: 'offline',
+    execution: 'not_started',
+    recovery: 'retry',
+  })
   await c.drafts.save(id, { content: '移动端' })
   assert.equal((await c.drafts.get(id)).content, '移动端')
   await assert.rejects(c.conversations.markRead(id, Number.MAX_SAFE_INTEGER + 1), {

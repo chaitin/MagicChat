@@ -1,7 +1,7 @@
 import { normalizeTarget, type Target } from '../hosts/common/protocol.js'
 import type { AuthUser } from '../hosts/auth/types.js'
 import { openChannel, type Host } from './common/channel.js'
-import type { Options } from './common/types.js'
+import { SDKError, type Options } from './common/types.js'
 import { businessRequest } from './business.js'
 import { accountAPI } from './account.js'
 import { avatarsAPI } from './avatars.js'
@@ -31,14 +31,39 @@ export async function createClient(config: Config) {
 // 仅供账号管理器交接使用。验证沿用新实例的传输和凭据轮换，不开放给业务层。
 export async function prepareClient(config: Config) {
   const target = normalizeTarget(config)
-  const { call, subscribe, shutdown, device } = await openChannel(config.host, target)
+  const channel = await openChannel(config.host, target)
+  const { call, subscribe, shutdown, device, lifetime } = channel
+  let cycle = new AbortController()
+  cycle.abort()
+  lifetime.addEventListener('abort', () => cycle.abort(), { once: true })
+  let generation = 0
+  function enable(stamp: number) {
+    if (generation === stamp && !lifetime.aborted && cycle.signal.aborted) cycle = new AbortController()
+  }
   const client = {
-    start: () =>
-      call<{ userId: string }>('start', {
-        userId: target.userId,
-        online: config.online ?? true,
-        attachments: config.attachments,
-      }),
+    state: channel.state.api,
+    async start() {
+      const stamp = generation
+      const first = channel.state.api.current().lifecycle === 'idle'
+      channel.state.starting()
+      let result: { userId: string }
+      try {
+        result = await call<{ userId: string }>('start', {
+          userId: target.userId,
+          online: config.online ?? true,
+          attachments: config.attachments,
+        })
+      } catch (error) {
+        if (first && !lifetime.aborted) {
+          if (error instanceof SDKError && error.execution === 'not_started') channel.state.startRejected()
+          else channel.block()
+        }
+        throw error
+      }
+      if (config.online ?? true) enable(stamp)
+      if (first) channel.state.started(!cycle.signal.aborted)
+      return result
+    },
     close: () => shutdown(false),
     subscribe,
     /** 复用当前账号的认证和调度，返回成功响应的 data；不进入离线队列。 */
@@ -54,7 +79,21 @@ export async function prepareClient(config: Config) {
     attachments: attachmentAPI(call, subscribe),
     storage: storageAPI(call),
     stickers: stickersAPI(call, subscribe),
-    setOnline: (online: boolean) => call<void>('online', { online }),
+    async setOnline(online: boolean) {
+      const stamp = ++generation
+      if (!online) cycle.abort()
+      else channel.state.resume()
+      const pending = call<void>('online', { online })
+      if (!online) channel.state.network(false)
+      try {
+        await pending
+      } catch (error) {
+        if (stamp === generation && cycle.signal.aborted) channel.state.network(false)
+        throw error
+      }
+      if (online) enable(stamp)
+      if (stamp === generation && !lifetime.aborted) channel.state.network(online)
+    },
     /** 主动重建在线连接。返回表示已受理，实时就绪以 connection.changed 为准。 */
     reconnect: () => call<void>('reconnect'),
     logout: () => shutdown(true),
@@ -71,6 +110,25 @@ export async function prepareClient(config: Config) {
     presence: presenceAPI(call, subscribe),
     drafts: draftsAPI(call),
   }
-  return { client, verifyAccount: () => call<AuthUser>('account.verify') }
+  return {
+    client,
+    async verifyAccount() {
+      // 离线交接的专用身份查询不经过普通 HTTP 调度，宿主可能只返回错误而不发失效帧。
+      try {
+        const user = await call<AuthUser>('account.verify')
+        if (user?.id !== target.userId) throw new SDKError('account_mismatch')
+        return user
+      } catch (error) {
+        if (error instanceof SDKError && ['unauthorized', 'account_mismatch'].includes(error.code))
+          channel.expire()
+        throw error
+      }
+    },
+    onDrain: channel.onDrain,
+    block: channel.block,
+    expire: channel.expire,
+    onlineSignal: () => cycle.signal,
+    lifetime,
+  }
 }
 export type Client = Awaited<ReturnType<typeof createClient>>

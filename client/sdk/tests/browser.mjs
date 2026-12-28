@@ -236,6 +236,9 @@ try {
       const target = { userId: currentUser, serverId: 'media', serverUrl: location.origin, host: webHost() }
       const c = await createClient(target)
       await c.start()
+      if (c.state.current().lifecycle !== 'active' || !c.state.current().online) throw Error('Web 实例状态不正确')
+      const denied = await c.request({method:'GET',path:'/not-allowed'}).catch(error=>error)
+      if (denied.execution !== 'not_started' || denied.recovery !== 'none') throw Error('Web Worker 未传递执行证据')
       await c.device.setForeground(false)
       await c.device.setForeground(true)
       const project = await c.request({ method: 'GET', path: '/projects' })

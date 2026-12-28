@@ -133,3 +133,127 @@ test('自定义旧宿主没有执行证据时保守核对，不因错误码或�
     await c.close()
   }
 })
+
+test('状态投影保存不可变快照，区分联网开关和连接就绪，定向同步不冒充全量同步', async () => {
+  const h = localHost(),
+    c = await h.open()
+  const initial = c.state.current()
+  assert.equal(initial.lifecycle, 'idle')
+  assert.equal(initial.online, false)
+  assert.ok(Object.isFrozen(initial))
+  assert.equal(c.state.current(), initial)
+  const changes = []
+  const stop = c.state.subscribe((state) => changes.push(state))
+  assert.deepEqual(changes, [initial])
+  const start = c.start()
+  assert.equal(c.state.current().lifecycle, 'starting')
+  h.event('connection.changed', 'ready')
+  h.reply({})
+  await start
+  assert.equal(c.state.current().lifecycle, 'active')
+  assert.equal(c.state.current().connection, 'ready')
+  assert.equal(c.state.current().online, true)
+  h.event('sync.completed', { scope: 'targeted', failed: [] })
+  assert.equal(c.state.current().lastFullSync, null)
+  h.event('sync.completed', { scope: 'all', failed: [{ id: uid(), code: 'network' }] })
+  assert.equal(c.state.current().lastFullSync, 'partial')
+  h.event('sync.completed', { scope: 'all', failed: [] })
+  assert.equal(c.state.current().lastFullSync, 'complete')
+  h.event('connection.changed', 'disconnected')
+  assert.equal(c.state.current().online, true)
+  const off = c.setOnline(false)
+  assert.equal(c.state.current().online, false)
+  h.reply(null)
+  await off
+  h.event('connection.changed', 'connecting')
+  h.event('connection.changed', 'ready')
+  assert.equal(c.state.current().connection, 'offline')
+  const on = c.setOnline(true)
+  h.reply(null)
+  await on
+  assert.equal(c.state.current().online, true)
+  assert.equal(c.state.current().connection, 'connecting')
+  h.event('connection.changed', 'ready')
+  const ready = c.state.current()
+  h.event('connection.changed', 'ready')
+  assert.equal(c.state.current(), ready)
+  assert.equal(initial.lifecycle, 'idle')
+  const close = c.close()
+  assert.equal(c.state.current().lifecycle, 'closing')
+  await close
+  assert.equal(c.state.current().lifecycle, 'closed')
+  assert.equal(changes.at(-1).lifecycle, 'closed')
+  stop()
+  stop()
+  h.event('connection.changed', 'ready')
+  assert.equal(c.state.current().online, false)
+})
+
+test('并发联网命令按最后一次开关投影，失败的恢复和迟到事件不能覆盖主动离线', async () => {
+  const h = localHost(),
+    c = await h.open()
+  const start = c.start()
+  h.reply({})
+  await start
+  const a = c.setOnline(true),
+    old = h.commands.at(-1).id
+  const b = c.setOnline(false)
+  h.reply(null)
+  await b
+  h.emit({ t: 'reply', id: old, value: null })
+  await a
+  const failed = c.setOnline(true)
+  h.reply(undefined, 'offline', 'not_started')
+  await assert.rejects(failed, { code: 'offline' })
+  h.event('connection.changed', 'connecting')
+  assert.equal(c.state.current().online, false)
+  const on = c.setOnline(true)
+  h.event('connection.changed', 'connecting')
+  h.event('connection.changed', 'ready')
+  h.reply(null)
+  await on
+  assert.equal(c.state.current().connection, 'ready')
+  await c.close()
+})
+
+test('状态观察者同步关闭时，旧快照不会倒灌；启动前参数错误仍允许纠正重试', async () => {
+  const h = localHost(),
+    c = await h.open()
+  const first = c.start()
+  h.reply(undefined, 'invalid_arguments', 'not_started')
+  await assert.rejects(first, { code: 'invalid_arguments' })
+  assert.equal(c.state.current().lifecycle, 'idle')
+  let closed
+  c.state.subscribe((s) => {
+    if (s.lifecycle === 'active') closed = c.close()
+  })
+  const observed = []
+  c.state.subscribe((s) => observed.push(s.lifecycle))
+  const retry = c.start()
+  h.reply({})
+  await retry
+  await closed
+  assert.deepEqual(observed, ['idle', 'starting', 'closing', 'closed'])
+})
+
+test('失效、故障、迟到启动回执都不能把旧状态改回活动，注销监听不会影响别的订阅者', async () => {
+  for (const terminal of ['expired', 'failed']) {
+    const h = localHost(),
+      c = await h.open()
+    let calls = 0
+    const stop = c.state.subscribe(() => calls++)
+    stop()
+    c.state.subscribe(() => {
+      throw Error('观察者异常')
+    })
+    const start = c.start().catch((e) => e.code)
+    if (terminal === 'expired') h.event('auth.expired', null)
+    else h.emit({ t: 'fatal', error: 'worker_failure' })
+    h.reply({})
+    await start
+    await c.close()
+    assert.equal(c.state.current().lifecycle, terminal)
+    assert.equal(c.state.current().online, false)
+    assert.equal(calls, 1)
+  }
+})

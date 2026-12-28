@@ -133,6 +133,32 @@ test('修改本人资料后会话、联系人及加密账号摘要同步，非�
   assert.equal((await after.client.contacts.getUser(user.id)).avatar, avatar)
   await assert.rejects(after.client.account.updateProfile({ nickname: '失败' }), { code: 'offline' })
 })
+test('本人资料身份不符时，桌面管理器先收回实例再通知；重新登录仍能读取原草稿', async (t) => {
+  const { target, user, requests } = await fixture(t, ({ method, path }, { user }) => {
+    if (method === 'PATCH' && path === '/me') return { user: { ...user, id: uid() } }
+  })
+  const manager = desktop.createAccountManager(settings(t))
+  t.after(() => manager.close())
+  const login = () => manager.login({ ...target, email: user.email, password: '测试' })
+  const first = await login(),
+    cid = uid()
+  await first.client.drafts.save(cid, { text: '保留原草稿' })
+  const observed = []
+  first.client.subscribe((event) => {
+    if (event.name === 'auth.expired') observed.push(manager.current() === null)
+  })
+  await assert.rejects(first.client.account.updateProfile({ nickname: '核对' }), { code: 'account_mismatch' })
+  assert.deepEqual(observed, [true])
+  assert.equal(manager.current(), null)
+  assert.deepEqual(await manager.list(), [])
+  await assert.rejects(manager.switchTo(first.account.key), { code: 'account_not_found' })
+  await assert.rejects(first.client.account.getMe(), { code: 'unauthorized' })
+  const next = await login()
+  assert.notEqual(next.client, first.client)
+  assert.deepEqual(await next.client.drafts.get(cid), { text: '保留原草稿' })
+  assert.equal(requests.filter((row) => row.path === '/auth/native/revoke').length, 0)
+})
+
 test('主动注销期间已在途的后台状态请求不应被误判为登录失效', async (t) => {
   const started = Promise.withResolvers(),
     release = Promise.withResolvers(),
@@ -196,6 +222,45 @@ function settings(t) {
   }
   return { directory, safeStorage }
 }
+
+test('只读候选在联网前拒绝待发，普通模式离线重开仍保留同一任务', async t=>{
+  const opts=settings(t)
+  const {target,requests}=await fixture(t)
+  const manager=desktop.createAccountManager(opts)
+  t.after(()=>manager.close())
+  const {account,client}=await manager.login({...target,email:'test@example.test',password:'test'})
+  await client.setOnline(false)
+  const row=await client.messages.send({conversationId:uid(),body:{type:'text',content:'不能发送'}})
+  await manager.close()
+  const guarded=desktop.createAccountManager({...opts,requireEmptyQueue:true})
+  t.after(()=>guarded.close())
+  const before=requests.length
+  await assert.rejects(guarded.restore(account.key),{code:'pending_local_work'})
+  assert.equal(guarded.current(),null)
+  assert.equal(requests.length,before)
+  const restored=await manager.restore(account.key,{online:false})
+  assert.deepEqual((await restored.client.messages.pending()).map(m=>m.clientMessageId),[row.clientMessageId])
+})
+
+test('只读候选检查隐藏会话里的离线已读，拒绝上线且不清空水位', async t=>{
+  const opts=settings(t),id=uid()
+  const chat={ id, type:'group',hidden:true,history_visible_from_seq:1,last_message_seq:9,last_read_seq:2,last_event_seq:0 }
+  const {target,requests}=await fixture(t,({path})=>path==='/v2/sync/state'?{conversations:[chat]}:undefined)
+  const manager=desktop.createAccountManager(opts)
+  t.after(()=>manager.close())
+  const {account,client}=await manager.login({...target,email:'test@example.test',password:'test'})
+  await client.conversations.list({includeHidden:true})
+  await client.setOnline(false)
+  await client.conversations.markRead(id,8)
+  await manager.close()
+  const guarded=desktop.createAccountManager({...opts,requireEmptyQueue:true})
+  t.after(()=>guarded.close())
+  const before=requests.length
+  await assert.rejects(guarded.restore(account.key),{code:'pending_local_work'})
+  assert.equal(requests.length,before)
+  const restored=await manager.restore(account.key,{online:false})
+  assert.equal((await restored.client.conversations.get(id)).readPending,true)
+})
 
 test('多服务器同一用户独立恢复，切换关闭旧实例，离线注销只移除当前凭据', async (t) => {
   const opts = settings(t)
@@ -391,7 +456,7 @@ test('关闭和退出立即停止接受请求，释放前台时不回传旧结�
         await drain.promise
         return { foreground: false }
       }
-      if (path === '/projects') {
+      if (path === '/push/preferences') {
         seen.resolve()
         await release.promise
         return { name: '旧账号' }
@@ -400,7 +465,7 @@ test('关闭和退出立即停止接受请求，释放前台时不回传旧结�
     const manager = desktop.createAccountManager(settings(t))
     t.after(() => manager.close())
     const { client: c } = await manager.login({ ...target, email: user.email, password: '测试' })
-    const result = c.request({ method: 'GET', path: '/projects' }).then(
+    const result = c.request({ method: 'GET', path: '/push/preferences' }).then(
       (v) => v,
       (e) => e.code,
     )
@@ -409,15 +474,24 @@ test('关闭和退出立即停止接受请求，释放前台时不回传旧结�
     await entered.promise
     const closing = c[operation](),
       again = c[operation]()
-    const late = c.request({ method: 'POST', path: '/projects', body: { name: '不应提交' } }).then(
-      (v) => v,
-      (e) => e.code,
-    )
+    const late = c
+      .request({ method: 'PUT', path: '/push/preferences', body: { pause_when_desktop_active: true } })
+      .then(
+        (v) => v,
+        (e) => e.code,
+      )
     release.resolve()
     drain.resolve()
     await Promise.all([closing, again])
     assert.deepEqual([await result, await late], ['closed', 'closed'])
-    assert.equal(requests.filter((r) => r.path === '/projects').length, 1)
+    assert.equal(manager.current(), null)
+    if (operation === 'close') {
+      const opened = await manager.restore(undefined, { online: false })
+      assert.notEqual(opened.client, c)
+      await c.close()
+      assert.equal(manager.current()?.client, opened.client)
+    } else assert.deepEqual(await manager.list(), [])
+    assert.equal(requests.filter((r) => r.path === '/push/preferences').length, 1)
     assert.equal(
       requests.filter((r) => r.path === '/auth/native/revoke').length,
       operation === 'logout' ? 1 : 0,
@@ -512,7 +586,7 @@ test('跨服务器切换会拒绝旧查询，失效的凭据不能继续承接�
   const gate = Promise.withResolvers(),
     atServer = Promise.withResolvers()
   const first = await fixture(t, async ({ path }) => {
-    if (path === '/projects') {
+    if (path === '/push/status') {
       atServer.resolve()
       await gate.promise
       return { name: '甲' }
@@ -520,14 +594,14 @@ test('跨服务器切换会拒绝旧查询，失效的凭据不能继续承接�
   })
   let expired = false
   const next = await fixture(t, ({ path }) => {
-    if (path === '/projects') return expired ? { statusCode: 401 } : { name: '乙' }
+    if (path === '/push/status') return expired ? { statusCode: 401 } : { name: '乙' }
     if (path === '/auth/native/refresh') return { statusCode: 401 }
   })
   const manager = desktop.createAccountManager(settings(t))
   t.after(() => manager.close())
   const login = ({ target, user }) => manager.login({ ...target, email: user.email, password: '测试' })
   const old = await login(first)
-  const query = { method: 'GET', path: '/projects' }
+  const query = { method: 'GET', path: '/push/status' }
   const slow = old.client.request(query).catch((e) => e.code)
   await atServer.promise
   const active = await login(next)

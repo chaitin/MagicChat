@@ -175,6 +175,9 @@ export function nativeMobileHost(
                 timer = setTimeout(() => fail(new Error('sdk_close_unconfirmed')), 35000)
               }),
             ])
+          } catch {
+            // 原生关闭调用本身失败也无法确认已释放。不能把平台异常原文带回调用方。
+            throw new Error('sdk_close_unconfirmed')
           } finally {
             clearTimeout(timer)
           }

@@ -177,6 +177,55 @@ test('离线恢复后，同一实例必须先验证身份，断网不允许开�
   await manager.close()
 })
 
+test('离线恢复后复核明确失效，即使没有额外失效帧也必须收回同一实例，不影响其他登录', async () => {
+  for (const code of ['unauthorized', 'account_mismatch']) {
+    const { manager, seed, bridge, engines, rows, forgotten } = fixture()
+    const first = await seed(),
+      other = await seed()
+    const open = bridge.openEngine
+    bridge.openEngine = (...args) => {
+      const engine = open(...args)
+      const post = engine.post
+      engine.post = (raw) => {
+        const { id, op } = JSON.parse(raw)
+        if (op !== 'account.verify') return post(raw)
+        engines[0].emit({ t: 'reply', id, error: code })
+      }
+      return engine
+    }
+    const { client } = await manager.restore(first, { online: false })
+    let notices = 0
+    client.subscribe((e) => {
+      if (e.name === 'auth.expired') notices++
+    })
+    await assert.rejects(manager.switchTo(first), { code })
+    assert.equal(manager.current() === null, true)
+    await manager.list()
+    assert.equal(notices, 1)
+    assert.deepEqual(forgotten, [first])
+    assert.deepEqual([...rows.keys()], [other])
+    assert.ok(!engines[0].calls.some(([op]) => op === 'online'))
+  }
+})
+
+test('原生关闭调用直接失败时也不能让另一个引擎上线', async () => {
+  const { manager, bridge, seed, engines } = fixture()
+  const original = bridge.openEngine
+  bridge.openEngine = (...args) => {
+    const engine = original(...args)
+    return {
+      ...engine,
+      async close() {
+        throw Error('模拟原生关闭失败')
+      },
+    }
+  }
+  await manager.restore(await seed())
+  await assert.rejects(manager.close(), /sdk_close_unconfirmed/)
+  await assert.rejects(manager.restore(await seed()), { code: 'sdk_close_unconfirmed' })
+  assert.equal(engines.length, 1)
+})
+
 test('严重历史故障立即收回当前实例，普通同步失败保留；旧事件不污染新账号', async () => {
   const { manager, seed, engines, forgotten } = fixture()
   const key = await seed(),

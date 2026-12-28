@@ -14,6 +14,7 @@ export {
   type JsonObject,
 } from './common/types.js'
 export type { Host, Channel } from './common/channel.js'
+export type { ClientState, ClientStateAPI, ConnectionState } from './common/state.js'
 export type { SendStatusChanged } from './common/events.js'
 export { readMessageBody, type MessageBody } from './messages.js'
 export type { BusinessRequest } from './business.js'

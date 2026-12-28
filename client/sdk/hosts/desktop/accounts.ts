@@ -10,6 +10,8 @@ export type { ActiveAccount, SignIn } from '../common/accounts.js'
 export type AccountOptions = {
   directory: string
   safeStorage: SafeStorage
+  /** 启动前拒绝已有待发或待报已读的账号，不代替应用的 IPC 白名单。 */
+  requireEmptyQueue?: boolean
   attachments?: AttachmentOptions
 }
 
@@ -19,6 +21,7 @@ export function manage(options: AccountOptions, host: (o: Credentials & { direct
   return manageAccounts<RecordWithSession>(
     {
       ...store,
+      requireEmptyQueue: options.requireEmptyQueue,
       create: async (result) => ({
         ...result,
         key: await accountKey(result),
