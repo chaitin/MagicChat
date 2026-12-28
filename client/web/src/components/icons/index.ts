@@ -83,7 +83,6 @@ import MessageSquareOffIcon from "@hugeicons/core-free-icons/dist/esm/MessageSqu
 import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
 import Mic01Icon from "@hugeicons/core-free-icons/dist/esm/Mic01Icon"
 import MinusIcon from "@hugeicons/core-free-icons/dist/esm/MinusIcon"
-import CircleMinusIcon from "@hugeicons/core-free-icons/dist/esm/CircleMinusIcon"
 import SquareMinusIcon from "@hugeicons/core-free-icons/dist/esm/SquareMinusIcon"
 import MonitorIcon from "@hugeicons/core-free-icons/dist/esm/MonitorIcon"
 import MoonIcon from "@hugeicons/core-free-icons/dist/esm/MoonIcon"
@@ -236,7 +235,6 @@ export const MessageSquareOff = createIcon(MessageSquareOffIcon)
 export const MessagesSquare = createIcon(MessageMultiple02Icon)
 export const Mic = createIcon(Mic01Icon)
 export const Minus = createIcon(MinusIcon)
-export const MinusCircle = createIcon(CircleMinusIcon)
 export const MinusSquare = createIcon(SquareMinusIcon)
 export const Monitor = createIcon(MonitorIcon)
 export const Moon = createIcon(MoonIcon)

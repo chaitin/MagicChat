@@ -13,6 +13,7 @@ import { StickerUploadDialog } from "./sticker-upload-dialog"
 
 const stickers = vi.hoisted(() => ({
   refresh: vi.fn(async () => {}),
+  remove: vi.fn(async () => ({ syncPending: false })),
   watch: vi.fn((publish) => {
     const favorite = {
       id: "builtin:0002",
@@ -102,8 +103,55 @@ it("已有收藏时，添加表情按钮仍排在第一格", async () => {
   )
   const favorite = await panel.findByRole("button", { name: "发送表情：二" })
   const buttons = panel.getAllByRole("button")
+  expect(buttons).toHaveLength(2)
   expect(buttons[0]).toHaveAccessibleName("添加表情")
   expect(buttons[1]).toBe(favorite)
+})
+
+it("只在收藏中右键删除，取消不移除，确认后仅删除一次且不发送", async () => {
+  const send = vi.fn()
+  render(
+    <StickerPicker onSendSticker={send} disabled={false} onSelect={vi.fn()}>
+      <button>表情</button>
+    </StickerPicker>
+  )
+  fireEvent.click(screen.getByRole("button", { name: "表情" }))
+  fireEvent.mouseDown(await screen.findByRole("tab", { name: "动图表情" }), {
+    button: 0,
+  })
+  const builtin = await screen.findByRole("button", { name: "发送表情：二" })
+  fireEvent.contextMenu(builtin)
+  expect(screen.queryByRole("menuitem", { name: "删除" })).toBeNull()
+
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "我的收藏" }), {
+    button: 0,
+  })
+  const favorite = await screen.findByRole("button", { name: "发送表情：二" })
+  await waitFor(() => expect(favorite).toBeEnabled())
+  fireEvent.pointerEnter(favorite, { pointerType: "mouse" })
+  expect(screen.queryByRole("button", { name: /移除收藏|删除/ })).toBeNull()
+
+  async function openConfirmation() {
+    fireEvent.contextMenu(favorite)
+    const item = await screen.findByRole("menuitem", { name: "删除" })
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    fireEvent.click(item)
+    const dialog = await screen.findByRole("alertdialog")
+    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveFocus()
+    expect(dialog).toHaveTextContent("「二」")
+    expect(stickers.remove).not.toHaveBeenCalled()
+    return within(dialog)
+  }
+
+  const first = await openConfirmation()
+  fireEvent.click(first.getByRole("button", { name: "取消" }))
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  expect(favorite).toBeInTheDocument()
+  const second = await openConfirmation()
+  fireEvent.click(second.getByRole("button", { name: "删除" }))
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  expect(stickers.remove).toHaveBeenCalledExactlyOnceWith("builtin:0002")
+  expect(send).not.toHaveBeenCalled()
 })
 
 it("快速划过不请求动图，滚动取消预览，不接收迟到的动图", async () => {

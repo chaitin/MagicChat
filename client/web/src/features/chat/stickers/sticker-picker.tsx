@@ -7,7 +7,6 @@ import {
   Smile,
   Sticker as StickerIcon,
   Plus,
-  MinusCircle,
 } from "@/components/icons"
 import { changeFavorite } from "./sticker-actions"
 import { StickerUploadDialog } from "./sticker-upload-dialog"
@@ -15,7 +14,16 @@ import {
   ExpressionPicker,
   type ExpressionItem,
 } from "@/components/expression-picker"
-import { Button } from "@/components/ui/button"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import {
   Popover,
   PopoverContent,
@@ -116,7 +124,7 @@ function PickerContent({
   const [started, setStarted] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const [remove, setRemove] = useState<Sticker>()
+  const [remove, setRemove] = useState<{ item: Sticker; owner: Client }>()
   const [removing, setRemoving] = useState(false)
   const [snapshot, setSnapshot] = useState<{
     owner: Client
@@ -156,6 +164,22 @@ function PickerContent({
     },
     [disabled, onClose, onSendSticker]
   )
+  const requestRemove = useCallback(
+    (item: Sticker) => {
+      if (client) setRemove({ item, owner: client })
+    },
+    [client]
+  )
+  async function confirmRemove() {
+    if (!remove || remove.owner !== client || removing) return
+    setRemoving(true)
+    try {
+      await changeFavorite(client, remove.item.id, false)
+    } finally {
+      setRemoving(false)
+      setRemove(undefined)
+    }
+  }
   function changeTab(value: string) {
     hover(null)
     setRemove(undefined)
@@ -246,30 +270,20 @@ function PickerContent({
                       </button>
                     )}
                     {items?.map((item) => (
-                      <div className="group/cell relative grid" key={item.id}>
+                      <div className="grid min-w-0" key={item.id}>
                         {!item.thumbnailUrl && busy ? (
                           <span className="aspect-square" />
                         ) : (
                           <StickerCell
                             key={item.thumbnailUrl ?? item.url}
                             item={item}
-                            showNameTooltip={kind === "personal"}
+                            onRequestRemove={
+                              kind === "personal" ? requestRemove : undefined
+                            }
                             onHover={hover}
-                            disabled={disabled || !!remove}
+                            disabled={disabled}
                             onSend={send}
                           />
-                        )}
-                        {kind === "personal" && (
-                          <button
-                            type="button"
-                            title="移除收藏"
-                            aria-label={"移除收藏：" + item.name}
-                            disabled={removing}
-                            className="absolute top-0 right-0 rounded-full bg-popover p-1 text-muted-foreground shadow-sm group-focus-within/cell:opacity-100 group-hover/cell:opacity-100 hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring [@media(hover:hover)]:opacity-0"
-                            onClick={() => setRemove(item)}
-                          >
-                            <MinusCircle className="size-4" />
-                          </button>
                         )}
                       </div>
                     ))}
@@ -291,46 +305,38 @@ function PickerContent({
                 )}
               </div>
             )}
-            {kind === "personal" && client && remove && (
-              <div
-                className="flex items-center gap-2 border-t p-2"
-                role="group"
-                aria-label="确认移除表情"
-              >
-                <span className="min-w-0 flex-1 truncate text-xs">
-                  移除「{remove.name}」？
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={removing}
-                  onClick={() => setRemove(undefined)}
-                >
-                  取消
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="destructive"
-                  disabled={removing}
-                  onClick={async () => {
-                    setRemoving(true)
-                    try {
-                      await changeFavorite(client, remove.id, false)
-                    } finally {
-                      setRemoving(false)
-                      setRemove(undefined)
-                    }
-                  }}
-                >
-                  移除
-                </Button>
-              </div>
-            )}
           </TabsContent>
         )
       })}
+      <AlertDialog
+        open={!!remove && remove.owner === client}
+        onOpenChange={(open) => {
+          if (!open && !removing) setRemove(undefined)
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>删除收藏表情？</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">
+              将从「我的收藏」中删除「{remove?.item.name}
+              」，已发送的消息不受影响。
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removing}>取消</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={removing}
+              onClick={(event) => {
+                event.preventDefault()
+                void confirmRemove()
+              }}
+            >
+              {removing ? "删除中…" : "删除"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Tabs>
   )
 }
