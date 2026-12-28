@@ -94,6 +94,7 @@ function ActiveContactProfilePopover({
   const navigatedToConversationRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [openingAvatar, setOpeningAvatar] = useState(false)
+  const [preview, setPreview] = useState("")
   const [snapshot, setSnapshot] = useState<{
     targetId: string
     data: DesktopContactDirectory
@@ -134,10 +135,20 @@ function ActiveContactProfilePopover({
     if (openingAvatar) return
     setOpeningAvatar(true)
     try {
-      const avatar = await window.desktop!.accountData.getAvatar({ targetId, type, id, theme, refresh: true })
+      const avatar = await window.desktop!.accountData.getAvatar({
+        targetId,
+        type,
+        id,
+        theme,
+        refresh: true,
+      })
       if (!avatar.ok) throw new Error(avatar.error.message)
       if (avatar.data.status !== "ready") {
         showToast({ title: "暂无可预览的头像", status: "info" })
+        return
+      }
+      if (window.desktop?.sdkOffice) {
+        if (avatar.data.resourceUrl?.startsWith("data:image/")) setPreview(avatar.data.resourceUrl)
         return
       }
       setOpen(false)
@@ -176,12 +187,18 @@ function ActiveContactProfilePopover({
           { label: "昵称", value: user?.nickname },
           { label: "邮箱", value: user?.email || (isSelf ? currentUserEmail : "") },
           { label: "电话", value: user?.phone },
-          { label: "状态", value: user ? (user.online ? "在线" : "离线") : undefined },
+          {
+            label: "状态",
+            value: user?.online == null ? undefined : user.online ? "在线" : "离线",
+          },
         ]
       : type === "app"
         ? [
             { label: "描述", value: app?.description },
-            { label: "状态", value: app ? (app.online ? "在线" : "离线") : undefined },
+            {
+              label: "状态",
+              value: app?.online == null ? undefined : app.online ? "在线" : "离线",
+            },
           ]
         : [
             {
@@ -221,7 +238,13 @@ function ActiveContactProfilePopover({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) setPreview("")
+      }}
+    >
       <PopoverTrigger
         type="button"
         aria-label={`${name}资料`}
@@ -246,6 +269,11 @@ function ActiveContactProfilePopover({
         className="w-72 max-w-[calc(100vw-2rem)]"
       >
         <div className="flex flex-col gap-4">
+          {preview && (
+            <button type="button" onClick={() => setPreview("")} aria-label="收起头像">
+              <img src={preview} className="w-full rounded-md" alt={name} />
+            </button>
+          )}
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -290,17 +318,17 @@ function ActiveContactProfilePopover({
             </div>
           )}
           <div className="grid gap-2">
-          {(canMessage || isSelf) && (
-            <BeButton
-              type="button"
-              className="w-full bg-xgui-brand text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"
-              disabled={busy || !canMessage}
-              onClick={() => void handleAction()}
-            >
-              {busy ? "处理中…" : "发消息"}
-            </BeButton>
-          )}
-          <SendNamecardButton targetId={targetId} target={{ type, id }} />
+            {(canMessage || isSelf) && (
+              <BeButton
+                type="button"
+                className="w-full bg-xgui-brand text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"
+                disabled={busy || !canMessage}
+                onClick={() => void handleAction()}
+              >
+                {busy ? "处理中…" : "发消息"}
+              </BeButton>
+            )}
+            <SendNamecardButton targetId={targetId} target={{ type, id }} />
           </div>
         </div>
       </PopoverContent>

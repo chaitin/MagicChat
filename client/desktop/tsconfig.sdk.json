@@ -1,0 +1,26 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    "src/main/sdk",
+    "src/preload/index.ts",
+    "src/renderer",
+    "src/**/*.d.ts",
+    "tests/sdk-owner.test.ts",
+    "tests/sdk-legacy-cleanup.test.ts",
+    "tests/sdk-ipc-writes.test.ts",
+    "tests/sdk-office.test.ts",
+    "tests/sdk-reminders.test.ts",
+    "tests/sdk-desktop-host.test.ts",
+    "tests/sdk-reader.test.ts",
+    "tests/sdk-bubbles.test.ts",
+    "tests/sdk-tools.test.ts",
+    "tests/sdk-writer.test.ts",
+    "tests/sdk-actions.test.ts",
+    "tests/sdk-media.test.ts",
+    "tests/sdk-saved-files.test.ts",
+    "tests/sdk-voice.test.ts",
+    "tests/sdk-media-selection.test.ts",
+    "src/preload/media-preview.ts",
+    "electron.sdk.config.ts"
+  ]
+}

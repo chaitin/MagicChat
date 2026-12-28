@@ -162,6 +162,26 @@ test("SDK 缺少录屏接口或平台不支持时不显示入口，截图仍可�
   }
 })
 
+test("无会话的全局快捷键录屏只能保存，预览不能签发发送令牌", async (t) => {
+  let previewed = false
+  const { files, provider, entries } = await fixture(
+    t,
+    controlled(async ({ path }) => {
+      await writeFile(path, "test", { flag: "wx" })
+      return { ...metadata, path, sizeBytes: 4 }
+    }),
+    true,
+    async (_, options) => {
+      previewed = true
+      assert.equal(options?.actionLabel, undefined)
+      return "action"
+    },
+  )
+  assert.equal(await provider.record(files), null)
+  assert.equal(previewed, true)
+  assert.deepEqual(await entries(), [])
+})
+
 test("录屏只签发当前账号和原会话的 MP4 预览令牌，关闭时删除，发送后移交上传队列", async (t) => {
   const { files, provider, events, root, entries } = await fixture(
     t,

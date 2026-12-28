@@ -6,6 +6,7 @@ import { formatKeyboardShortcut, matchesKeyboardShortcut } from "../src/shared/k
 test("快捷键默认值包含应用内搜索", () => {
   assert.equal(DEFAULT_SHORTCUTS.showWindow, "Alt+J")
   assert.equal(DEFAULT_SHORTCUTS.screenshot, "Alt+S")
+  assert.equal(DEFAULT_SHORTCUTS.recordScreen, "Alt+R")
   assert.equal(DEFAULT_SHORTCUTS.search, "CommandOrControl+F")
 })
 
@@ -14,6 +15,7 @@ test("快捷键使用平台对应名称并以小写展示", () => {
   assert.equal(formatKeyboardShortcut(DEFAULT_SHORTCUTS.search, "macos"), "command + f")
   assert.equal(formatKeyboardShortcut("Control+K", "linux"), "ctrl + k")
   assert.equal(formatKeyboardShortcut(DEFAULT_SHORTCUTS.showWindow, "windows"), "alt + j")
+  assert.equal(formatKeyboardShortcut(DEFAULT_SHORTCUTS.recordScreen, "macos"), "alt + r")
 })
 
 test("应用内搜索按平台匹配 Control 或 Command", () => {

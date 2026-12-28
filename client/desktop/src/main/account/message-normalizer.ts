@@ -1,3 +1,4 @@
+import { readConfirmedBody } from '../../../../sdk/typescript/portable/message-body.ts'
 import type {
   DesktopMessage,
   DesktopMessageBody,
@@ -120,6 +121,8 @@ export function normalizeDesktopMessageChoiceState(
 // 摘要口径需要与 client/web 的 formatClientMessageBodySummary 保持一致。
 export function summarizeDesktopMessageBody(body: DesktopMessageBody): string {
   switch (body.type) {
+    case "sticker":
+      return "[表情]"
     case "text":
       return body.content
     case "markdown":
@@ -192,6 +195,12 @@ function forwardBundleSummary(body: Extract<DesktopMessageBody, { type: "forward
 function normalizeBody(value: unknown, depth: number): DesktopMessageBody {
   const body = asRecord(value)
   if (!body) return { type: "unsupported" }
+  // 旧数据库的部分正文没有完整的服务端字段；系统事件仍使用桌面摘要文案。
+  if (depth === 0) {
+    const projected = readConfirmedBody(body, { stickers: false })
+    if (projected && projected.type !== "system_event") return projected
+    if (body.type === "forward_bundle" && !projected) return { type: "unsupported" }
+  }
   const type = stringValue(body.type)
   if ((type === "text" || type === "markdown") && typeof body?.content === "string") {
     return { type, content: body.content }

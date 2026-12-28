@@ -1,0 +1,114 @@
+import type { AuthResult } from "./auth"
+import type { ChatTarget, DraftProjection, OutgoingRow } from "./sdk-compose"
+
+// 只交付显示字段。文件路径、原始帧、SDK 实例和写命令都不跨窗口。
+export type ReadRoom = {
+  memberCount?: number
+  builtin?: boolean
+  entity?: { type: "user" | "app" | "group"; id: string }
+  avatarKey?: string
+  id: string
+  title: string
+  kind: "direct" | "group" | "app" | "topic"
+  parentId: string | null
+  sourceMessageId?: string
+  pinned: boolean
+  muted: boolean
+  unread: number
+  mentioned: boolean
+  floor: number
+  canSend: boolean
+  canModerate?: boolean
+  canRead: boolean
+  lastRead: number
+  lastSeq: number
+  summary: string
+  time: number | null
+}
+export type ForwardItem = {
+  author: string
+  time: string
+  text: string
+  kind: "text" | "markdown" | "summary"
+  chart?: import("./sdk-actions").MessageDetails["chart"]
+  stickerId?: string
+  media?: import("./sdk-media").MediaItem
+  bundle?: ForwardItem[]
+}
+export type ReadMessage = {
+  senderId?: string
+  senderAvatarKey?: string
+  senderType?: "user" | "app" | "system"
+  content?: string
+  bundle?: ForwardItem[]
+  stickerId?: string
+  media?: import("./sdk-media").MediaItem
+  id: string
+  seq: number
+  author: string
+  mine: boolean
+  time: string
+  text: string
+  kind: "text" | "markdown" | "revoked" | "summary"
+  replyTo?: string
+  topic?: import("./account-data").DesktopMessage["topic"]
+  details?: import("./sdk-actions").MessageDetails
+}
+export type ReadPage = {
+  messages: ReadMessage[]
+  before: boolean
+  after: boolean
+  gap: boolean
+  outbox?: OutgoingRow[]
+}
+export type ReadScope = { targetId: string; viewId: string }
+export type ReadMove = ChatTarget & { direction: "before" | "after" | "latest" }
+export type ReadQuery = { conversationId: string; requestId: string } & (
+  | { mode: "latest" }
+  | { mode: "before" | "after"; seq: number }
+  | { mode: "locate"; messageId: string }
+)
+export type ReadSearch = { keyword: string; cursor?: string | null }
+export type ReadHit = {
+  conversationId: string
+  id: string
+  seq: number
+  snippet: string
+  author: string
+  time: string
+}
+export type ReadResults = { hits: ReadHit[]; nextCursor: string | null }
+export type ReadUpdate = ReadScope &
+  (
+    | {
+        type: "live"
+        conversationId: string
+        requestId: string
+        status: import("./sdk-tools").LiveStatus
+      }
+    | { type: "rooms"; rooms: ReadRoom[] }
+    | { type: "connection"; state: "ready" | "connecting" | "disconnected" | "offline" }
+    | { type: "page"; requestId: string; conversationId: string; page: ReadPage; range?: ReadQuery }
+    | { type: "draft"; requestId: string; conversationId: string; draft: DraftProjection }
+    | { type: "membersChanged"; requestId: string; conversationId: string }
+    | { type: "invalidated"; conversationId: string; lostAccess?: boolean }
+    | { type: "error"; requestId?: string; message: string }
+  )
+export const READ_CHANNELS = {
+  start: "desktop-sdk:v1:read-start",
+  stop: "desktop-sdk:v1:read-stop",
+  select: "desktop-sdk:v1:read-select",
+  move: "desktop-sdk:v1:read-move",
+  deselect: "desktop-sdk:v1:read-deselect",
+  search: "desktop-sdk:v1:read-search",
+  changed: "desktop-sdk:v1:read-changed",
+} as const
+export interface ReadBridge {
+  start(scope: ReadScope): Promise<AuthResult<null>>
+  stop(scope: ReadScope): Promise<AuthResult<null>>
+  select(input: ReadScope & ReadQuery): Promise<AuthResult<null>>
+  move(input: ReadMove): Promise<AuthResult<null>>
+  deselect(input: ChatTarget): Promise<AuthResult<null>>
+  search(input: ReadScope & ReadSearch): Promise<AuthResult<ReadResults>>
+  onChanged(fn: (event: ReadUpdate) => void): () => void
+}

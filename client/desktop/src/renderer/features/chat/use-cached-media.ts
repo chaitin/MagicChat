@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { SdkAttachmentContext } from "./sdk-attachment"
 import type { CachedMedia, MediaCacheRequest, MediaCacheStatus } from "../../../shared/media"
 
 type CachedMediaState = {
@@ -10,6 +11,8 @@ type CachedMediaState = {
 }
 
 export function useCachedMedia(input: MediaCacheRequest, automatic: boolean) {
+  const sdk = useContext(SdkAttachmentContext)
+  const scoped = !!sdk
   const request = useMemo<MediaCacheRequest>(
     () => ({ ...input }),
     [
@@ -64,7 +67,7 @@ export function useCachedMedia(input: MediaCacheRequest, automatic: boolean) {
   }, [outgoing, request])
 
   useEffect(() => {
-    if (automatic || outgoing) return
+    if (scoped || automatic || outgoing) return
     const media = window.desktop?.media
     if (!media) return
     let cancelled = false
@@ -80,9 +83,10 @@ export function useCachedMedia(input: MediaCacheRequest, automatic: boolean) {
     return () => {
       cancelled = true
     }
-  }, [automatic, outgoing, request])
+  }, [scoped, automatic, outgoing, request])
 
   useEffect(() => {
+    if (scoped) return
     const media = window.desktop?.media
     if (!media) return
     return media.onDownloadProgress((event) => {
@@ -101,20 +105,31 @@ export function useCachedMedia(input: MediaCacheRequest, automatic: boolean) {
         error: event.status === "failed" ? event.message : undefined,
       }))
     })
-  }, [request])
+  }, [scoped, request])
 
   useEffect(() => {
-    if (!automatic || outgoing) return
+    if (scoped || !automatic || outgoing) return
     void ensureCached()
-  }, [automatic, ensureCached, outgoing])
+  }, [scoped, automatic, ensureCached, outgoing])
 
+  if (sdk) {
+    const { lease, busy, downloadedBytes, error } = sdk
+    return {
+      sdk,
+      downloadedBytes,
+      status: busy === "acquire" ? "downloading" : lease ? "ready" : error ? "failed" : "idle",
+      cached: lease && { resourceUrl: lease.url, cacheKey: request.fileId },
+      ensureCached: sdk.download,
+    }
+  }
   return outgoing
     ? {
+        sdk: null,
         cached: outgoing,
         downloadedBytes: outgoing.sizeBytes,
         status: "ready" as const,
         totalBytes: outgoing.sizeBytes,
         ensureCached,
       }
-    : { ...state, ensureCached }
+    : { ...state, ensureCached, sdk: null }
 }

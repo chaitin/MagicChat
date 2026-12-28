@@ -24,12 +24,18 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { ServerSelectPage } from "./server-select-page"
+import { SdkAccountPicker } from "./sdk-account-picker"
+import { SdkReadPage } from "../chat/sdk-read-page"
 import { SigningInPage } from "./signing-in-page"
 import { ChatPage } from "../chat/chat-page"
 import { useConnection } from "./use-connection"
 import type { ThemePreference } from "../../../shared/desktop"
 import type { AccountDataSyncEvent } from "../../../shared/account-data"
 import { isAuthenticationFailure } from "../../../shared/auth"
+
+// 两种 Electron 构建共用 SDK 工作区；无 Electron 的样式预览仍使用浏览器示例页。
+declare const __SDK_RENDERER__: boolean
+const sdkOnly = typeof __SDK_RENDERER__ !== "undefined" && __SDK_RENDERER__
 
 export function LoginPage({
   theme,
@@ -43,6 +49,7 @@ export function LoginPage({
   onOrganizationNameChange: (name: string) => void
 }) {
   const { showToast } = useAnimatedToast()
+  const accounts = window.desktop?.auth?.accounts
   const {
     catalog,
     connection,
@@ -108,13 +115,13 @@ export function LoginPage({
         return false
       }
       accept({ ...connection, user: null })
-      setScreen("login")
+      setScreen(accounts ? "servers" : "login")
       return true
     } catch {
       showToast({ status: "error", title: "退出登录失败", description: "请稍后重试" })
       return false
     }
-  }, [accept, connection, showToast])
+  }, [accept, accounts, connection, showToast])
 
   const leaveRecovery = useCallback(async () => {
     if (!connection || !window.desktop) return
@@ -125,11 +132,22 @@ export function LoginPage({
     }
     accept({ ...connection, user: null })
     setRecovery(null)
-    setScreen("login")
-  }, [connection, accept, showToast])
+    setScreen(accounts ? "servers" : "login")
+  }, [connection, accounts, accept, showToast])
+
+  useEffect(
+    () =>
+      accounts?.onEnded((event) => {
+        if (!connection || event.targetId !== connection.targetId) return
+        accept({ ...connection, user: null })
+        setScreen("servers")
+        showToast({ status: "error", title: event.message })
+      }),
+    [accounts, connection, accept, showToast],
+  )
 
   useEffect(() => {
-    if (screen !== "chat" || !connection?.targetId || !window.desktop) return
+    if (sdkOnly || accounts || screen !== "chat" || !connection?.targetId || !window.desktop) return
     const targetId = connection.targetId
     const bridge = window.desktop.accountData
     let cancelled = false
@@ -159,12 +177,15 @@ export function LoginPage({
       window.removeEventListener("online", retry)
       window.removeEventListener("focus", retry)
     }
-  }, [screen, connection, accept, showToast, leaveRecovery])
+  }, [accounts, screen, connection, accept, showToast, leaveRecovery])
 
   useEffect(() => window.desktop?.onOpenSettings(() => setSettingsOpen(true)), [])
   useEffect(() => window.desktop?.onRequestQuit(() => setQuitOpen(true)), [])
   useEffect(
-    () => window.desktop?.onOpenMessageNotification((event) => setNotificationTarget(event)),
+    () =>
+      window.desktop?.sdkDesktop
+        ? undefined
+        : window.desktop?.onOpenMessageNotification((event) => setNotificationTarget(event)),
     [],
   )
 
@@ -251,7 +272,51 @@ export function LoginPage({
     )
   }
 
-  if (screen === "chat") {
+  if (screen === "chat" && accounts && connection) {
+    const reader = window.desktop?.reader
+    if (!reader) return <p role="alert">聊天服务不可用，请检查桌面 SDK 发行物。</p>
+    return (
+      <>
+        <SdkReadPage
+          key={connection.targetId}
+          bridge={reader}
+          connection={connection}
+          rail={{
+            catalog,
+            theme,
+            resolvedTheme,
+            onThemeChange,
+            onCatalogChange: acceptCatalog,
+            onUserUpdated: acceptUser,
+            onSignOut: handleSignOut,
+            onRequestQuit: () => setQuitOpen(true),
+          }}
+        >
+          <SdkAccountPicker
+            key={connection.targetId}
+            bridge={accounts}
+            current={connection}
+            onSelected={(next) => {
+              accept(next)
+              setScreen("signing-in")
+            }}
+          />
+          <div className="flex justify-between gap-2">
+            <BeButton variant="outline" onClick={() => void leaveRecovery()}>
+              添加账号
+            </BeButton>
+            <BeButton variant="secondary" onClick={() => void handleSignOut()}>
+              退出登录
+            </BeButton>
+          </div>
+        </SdkReadPage>
+        {traySettingsDialog}
+        {quitConfirmDialog}
+      </>
+    )
+  }
+  if (sdkOnly && screen === "chat") return <p role="alert">SDK 登录状态不可用，请重新打开应用。</p>
+  if (!sdkOnly && screen === "chat") {
     return (
       <>
         <div
@@ -336,6 +401,17 @@ export function LoginPage({
       <>
         <AuthBackground theme={resolvedTheme} supportsWebGL={supportsWebGL}>
           <ServerSelectPage
+            savedAccounts={
+              accounts && (
+                <SdkAccountPicker
+                  bridge={accounts}
+                  onSelected={(next) => {
+                    accept(next)
+                    setScreen("signing-in")
+                  }}
+                />
+              )
+            }
             catalog={catalog}
             loading={loading}
             isPreview={isPreview}
@@ -412,11 +488,12 @@ export function LoginPage({
                     connection={connection}
                     isPreview={isPreview}
                     onBusyChange={setBusy}
-                    onSignedIn={({ user, savedLogin }) => {
+                    onSignedIn={({ user, savedLogin, targetId }) => {
                       accept({
                         ...connection,
+                        targetId: targetId ?? connection.targetId,
                         user,
-                        savedLogin: savedLogin ?? connection.savedLogin,
+                        savedLogin: accounts ? undefined : (savedLogin ?? connection.savedLogin),
                       })
                       setScreen("signing-in")
                     }}

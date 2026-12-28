@@ -29,6 +29,7 @@ export class TaskWindows {
     private readonly getZoom: () => ContentZoom,
     private readonly iconPath: string,
     private readonly notifyMainChanged: (change: TaskWindowChange) => void,
+    private readonly isolated?: Electron.Session,
   ) {}
 
   async open(input: unknown) {
@@ -85,6 +86,15 @@ export class TaskWindows {
       show: true,
       webPreferences: {
         preload: this.preloadPath,
+        ...(this.isolated
+          ? {
+              session: this.isolated,
+              additionalArguments: [
+                "--sdk-task-window",
+                ...(context.view === "project" ? ["--sdk-project-panel"] : []),
+              ],
+            }
+          : {}),
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
@@ -235,6 +245,27 @@ export class TaskWindows {
   setZoom(zoom: ContentZoom) {
     for (const [contents] of this.windows) {
       if (!contents.isDestroyed()) contents.setZoomFactor(zoom)
+    }
+  }
+
+  closeTask(change: TaskWindowChange & { taskId: string }) {
+    this.closeMatching(change, change.taskId)
+  }
+
+  closeProject(change: TaskWindowChange) {
+    this.closeMatching(change)
+  }
+
+  private closeMatching(change: TaskWindowChange, taskId?: string) {
+    for (const entry of this.windows.values()) {
+      if (
+        entry.context.targetId !== change.targetId ||
+        entry.context.projectId !== change.projectId ||
+        (taskId !== undefined && entry.context.taskId !== taskId)
+      )
+        continue
+      entry.cancelOpening()
+      if (!entry.window.isDestroyed()) entry.window.destroy()
     }
   }
 

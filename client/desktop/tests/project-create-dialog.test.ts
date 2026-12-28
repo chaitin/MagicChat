@@ -53,6 +53,8 @@ function submitHarness(result: () => Promise<unknown>, overrides: Record<string,
     name: "  新项目  ",
     loading: false,
     creating: false,
+    unconfirmed: false,
+    setUnconfirmed: () => assert.fail("仅结果不明时才应锁定本次创建"),
     selectedGroupIds: new Set(["group-a", "group-b"]),
     targetId: "account",
     mounted,
@@ -116,6 +118,24 @@ test("创建失败显示服务端原因，保持弹窗且恢复提交状态", as
   assert.deepEqual(harness.created, [])
   assert.deepEqual(harness.notices, [{ title: "群聊不可关联", status: "error" }])
   assert.deepEqual(harness.states, [true, false])
+})
+
+test("创建回执不明时要求先刷新核对，未核对的弹窗不能再次提交", async () => {
+  let unconfirmed = false
+  const message = "结果尚未确认，请先刷新核对，不要重复操作"
+  const result = async () => ({ ok: false, error: { code: "unconfirmed", message } })
+  const first = submitHarness(result, {
+    setUnconfirmed: (value: boolean) => {
+      unconfirmed = value
+    },
+  })
+  await first.send()
+  assert.equal(unconfirmed, true)
+  assert.deepEqual(first.notices, [{ title: message, status: "error" }])
+  assert.deepEqual(first.created, [])
+  const next = submitHarness(result, { unconfirmed })
+  await next.send()
+  assert.equal(next.requests.length, 0)
 })
 
 test("切换账户或关闭后忽略旧创建结果", async () => {

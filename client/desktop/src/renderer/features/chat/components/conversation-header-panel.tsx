@@ -5,10 +5,11 @@ import type {
   DesktopContactDirectory,
   DesktopConversation,
   DesktopConversationInfo,
-  DesktopLocalAttachment,
-  DesktopLocalPage,
   DesktopProjectSummary,
 } from "../../../../shared/account-data"
+import type { ChatTarget } from "../../../../shared/sdk-compose"
+import type { LocalFileRow, LocalHistoryPage, LocalTopicRow } from "../../../../shared/sdk-tools"
+import type { AuthResult } from "../../../../shared/auth"
 import { EntityAvatar } from "@/components/avatar/entity-avatar"
 import { Avatar } from "@/components/ui/avatar"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
@@ -57,10 +58,12 @@ import {
 } from "../../../../shared/user-search"
 import { CANDIDATE_ROW_HEIGHT, useVirtualCandidateRows } from "../virtual-candidate-rows"
 import { GroupAvatarPicker } from "./group-avatar-picker"
+import * as panelData from "../sdk-group-panel"
 
 export type HeaderPanel = "topics" | "attachments" | "invite" | "info"
 
 type PanelProps = {
+  historyTarget?: ChatTarget
   panel: HeaderPanel
   conversation: DesktopConversation
   targetId: string
@@ -104,24 +107,25 @@ export function ConversationHeaderPanel(props: PanelProps) {
   )
 }
 
+type HistoryInput = {
+  targetId: string
+  conversationId: string
+  historyTarget?: ChatTarget
+  keyword: string
+  cursor?: string
+}
 function useLocalPage<T>(
   conversationId: string,
   targetId: string,
-  list: (input: {
-    targetId: string
-    conversationId: string
-    offset?: number
-    keyword?: string
-  }) => Promise<
-    { ok: true; data: DesktopLocalPage<T> } | { ok: false; error: { message: string } }
-  >,
+  list: (input: HistoryInput) => Promise<AuthResult<LocalHistoryPage<T>>>,
+  historyTarget?: ChatTarget,
   keyword = "",
 ) {
   const requestEpoch = useRef(0)
   const currentKeyword = useRef(keyword)
   currentKeyword.current = keyword
   const [items, setItems] = useState<T[]>([])
-  const [nextOffset, setNextOffset] = useState<number | null>(null)
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [attempt, setAttempt] = useState(0)
@@ -129,15 +133,15 @@ function useLocalPage<T>(
     let cancelled = false
     const epoch = ++requestEpoch.current
     setItems([])
-    setNextOffset(null)
+    setNextCursor(null)
     setLoading(true)
     setError("")
-    void list({ targetId, conversationId, keyword })
+    void list({ targetId, conversationId, historyTarget, keyword })
       .then((result) => {
         if (cancelled || epoch !== requestEpoch.current) return
         if (!result.ok) throw new Error(result.error.message)
         setItems(result.data.items)
-        setNextOffset(result.data.nextOffset)
+        setNextCursor(result.data.nextCursor)
       })
       .catch((reason: unknown) => {
         if (!cancelled && epoch === requestEpoch.current) {
@@ -151,18 +155,24 @@ function useLocalPage<T>(
       cancelled = true
       requestEpoch.current++
     }
-  }, [conversationId, targetId, list, keyword, attempt])
+  }, [conversationId, targetId, historyTarget, list, keyword, attempt])
   async function loadMore() {
-    if (nextOffset === null || loading) return
+    if (nextCursor === null || loading) return
     const epoch = requestEpoch.current
     setLoading(true)
     setError("")
     try {
-      const result = await list({ targetId, conversationId, offset: nextOffset, keyword })
+      const result = await list({
+        targetId,
+        conversationId,
+        historyTarget,
+        cursor: nextCursor,
+        keyword,
+      })
       if (epoch !== requestEpoch.current || keyword !== currentKeyword.current) return
       if (!result.ok) throw new Error(result.error.message)
       setItems((current) => [...current, ...result.data.items])
-      setNextOffset(result.data.nextOffset)
+      setNextCursor(result.data.nextCursor)
     } catch (reason) {
       if (epoch === requestEpoch.current && keyword === currentKeyword.current) {
         setError(reason instanceof Error ? reason.message : "读取本地记录失败")
@@ -173,7 +183,7 @@ function useLocalPage<T>(
   }
   return {
     items,
-    nextOffset,
+    nextCursor,
     loading,
     error,
     loadMore,
@@ -181,24 +191,63 @@ function useLocalPage<T>(
   }
 }
 
-const listTopics = (input: {
-  targetId: string
-  conversationId: string
-  offset?: number
-  keyword?: string
-}) => window.desktop!.accountData.listLocalTopics(input)
-const listAttachments = (input: {
-  targetId: string
-  conversationId: string
-  offset?: number
-  keyword?: string
-}) => window.desktop!.accountData.listLocalAttachments(input)
+async function listTopics({
+  targetId,
+  conversationId,
+  historyTarget,
+  keyword,
+  cursor,
+}: HistoryInput): Promise<AuthResult<LocalHistoryPage<LocalTopicRow>>> {
+  if (historyTarget)
+    return window.desktop!.chatTools!.localTopics({ ...historyTarget, keyword, cursor })
+  const result = await window.desktop!.accountData.listLocalTopics({
+    targetId,
+    conversationId,
+    keyword,
+    offset: Number(cursor ?? 0),
+  })
+  return result.ok
+    ? {
+        ok: true,
+        data: { items: result.data.items, nextCursor: result.data.nextOffset?.toString() ?? null },
+      }
+    : result
+}
+async function listAttachments({
+  targetId,
+  conversationId,
+  historyTarget,
+  keyword,
+  cursor,
+}: HistoryInput): Promise<AuthResult<LocalHistoryPage<LocalFileRow>>> {
+  if (historyTarget)
+    return window.desktop!.chatTools!.localAttachments({ ...historyTarget, keyword, cursor })
+  const result = await window.desktop!.accountData.listLocalAttachments({
+    targetId,
+    conversationId,
+    keyword,
+    offset: Number(cursor ?? 0),
+  })
+  return result.ok
+    ? {
+        ok: true,
+        data: { items: result.data.items, nextCursor: result.data.nextOffset?.toString() ?? null },
+      }
+    : result
+}
 
-function LocalTopics({ conversation, targetId, theme, onClose, onLocateMessage }: PanelProps) {
+function LocalTopics({
+  conversation,
+  targetId,
+  historyTarget,
+  theme,
+  onClose,
+  onLocateMessage,
+}: PanelProps) {
   const { showToast } = useAnimatedToast()
   const [keyword, setKeyword] = useState("")
   const [locatingId, setLocatingId] = useState<string | null>(null)
-  const page = useLocalPage(conversation.id, targetId, listTopics, keyword)
+  const page = useLocalPage(conversation.id, targetId, listTopics, historyTarget, keyword)
   async function locate(messageId: string) {
     setLocatingId(messageId)
     try {
@@ -266,7 +315,7 @@ function LocalTopics({ conversation, targetId, theme, onClose, onLocateMessage }
               </span>
             </span>
             <time className="shrink-0 text-xs text-muted-foreground" dateTime={topic.createdAt}>
-              {new Date(topic.createdAt).toLocaleDateString()}
+              {topic.createdAt && new Date(topic.createdAt).toLocaleDateString()}
             </time>
           </button>
         ))}
@@ -275,10 +324,16 @@ function LocalTopics({ conversation, targetId, theme, onClose, onLocateMessage }
   )
 }
 
-function LocalAttachments({ conversation, targetId, onClose, onLocateMessage }: PanelProps) {
+function LocalAttachments({
+  conversation,
+  targetId,
+  historyTarget,
+  onClose,
+  onLocateMessage,
+}: PanelProps) {
   const [keyword, setKeyword] = useState("")
   const [locatingId, setLocatingId] = useState<string | null>(null)
-  const page = useLocalPage(conversation.id, targetId, listAttachments, keyword)
+  const page = useLocalPage(conversation.id, targetId, listAttachments, historyTarget, keyword)
   async function locate(messageId: string) {
     if (locatingId) return
     setLocatingId(messageId)
@@ -303,7 +358,7 @@ function LocalAttachments({ conversation, targetId, onClose, onLocateMessage }: 
         empty={keyword.trim() ? "没有匹配的本地附件" : "暂无本地历史附件"}
         hasSearch
       >
-        {page.items.map((attachment: DesktopLocalAttachment) => (
+        {page.items.map((attachment) => (
           <button
             key={attachment.id}
             type="button"
@@ -327,7 +382,7 @@ function LocalAttachments({ conversation, targetId, onClose, onLocateMessage }: 
               className="shrink-0 text-xs text-muted-foreground"
               dateTime={attachment.createdAt}
             >
-              {new Date(attachment.createdAt).toLocaleDateString()}
+              {attachment.createdAt && new Date(attachment.createdAt).toLocaleDateString()}
             </time>
           </button>
         ))}
@@ -375,7 +430,7 @@ function PagedList<T>({
           重试
         </Button>
       )}
-      {page.nextOffset !== null && (
+      {page.nextCursor !== null && (
         <Button variant="outline" disabled={page.loading} onClick={() => void page.loadMore()}>
           {page.loading ? "加载中" : "加载更多"}
         </Button>
@@ -384,7 +439,8 @@ function PagedList<T>({
   )
 }
 
-function useInfo(targetId: string, conversationId: string) {
+function useInfo(targetId: string, conversation: DesktopConversation) {
+  const conversationId = conversation.id
   const [info, setInfo] = useState<DesktopConversationInfo | null>(null)
   const [error, setError] = useState("")
   const [revision, setRevision] = useState(0)
@@ -392,8 +448,7 @@ function useInfo(targetId: string, conversationId: string) {
     let cancelled = false
     setInfo(null)
     setError("")
-    void window
-      .desktop!.accountData.getConversationInfo({ targetId, conversationId })
+    void panelData.panelInfo(targetId, conversation)
       .then((result) => {
         if (cancelled) return
         if (!result.ok) throw new Error(result.error.message)
@@ -406,6 +461,9 @@ function useInfo(targetId: string, conversationId: string) {
       cancelled = true
     }
   }, [targetId, conversationId, revision])
+  useEffect(()=>window.desktop?.sdkOffice?.onChanged(event=>{
+    if(event.targetId===targetId&&event.groupId===conversationId){setInfo(null);setRevision(value=>value+1)}
+  }),[targetId,conversationId])
   useEffect(() => window.desktop?.accountData.onChanged((event) => {
     if (event.targetId === targetId && event.domains.includes("conversations") && event.conversationIds.includes(conversationId)) {
       // Revoke controls immediately, before an asynchronous topic permission read.
@@ -483,7 +541,7 @@ function useMemberNames(targetId: string, info: DesktopConversationInfo | null, 
 function InviteMembers(props: PanelProps) {
   const { conversation, targetId, currentUserId, theme, onClose } = props
   const { showToast } = useAnimatedToast()
-  const { info, error: infoError } = useInfo(targetId, conversation.id)
+  const { info, error: infoError } = useInfo(targetId, conversation)
   const [directory, setDirectory] = useState<DesktopContactDirectory | null>(null)
   const [error, setError] = useState("")
   const [query, setQuery] = useState("")
@@ -597,7 +655,7 @@ function InviteMembers(props: PanelProps) {
           selected.has(inviteKey(candidate.type, candidate.id)) &&
           !existing.has(inviteKey(candidate.type, candidate.id)),
       )
-      const result = await window.desktop!.accountData.addGroupMembers({
+      const result = await panelData.addMembers({
         targetId,
         conversationId: conversation.id,
         memberIds: additions
@@ -797,9 +855,9 @@ function conversationActionCopy(action: ConversationInfoAction) {
       }
     case "archive":
       return {
-        title: "关闭话题？",
-        description: "关闭后无法继续在话题中发送消息，已有消息仍可查看。",
-        label: "关闭话题",
+        title: "归档话题？",
+        description: "归档后无法继续在话题中发送消息，已有消息仍可查看。",
+        label: "确认归档话题",
         destructive: true,
       }
     case "leave":
@@ -846,6 +904,7 @@ function conversationActionCopy(action: ConversationInfoAction) {
 function ConversationInfo({
   conversation,
   targetId,
+  historyTarget,
   currentUserId,
   theme,
   onClose,
@@ -854,7 +913,7 @@ function ConversationInfo({
   onSetMuted,
   onDismiss,
 }: PanelProps) {
-  const { info, error, reload } = useInfo(targetId, conversation.id)
+  const { info, error, reload } = useInfo(targetId, conversation)
   const { showToast } = useAnimatedToast()
   const [name, setName] = useState(conversation.name)
   const [editingName, setEditingName] = useState(false)
@@ -918,8 +977,7 @@ function ConversationInfo({
     let cancelled = false
     setAvailableProjects(null)
     setProjectError("")
-    void window
-      .desktop!.accountData.listBindableProjects(targetId)
+    void panelData.bindable(targetId)
       .then((result) => {
         if (cancelled) return
         if (!result.ok) throw new Error(result.error.message)
@@ -943,7 +1001,7 @@ function ConversationInfo({
     if (!canManage || !selectedProject || bindingProject) return
     setBindingProject(true)
     try {
-      const result = await window.desktop!.accountData.bindConversationProject({
+      const result = await panelData.bindProject({
         targetId,
         conversationId: conversation.id,
         projectId: selectedProject.id,
@@ -971,7 +1029,7 @@ function ConversationInfo({
     setSaving(true)
     setSavingField(input.action === "name" || input.action === "announcement" ? input.action : null)
     try {
-      const result = await window.desktop!.accountData.manageGroup(input)
+      const result = await panelData.manageGroup(input)
       if (!result.ok) throw new Error(result.error.message)
       showToast({
         status: "success",
@@ -1004,7 +1062,7 @@ function ConversationInfo({
       return
     setAvatarSaving(true)
     try {
-      const result = await window.desktop!.accountData.uploadGroupAvatar({ ...base, bytes })
+      const result = await panelData.groupAvatar({ ...base, bytes })
       if (!result.ok) throw new Error(result.error.message)
       setAvatarPickerOpen(false)
       showToast({ status: "success", title: "群头像已更新" })
@@ -1033,7 +1091,7 @@ function ConversationInfo({
           showToast({ status: "success", title: action.value ? "已开启免打扰" : "已取消免打扰" })
           break
         case "public": {
-          const result = await window.desktop!.accountData.manageGroup({
+          const result = await panelData.manageGroup({
             ...base,
             action: action.value ? "public" : "private",
           })
@@ -1050,14 +1108,27 @@ function ConversationInfo({
           showToast({ status: "success", title: "对话已删除" })
           break
         case "archive": {
-          const result = await window.desktop!.accountData.archiveTopic(base)
-          if (!result.ok) throw new Error(result.error.message)
-          showToast({ status: "success", title: "话题已关闭" })
+          let syncPending = false
+          if (historyTarget) {
+            const result = await window.desktop!.writer!.topic({
+              ...historyTarget,
+              action: "archive",
+            })
+            if (!result.ok) throw new Error(result.error.message)
+            syncPending = !!result.data.syncPending
+          } else {
+            const result = await window.desktop!.accountData.archiveTopic(base)
+            if (!result.ok) throw new Error(result.error.message)
+          }
+          showToast({
+            status: "success",
+            title: syncPending ? "操作已确认，正在同步话题" : "已归档话题",
+          })
           onClose()
           break
         }
         case "unbind-project": {
-          const result = await window.desktop!.accountData.manageGroup({
+          const result = await panelData.manageGroup({
             ...base,
             action: "unbind-project",
             projectId: action.projectId,
@@ -1068,7 +1139,7 @@ function ConversationInfo({
           break
         }
         case "remove-member": {
-          const result = await window.desktop!.accountData.manageGroup({
+          const result = await panelData.manageGroup({
             ...base,
             action: "remove-member",
             memberId: action.memberId,
@@ -1080,7 +1151,7 @@ function ConversationInfo({
           break
         }
         case "set-member-role": {
-          const result = await window.desktop!.accountData.manageGroup({
+          const result = await panelData.manageGroup({
             ...base,
             action: "set-member-role",
             memberId: action.memberId,
@@ -1097,7 +1168,7 @@ function ConversationInfo({
         }
         case "leave":
         case "dissolve": {
-          const result = await window.desktop!.accountData.manageGroup({
+          const result = await panelData.manageGroup({
             ...base,
             action: action.type,
           })
@@ -1680,14 +1751,14 @@ function ConversationInfo({
           删除对话
         </Button>
         {conversation.type === "topic" &&
-          info?.canArchiveTopic &&
+          (historyTarget ? conversation.topic?.participating : info?.canArchiveTopic) &&
           !conversation.topic?.archived && (
             <Button
               variant="destructive"
               disabled={saving || savingAction}
               onClick={() => setAction({ type: "archive" })}
             >
-              关闭话题
+              归档话题
             </Button>
           )}
         {conversation.type === "group" && role && role !== "owner" && (

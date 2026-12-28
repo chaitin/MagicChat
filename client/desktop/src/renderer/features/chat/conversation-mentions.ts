@@ -1,6 +1,7 @@
 import { pinyin } from "pinyin-pro"
 import type { DesktopConversation } from "../../../shared/account-data.ts"
 import { parseMentionTemplate, type MentionLabelResolver } from "../../lib/message-mentions.ts"
+import {encodeMentions} from "../../../shared/message-mentions.ts"
 
 export type DraftMention = {
   start: number
@@ -162,14 +163,7 @@ export function syncDraftMentions(mentions: DraftMention[], previousValue: strin
 }
 
 export function createDraftMentionTemplate(value: string, mentions: DraftMention[]) {
-  let content = value
-  for (const mention of [...mentions].sort((left, right) => right.start - left.start)) {
-    if (value.slice(mention.start, mention.end) !== `@${mention.label}`) continue
-    const token =
-      mention.targetType === "all" ? "{(@user/all)}" : `{(@${mention.targetType}/${mention.id})}`
-    content = content.slice(0, mention.start) + token + content.slice(mention.end)
-  }
-  return content
+  return encodeMentions(value,mentions)
 }
 
 export function createDraftFromMessage(content: string, resolveLabel: MentionLabelResolver) {
@@ -193,7 +187,7 @@ export function createDraftFromMessage(content: string, resolveLabel: MentionLab
   return { text, mentions }
 }
 
-function searchText(values: string[]) {
+export function searchText(values: string[]) {
   const tokens = new Set<string>()
   for (const value of values) {
     const normalized = normalize(value)

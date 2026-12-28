@@ -57,7 +57,7 @@ import {
 } from "./protocols/resource-protocols"
 import { createScreenshotProvider, startShortcutTrace } from "./screenshot-provider"
 import { compileLocal, liveEnabled, loadLocal, watchLocal } from "./snapkit-dev"
-import { ShortcutManager } from "./shortcut-manager"
+import { ShortcutManager, toggleRecordingShortcut } from "./shortcut-manager"
 import { assertTaskWindowAccountRequest, parseTaskWindowChange } from "./task-window-policy"
 import { TaskWindows } from "./task-windows"
 import { isTrustedReleaseUrl } from "./update-service"
@@ -564,12 +564,27 @@ void app.whenReady().then(async () => {
     mark?.("unlocked")
     await screenshotProvider.capture(mark)
   }
-  const shortcuts = new ShortcutManager(showMainWindow, () => captureScreenshot(true))
+  const shortcuts = new ShortcutManager(
+    showMainWindow,
+    () => captureScreenshot(true),
+    async () => {
+      if (
+        isQuitting ||
+        auth.isSigningOut() ||
+        desktopUnavailable ||
+        powerMonitor.getSystemIdleState(1) === "locked"
+      )
+        return
+      await toggleRecordingShortcut(screenshotProvider, () =>
+        screenshotProvider.record(selectedMessageFiles),
+      )
+    },
+  )
   try {
     const settings = await auth.getAppSettings()
     notificationSettings = settings.notifications
     contentZoom = settings.contentZoom
-    shortcuts.update(settings.shortcuts)
+    shortcuts.initialize(settings.shortcuts)
   } catch (error) {
     console.warn("无法注册全局快捷键", error)
   }
@@ -860,7 +875,10 @@ void app.whenReady().then(async () => {
     return null
   })
   handleIpc(DESKTOP_CHANNELS.calculateStorageUsage, async () => calculateStorageUsage())
-  handleIpc(DESKTOP_CHANNELS.getAppSettings, () => auth.getAppSettings())
+  handleIpc(DESKTOP_CHANNELS.getAppSettings, async () => ({
+    ...(await auth.getAppSettings()),
+    shortcuts: shortcuts.getSettings(),
+  }))
   handleIpc(DESKTOP_CHANNELS.captureScreenshot, async () => {
     await captureScreenshot()
     return null

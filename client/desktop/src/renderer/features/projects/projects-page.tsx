@@ -14,6 +14,13 @@ import { Item, ItemContent, ItemGroup } from "@/components/ui/item"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { cn } from "@/lib/utils"
 import { ProjectTasksPage } from "./project-tasks-page"
+import { ProjectCover, ProjectBindings } from "./sdk-projects"
+import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
+} from "@/components/ui/context-menu"
 
 type ProjectsPageProps = {
   targetId: string
@@ -47,6 +54,25 @@ function AccountProjectsPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [refresh, setRefresh] = useState(0)
+  const [manage, setManage] = useState("")
+  const api = window.desktop?.sdkOffice
+  useEffect(() => {
+    if (!api) return
+    return window.desktop!.taskWindows.onChanged((change) => {
+      if (change.targetId !== targetId || !change.removed) return
+      setList(
+        (last) =>
+          last && {
+            ...last,
+            projects: last.projects.filter((p) => p.id !== change.projectId),
+            personalProject:
+              last.personalProject?.id === change.projectId ? null : last.personalProject,
+          },
+      )
+      setSelectedId((id) => (id === change.projectId ? null : id))
+      setManage((id) => (id === change.projectId ? "" : id))
+    })
+  }, [api, targetId])
 
   useEffect(() => {
     if (createdProjectId) setSelectedId(createdProjectId)
@@ -66,9 +92,13 @@ function AccountProjectsPage({
         const result = await window.desktop!.accountData.listProjects(targetId)
         if (disposed) return
         if (!result.ok) throw new Error(result.error.message)
-        setList(result.data)
+        const items =
+          api && result.data.personalProject
+            ? [result.data.personalProject, ...result.data.projects]
+            : result.data.projects
+        setList({ ...result.data, projects: items })
         setSelectedId((current) =>
-          current && result.data.projects.some((item) => item.id === current) ? current : null,
+          current && items.some((item) => item.id === current) ? current : null,
         )
       } catch (reason) {
         if (!disposed) setError(reason instanceof Error ? reason.message : "读取项目失败")
@@ -79,7 +109,7 @@ function AccountProjectsPage({
     return () => {
       disposed = true
     }
-  }, [targetId, refresh, createdProjectId])
+  }, [targetId, refresh, createdProjectId, api])
 
   return (
     <section className="grid min-w-0 flex-1 grid-cols-[19rem_minmax(0,1fr)] bg-card">
@@ -124,6 +154,8 @@ function AccountProjectsPage({
               </div>
             ) : list && list.projects.length > 0 ? (
               <ProjectGroup
+                personal={list.personalProject?.id}
+                onManage={setManage}
                 projects={list.projects}
                 selectedId={selectedId}
                 targetId={targetId}
@@ -138,6 +170,14 @@ function AccountProjectsPage({
           </nav>
         </ScrollArea>
       </aside>
+      {api && manage && list?.projects.some((p) => p.id === manage) && (
+        <ProjectBindings
+          targetId={targetId}
+          projectId={manage}
+          api={api}
+          close={() => setManage("")}
+        />
+      )}
       <section className="flex min-h-0 min-w-0 flex-col bg-card" aria-label="项目任务区域">
         {selectedId ? (
           <ProjectTasksPage
@@ -161,12 +201,16 @@ function AccountProjectsPage({
 }
 
 function ProjectGroup({
+  personal,
+  onManage,
   projects,
   selectedId,
   targetId,
   resolvedTheme,
   onSelect,
 }: {
+  personal?: string
+  onManage: (id: string) => void
   projects: DesktopProjectSummary[]
   selectedId: string | null
   targetId: string
@@ -178,7 +222,8 @@ function ProjectGroup({
       <ItemGroup className="has-data-[size=sm]:gap-1">
         {projects.map((project) => {
           const selected = selectedId === project.id
-          return (
+          const api = window.desktop?.sdkOffice
+          const item = (
             <Item
               key={project.id}
               asChild
@@ -196,14 +241,23 @@ function ProjectGroup({
                 onClick={() => onSelect(project.id)}
               >
                 <Avatar size="lg" className="shrink-0 rounded-sm after:hidden">
-                  <EntityAvatar
-                    targetId={targetId}
-                    type="project"
-                    id={project.id}
-                    theme={resolvedTheme}
-                    size={40}
-                    label={`${project.name}头像`}
-                  />
+                  {api ? (
+                    <ProjectCover
+                      api={api}
+                      targetId={targetId}
+                      project={project}
+                      personal={personal === project.id}
+                    />
+                  ) : (
+                    <EntityAvatar
+                      targetId={targetId}
+                      type="project"
+                      id={project.id}
+                      theme={resolvedTheme}
+                      size={40}
+                      label={`${project.name}头像`}
+                    />
+                  )}
                 </Avatar>
                 <ItemContent className="w-0 min-w-0">
                   <span className="block truncate text-sm leading-snug font-medium">
@@ -215,6 +269,18 @@ function ProjectGroup({
                 </ItemContent>
               </button>
             </Item>
+          )
+          return api && project.id !== personal ? (
+            <ContextMenu key={project.id}>
+              <ContextMenuTrigger asChild>{item}</ContextMenuTrigger>
+              <ContextMenuContent>
+                <ContextMenuItem onSelect={() => onManage(project.id)}>
+                  管理关联群聊
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          ) : (
+            item
           )
         })}
       </ItemGroup>

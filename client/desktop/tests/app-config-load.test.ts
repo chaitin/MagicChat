@@ -87,6 +87,20 @@ function configFixture(options: { errors?: Error[]; source?: string; writeError?
   }
 }
 
+test("旧快捷键配置补上 Alt+R，保留已有改键；已占用时不覆盖原操作", async () => {
+  const load = async (shortcuts: Record<string, string>) => {
+    const f = configFixture({ source: JSON.stringify({ ...JSON.parse(raw), shortcuts }) })
+    return (await f.store.load()).shortcuts
+  }
+  const legacy = await load({ screenshot: "Alt+Q" })
+  assert.equal(legacy.recordScreen, "Alt+R")
+  assert.equal(legacy.screenshot, "Alt+Q")
+  assert.equal((await load({ recordScreen: "Control+Shift+R" })).recordScreen, "Control+Shift+R")
+  const conflict = await load({ showWindow: "Alt+R" })
+  assert.equal(conflict.showWindow, "Alt+R")
+  assert.equal(conflict.recordScreen, "")
+})
+
 test("配置不存在才使用首次启动默认目录，不写入磁盘", async () => {
   const f = configFixture({ errors: [ioError("ENOENT")] })
   const loaded = await f.store.load()

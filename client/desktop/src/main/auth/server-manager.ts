@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { session, type Session } from "electron"
 import {
   AuthFailure,
+  type AppInfo,
   normalizeServer,
   normalizeServerName,
   type SaveServerInput,
@@ -18,6 +19,7 @@ export class ServerManager {
     private readonly getConfig: () => AppConfig,
     private readonly setConfig: (config: AppConfig) => void,
     private readonly updateActiveServer: (profile: ServerProfile) => void,
+    private readonly discover?: (profile: ServerProfile) => Promise<AppInfo>,
   ) {}
 
   catalog(): ServerCatalog {
@@ -130,14 +132,17 @@ export class ServerManager {
   async inspect(profile: ServerProfile): Promise<ServerCheck> {
     const checkedAt = Date.now()
     try {
-      const data = await request(
-        this.createSession(profile.url),
-        profile.url,
-        "/api/client/info",
-        undefined,
-        3_000,
-      )
-      const info = parseAppInfo(data)
+      const info = this.discover
+        ? await this.discover(profile)
+        : parseAppInfo(
+            await request(
+              this.createSession(profile.url),
+              profile.url,
+              "/api/client/info",
+              undefined,
+              3_000,
+            ),
+          )
       return {
         serverId: profile.id,
         status: "available",

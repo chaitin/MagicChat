@@ -13,11 +13,13 @@ export function openThirdPartyLoginWindow({
   serverUrl,
   provider,
   parent,
+  authorization,
 }: {
   serverSession: Session
   serverUrl: string
   provider: ThirdPartyProvider
   parent: BrowserWindow
+  authorization?: { startUrl: string; callbackUrl: string; signal: AbortSignal }
 }): Promise<TemporaryOAuthSession> {
   const serverOrigin = new URL(serverUrl).origin
   const redirectPath = `${redirectPathname}?desktop-auth=complete`
@@ -25,6 +27,14 @@ export function openThirdPartyLoginWindow({
     `${serverUrl}/api/client/auth/third-party/${encodeURIComponent(provider.key)}/start`,
   )
   startUrl.searchParams.set("redirect", redirectPath)
+  if (
+    authorization &&
+    (authorization.startUrl !== startUrl.href ||
+      authorization.callbackUrl !== new URL(redirectPath, serverOrigin).href)
+  ) {
+    throw new AuthFailure("invalid_callback", "第三方登录地址不匹配")
+  }
+  if (authorization?.signal.aborted) throw new AuthFailure("cancelled", "已取消第三方登录")
 
   return new Promise((resolve, reject) => {
     const authWindow = new BrowserWindow({
@@ -63,9 +73,12 @@ export function openThirdPartyLoginWindow({
       if (settled) return
       settled = true
       clearTimeout(timer)
+      authorization?.signal.removeEventListener("abort", cancel)
       if (!authWindow.isDestroyed()) authWindow.destroy()
       complete()
     }
+    const cancel = () => finish(() => reject(new AuthFailure("cancelled", "已取消第三方登录")))
+    authorization?.signal.addEventListener("abort", cancel, { once: true })
     const completeFromNavigation = async (targetUrl: string) => {
       if (settled) return
       let url: URL
@@ -75,6 +88,7 @@ export function openThirdPartyLoginWindow({
         return
       }
       if (
+        (authorization && url.href !== authorization.callbackUrl) ||
         url.origin !== serverOrigin ||
         url.pathname !== redirectPathname ||
         url.searchParams.get("desktop-auth") !== "complete"

@@ -1,4 +1,7 @@
 import { MessageMultiple02Icon } from "@hugeicons/core-free-icons"
+import { useContext } from "react"
+import { SdkBubbleTarget } from "./context"
+import { StickerImage } from "../sdk-conversation-tools"
 import type { DesktopMessageBody, DesktopMessageChoiceState } from "../../../../shared/account-data"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import { cn } from "@/lib/utils"
@@ -45,7 +48,10 @@ export function MessageBodyContent({
   initialExpanded?: boolean
   onExpand?: () => void
 }) {
+  const target = useContext(SdkBubbleTarget)
   switch (body.type) {
+    case "sticker":
+      return target ? <StickerImage target={target} id={body.stickerId} /> : <span>[表情]</span>
     case "text":
       return collapseLongContent ? (
         <CollapsibleMessageContent
@@ -106,7 +112,7 @@ export function MessageBodyContent({
     case "system_event":
       return <span>{body.summary}</span>
     case "revoked":
-      return body.editableBody && onReeditRevoked ? (
+      return onReeditRevoked ? (
         <button
           type="button"
           className="group/reedit grid cursor-pointer place-items-center rounded-sm p-0 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-xgui-link/40"
@@ -188,7 +194,11 @@ function ForwardBundleBody({
                   body={item.body}
                   summary={item.summary}
                   targetId={targetId}
-                  className="w-fit max-w-full rounded-md bg-muted p-3 hover:bg-xgui-background-6 data-menu-open:bg-xgui-background-6"
+                  className={cn(
+                    "w-fit max-w-full",
+                    item.body.type !== "sticker" &&
+                      "rounded-md bg-muted p-3 hover:bg-xgui-background-6 data-menu-open:bg-xgui-background-6",
+                  )}
                 >
                   <MessageBodyContent
                     body={item.body}

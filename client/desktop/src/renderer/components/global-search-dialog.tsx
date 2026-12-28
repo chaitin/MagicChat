@@ -185,6 +185,11 @@ export function GlobalSearchDialog({
             <SearchState icon={Search01Icon} description={error} />
           ) : results && resultCount > 0 ? (
             <CommandList className="max-h-none overflow-visible">
+              {results.directoryError && (
+                <p role="status" className="px-4 py-2 text-xs text-muted-foreground">
+                  {results.directoryError}。仅显示本地聊天记录。
+                </p>
+              )}
               {visibleSections.map((definition) => (
                 <SearchResultSection
                   key={definition.value}
@@ -199,6 +204,11 @@ export function GlobalSearchDialog({
                 />
               ))}
             </CommandList>
+          ) : results?.directoryError ? (
+            <SearchState
+              icon={Search01Icon}
+              description={"未找到相关聊天记录。" + results.directoryError}
+            />
           ) : (
             <SearchState icon={Search01Icon} description="未找到相关内容" />
           )}

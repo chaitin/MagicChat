@@ -63,7 +63,13 @@ const sections = [
   { id: "shortcuts" as const, name: "快捷键", icon: KeyboardIcon },
   { id: "storage" as const, name: "存储", icon: HardDriveIcon },
   { id: "about" as const, name: "关于", icon: InformationCircleIcon },
-]
+].filter(
+  (item) =>
+    !window.desktop?.auth?.accounts ||
+    typeof window.desktop?.checkForUpdates === "function" ||
+    item.id === "servers" ||
+    item.id === "appearance",
+)
 
 export function SettingsDialog({
   theme,

@@ -1,5 +1,7 @@
 import {
   Fragment,
+  createContext,
+  useContext,
   forwardRef,
   memo,
   useEffect,
@@ -42,6 +44,21 @@ import { MessageReactionChips } from "../message-reaction-chips"
 import { MessageReactionPicker } from "../message-reaction-picker"
 import { TopicReplyPreview } from "../topic-reply-preview"
 
+// 只替换数据来源和需短期授权的正文。气泡、菜单、选区及历史交互由两种数据源共用。
+export const MessagePresentation = createContext<{
+  latest?: string
+  senderImage: (message: DesktopMessage) => ((fallback: ReactNode) => ReactNode) | undefined
+  allow: (message: DesktopMessage) => {
+    reply: boolean
+    forward: boolean
+    topic: boolean
+    revoke: boolean
+    react: boolean
+  }
+  reeditable: ReadonlySet<string>
+  status: (message: DesktopMessage) => string | undefined
+} | null>(null)
+
 export const MessageList = memo(function MessageList({
   messages,
   loading,
@@ -65,6 +82,7 @@ export const MessageList = memo(function MessageList({
   highlightedMessageId,
   newMessageCount,
   hasMoreAfterMessages,
+  showBackToLatest = false,
   messageGap,
   loadingGap,
   onReachGap,
@@ -110,6 +128,7 @@ export const MessageList = memo(function MessageList({
   highlightedMessageId: string | null
   newMessageCount: number
   hasMoreAfterMessages: boolean
+  showBackToLatest?: boolean
   messageGap: MessageGap | null
   loadingGap: boolean
   onReachGap: () => void
@@ -195,7 +214,7 @@ export const MessageList = memo(function MessageList({
       >
         <div className="min-h-full px-4 py-6">
           {loading ? (
-            <div className="flex min-h-[inherit] items-center justify-center text-muted-foreground">
+            <div className="absolute inset-0 grid place-items-center text-muted-foreground">
               <HugeiconsIcon
                 icon={Loading03Icon}
                 className="size-5 animate-spin"
@@ -203,7 +222,7 @@ export const MessageList = memo(function MessageList({
               />
             </div>
           ) : messages.length === 0 ? (
-            <div className="flex min-h-[inherit] items-center justify-center text-sm text-muted-foreground">
+            <div className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">
               暂无聊天记录
             </div>
           ) : (
@@ -220,15 +239,15 @@ export const MessageList = memo(function MessageList({
                 </div>
               )}
               {loadingBefore && (
-                <div className="flex justify-center pb-4 text-muted-foreground">
-                  <HugeiconsIcon
-                    icon={Loading03Icon}
-                    className="size-4 animate-spin"
-                    aria-label="正在加载更早消息"
-                  />
+                <div
+                  role="status"
+                  className="-mt-6 flex h-6 items-center justify-center gap-1.5 text-center text-xs text-muted-foreground"
+                >
+                  <HugeiconsIcon icon={Loading03Icon} className="size-4 animate-spin" aria-hidden />
+                  正在加载历史消息
                 </div>
               )}
-              <div className="flex w-full flex-col gap-5">
+              <div role="list" aria-label="聊天记录" className="flex w-full flex-col gap-5">
                 {messages.map((message, index) => (
                   <Fragment key={message.id}>
                     {message.seq > 0 &&
@@ -311,7 +330,7 @@ export const MessageList = memo(function MessageList({
           )}
         </div>
       </ScrollArea>
-      {(newMessageCount > 0 || hasMoreAfterMessages) && (
+      {(showBackToLatest || newMessageCount > 0 || hasMoreAfterMessages) && (
         <Button
           type="button"
           variant="outline"
@@ -320,7 +339,9 @@ export const MessageList = memo(function MessageList({
           onClick={onScrollToBottom}
         >
           <HugeiconsIcon icon={ArrowDown02Icon} className="size-4" aria-hidden />
-          {hasMoreAfterMessages ? "回到最新消息" : `${newMessageCount} 条新消息`}
+          {showBackToLatest || hasMoreAfterMessages
+            ? "回到最新消息"
+            : `${newMessageCount} 条新消息`}
         </Button>
       )}
     </div>
@@ -397,10 +418,19 @@ function MessageRow({
   onRetryMessage: (message: DesktopMessage) => void
 }) {
   const menuTriggerRef = useRef<HTMLDivElement>(null)
+  const presentation = useContext(MessagePresentation)
+  const rights = presentation?.allow(message)
+  const attrs = presentation
+    ? {
+        "data-latest-confirmed": presentation.latest === message.id || undefined,
+        "data-anchor": highlighted || undefined,
+        "data-delivery": presentation.status(message),
+      }
+    : {}
 
   if (message.body.type === "system_event") {
     return (
-      <article data-message-id={message.id} className="flex justify-center">
+      <article {...attrs} data-message-id={message.id} className="flex justify-center">
         <Badge
           variant="secondary"
           className={cn(highlighted && "ring-2 ring-xgui-orange message-highlight-flash")}
@@ -420,6 +450,9 @@ function MessageRow({
   const flushMediaBubble = shouldFlushMediaBubble(message)
   const flushInteractiveCardBubble = shouldFlushInteractiveCardBubble(message)
   const flushBubble = flushMediaBubble || flushInteractiveCardBubble
+  const sticker = message.body.type === "sticker"
+  const canFavoriteSticker = sticker && !message.deliveryStatus && !message.virtualType
+  const canDiscuss = !sticker && message.body.type !== "forward_bundle"
   const senderDisplayName = messageSenderName(
     message,
     mentionLabelResolver,
@@ -433,29 +466,35 @@ function MessageRow({
   }
 
   const replyAction =
+    rights?.reply !== false &&
     !message.deliveryStatus &&
     !message.virtualType &&
     message.body.type !== "revoked" &&
     message.body.type !== "unsupported"
       ? () => onReplyMessage(message)
       : undefined
-  const forwardable = canForwardDesktopMessage(message)
+  const forwardable = rights?.forward ?? canForwardDesktopMessage(message)
   const forwardAction = forwardable ? () => onForwardMessage(message) : undefined
   const selectAction =
     forwardable && !selectionActive ? () => onStartMessageSelection(message) : undefined
-  const createTopicAction = canCreateDesktopMessageTopic(message, topicCreationEnabled, false)
-    ? () => onCreateTopic(message)
-    : undefined
-  const revokeAction = canRevokeDesktopMessage(
-    message,
-    revokeEnabled,
-    canModerateMessages,
-    revokingMessageIds.has(message.id),
-  )
-    ? () => onRevokeMessage(message)
-    : undefined
+  const createTopicAction =
+    canDiscuss &&
+    (rights?.topic ?? canCreateDesktopMessageTopic(message, topicCreationEnabled, false))
+      ? () => onCreateTopic(message)
+      : undefined
+  const revokeAction =
+    (rights?.revoke ??
+    canRevokeDesktopMessage(
+      message,
+      revokeEnabled,
+      canModerateMessages,
+      revokingMessageIds.has(message.id),
+    ))
+      ? () => onRevokeMessage(message)
+      : undefined
   return (
     <article
+      {...attrs}
       data-message-id={message.id}
       className={cn(
         "group/message-row relative flex items-start gap-2",
@@ -495,6 +534,7 @@ function MessageRow({
               targetId={targetId}
               type={message.senderType}
               id={message.senderId}
+              renderImage={presentation?.senderImage(message)}
               theme={resolvedTheme}
               size={32}
               label={`${senderDisplayName}头像`}
@@ -528,6 +568,7 @@ function MessageRow({
         >
           <MessageCopyMenu
             body={message.body}
+            canFavoriteSticker={canFavoriteSticker}
             summary={message.content}
             targetId={targetId}
             menuTriggerRef={menuTriggerRef}
@@ -538,12 +579,14 @@ function MessageRow({
             onCreateTopic={createTopicAction}
             onRevoke={revokeAction}
             className={cn(
-              "group/bubble max-w-full rounded-xl text-sm leading-6",
+              "group/bubble max-w-full text-sm leading-6",
               highlighted && "ring-2 ring-xgui-orange message-highlight-flash",
-              flushBubble ? "overflow-hidden p-0" : "px-3 py-2.5",
-              message.isMine
-                ? "rounded-tr-sm bg-xgui-brand-1 hover:bg-xgui-brand-6 data-menu-open:bg-xgui-brand-6"
-                : "rounded-tl-sm bg-muted hover:bg-xgui-background-6 data-menu-open:bg-xgui-background-6",
+              !sticker && "rounded-xl",
+              !sticker && (flushBubble ? "overflow-hidden p-0" : "px-3 py-2.5"),
+              !sticker &&
+                (message.isMine
+                  ? "rounded-tr-sm bg-xgui-brand-1 hover:bg-xgui-brand-6 data-menu-open:bg-xgui-brand-6"
+                  : "rounded-tl-sm bg-muted hover:bg-xgui-background-6 data-menu-open:bg-xgui-background-6"),
             )}
           >
             {message.replyTo && (
@@ -575,7 +618,7 @@ function MessageRow({
               choice={message.choice}
               showChoiceResponseCounts={showChoiceResponseCounts}
               onReeditRevoked={
-                getDesktopMessageEditableBody(message)
+                getDesktopMessageEditableBody(message) || presentation?.reeditable.has(message.id)
                   ? () => onReeditRevokedMessage(message)
                   : undefined
               }
@@ -591,6 +634,7 @@ function MessageRow({
               <div className={cn("max-w-full min-w-0", flushBubble && "mx-2 mb-2")}>
                 <MessageReactionChips
                   targetId={targetId}
+                  theme={resolvedTheme}
                   conversationId={message.conversationId}
                   messageId={message.id}
                   reactions={message.reactions}
@@ -615,11 +659,21 @@ function MessageRow({
           </MessageCopyMenu>
           <MessageStatus
             message={message}
+            canReact={canDiscuss && (rights?.react ?? true)}
+            readOnly={
+              !!rights &&
+              !rights.reply &&
+              !rights.forward &&
+              !rights.topic &&
+              !rights.revoke &&
+              !rights.react
+            }
             onRetry={() => onRetryMessage(message)}
             onSetReaction={(text) => onSetReaction(message, text, true)}
             moreMenu={
               <MessageActionsDropdown
                 body={message.body}
+                canFavoriteSticker={canFavoriteSticker}
                 summary={message.content}
                 targetId={targetId}
                 selectionContainerRef={menuTriggerRef}
@@ -653,11 +707,15 @@ function MessageRow({
 }
 
 function MessageStatus({
+  canReact = true,
+  readOnly = false,
   message,
   onRetry,
   onSetReaction,
   moreMenu,
 }: {
+  canReact?: boolean
+  readOnly?: boolean
   message: DesktopMessage
   onRetry: () => void
   onSetReaction: (text: string) => Promise<void>
@@ -697,6 +755,7 @@ function MessageStatus({
     )
   }
   if (
+    readOnly ||
     message.deliveryStatus ||
     message.virtualType === "topic_source" ||
     message.body.type === "revoked" ||
@@ -706,7 +765,9 @@ function MessageStatus({
   }
   return (
     <div className="mb-2 flex h-7 shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/message-row:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
-      <MessageReactionPicker align={message.isMine ? "end" : "start"} onSelect={onSetReaction} />
+      {canReact && (
+        <MessageReactionPicker align={message.isMine ? "end" : "start"} onSelect={onSetReaction} />
+      )}
       {moreMenu}
     </div>
   )

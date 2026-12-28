@@ -178,8 +178,8 @@ export function createScreenshotProvider(
     },
     async record(
       files: Pick<SelectedMessageFileStore, "recordVideo">,
-      targetId: string,
-      conversationId: string,
+      targetId = "",
+      conversationId = "",
     ) {
       if (closed) return null
       if (active) throw new AuthFailure("screenshot_busy", messages.BUSY)
@@ -240,13 +240,15 @@ export function createScreenshotProvider(
             // 预览期间保持互斥和取消信号，但不再暴露已结束会话的停止按钮。
             notify()
             if (signal.aborted) return false
+            // 全局快捷键不绑定后台会话，预览仅能保存。不能把返回值当成会话授权。
+            const inChat = !!targetId && !!conversationId
             try {
               const choice = await preview(video, {
                 locale: "zh-CN",
                 signal,
-                actionLabel: canSend ? "去发送" : undefined,
+                actionLabel: inChat && canSend ? "去发送" : undefined,
               })
-              return !signal.aborted && choice === "action"
+              return inChat && !signal.aborted && choice === "action"
             } catch {
               throw new AuthFailure("recording_preview_failed", "无法打开录屏预览，请重试")
             }

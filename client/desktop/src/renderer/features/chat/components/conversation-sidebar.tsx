@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type Ref } from "react"
+import { memo, useMemo, useState, type Ref, type ReactNode } from "react"
 import {
   ArrowMoveDownRightIcon,
   Delete02Icon,
@@ -40,6 +40,7 @@ import { canPinConversation } from "../conversation-action-policy"
 import { conversationUnreadIndicator, hasUnreadMention } from "../conversation-unread"
 
 export const ConversationSidebar = memo(function ConversationSidebar({
+  avatarFor,
   viewportRef,
   conversations,
   currentUserId,
@@ -60,6 +61,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   onSetMuted,
   onDismiss,
 }: {
+  avatarFor?: (id: string) => ReactNode
   viewportRef: Ref<HTMLDivElement>
   conversations: DesktopConversation[]
   currentUserId: string
@@ -166,7 +168,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
         >
           <nav className="min-h-full" aria-label="对话列表">
             {loading ? (
-              <div className="flex h-full items-center justify-center text-muted-foreground">
+              <div className="absolute inset-0 grid place-items-center text-muted-foreground">
                 <HugeiconsIcon
                   icon={Loading03Icon}
                   className="size-5 animate-spin"
@@ -174,7 +176,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                 />
               </div>
             ) : conversations.length === 0 ? (
-              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+              <div className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">
                 暂无对话
               </div>
             ) : (
@@ -182,6 +184,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                 {pinned.length > 0 && (
                   <div className="bg-xgui-background-0 px-2 py-1">
                     <ConversationGroup
+                      avatarFor={avatarFor}
                       conversations={pinned}
                       currentUserId={currentUserId}
                       draftConversationIds={draftConversationIds}
@@ -200,6 +203,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                 {regular.length > 0 && (
                   <div className="px-2 py-1">
                     <ConversationGroup
+                      avatarFor={avatarFor}
                       conversations={regular}
                       currentUserId={currentUserId}
                       draftConversationIds={draftConversationIds}
@@ -258,6 +262,7 @@ type PendingConversationAction = {
 } | null
 
 function ConversationGroup({
+  avatarFor,
   conversations,
   currentUserId,
   draftConversationIds,
@@ -271,6 +276,7 @@ function ConversationGroup({
   onRequestDismiss,
   onSelect,
 }: {
+  avatarFor?: (id: string) => ReactNode
   conversations: DesktopConversation[]
   currentUserId: string
   draftConversationIds: ReadonlySet<string>
@@ -321,6 +327,7 @@ function ConversationGroup({
                     />
                   )}
                   <ConversationListAvatar
+                    custom={avatarFor?.(conversation.id)}
                     conversation={conversation}
                     selected={active}
                     targetId={targetId}
@@ -413,11 +420,13 @@ function ConversationGroup({
 }
 
 function ConversationListAvatar({
+  custom,
   conversation,
   selected,
   targetId,
   resolvedTheme,
 }: {
+  custom?: ReactNode
   conversation: DesktopConversation
   selected: boolean
   targetId: string
@@ -431,14 +440,16 @@ function ConversationListAvatar({
       className={cn("flex shrink-0 items-center justify-center", isTopic ? "size-7" : "size-10")}
     >
       <Avatar size={isTopic ? "sm" : "lg"} className="rounded-sm after:hidden">
-        <EntityAvatar
-          targetId={targetId}
-          type={conversation.avatarType}
-          id={conversation.avatarId}
-          theme={resolvedTheme}
-          size={isTopic ? 24 : 40}
-          label={`${conversation.name}头像`}
-        />
+        {custom ?? (
+          <EntityAvatar
+            targetId={targetId}
+            type={conversation.avatarType}
+            id={conversation.avatarId}
+            theme={resolvedTheme}
+            size={isTopic ? 24 : 40}
+            label={`${conversation.name}头像`}
+          />
+        )}
         {sourceSender && (
           <span className="absolute -right-1 -bottom-1 flex rounded-full bg-background p-0.5 leading-none shadow-xs">
             <EntityAvatar

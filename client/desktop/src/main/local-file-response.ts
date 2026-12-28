@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs"
 import { Readable } from "node:stream"
-import { AuthFailure } from "../shared/auth"
+import { AuthFailure } from "../shared/auth.ts"
 
 export function createLocalFileResponse(
   filePath: string,
@@ -26,7 +26,7 @@ export function createLocalFileResponse(
   return new Response(body, { status: range ? 206 : 200, headers })
 }
 
-function parseRange(value: string | undefined, size: number) {
+export function parseRange(value: string | undefined, size: number) {
   if (!value) return undefined
   const match = /^bytes=(\d*)-(\d*)$/.exec(value.trim())
   if (!match || (!match[1] && !match[2])) {

@@ -16,7 +16,7 @@ export function registerAuthIpc({
   onSignOut,
 }: {
   handle: IpcRegistrar
-  auth: AuthController
+  auth: Pick<AuthController, keyof typeof AUTH_CHANNELS>
   getMainWindow: () => BrowserWindow | null
   onSignOut?: () => void
 }) {

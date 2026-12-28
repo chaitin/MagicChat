@@ -5,6 +5,22 @@ export type MentionTarget = {
 
 export type MentionLabelResolver = (target: MentionTarget) => string | undefined
 
+export function encodeMentions(
+  value: string,
+  mentions: import("./sdk-compose").ChatDraft["mentions"],
+) {
+  let content = value
+  for (const mention of [...mentions].sort((left, right) => right.start - left.start)) {
+    if (value.slice(mention.start, mention.end) !== "@" + mention.label) continue
+    const token =
+      mention.targetType === "all"
+        ? "{(@user/all)}"
+        : "{(@" + mention.targetType + "/" + mention.id + ")}"
+    content = content.slice(0, mention.start) + token + content.slice(mention.end)
+  }
+  return content
+}
+
 export type MentionPart =
   | { type: "text"; text: string }
   | { type: "mention"; id: string; targetType: MentionTarget["type"]; label: string }

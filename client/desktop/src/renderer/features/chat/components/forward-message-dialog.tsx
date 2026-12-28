@@ -46,6 +46,8 @@ export function ForwardMessageDialog({
   onComplete,
   onClose,
   purpose = "forward",
+  retryOnly = false,
+  blocked = false,
 }: {
   conversations: DesktopConversation[]
   targetId: string
@@ -55,6 +57,8 @@ export function ForwardMessageDialog({
   onComplete: () => void
   onClose: () => void
   purpose?: "forward" | "namecard"
+  retryOnly?: boolean
+  blocked?: boolean
 }) {
   const verb = purpose === "namecard" ? "发送" : "转发"
   const { showToast } = useAnimatedToast()
@@ -103,7 +107,7 @@ export function ForwardMessageDialog({
   }, [targetId, reloadContacts])
 
   function toggle(conversationId: string) {
-    if (submitting || sent.has(conversationId)) return
+    if (submitting || sent.has(conversationId) || retryOnly || blocked) return
     if (!selected.has(conversationId) && selected.size >= 20) {
       showToast({ status: "warning", title: "一次最多选择 20 个会话" })
       return
@@ -127,7 +131,7 @@ export function ForwardMessageDialog({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submittingRef.current || loadingContacts || !selected.size) return
+    if (submittingRef.current || loadingContacts || !selected.size || blocked) return
     submittingRef.current = true
     setSubmitting(true)
     try {
@@ -235,7 +239,7 @@ export function ForwardMessageDialog({
                       <Checkbox
                         id={checkboxId}
                         checked={selected.has(candidate.key)}
-                        disabled={submitting}
+                        disabled={submitting || retryOnly || blocked}
                         onCheckedChange={() => toggle(candidate.key)}
                         aria-label={`${verb}到${name}`}
                       />
@@ -267,8 +271,17 @@ export function ForwardMessageDialog({
               <Button type="button" variant="outline" disabled={submitting} onClick={onClose}>
                 取消
               </Button>
-              <Button type="submit" disabled={submitting || loadingContacts || !selected.size}>
-                {submitting ? `正在${verb}` : `${verb}（${selected.size}）`}
+              <Button
+                type="submit"
+                disabled={submitting || loadingContacts || !selected.size || blocked}
+              >
+                {blocked
+                  ? "请先核对记录"
+                  : submitting
+                    ? `正在${verb}`
+                    : retryOnly
+                      ? "仅重试失败会话"
+                      : `${verb}（${selected.size}）`}
               </Button>
             </div>
           </DialogFooter>

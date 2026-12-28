@@ -76,10 +76,22 @@ export type SignInInput = {
   secret: string
 }
 export type CodeResult = { expiresInSeconds: number; retryAfterSeconds: number }
-export type SignInResult = { user: AuthUser; savedLogin?: SavedLogin }
+export type SignInResult = { user: AuthUser; savedLogin?: SavedLogin; targetId?: string }
+export const SDK_ACCOUNT_CHANNELS = {
+  list: "desktop-sdk:v1:accounts-list",
+  switchTo: "desktop-sdk:v1:accounts-switch",
+  ended: "desktop-sdk:v1:account-ended",
+} as const
+export type AccountSummary = { key: string; name: string; serverName: string; current: boolean }
+export interface AccountBridge {
+  list(): Promise<AuthResult<AccountSummary[]>>
+  switchTo(input: { targetId: string | null; key: string }): Promise<AuthResult<Connection>>
+  onEnded(callback: (event: { targetId: string; message: string }) => void): () => void
+}
 export type ThirdPartySignInInput = { targetId: string; providerKey: string }
 
 export interface AuthBridge {
+  readonly accounts?: AccountBridge
   getServer(): Promise<AuthResult<ServerProfile>>
   getServers(): Promise<AuthResult<ServerCatalog>>
   restoreLastSession(): Promise<AuthResult<RestoredSession>>
@@ -109,8 +121,13 @@ export class AuthFailure extends Error {
 
 export function isAuthenticationFailure(code: string): boolean {
   return [
-    "unauthorized", "not_authenticated", "invalid_session", "expired_session",
-    "stale_target", "secure_storage_unavailable", "http_401",
+    "unauthorized",
+    "not_authenticated",
+    "invalid_session",
+    "expired_session",
+    "stale_target",
+    "secure_storage_unavailable",
+    "http_401",
   ].includes(code)
 }
 

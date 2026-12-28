@@ -185,7 +185,7 @@ export type DesktopConversationTopic = {
   sourceMessageId?: string
   parentConversationType?: string
   participating: boolean
-  sourceSender: {
+  sourceSender?: {
     id: string
     name: string
     type: "user" | "app"
@@ -198,7 +198,12 @@ export type CreateProjectInput = {
   groupIds: string[]
 }
 
-export type DesktopProjectSummary = { id: string; name: string; description: string }
+export type DesktopProjectSummary = {
+  id: string
+  name: string
+  description: string
+  coverKey?: string
+}
 export type DesktopProjectList = {
   personalProject: DesktopProjectSummary | null
   projects: DesktopProjectSummary[]
@@ -321,6 +326,7 @@ export type DesktopLocalAttachment = {
 
 export type DesktopMessageBody =
   | { type: "text" | "markdown"; content: string }
+  | { type: "sticker"; stickerId: string }
   | {
       type: "choice"
       content: string
@@ -448,7 +454,7 @@ export type DesktopContactUser = {
   avatarId: string
   email: string
   phone: string
-  online: boolean
+  online: boolean | null
   lastOnlineAt?: string | null
 }
 
@@ -468,7 +474,7 @@ export type DesktopContactApp = {
   avatarType: "app"
   avatarId: string
   description: string
-  online: boolean
+  online: boolean | null
   creatorUserId?: string | null
 }
 
@@ -611,6 +617,7 @@ export type LocalSearchSection<T> = {
 }
 
 export type LocalSearchResponse = {
+  directoryError?: string
   contacts: LocalSearchSection<LocalSearchContactResult>
   apps: LocalSearchSection<LocalSearchAppResult>
   groups: LocalSearchSection<LocalSearchGroupResult>

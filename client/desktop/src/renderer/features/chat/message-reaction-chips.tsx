@@ -1,7 +1,11 @@
-import { useMemo, useRef, useState } from "react"
+import { useContext, useEffect, useRef, useState } from "react"
+import { SdkBubbleTarget } from "./message-bodies/context"
 import { Loading03Icon } from "@hugeicons/core-free-icons"
 import type { DesktopMessage, DesktopMessageReactionUser } from "../../../shared/account-data"
+import { participantFallback, participantName } from "../../../shared/participant-name"
 import { ContactProfilePopover } from "@/components/avatar/contact-profile-popover"
+import { EntityAvatar } from "@/components/avatar/entity-avatar"
+import { ScrollArea } from "@/components/ui/scroll-area"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import type { MentionLabelResolver } from "@/lib/message-mentions"
@@ -11,6 +15,7 @@ type Reaction = DesktopMessage["reactions"][number]
 
 export function MessageReactionChips({
   targetId,
+  theme,
   conversationId,
   messageId,
   reactions,
@@ -20,6 +25,7 @@ export function MessageReactionChips({
   onSetReaction,
 }: {
   targetId: string
+  theme: "light" | "dark"
   conversationId: string
   messageId: string
   reactions: DesktopMessage["reactions"]
@@ -51,8 +57,16 @@ export function MessageReactionChips({
             >
               <span className="font-emoji">{reaction.text}</span>
             </button>
-            <ReactionParticipantSummary
+            <ReactionUsersPopover
+              key={JSON.stringify([
+                messageId,
+                reaction.count,
+                reaction.users[0]?.type,
+                reaction.users[0]?.id,
+                reaction.reactedByMe,
+              ])}
               targetId={targetId}
+              theme={theme}
               conversationId={conversationId}
               messageId={messageId}
               reaction={reaction}
@@ -65,75 +79,16 @@ export function MessageReactionChips({
   )
 }
 
-function ReactionParticipantSummary({
-  targetId,
-  conversationId,
-  messageId,
-  reaction,
-  resolveLabel,
-}: {
-  targetId: string
-  conversationId: string
-  messageId: string
-  reaction: Reaction
-  resolveLabel: MentionLabelResolver
-}) {
-  const users = useMemo(
-    () => reaction.users.map((user) => resolvedUser(user, resolveLabel)),
-    [reaction.users, resolveLabel],
-  )
-  if (users.length === 0) {
-    return (
-      <ReactionUsersPopover
-        targetId={targetId}
-        conversationId={conversationId}
-        messageId={messageId}
-        reaction={reaction}
-        resolveLabel={resolveLabel}
-      />
-    )
-  }
-  const hasMoreUsers = reaction.count > users.length
-  return (
-    <span className="inline-flex min-w-0 flex-1 flex-wrap items-center">
-      {users.map((user, index) => (
-        <span className="inline-flex min-w-0 items-center" key={`${user.type ?? "user"}:${user.id}`}>
-          {index > 0 && <span>,&nbsp;</span>}
-          <ContactProfilePopover
-            type={user.type ?? "user"}
-            id={user.id}
-            fallbackName={user.name}
-            triggerClassName="min-w-0 max-w-full text-left"
-          >
-            <span className="min-w-0 max-w-full break-all whitespace-normal">{user.name}</span>
-          </ContactProfilePopover>
-        </span>
-      ))}
-      {hasMoreUsers && (
-        <span className="inline-flex items-center whitespace-nowrap">
-          <span>等&nbsp;</span>
-          <ReactionUsersPopover
-            targetId={targetId}
-            conversationId={conversationId}
-            messageId={messageId}
-            reaction={reaction}
-            resolveLabel={resolveLabel}
-          />
-          <span>&nbsp;人</span>
-        </span>
-      )}
-    </span>
-  )
-}
-
 function ReactionUsersPopover({
   targetId,
+  theme,
   conversationId,
   messageId,
   reaction,
   resolveLabel,
 }: {
   targetId: string
+  theme: "light" | "dark"
   conversationId: string
   messageId: string
   reaction: Reaction
@@ -143,7 +98,46 @@ function ReactionUsersPopover({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [users, setUsers] = useState<DesktopMessageReactionUser[]>([])
+  const target = useContext(SdkBubbleTarget)
   const requestVersionRef = useRef(0)
+  const labelRef = useRef<HTMLSpanElement>(null)
+  const first = reaction.users[0]
+  const knownName = first && reactionName(first, resolveLabel)
+  const [fetched, setFetched] = useState<DesktopMessageReactionUser>()
+  // 旧消息可能只有计数，或只有未收录的成员 ID。只为视口内缺少姓名的回应补查。
+  useEffect(() => {
+    const api = window.desktop?.chatTools
+    const label = labelRef.current
+    if (!target || !api || !label || knownName) return
+    let active = true
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!active || !entry.isIntersecting) return
+      observer.disconnect()
+      void api
+        .reactionUsers({ ...target, messageId, text: reaction.text })
+        .then((result) => {
+          if (active && result.ok) setFetched(result.data[0])
+        })
+        .catch(() => {})
+    })
+    observer.observe(label)
+    return () => {
+      active = false
+      observer.disconnect()
+    }
+  }, [target, messageId, reaction.text, knownName])
+  const current = users[0] ?? fetched
+  const name =
+    (current && reactionName(current, resolveLabel)) ??
+    knownName ??
+    participantFallback(current?.type ?? first?.type)
+  if (reaction.count === 1) {
+    return (
+      <span ref={labelRef} className="min-w-0 truncate" title={name}>
+        {name}
+      </span>
+    )
+  }
 
   function handleOpenChange(nextOpen: boolean) {
     setOpen(nextOpen)
@@ -151,6 +145,22 @@ function ReactionUsersPopover({
     if (!nextOpen || !window.desktop) return
     setLoading(true)
     setError("")
+    if (target && window.desktop.chatTools) {
+      void window.desktop.chatTools
+        .reactionUsers({ ...target, messageId, text: reaction.text })
+        .then((result) => {
+          if (requestVersionRef.current !== requestVersion) return
+          if (!result.ok) throw Error(result.error.message)
+          setUsers(result.data)
+        })
+        .catch(() => {
+          if (requestVersionRef.current === requestVersion) setError("加载参与者失败")
+        })
+        .finally(() => {
+          if (requestVersionRef.current === requestVersion) setLoading(false)
+        })
+      return
+    }
     void window.desktop.accountData
       .listMessageReactionUsers({
         targetId,
@@ -162,7 +172,8 @@ function ReactionUsersPopover({
         if (requestVersionRef.current !== requestVersion) return
         if (!result.ok) throw new Error(result.error.message)
         const missing = result.data.filter(
-          (user) => user.type !== "app" && !user.name && !resolveLabel({ type: "user", id: user.id }),
+          (user) =>
+            user.type !== "app" && !user.name && !resolveLabel({ type: "user", id: user.id }),
         )
         const batches: string[][] = []
         for (let index = 0; index < missing.length; index += 100) {
@@ -197,51 +208,66 @@ function ReactionUsersPopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="cursor-pointer rounded-sm font-medium text-xgui-link outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="inline-flex min-w-0 cursor-pointer rounded-sm font-medium text-xgui-link outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
           aria-label={`查看表情 ${reaction.text} 的 ${reaction.count} 位参与者`}
         >
-          {reaction.count}
+          <span ref={labelRef} className="truncate" title={name}>
+            {name}
+          </span>
+          等
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" className="w-72 p-0">
-        <div className="border-b px-4 py-3 text-sm font-medium">
-          <span className="font-emoji">{reaction.text}</span> 的参与者（{reaction.count}）
-        </div>
-        <div className="max-h-72 overflow-y-auto p-2">
-          {loading ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-              <HugeiconsIcon icon={Loading03Icon} className="size-4 animate-spin" aria-hidden />
-              正在加载
-            </div>
-          ) : error ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">{error}</div>
-          ) : users.length === 0 ? (
-            <div className="py-8 text-center text-sm text-muted-foreground">暂无参与者</div>
-          ) : (
-            <div className="grid gap-0.5">
-              {users.map((user) => (
-                <div key={`${user.type ?? "user"}:${user.id}`} className="rounded-md px-2 py-2 text-sm">
-                  <ContactProfilePopover
-                    type={user.type ?? "user"}
-                    id={user.id}
-                    fallbackName={resolvedUser(user, resolveLabel).name}
-                    triggerClassName="max-w-full text-left"
-                  >
-                    <span className="block truncate">{resolvedUser(user, resolveLabel).name}</span>
-                  </ContactProfilePopover>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      <PopoverContent side="top" aria-label="表情参与者" className="w-48 p-1">
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+            <HugeiconsIcon icon={Loading03Icon} className="size-4 animate-spin" aria-hidden />
+            正在加载
+          </div>
+        ) : error ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">{error}</div>
+        ) : users.length === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">暂无参与者</div>
+        ) : (
+          <ScrollArea viewportClassName="max-h-60 [&>div]:block! [&>div]:w-full!">
+            <ul>
+              {users.map((user) => {
+                const type = user.type ?? "user"
+                const name = reactionName(user, resolveLabel) ?? participantFallback(type)
+                return (
+                  <li key={type + ":" + user.id}>
+                    <ContactProfilePopover
+                      type={type}
+                      id={user.id}
+                      fallbackName={name}
+                      triggerClassName="h-8 w-full items-center gap-2 px-2 hover:bg-muted"
+                    >
+                      <EntityAvatar
+                        targetId={targetId}
+                        type={type}
+                        id={user.id}
+                        theme={theme}
+                        size={22}
+                        label={name + "头像"}
+                      />
+                      <span className="truncate text-sm" title={name}>
+                        {name}
+                      </span>
+                    </ContactProfilePopover>
+                  </li>
+                )
+              })}
+            </ul>
+          </ScrollArea>
+        )}
       </PopoverContent>
     </Popover>
   )
 }
 
-function resolvedUser(user: DesktopMessageReactionUser, resolveLabel: MentionLabelResolver) {
-  return {
-    ...user,
-    name: resolveLabel({ type: user.type ?? "user", id: user.id }) || user.name || (user.type === "app" ? "未知应用" : "未知用户"),
-  }
+function reactionName(user: DesktopMessageReactionUser, resolveLabel: MentionLabelResolver) {
+  return participantName(
+    user.id,
+    user.name,
+    resolveLabel({ type: user.type ?? "user", id: user.id }),
+  )
 }

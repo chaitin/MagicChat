@@ -12,7 +12,17 @@ import {
   ZoomInIcon,
   ZoomOutIcon,
 } from "@hugeicons/core-free-icons"
-import { Copy, Gauge, FolderOpen, Pause, Play, Scan, Volume2, VolumeX } from "lucide-react"
+import {
+  Copy,
+  Download,
+  Gauge,
+  FolderOpen,
+  Pause,
+  Play,
+  Scan,
+  Volume2,
+  VolumeX,
+} from "lucide-react"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
 import { WindowTitleBar } from "@/components/window-title-bar"
@@ -69,7 +79,10 @@ export function MediaPreviewPage() {
     void bridge.initialize().then((value) => {
       if (!cancelled) setPayload(value)
     })
-    const unsubscribe = bridge.onChanged(setPayload)
+    const unsubscribe = bridge.onChanged((value) => {
+      cancelled = true
+      setPayload(value)
+    })
     return () => {
       cancelled = true
       unsubscribe()
@@ -274,6 +287,7 @@ function ImagePreview({
   return (
     <PreviewToolbar
       bridge={bridge}
+      saved={payload.saved}
       category="image"
       zoom={Math.round(zoom * 100)}
       onZoomChange={changeZoom}
@@ -448,7 +462,7 @@ function VideoPreview({
   }
 
   return (
-    <PreviewToolbar bridge={bridge} category="video" videoControls={controls}>
+    <PreviewToolbar bridge={bridge} saved={payload.saved} category="video" videoControls={controls}>
       <div
         ref={viewportRef}
         className={`flex min-h-0 flex-1 touch-none select-none items-center justify-center overflow-hidden bg-[#1e1e1e] ${dragging ? "cursor-grabbing" : "cursor-grab"}`}
@@ -488,6 +502,7 @@ function VideoPreview({
 function PreviewToolbar({
   children,
   bridge,
+  saved,
   category,
   zoom,
   onZoomChange,
@@ -498,6 +513,7 @@ function PreviewToolbar({
 }: {
   children: ReactNode
   bridge: MediaPreviewBridge | undefined
+  saved?: boolean
   category: "image" | "video"
   zoom?: number
   onZoomChange?: (percentage: number) => void
@@ -506,7 +522,9 @@ function PreviewToolbar({
   onRotateRight?: () => void
   videoControls?: VideoToolbarControls
 }) {
-  const [busy, setBusy] = useState<"folder" | "copy" | null>(null)
+  const [busy, setBusy] = useState<"save" | "folder" | "copy" | null>(null)
+  const download = !!bridge?.saveCurrent && !saved
+  const fileLabel = download ? "下载" : bridge?.saveCurrent ? "打开所在文件夹" : "打开文件夹"
   const { showToast } = useAnimatedToast()
   const stopDragRef = useRef<(() => void) | null>(null)
   const visibilityRef = useRef<PreviewToolbarVisibility | null>(null)
@@ -562,20 +580,31 @@ function PreviewToolbar({
     }
   }, [])
 
-  async function run(action: "folder" | "copy") {
+  async function run(action: "save" | "folder" | "copy") {
     if (!bridge || busy) return
     setBusy(action)
     visibilityRef.current?.hold("busy", true)
     try {
       const result =
-        action === "folder" ? await bridge.revealCurrent() : await bridge.copyCurrentImage()
+        action === "save"
+          ? await bridge.saveCurrent!()
+          : action === "folder"
+            ? await bridge.revealCurrent()
+            : await bridge.copyCurrentImage()
+      if (!result.ok && result.error.code === "cancelled") return
       if (!result.ok) throw new Error(result.error.message)
       showToast({
         status: "success",
-        title: action === "folder" ? "已打开文件所在文件夹" : "图片已复制",
+        title:
+          action === "save"
+            ? "已另存文件"
+            : action === "folder"
+              ? "已打开文件所在文件夹"
+              : "图片已复制",
       })
     } catch (error) {
-      showToast({ status: "error", title: error instanceof Error ? error.message : "操作失败" })
+      if (!(error instanceof Error && error.message === "已取消另存"))
+        showToast({ status: "error", title: error instanceof Error ? error.message : "操作失败" })
     } finally {
       setBusy(null)
       visibilityRef.current?.hold("busy", false)
@@ -701,14 +730,26 @@ function PreviewToolbar({
               <ContextMenuSeparator />
             </>
           )}
-          <ContextMenuItem
-            className={menuItemClassName}
-            disabled={!bridge || busy !== null}
-            onSelect={() => void run("folder")}
-          >
-            <FolderOpen aria-hidden className="size-4" />
-            打开文件夹
-          </ContextMenuItem>
+          {!download && (
+            <ContextMenuItem
+              className={menuItemClassName}
+              disabled={!bridge || busy !== null}
+              onSelect={() => void run("folder")}
+            >
+              <FolderOpen aria-hidden className="size-4" />
+              {fileLabel}
+            </ContextMenuItem>
+          )}
+          {bridge?.saveCurrent && (
+            <ContextMenuItem
+              className={menuItemClassName}
+              disabled={busy !== null}
+              onSelect={() => void run("save")}
+            >
+              <Download aria-hidden className="size-4" />
+              另存为
+            </ContextMenuItem>
+          )}
           {category === "image" && (
             <ContextMenuItem
               className={menuItemClassName}
@@ -938,13 +979,17 @@ function PreviewToolbar({
           )}
           <button
             type="button"
-            title="打开文件夹"
-            aria-label="打开文件夹"
+            title={fileLabel}
+            aria-label={fileLabel}
             disabled={!bridge || busy !== null}
             className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-            onClick={() => void run("folder")}
+            onClick={() => void run(download ? "save" : "folder")}
           >
-            <FolderOpen aria-hidden className="size-4" />
+            {download ? (
+              <Download aria-hidden className="size-4" />
+            ) : (
+              <FolderOpen aria-hidden className="size-4" />
+            )}
           </button>
           {category === "image" && (
             <button

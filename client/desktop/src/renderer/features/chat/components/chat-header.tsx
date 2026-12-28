@@ -5,8 +5,9 @@ import {
   Settings02Icon,
   UserAdd01Icon,
 } from "@hugeicons/core-free-icons"
-import { Fragment, useEffect, useState } from "react"
+import { Fragment, useEffect, useState, type ReactNode } from "react"
 import type { DesktopConversation } from "../../../../shared/account-data"
+import type { ChatTarget } from "../../../../shared/sdk-compose"
 import { ConversationHeaderPanel, type HeaderPanel } from "./conversation-header-panel"
 import { EntityAvatar } from "@/components/avatar/entity-avatar"
 import { Avatar, AvatarBadge } from "@/components/ui/avatar"
@@ -17,6 +18,9 @@ import { Loader } from "@/components/motion/loader"
 import { cn } from "@/lib/utils"
 
 export function ChatHeader({
+  historyTarget,
+  extraActions,
+  avatarImage,
   conversation,
   targetId,
   resolvedTheme,
@@ -29,6 +33,9 @@ export function ChatHeader({
   onSetMuted,
   onDismiss,
 }: {
+  historyTarget?: ChatTarget
+  extraActions?: ReactNode
+  avatarImage?: ReactNode
   conversation: DesktopConversation
   targetId: string
   resolvedTheme: "light" | "dark"
@@ -63,15 +70,17 @@ export function ChatHeader({
     onlineContactKeys?.has(`${profileType}:${profileId.toLowerCase()}`)
   const avatar = (
     <Avatar className="size-9! rounded-sm after:hidden">
-      <EntityAvatar
-        targetId={targetId}
-        type={conversation.avatarType}
-        id={conversation.avatarId}
-        theme={resolvedTheme}
-        size={36}
-        label={`${conversation.name}头像`}
-      />
-      {(profileType === "user" || profileType === "app") && (
+      {avatarImage ?? (
+        <EntityAvatar
+          targetId={targetId}
+          type={conversation.avatarType}
+          id={conversation.avatarId}
+          theme={resolvedTheme}
+          size={36}
+          label={`${conversation.name}头像`}
+        />
+      )}
+      {onlineContactKeys !== null && (profileType === "user" || profileType === "app") && (
         <AvatarBadge
           className={cn("size-2.5!", online ? "bg-xgui-brand" : "bg-muted-foreground")}
           aria-label={online ? "在线" : "离线"}
@@ -81,7 +90,10 @@ export function ChatHeader({
   )
   return (
     <>
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-xgui-background-1 px-4">
+      <header
+        data-unread={conversation.unreadCount}
+        className="flex h-14 shrink-0 items-center gap-3 border-b border-xgui-background-1 px-4"
+      >
         {profileType ? (
           <ContactProfilePopover
             key={`${profileType}:${profileId}`}
@@ -124,6 +136,7 @@ export function ChatHeader({
           </p>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {extraActions}
           {conversation.type !== "topic" && (
             <HeaderActionButton
               label="话题列表"
@@ -154,6 +167,7 @@ export function ChatHeader({
       </header>
       {panel?.conversationId === conversation.id && (
         <ConversationHeaderPanel
+          historyTarget={historyTarget}
           panel={panel.kind}
           conversation={conversation}
           targetId={targetId}

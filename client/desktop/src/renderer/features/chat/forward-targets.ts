@@ -15,6 +15,25 @@ export async function forwardToConversationTargets(
   const failures = new Map<string, string>()
   for (const candidate of candidates) {
     try {
+      if (
+        candidate.kind === "contact" &&
+        typeof window !== "undefined" &&
+        window.desktop?.sdkOffice
+      ) {
+        let id = resolvedContacts.get(candidate.key)
+        if (!id) {
+          const reply = await window.desktop.sdkOffice.open({
+            targetId,
+            type: "user",
+            id: candidate.contact.id,
+          })
+          if (!reply.ok) throw Error(reply.error.message)
+          id = reply.data.id
+          resolvedContacts.set(candidate.key, id)
+        }
+        targets.set(candidate.key, id)
+        continue
+      }
       targets.set(
         candidate.key,
         await resolveConversationTarget(candidate, targetId, bridge, resolvedContacts),

@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, type WebContents } from "electron"
+import { BrowserWindow, screen, type WebContents, type Session } from "electron"
 import { DESKTOP_CHANNELS, type ThemePreference } from "../shared/desktop"
 import { MEDIA_CHANNELS, type MediaPreviewPayload } from "../shared/media"
 import { AuthFailure } from "../shared/auth"
@@ -19,6 +19,7 @@ export class MediaPreviewWindow {
     private readonly rendererPath: string,
     private readonly developmentUrl: string | undefined,
     private readonly getMainWindow: () => BrowserWindow | null,
+    private readonly isolated?: { session: Session; onClose: () => void },
   ) {}
 
   open(payload: MediaPreviewPayload, source: MediaPreviewSource) {
@@ -59,6 +60,9 @@ export class MediaPreviewWindow {
       show: false,
       webPreferences: {
         preload: this.preloadPath,
+        ...(this.isolated
+          ? { session: this.isolated.session, additionalArguments: ["--sdk-media-preview"] }
+          : {}),
         contextIsolation: true,
         sandbox: true,
         nodeIntegration: false,
@@ -69,8 +73,17 @@ export class MediaPreviewWindow {
     window.removeMenu()
     window.once("ready-to-show", () => window.show())
     window.on("closed", () => {
-      if (this.window === window) this.window = null
+      if (this.window === window) {
+        this.window = null
+        this.payload = null
+        this.source = null
+        this.isolated?.onClose()
+      }
     })
+    if (this.isolated)
+      window.webContents.on("render-process-gone", () => {
+        if (!window.isDestroyed()) window.destroy()
+      })
     const sendMaximizedState = () => {
       if (!window.isDestroyed()) {
         window.webContents.send(DESKTOP_CHANNELS.windowMaximizedChanged, window.isMaximized())
@@ -94,6 +107,13 @@ export class MediaPreviewWindow {
     } else {
       void window.loadFile(this.rendererPath, { hash: "/media-preview" })
     }
+  }
+
+  notifySaved(token: string) {
+    if (!this.payload || this.source?.kind !== "cached" || this.source.cacheKey !== token) return
+    this.payload = { ...this.payload, saved: true }
+    if (this.window && !this.window.isDestroyed())
+      this.window.webContents.send(MEDIA_CHANNELS.previewChanged, this.payload)
   }
 
   notifyThemeChanged(theme: ThemePreference) {

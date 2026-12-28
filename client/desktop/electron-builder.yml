@@ -15,6 +15,13 @@ publish:
   url: https://assets.jiying.chat/releases/desktop/
 # 各平台保留应用文件白名单，并排除其他目标的原生模块。
 extraResources:
+  # Worker 使用独立 Node 解析器，必须与 WASM、ws 一同放在 ASAR 外。
+  - from: test-results/sdk-runtime/sdk/entry.mjs
+    to: sdk/entry.mjs
+  - from: test-results/sdk-runtime/sdk/node_modules/@magicchat/client-sdk
+    to: sdk/node_modules/@magicchat/client-sdk
+  - from: test-results/sdk-runtime/sdk/node_modules/ws
+    to: sdk/node_modules/ws
   - from: resources/icon.png
     to: tray-icon.png
   - from: resources/trayTemplate.png

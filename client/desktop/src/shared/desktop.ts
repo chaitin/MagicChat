@@ -23,11 +23,13 @@ export type ScreenCaptureState = {
 export type ShortcutSettings = {
   showWindow: string
   screenshot: string
+  recordScreen: string
   search: string
 }
 export const DEFAULT_SHORTCUTS: ShortcutSettings = {
   showWindow: "Alt+J",
   screenshot: "Alt+S",
+  recordScreen: "Alt+R",
   search: "CommandOrControl+F",
 }
 export type NotificationSettings = {
@@ -158,7 +160,21 @@ export function isSafeWebUrl(value: unknown): value is string {
   }
 }
 
+export type SdkDesktopStatus = {
+  tray: boolean
+  keep: boolean
+  blocked: boolean
+  suspended: boolean
+}
+export const SDK_DESKTOP_STATUS = "desktop-sdk:v1:desktop-status"
 export interface DesktopBridge {
+  readonly chatTools?: import("./sdk-tools").ChatTools
+  readonly sdkPrimary?: boolean
+  readonly sdkDesktop?: { status(): Promise<AuthResult<SdkDesktopStatus>> }
+  readonly reader?: import("./sdk-chat").ReadBridge
+  readonly writer?: import("./sdk-compose").WriteBridge
+  readonly sdkMedia?: import("./sdk-media").SdkMediaBridge
+  readonly sdkOffice?: import("./sdk-office").OfficeBridge
   readonly taskWindows: import("./task-window").TaskWindowOpener
   readonly auth: AuthBridge
   readonly accountData: AccountDataBridge
