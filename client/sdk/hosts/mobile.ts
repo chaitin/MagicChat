@@ -42,6 +42,7 @@ export interface NativeEngine {
 
 /** 对应原生 AccountStore 和 Engine；仅首次登录传递会话，恢复与轮换均不回传凭据。 */
 export interface NativeAccountBridge {
+  speechFactory?(target:Target): (()=>import('../typescript/index.js').SpeechSocket) | undefined
   accountKey(target: Target): Promise<string>
   listAccounts(): Promise<string>
   loadAccount(key: string): Promise<string | null>
@@ -144,10 +145,13 @@ export function createAccountManager({ bridge, attachments }: AccountOptions) {
           throw new AuthError('local_logout_unconfirmed')
         }
       }),
-      host: (_, initial) =>
-        nativeMobileHost((target, emit) =>
-          bridge.openEngine(target, initial ? JSON.stringify(initial) : null, emit),
-        ),
+      host: (_, initial) => async (target,receive) => {
+        const channel=await nativeMobileHost((account,emit)=>
+          bridge.openEngine(account, initial ? JSON.stringify(initial) : null,emit),
+        )(target,receive)
+        const open=bridge.speechFactory?.(target)
+        return open ? {...channel,speech:{open}} : channel
+      },
     },
     attachments,
   )

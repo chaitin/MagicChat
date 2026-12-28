@@ -17,6 +17,7 @@ import { conversationsAPI } from './conversations.js'
 import { draftsAPI } from './drafts.js'
 import { storageAPI } from './storage.js'
 import { stickersAPI } from './stickers.js'
+import { SpeechSession, type SpeechAPI } from './portable/speech.js'
 
 export type Config = Target & {
   host: Host
@@ -32,17 +33,25 @@ export async function createClient(config: Config) {
 export async function prepareClient(config: Config) {
   const target = normalizeTarget(config)
   const channel = await openChannel(config.host, target)
-  const { call, subscribe, shutdown, device, lifetime } = channel
+  const { call, subscribe, shutdown, device, lifetime, speechTransport } = channel
   const drafts = draftsAPI(call, channel)
   let cycle = new AbortController()
   cycle.abort()
   lifetime.addEventListener('abort', () => cycle.abort(), { once: true })
   let generation = 0
+  const speech: SpeechAPI = {
+    available: !!speechTransport,
+    create(handlers) {
+      if (!speechTransport) throw Error('unsupported_host')
+      return new SpeechSession(speechTransport, cycle.signal, handlers)
+    },
+  }
   function enable(stamp: number) {
     if (generation === stamp && !lifetime.aborted && cycle.signal.aborted) cycle = new AbortController()
   }
   const client = {
     state: channel.state.api,
+    speech,
     async start() {
       const stamp = generation
       const first = channel.state.api.current().lifecycle === 'idle'

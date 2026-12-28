@@ -1,4 +1,5 @@
 import type { Host } from '../typescript/index.js'
+import { webSpeech } from './web/speech.js'
 import type { Frame } from './runtime.js'
 import {
   authService,
@@ -12,6 +13,7 @@ import {
 export { AuthError } from './auth/index.js'
 export type { Server, Login, AuthUser, AppInfo, WebIdentity, WebAuthorize } from './auth/index.js'
 export type { WebClient } from './web/client.js'
+export type { SpeechStream, SpeechHandlers } from '../typescript/portable/speech.js'
 // 同源 Cookie 只有一个登录身份。让登录与运行中的 Worker 在所有标签页互斥。
 function exclusive<T>(fn: () => Promise<T>): Promise<T> {
   return navigator.locks.request('magicchat:cookie', { ifAvailable: true }, (lock) => {
@@ -54,6 +56,10 @@ function spawn(workerURL?: URL) {
 
 /** 认证与账号引擎共用一个模块 Worker；只有创建客户端才打开账号库。 */
 export function createWebRuntime(server: Server, workerURL?: URL) {
+  return runtime(server, workerURL, false)
+}
+
+function runtime(server: Server, workerURL: URL | undefined, singleUse: boolean) {
   if (new URL(server.serverUrl).origin !== location.origin) throw new AuthError('same_origin_required')
   let current: Worker | undefined
   const pending = new Set<() => void>()
@@ -107,20 +113,30 @@ export function createWebRuntime(server: Server, workerURL?: URL) {
       }
     })
   }
-  const auth: Omit<Auth, 'loginWithThirdParty'> & { workspaceIdentity(signal?: AbortSignal): ReturnType<Auth['restore']> } = {
-    getInfo: signal => request('getInfo', undefined, signal),
+  const auth: Omit<Auth, 'loginWithThirdParty'> & {
+    workspaceIdentity(signal?: AbortSignal): ReturnType<Auth['restore']>
+  } = {
+    getInfo: (signal) => request('getInfo', undefined, signal),
     login: (credentials, signal) => request('login', credentials, signal),
     requestEmailCode: (email, signal) => request('requestEmailCode', email, signal),
-    restore: signal => request('restore', undefined, signal),
-    workspaceIdentity: signal => request('workspaceIdentity', undefined, signal),
+    restore: (signal) => request('restore', undefined, signal),
+    workspaceIdentity: (signal) => request('workspaceIdentity', undefined, signal),
   }
   const host: Host = (target, receive) => {
     if (busy) return Promise.reject(new AuthError('account_busy'))
     const instance = worker()
     busy = true
-    return connectWorker(instance, (fatal) => {
+    if (
+      target.serverId !== server.serverId ||
+      target.serverUrl !== new URL(server.serverUrl).href.replace(/\/+$/, '')
+    ) {
       busy = false
-      if (fatal) discard(instance)
+      if (singleUse) discard(instance)
+      return Promise.reject(new AuthError('account_mismatch'))
+    }
+    return connectWorker(instance, auth.workspaceIdentity, (fatal) => {
+      busy = false
+      if (fatal || singleUse) discard(instance)
     })(target, receive)
   }
   // 独立工作区只做认证，进入聊天后再加载账号客户端和浏览器专用能力。
@@ -132,13 +148,15 @@ export function createWebRuntime(server: Server, workerURL?: URL) {
 }
 
 export function webHost(workerURL?: URL): Host {
-  return (target, receive) => {
-    const worker = spawn(workerURL)
-    return connectWorker(worker, () => worker.terminate())(target, receive)
-  }
+  return (target, receive) =>
+    runtime({ serverId: target.serverId, serverUrl: target.serverUrl }, workerURL, true).host(target, receive)
 }
 
-function connectWorker(worker: Worker, release: (fatal: boolean) => void): Host {
+function connectWorker(
+  worker: Worker,
+  identify: Parameters<typeof webSpeech>[1],
+  release: (fatal: boolean) => void,
+): Host {
   return (target, receive) =>
     new Promise((resolve, reject) => {
       if (new URL(target.serverUrl).origin !== location.origin) {
@@ -171,6 +189,7 @@ function connectWorker(worker: Worker, release: (fatal: boolean) => void): Host 
         }
         if (data.t === 'ready') {
           resolve({
+            speech: webSpeech(target, identify),
             post: (frame) => worker.postMessage(frame),
             close: () =>
               (stopping ??= new Promise<void>((done) => {

@@ -210,6 +210,7 @@ try {
     }
     const c = await createClient(target)
     await c.start()
+    if(!c.speech.available) throw Error('复用 Worker 的 Host 未注入语音传输')
     const conversation = crypto.randomUUID()
     await c.drafts.save(conversation, { content: '重启仍可用' })
     const upload = await c.messages.sendFile({conversationId:conversation, source:new File(['preview'], 'selected.txt')})
@@ -246,6 +247,7 @@ try {
       if (c.state.current().lifecycle !== 'active' || !c.state.current().online) throw Error('Web 实例状态不正确')
       const denied = await c.request({method:'GET',path:'/not-allowed'}).catch(error=>error)
       if (denied.execution !== 'not_started' || denied.recovery !== 'none') throw Error('Web Worker 未传递执行证据')
+      if(!c.speech.available) throw Error('独立 Worker 的 Host 未注入语音传输')
       await c.device.setForeground(false)
       await c.device.setForeground(true)
       const project = await c.request({ method: 'GET', path: '/projects' })

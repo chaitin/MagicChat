@@ -6,6 +6,7 @@ import { projectMessage, type Message } from '../messages/model.js'
 import { SDKError, errorInfo, type Options, type JsonObject, type Event } from './types.js'
 
 export interface Channel {
+  speech?: import('../portable/speech.js').SpeechTransport
   post(frame: Frame): void
   close(): void | Promise<void>
 }
@@ -321,6 +322,7 @@ export async function openChannel(host: Host, target: Target) {
     onDrain: (run: () => Promise<void>) => {
       drains.push(run)
     },
+    speechTransport: channel.speech,
     device: {
       /** 上报本设备前台状态，不等同于网络可用性或用户的在线状态。 */
       setForeground: (foreground: boolean) => {

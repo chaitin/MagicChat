@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import { desktopSpeechSocket } from './desktop/speech.js'
 import { accountKey } from './runtime.js'
 import type { WorkerOutput } from './common/frames.js'
 import type { Host } from '../typescript/index.js'
@@ -73,6 +74,7 @@ export function desktopHost(options: Credentials & { directory: string }): Host 
         if (stopping) return
         if (frame.t === 'ready') {
           resolve({
+            speech: { open: () => desktopSpeechSocket(worker) },
             post: (msg) => worker.postMessage(msg),
             close: () =>
               (closing ??= (async () => {

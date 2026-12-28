@@ -11,7 +11,10 @@ export function network(
   target: Target,
   auth: Credentials,
   socket: (url: string, token?: string) => WebSocket,
-): Pick<Platform, 'request' | 'openSocket' | 'sendSocket' | 'clearSession'> & { drain(): Promise<void> } {
+): Pick<Platform, 'request' | 'openSocket' | 'sendSocket' | 'clearSession'> & {
+  drain(): Promise<void>
+  openSpeech(signal: AbortSignal): Promise<WebSocket>
+} {
   let current: WebSocket | undefined
   let session = auth.session
   let refresh: Promise<void> | undefined,
@@ -129,6 +132,13 @@ export function network(
     })
   }
   return {
+    async openSpeech(signal) {
+      if (!session) throw new TransportError('unsupported_host')
+      await ensure(signal)
+      check()
+      signal.throwIfAborted()
+      return socket(base.replace(/^http/, 'ws') + '/asr/realtime', session.token)
+    },
     async drain() {
       ended = true
       await refresh?.catch(() => {})
