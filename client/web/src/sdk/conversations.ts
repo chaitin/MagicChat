@@ -1,5 +1,6 @@
 import type { Conversation } from "@sdk"
 import type { ClientConversation } from "@/lib/client-api/types"
+import { conversationActivity } from "../../../shared/sdk-display"
 export function cards(rows: Conversation[]): ClientConversation[] {
   const byId = new Map(rows.map((row) => [row.id, row]))
   return rows.map((row): ClientConversation => {
@@ -12,14 +13,16 @@ export function cards(rows: Conversation[]): ClientConversation[] {
       type: row.type,
       name:
         row.type === "topic"
-          ? String(row.topic_name || row.name)
+          ? row.topicName || row.name
           : peer?.nickname || peer?.name || row.name,
       avatar: peer?.avatar || row.avatar || "",
       createdAt: new Date(row.createdAt ?? 0).toISOString(),
-      lastMessageAt: row.last_message_at ?? null,
+      ...conversationActivity(row),
       lastMessageId: last?.id ?? null,
       lastMessageSeq: row.lastMessageSeq,
-      lastMessageSummary: last?.summary ?? "",
+      lastMessageSummary: last?.revoked
+        ? "该消息已被撤回"
+        : (last?.summary ?? ""),
       lastMessageSender:
         last?.senderId && last.type !== "system_event"
           ? {
@@ -29,8 +32,6 @@ export function cards(rows: Conversation[]): ClientConversation[] {
               type: sender?.type === "app" ? "app" : "user",
             }
           : null,
-      lastChoiceSeq: Number(row.last_choice_seq ?? 0),
-      lastMentionedSeq: Number(row.last_mentioned_seq ?? 0),
       lastReadSeq: row.lastReadSeq,
       memberCount: row.memberCount ?? 0,
       notificationMuted: row.muted,

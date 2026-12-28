@@ -63,6 +63,7 @@ import {
   normalizeReactionResponse,
 } from "@/lib/client-api/messages"
 import { cards } from "@/sdk/conversations"
+import { historyFloor } from "../../../shared/sdk-display"
 import { useSdkChat, workspaceMessageActions } from "@/features/chat/use-chat"
 import { toast } from "sonner"
 import { useAppInfo } from "@/lib/app-info-context"
@@ -953,7 +954,7 @@ function AccountData({ children, workspace = false }: ProviderProps) {
         conversationSnapshotSequenceRef.current++
         setConversations(cards(rows))
         for (const row of rows)
-          sdkChat?.setHistoryFloor(row.id, row.history_visible_from_seq)
+          sdkChat?.setHistoryFloor(row.id, historyFloor(row))
       },
       () => toast.error("会话更新失败")
     )

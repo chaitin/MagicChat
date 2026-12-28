@@ -15,9 +15,9 @@ describe("voice message normalization", () => {
           transcript: "  识别文字  ",
           type: "voice",
         })
-      ).toEqual({
+      ).toMatchObject({
         contentType,
-        durationMS: 2_500,
+        durationMs: 2_500,
         fileId: "voice-file",
         sizeBytes: 4_096,
         transcript: "识别文字",

@@ -4,18 +4,17 @@ import type {
   ClientMessageList,
   MessageResponse,
 } from "@/lib/client-api/types"
-import { normalizeMessage } from "@/lib/client-api/message-normalizers"
+import { normalizeProjectedMessage } from "@/lib/client-api/message-normalizers"
 import { messagePageLimit } from "@/lib/client-data-state"
+import { displayMessage, displayTime } from "../../../shared/sdk-display"
 export type RetryMessage = (localId: Message["localId"]) => void
 export function toMessage(retry: RetryMessage, row: Message): ClientMessage {
   const pending = row.sendStatus !== "sent"
-  const raw: MessageResponse = {
-    ...(row as MessageResponse),
-    revoked_at: typeof row.revoked_at === "string" ? row.revoked_at : undefined,
-  }
+  const envelope = displayMessage(row)
+  const raw = envelope as MessageResponse
   if (pending) {
     raw.id = "local:" + row.localId
-    raw.created_at = new Date(Number(row.localCreatedAt)).toISOString()
+    raw.created_at = displayTime(row.localCreatedAt)
     raw.seq = 0 // 待发消息没有服务端序号，不参与已读和翻页。
     // 暂存件尚无服务端文件 ID，不让预览组件提前取址。
     const labels: Record<string, string> = {
@@ -39,8 +38,18 @@ export function toMessage(retry: RetryMessage, row: Message): ClientMessage {
       }
     }
   }
-  const message = normalizeMessage(raw)
-  if (row.summary && message.body.type !== "revoked") message.summary = row.summary
+  // 本地附件气泡使用上面的占位正文；仅正式消息直接消费 SDK 校验过的投影。
+  const projected = row.sendStatus === "sent" ? row.parsedBody : undefined
+  const message = normalizeProjectedMessage(
+    raw,
+    envelope.revoked
+      ? { type: "revoked" }
+      : projected?.type === "unknown"
+        ? { type: "unsupported" }
+        : projected
+  )
+  if (row.summary && message.body.type !== "revoked")
+    message.summary = row.summary
   if (pending) {
     message.deliveryStatus = row.sendStatus === "failed" ? "failed" : "sending"
     if (message.deliveryStatus === "failed")

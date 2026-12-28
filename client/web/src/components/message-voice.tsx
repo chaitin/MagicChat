@@ -23,7 +23,7 @@ export function MessageVoice({ voice }: MessageVoiceProps) {
   const [elapsedMS, setElapsedMS] = React.useState(0)
   const loading = state === "loading"
   const playing = state === "playing"
-  const displayedDuration = state === "idle" ? voice.durationMS : elapsedMS
+  const displayedDuration = state === "idle" ? voice.durationMs : elapsedMS
 
   React.useEffect(() => {
     const audio = audioRef.current

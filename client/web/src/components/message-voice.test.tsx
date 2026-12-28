@@ -10,7 +10,7 @@ vi.mock("@/sdk/context", () => {
   return { useSdk: () => ({ client }) }
 })
 vi.mock("sonner", () => ({ toast: { error: mocks.error } }))
-const voice = { contentType: "audio/webm", durationMS: 42_800, fileId: "voice-file-1", sizeBytes: 1024, transcript: "语音摘要", type: "voice" as const }
+const voice = { contentType: "audio/webm", durationMs: 42_800, fileId: "voice-file-1", sizeBytes: 1024, transcript: "语音摘要", type: "voice" as const }
 
 beforeEach(() => {
   mocks.acquire.mockReset().mockImplementation(async (fileId: string) => ({ localUri: `https://assets.example.test/${fileId}`, release: vi.fn() }))

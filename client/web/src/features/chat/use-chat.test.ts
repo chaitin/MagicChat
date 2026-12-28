@@ -5,9 +5,17 @@ import type { Client, Message, Page } from "@sdk"
 import { createConversationMessageState } from "@/lib/client-data-state"
 import { mergeWindow, restrictWindow } from "./message-window"
 import { messageSenders } from "./message-senders"
+import { toMessage } from "@/sdk/messages"
 import { useSdkChat } from "./use-chat"
 
 const retry = vi.fn()
+
+it("使用 SDK 已校验正文，但撤回消息不能通过投影恢复内容", () => {
+  const row = page(1,1).messages[0]
+  row.parsedBody = { type: "text", content: "已投影" }
+  expect(toMessage(retry,row).body).toEqual(row.parsedBody)
+  expect(toMessage(retry,{...row,revoked_at:"2026-01-01"}).body.type).toBe("revoked")
+})
 
 it("最后一个视图释放后，历史窗口只保留最近 300 条", () => {
   const { result } = renderHook(useConversationMessageRetention)

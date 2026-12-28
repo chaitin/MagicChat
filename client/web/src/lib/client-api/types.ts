@@ -1091,7 +1091,7 @@ export type ClientVideoMessageBody = {
 
 export type ClientVoiceMessageBody = {
   contentType: string
-  durationMS: number
+  durationMs: number
   fileId: string
   sizeBytes: number
   transcript: string
