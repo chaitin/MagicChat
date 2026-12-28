@@ -1,3 +1,4 @@
+import { preferences } from "@/sdk/preferences"
 const lastConversationStorageKeyPrefix = "magicchat.chat.last-conversation.v1."
 const maxStoredConversationIdLength = 512
 
@@ -8,11 +9,11 @@ export function readLastConversationId(userId: string) {
 
   try {
     const storageKey = getLastConversationStorageKey(userId)
-    const storedConversationId = window.localStorage.getItem(storageKey)
+    const storedConversationId = preferences.sync.getItem(storageKey)
     const conversationId = normalizeConversationId(storedConversationId)
 
     if (storedConversationId !== null && !conversationId) {
-      window.localStorage.removeItem(storageKey)
+      preferences.sync.removeItem(storageKey)
     }
 
     return conversationId
@@ -35,7 +36,7 @@ export function writeLastConversationId(
   }
 
   try {
-    window.localStorage.setItem(
+    preferences.sync.setItem(
       getLastConversationStorageKey(userId),
       normalizedConversationId
     )
@@ -51,7 +52,7 @@ export function clearLastConversationId(userId: string) {
   }
 
   try {
-    window.localStorage.removeItem(getLastConversationStorageKey(userId))
+    preferences.sync.removeItem(getLastConversationStorageKey(userId))
     return true
   } catch {
     return false

@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import * as React from "react"
+import { preferences } from "@/sdk/preferences"
 
 type Theme = "dark" | "light" | "system"
 type ResolvedTheme = "dark" | "light"
@@ -66,17 +67,17 @@ export function ThemeProvider({
   ...props
 }: ThemeProviderProps) {
   const [theme, setThemeState] = React.useState<Theme>(() => {
-    const storedTheme = window.localStorage.getItem(storageKey)
-    if (isTheme(storedTheme)) {
-      return storedTheme
-    }
+    try {
+      const storedTheme = preferences.sync.getItem(storageKey)
+      if (isTheme(storedTheme)) return storedTheme
+    } catch { /* 禁用站点存储时仍能打开页面。 */ }
 
     return defaultTheme
   })
 
   const setTheme = React.useCallback(
     (nextTheme: Theme) => {
-      window.localStorage.setItem(storageKey, nextTheme)
+      try { preferences.sync.setItem(storageKey, nextTheme) } catch { /* 保留本页设置。 */ }
       setThemeState(nextTheme)
     },
     [storageKey]
@@ -121,28 +122,7 @@ export function ThemeProvider({
   }, [theme, applyTheme])
 
   React.useEffect(() => {
-    const handleStorageChange = (event: StorageEvent) => {
-      if (event.storageArea !== window.localStorage) {
-        return
-      }
-
-      if (event.key !== storageKey) {
-        return
-      }
-
-      if (isTheme(event.newValue)) {
-        setThemeState(event.newValue)
-        return
-      }
-
-      setThemeState(defaultTheme)
-    }
-
-    window.addEventListener("storage", handleStorageChange)
-
-    return () => {
-      window.removeEventListener("storage", handleStorageChange)
-    }
+    return preferences.sync.watch(storageKey, value => setThemeState(isTheme(value) ? value : defaultTheme))
   }, [defaultTheme, storageKey])
 
   const value = React.useMemo(

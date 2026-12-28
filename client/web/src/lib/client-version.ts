@@ -1,3 +1,4 @@
+import { preferences } from "@/sdk/preferences"
 export const clientVersionCheckIntervalMs = 300 * 1000
 export const clientVersionRequestTimeoutMs = 15 * 1000
 export const clientVersionReminderSnoozeMs = 60 * 60 * 1000
@@ -55,7 +56,7 @@ export async function fetchLatestClientBuildCommit(
 export function isClientVersionReminderSnoozed(
   commit: string,
   now = Date.now(),
-  storage: Pick<Storage, "getItem"> = window.localStorage
+  storage: Pick<Storage, "getItem"> = preferences.sync
 ) {
   try {
     const rawValue = storage.getItem(clientVersionReminderStorageKey)
@@ -72,7 +73,7 @@ export function isClientVersionReminderSnoozed(
 export function snoozeClientVersionReminder(
   commit: string,
   now = Date.now(),
-  storage: Pick<Storage, "setItem"> = window.localStorage
+  storage: Pick<Storage, "setItem"> = preferences.sync
 ) {
   try {
     storage.setItem(
