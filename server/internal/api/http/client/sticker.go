@@ -27,7 +27,8 @@ type addStickerRequest struct {
 }
 
 // @Summary 查询内置表情与我的收藏
-// @Description builtin_items 为按编号升序排列的 32 个内置表情，items 为按添加时间倒序排列的个人收藏（最多 300 个）。
+// @Description builtin_items 为 36 个内置表情，依次展示脸部表情、手势和其他表情，编号与展示位置无关。items 为按添加时间倒序排列的个人收藏（最多 300 个）。
+// @Description url 为原图，thumbnail_url 为最长边 128px 的静态封面。首帧近乎透明时选用更清晰的合成帧。小静图复用原图地址，尚未补齐的历史表情可能不含此字段。
 // @Tags 客户端表情
 // @Produce json
 // @Success 200 {object} successEnvelope{data=sticker.List}
@@ -135,6 +136,7 @@ func (a *StickerAPI) remove(c echo.Context) error {
 
 // @Summary 查询表情详情
 // @Description 登录后可按 ID 查询任意表情，返回永久公开的下载地址。
+// @Description thumbnail_url 为可选的静态 WebP 缩略图地址；内置表情返回站点相对路径。
 // @Tags 客户端表情
 // @Produce json
 // @Param id path string true "内置表情 ID（如 builtin:0002）或 UUID"

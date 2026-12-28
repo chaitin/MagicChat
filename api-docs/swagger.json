@@ -4719,7 +4719,7 @@
                 }
             },
             "post": {
-                "description": "普通用户向自己参与的会话发送 text、markdown、link、card、chart、choice、sticker，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。\n表情 body 为 {\"type\":\"sticker\",\"sticker_id\":\"builtin:0002\"}，也支持自定义表情 UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] 收到」，回执、历史和实时事件一致。",
+                "description": "普通用户向自己参与的会话发送 text、markdown、link、card、chart、choice、sticker，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。\n表情 body 为 {\"type\":\"sticker\",\"sticker_id\":\"builtin:0002\"}，也支持自定义表情 UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] 🥳」，回执、历史和实时事件一致。",
                 "consumes": [
                     "application/json"
                 ],
@@ -7360,7 +7360,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "builtin_items 为按编号升序排列的 32 个内置表情，items 为按添加时间倒序排列的个人收藏（最多 300 个）。",
+                "description": "builtin_items 为 36 个内置表情，依次展示脸部表情、手势和其他表情，编号与展示位置无关。items 为按添加时间倒序排列的个人收藏（最多 300 个）。\nurl 为原图，thumbnail_url 为最长边 128px 的静态封面。首帧近乎透明时选用更清晰的合成帧。小静图复用原图地址，尚未补齐的历史表情可能不含此字段。",
                 "produces": [
                     "application/json"
                 ],
@@ -9669,7 +9669,7 @@
                         "CookieAuth": []
                     }
                 ],
-                "description": "登录后可按 ID 查询任意表情，返回永久公开的下载地址。",
+                "description": "登录后可按 ID 查询任意表情，返回永久公开的下载地址。\nthumbnail_url 为可选的静态 WebP 缩略图地址；内置表情返回站点相对路径。",
                 "produces": [
                     "application/json"
                 ],
@@ -12290,7 +12290,7 @@
                 },
                 "summary": {
                     "type": "string",
-                    "example": "[表情] 收到"
+                    "example": "[表情] 🥳"
                 },
                 "topic": {
                     "$ref": "#/definitions/client.messageTopicResponse"
@@ -13522,6 +13522,9 @@
                     "type": "string"
                 },
                 "name": {
+                    "type": "string"
+                },
+                "thumbnail_url": {
                     "type": "string"
                 },
                 "url": {

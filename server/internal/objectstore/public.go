@@ -15,7 +15,23 @@ import (
 
 var memberAvatarPath = regexp.MustCompile(`/(avatars/(?:users|apps)/[a-zA-Z0-9_-]+/[a-zA-Z0-9_-]+[.]webp)$`)
 var generatedFile = regexp.MustCompile("^[0-9a-f]{64}[.]webp$")
-var stickerKey = regexp.MustCompile("^stickers/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]webp$")
+var stickerKey = regexp.MustCompile("^stickers/(thumbnails/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}[.]webp$")
+
+func (c *Client) ReadSticker(ctx context.Context, key string, limit int64) ([]byte, error) {
+	if !stickerKey.MatchString(key) || strings.HasPrefix(key, "stickers/thumbnails/") || limit <= 0 {
+		return nil, errors.New("invalid sticker source")
+	}
+	obj, err := c.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(c.cfg.Buckets.Public), Key: aws.String(key)})
+	if err != nil {
+		return nil, err
+	}
+	defer obj.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(obj.Body, limit+1))
+	if int64(len(data)) > limit {
+		return nil, errors.New("sticker exceeds size limit")
+	}
+	return data, err
+}
 
 func (c *Client) DeleteSticker(ctx context.Context, key string) error {
 	if !stickerKey.MatchString(key) {

@@ -37,16 +37,28 @@ var (
 
 // 下标也是已发送消息的永久编号；新增表情只能追加，不能重新排序。
 var builtinNames = [...]string{
-	"你好", "好的", "收到", "谢谢", "辛苦了", "点赞", "加油", "太棒了",
-	"早上好", "晚安", "哈哈哈", "开心", "比心", "抱抱", "期待", "庆祝",
-	"疑问", "震惊", "委屈", "哭了", "生气", "无语", "害羞", "困了",
-	"在忙", "马上处理", "稍等", "完成", "开会中", "喝咖啡", "下班啦", "再见",
+	"😀", "😘", "🥳", "😭", "🥺", "🤑", "🤒", "😴",
+	"🥵", "😵", "🤐", "🫣", "😨", "🤬", "🔥", "💯",
+	"🎉", "🏆", "🚀", "🤝", "🖕", "👌", "🫰", "🤙",
+	"✌", "🤟", "👋", "🫶", "👏", "🫂", "💔", "🤡",
+	"😂", "🤫", "🫪", "😜",
+}
+
+// 展示顺序独立于永久编号，调整面板布局时不改变历史消息和收藏指向的资源。
+var builtinDisplayOrder = [...]int{
+	// 脸部表情
+	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 31, 32, 33, 34, 35,
+	// 手势
+	19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+	// 其他
+	14, 15, 16, 17, 18, 29, 30,
 }
 
 type Sticker struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	URL  string `json:"url"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	URL          string `json:"url"`
+	ThumbnailURL string `json:"thumbnail_url,omitempty"`
 }
 
 type List struct {
@@ -56,24 +68,24 @@ type List struct {
 
 type ObjectStorage interface {
 	PublicURL(context.Context, string) (string, error)
+	ReadSticker(context.Context, string, int64) ([]byte, error)
 	DeleteSticker(context.Context, string) error
 }
 
 type Service struct {
 	db      *gorm.DB
-	origin  string
 	files   fileapp.PublicUploader
 	objects ObjectStorage
 }
 
-func NewService(db *gorm.DB, origin string, files fileapp.PublicUploader, objects ObjectStorage) *Service {
-	return &Service{db: db, origin: strings.TrimSuffix(origin, "/"), files: files, objects: objects}
+func NewService(db *gorm.DB, files fileapp.PublicUploader, objects ObjectStorage) *Service {
+	return &Service{db: db, files: files, objects: objects}
 }
 
 func builtinID(i int) string { return fmt.Sprintf("builtin:%04d", i) }
 
-func (s *Service) builtin(i int) Sticker {
-	return Sticker{ID: builtinID(i), Name: builtinNames[i], URL: fmt.Sprintf("%s/assets/stickers/builtin/%d.webp", s.origin, i)}
+func builtin(i int) Sticker {
+	return Sticker{ID: builtinID(i), Name: builtinNames[i], URL: fmt.Sprintf("/assets/stickers/builtin/%d.webp", i), ThumbnailURL: fmt.Sprintf("/assets/stickers/builtin/thumbnails/%d.webp", i)}
 }
 
 // 返回 -1 表示自定义资源。只允许一种规范拼写，避免同一表情占用多个收藏名额。
@@ -136,7 +148,18 @@ func (s *Service) custom(ctx context.Context, row store.Sticker) (Sticker, error
 	if err != nil {
 		return Sticker{}, err
 	}
-	return Sticker{ID: row.ID, Name: row.Name, URL: url}, nil
+	item := Sticker{ID: row.ID, Name: row.Name, URL: url}
+	if row.ThumbnailObjectKey != nil {
+		if *row.ThumbnailObjectKey == row.ObjectKey {
+			item.ThumbnailURL = url
+		} else {
+			item.ThumbnailURL, err = s.objects.PublicURL(ctx, *row.ThumbnailObjectKey)
+			if err != nil {
+				return Sticker{}, err
+			}
+		}
+	}
+	return item, nil
 }
 
 func (s *Service) Get(ctx context.Context, id string) (Sticker, error) {
@@ -145,7 +168,7 @@ func (s *Service) Get(ctx context.Context, id string) (Sticker, error) {
 		return Sticker{}, err
 	}
 	if i >= 0 {
-		return s.builtin(i), nil
+		return builtin(i), nil
 	}
 	row, err := customRecord(s.db.WithContext(ctx), id)
 	if err != nil {
@@ -160,9 +183,9 @@ func (s *Service) List(ctx context.Context, userID string) (List, error) {
 	if err := db.Where("user_id = ?", userID).Order("created_at DESC, sticker_id").Find(&refs).Error; err != nil {
 		return List{}, err
 	}
-	result := List{BuiltinItems: make([]Sticker, len(builtinNames)), Items: make([]Sticker, len(refs))}
-	for i := range builtinNames {
-		result.BuiltinItems[i] = s.builtin(i)
+	result := List{BuiltinItems: make([]Sticker, len(builtinDisplayOrder)), Items: make([]Sticker, len(refs))}
+	for pos, id := range builtinDisplayOrder {
+		result.BuiltinItems[pos] = builtin(id)
 	}
 	// UUID 和内置 ID 共用一个收藏列表，批量加载自定义资源，避免按行查询。
 	custom := make(map[string]int)
@@ -173,7 +196,7 @@ func (s *Service) List(ctx context.Context, userID string) (List, error) {
 			return List{}, err
 		}
 		if i >= 0 {
-			result.Items[j] = result.BuiltinItems[i]
+			result.Items[j] = builtin(i)
 			continue
 		}
 		custom[ref.StickerID] = j
@@ -284,9 +307,30 @@ func (s *Service) discardUpload(ctx context.Context, userID string, fresh *store
 			return
 		}
 	}
-	if err := s.objects.DeleteSticker(cleanup, fresh.ObjectKey); err != nil {
-		slog.Error("清理未入库的表情文件失败", "sticker_id", fresh.ID, "error", err)
+	keys := []string{fresh.ObjectKey}
+	if fresh.ThumbnailObjectKey != nil && *fresh.ThumbnailObjectKey != fresh.ObjectKey {
+		keys = append(keys, *fresh.ThumbnailObjectKey)
 	}
+	for _, key := range keys {
+		if err := s.objects.DeleteSticker(cleanup, key); err != nil {
+			slog.Error("清理未入库的表情文件失败", "sticker_id", fresh.ID, "key", key, "error", err)
+		}
+	}
+}
+
+func (s *Service) put(ctx context.Context, key string, data []byte) (fileapp.PublicFile, error) {
+	return s.files.UploadPublic(ctx, fileapp.UploadPublicCommand{ObjectKey: key, Content: bytes.NewReader(data), ContentType: "image/webp", SizeBytes: int64(len(data))})
+}
+
+func (s *Service) putThumbnail(ctx context.Context, row *store.Sticker, thumb []byte) (string, error) {
+	if len(thumb) == 0 {
+		row.ThumbnailObjectKey = &row.ObjectKey
+		return s.objects.PublicURL(ctx, row.ObjectKey)
+	}
+	key := "stickers/thumbnails/" + row.ID + ".webp"
+	row.ThumbnailObjectKey = &key
+	file, err := s.put(ctx, key, thumb)
+	return file.URL, err
 }
 
 func (s *Service) Upload(ctx context.Context, userID, name string, data []byte) (Sticker, error) {
@@ -300,7 +344,11 @@ func (s *Service) Upload(ctx context.Context, userID, name string, data []byte) 
 	if err := checkLimit(s.db.WithContext(ctx), userID); err != nil {
 		return Sticker{}, err
 	}
-	if err := media.ValidateStickerWebP(data); err != nil {
+	thumb, err := media.StickerThumbnail(data)
+	if err != nil {
+		if errors.Is(err, media.ErrImageWebPEncoding) {
+			return Sticker{}, err
+		}
 		if errors.Is(err, media.ErrStickerAnimationTooLarge) {
 			return Sticker{}, ErrAnimationTooLarge
 		}
@@ -311,13 +359,18 @@ func (s *Service) Upload(ctx context.Context, userID, name string, data []byte) 
 	}
 	id := uuid.NewString()
 	key := "stickers/" + id + ".webp"
-	file, err := s.files.UploadPublic(ctx, fileapp.UploadPublicCommand{ObjectKey: key, Content: bytes.NewReader(data), ContentType: "image/webp", SizeBytes: int64(len(data))})
+	file, err := s.put(ctx, key, data)
 	if err != nil {
 		return Sticker{}, err
 	}
 	row := store.Sticker{ID: id, Name: name, ObjectKey: key}
+	thumbnailURL, err := s.putThumbnail(ctx, &row, thumb)
+	if err != nil {
+		s.discardUpload(ctx, userID, &row, false)
+		return Sticker{}, err
+	}
 	if err := s.save(ctx, userID, id, &row); err != nil {
 		return Sticker{}, err
 	}
-	return Sticker{ID: id, Name: name, URL: file.URL}, nil
+	return Sticker{ID: id, Name: name, URL: file.URL, ThumbnailURL: thumbnailURL}, nil
 }

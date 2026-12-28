@@ -144,7 +144,7 @@ type messageReplyToResponse struct {
 }
 
 type messageResponse struct {
-	Summary          string                      `json:"summary,omitempty" example:"[表情] 收到"`
+	Summary          string                      `json:"summary,omitempty" example:"[表情] 🥳"`
 	ClientMessageID  string                      `json:"client_message_id" example:"9c08f2dd-0af6-4e99-b486-2f0c841822be"`
 	Body             json.RawMessage             `json:"body,omitempty" swaggertype:"object"`
 	ConversationID   string                      `json:"conversation_id" example:"7f8d8b84-6d2c-4b12-9a8a-019a7e2787d4"`
@@ -348,7 +348,7 @@ func (a *MessageAPI) listAttachments(c echo.Context) error {
 //
 // @Summary 发送消息
 // @Description 普通用户向自己参与的会话发送 text、markdown、link、card、chart、choice、sticker，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。
-// @Description 表情 body 为 {"type":"sticker","sticker_id":"builtin:0002"}，也支持自定义表情 UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] 收到」，回执、历史和实时事件一致。
+// @Description 表情 body 为 {"type":"sticker","sticker_id":"builtin:0002"}，也支持自定义表情 UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] 🥳」，回执、历史和实时事件一致。
 // @Tags 客户端消息
 // @Accept json
 // @Produce json

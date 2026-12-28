@@ -53,3 +53,74 @@ func TestValidateStickerWebP(t *testing.T) {
 		}
 	}
 }
+func TestStickerThumbnailPreservesFrameOffsetAndAlpha(t *testing.T) {
+	first := image.NewNRGBA(image.Rect(0, 0, 8, 8))
+	first.Set(2, 3, color.NRGBA{R: 255, A: 127})
+	var buf bytes.Buffer
+	if err := nativewebp.EncodeAll(&buf, &nativewebp.Animation{Images: []image.Image{first}, Durations: []uint{40}, Disposals: []uint{0}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	raw := buf.Bytes()
+	// 将首帧放在透明 16×16 画布的 (4,2)，模拟局部帧压缩。
+	raw[24], raw[27] = 15, 15
+	frame := bytes.Index(raw, []byte("ANMF")) + 8
+	raw[frame], raw[frame+3] = 2, 1
+	thumb, err := StickerThumbnail(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := webp.DecodeRGBA(thumb)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds() != image.Rect(0, 0, 16, 16) || img.RGBAAt(6, 5).A != 127 || img.RGBAAt(2, 3).A != 0 {
+		t.Fatal("首帧坐标或透明通道错误")
+	}
+}
+func TestStickerPosterSkipsSparseIntroButKeepsVisibleFirstFrame(t *testing.T) {
+	canvas := image.Rect(0, 0, 16, 16)
+	blank := image.NewNRGBA(canvas)
+	dot := image.NewNRGBA(canvas)
+	dot.Set(2, 2, color.White)
+	visible := image.NewNRGBA(canvas)
+	for y := 0; y < 8; y++ {
+		for x := 0; x < 8; x++ {
+			visible.Set(x, y, color.White)
+		}
+	}
+	full := image.NewNRGBA(canvas)
+	for i := range full.Pix {
+		full.Pix[i] = 255
+	}
+	for _, tc := range []struct {
+		name   string
+		frames []image.Image
+		want   int
+	}{
+		{"透明开头", []image.Image{blank, dot, visible}, 64},
+		{"稀疏开头", []image.Image{dot, visible, full}, 256},
+		{"首帧已清晰", []image.Image{visible, full, blank}, 64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			if err := nativewebp.EncodeAll(&buf, &nativewebp.Animation{Images: tc.frames, Durations: []uint{40, 40, 40}, Disposals: []uint{1, 1, 1}}, nil); err != nil {
+				t.Fatal(err)
+			}
+			thumb, err := StickerThumbnail(buf.Bytes())
+			if err != nil {
+				t.Fatal(err)
+			}
+			img, err := webp.DecodeRGBA(thumb)
+			if err != nil {
+				t.Fatal(err)
+			}
+			total := 0
+			for i := 3; i < len(img.Pix); i += 4 {
+				total += int(img.Pix[i])
+			}
+			if total != tc.want*255 {
+				t.Fatalf("封面透明度总量 %d，预期 %d", total, tc.want*255)
+			}
+		})
+	}
+}

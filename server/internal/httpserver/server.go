@@ -256,11 +256,10 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.entitySync = entitysync.NewService(entitysync.Dependencies{
 		DB: db, UserPresence: server.realtime, AppPresence: server.appConnections,
 	})
-	var stickerOrigin string
-	if cfg.Server.PublicHostname != "" {
-		stickerOrigin = cfg.Server.ClientOrigin()
+	stickers := sticker.NewService(db, server.files, storage)
+	if workerContext != nil && storage != nil {
+		go stickers.BackfillThumbnails(workerContext)
 	}
-	stickers := sticker.NewService(db, stickerOrigin, server.files, storage)
 	server.messageContents = messagecontentapp.NewService(messagecontentapp.Dependencies{
 		StickerName: stickers.Name,
 		EntityCards: server.entityCards,

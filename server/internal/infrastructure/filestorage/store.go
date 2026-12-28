@@ -22,6 +22,7 @@ type Store struct {
 type Storage interface {
 	fileapp.BlobStorage
 	PublicURL(context.Context, string) (string, error)
+	ReadSticker(context.Context, string, int64) ([]byte, error)
 	DeleteSticker(context.Context, string) error
 }
 
@@ -54,6 +55,14 @@ func (s *Store) PublicURL(ctx context.Context, key string) (string, error) {
 		return "", err
 	}
 	return client.PublicObjectURL(key)
+}
+
+func (s *Store) ReadSticker(ctx context.Context, key string, limit int64) ([]byte, error) {
+	client, err := s.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return client.ReadSticker(ctx, key, limit)
 }
 
 func (s *Store) DeleteSticker(ctx context.Context, key string) error {

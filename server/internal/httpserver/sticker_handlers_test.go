@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"app/internal/media"
 	"app/internal/store"
 	"github.com/HugoSmits86/nativewebp"
 	"github.com/google/uuid"
@@ -73,19 +74,28 @@ func TestStickerLibrary(t *testing.T) {
 	_, body := getJSON(t, server, myStickers, a)
 	data := requireSuccess(t, body)
 	builtin := data["builtin_items"].([]any)
-	if len(builtin) != 32 || len(data["items"].([]any)) != 0 {
+	if len(builtin) != 36 || len(data["items"].([]any)) != 0 {
 		t.Fatal("初始列表异常")
 	}
-	_, body = getJSON(t, server, stickerDetails+"builtin:0002", a)
+	var names strings.Builder
+	for _, item := range builtin {
+		names.WriteString(item.(map[string]any)["name"].(string))
+	}
+	const wantOrder = "😀😘🥳😭🥺🤑🤒😴🥵😵🤐🫣😨🤬🤡😂🤫🫪😜" + "🤝🖕👌🫰🤙✌🤟👋🫶👏" + "🔥💯🎉🏆🚀🫂💔"
+	if names.String() != wantOrder {
+		t.Fatalf("内置表情展示顺序错误：%s", names.String())
+	}
+	// 编号 14 的火焰已移到其他表情区，详情和收藏必须仍按原编号取图。
+	_, body = getJSON(t, server, stickerDetails+"builtin:0014", a)
 	got := requireSuccess(t, body)
-	if !reflect.DeepEqual(got, builtin[2]) || got["name"] != "收到" || !strings.HasSuffix(got["url"].(string), "/assets/stickers/builtin/2.webp") {
+	if !reflect.DeepEqual(got, builtin[29]) || got["name"] != "🔥" || got["url"] != "/assets/stickers/builtin/14.webp" || got["thumbnail_url"] != "/assets/stickers/builtin/thumbnails/14.webp" {
 		t.Fatalf("内置表情不一致：%v", got)
 	}
-	for _, id := range []string{"builtin:0002", "builtin:0002"} {
+	for _, id := range []string{"builtin:0014", "builtin:0014"} {
 		_, body = postJSON(t, server, myStickers, map[string]any{"sticker_id": id}, a)
 		requireSuccess(t, body)
 	}
-	for _, id := range []string{"builtin:0032", "builtin:2", "builtin:-001", uuid.NewString()} {
+	for _, id := range []string{"builtin:0036", "builtin:2", "builtin:-001", uuid.NewString()} {
 		resp, body := postJSON(t, server, myStickers, map[string]any{"sticker_id": id}, a)
 		if resp.StatusCode != 400 && resp.StatusCode != 404 {
 			t.Fatalf("无效 ID %q: %v", id, body)
@@ -116,18 +126,23 @@ func TestStickerLibrary(t *testing.T) {
 	created := requireSuccess(t, body)
 	id := created["id"].(string)
 	path := "/mygod-public/stickers/" + id + ".webp"
-	if created["url"] != "https://assets.example.test"+path || created["name"] != "点赞" {
+	thumbPath := "/mygod-public/stickers/thumbnails/" + id + ".webp"
+	if created["url"] != "https://assets.example.test"+path || created["name"] != "点赞" || created["thumbnail_url"] != "https://assets.example.test"+thumbPath {
 		t.Fatal(created)
 	}
 	objects.mu.Lock()
 	same := bytes.Equal(objects.objects[path], buf.Bytes())
+	thumb := objects.objects[thumbPath]
 	objects.mu.Unlock()
+	if media.ValidateStickerWebP(thumb) != nil || bytes.Contains(thumb, []byte("ANMF")) {
+		t.Fatal("没有写入静态首帧")
+	}
 	if !same {
 		t.Fatal("原始动图未写入公开桶")
 	}
 	_, body = getJSON(t, server, myStickers, a)
 	items := requireSuccess(t, body)["items"].([]any)
-	if len(items) != 2 || !reflect.DeepEqual(items[0], created) || !reflect.DeepEqual(items[1], builtin[2]) {
+	if len(items) != 2 || !reflect.DeepEqual(items[0], created) || !reflect.DeepEqual(items[1], got) {
 		t.Fatal(items)
 	}
 	_, body = getJSON(t, server, myStickers, b)
@@ -164,8 +179,8 @@ func TestStickerLibrary(t *testing.T) {
 	}
 	objects.mu.Lock()
 	defer objects.mu.Unlock()
-	if len(objects.objects) != 1 || !bytes.Equal(objects.objects[path], buf.Bytes()) {
-		t.Fatal("回滚后应只保留已入库的原表情")
+	if len(objects.objects) != 2 || !bytes.Equal(objects.objects[path], buf.Bytes()) || !bytes.Equal(objects.objects[thumbPath], thumb) {
+		t.Fatal("回滚后应只保留已入库的原表情与缩略图")
 	}
 }
 
@@ -204,8 +219,8 @@ func TestStickerAnimationPixelLimit(t *testing.T) {
 	requireError(t, body, "sticker_animation_too_large")
 	objects.mu.Lock()
 	defer objects.mu.Unlock()
-	if len(objects.objects) != 1 {
-		t.Fatal("超限动图不应上传到公开桶")
+	if len(objects.objects) != 2 {
+		t.Fatal("公开桶应只有合规动图及其缩略图")
 	}
 }
 
@@ -225,7 +240,7 @@ func TestStickerMessages(t *testing.T) {
 	defer bobConn.Close()
 	readRealtimeEvent(t, bobConn) // system.ready
 	_, body := getJSON(t, server, stickerDetails+"builtin:0002", cookie)
-	if requireSuccess(t, body)["url"] != "https://chat.example.test/assets/stickers/builtin/2.webp" {
+	if requireSuccess(t, body)["url"] != "/assets/stickers/builtin/2.webp" {
 		t.Fatal(body)
 	}
 	custom := store.Sticker{ID: uuid.NewString(), Name: "大笑", ObjectKey: "stickers/test.webp"}
@@ -233,14 +248,14 @@ func TestStickerMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := "/api/client/conversations/" + source.ID + "/messages"
-	for _, id := range []string{uuid.NewString(), "builtin:0032"} {
+	for _, id := range []string{uuid.NewString(), "builtin:0036"} {
 		resp, body := postJSON(t, server, path, map[string]any{"client_message_id": uuid.NewString(), "body": map[string]any{"type": "sticker", "sticker_id": id}}, cookie)
 		if resp.StatusCode != 404 {
 			t.Fatalf("不可发送的表情：%d %v", resp.StatusCode, body)
 		}
 	}
 	var ids []string
-	for _, tc := range []struct{ id, summary string }{{custom.ID, "[表情] 大笑"}, {"builtin:0002", "[表情] 收到"}} {
+	for _, tc := range []struct{ id, summary string }{{custom.ID, "[表情] 大笑"}, {"builtin:0002", "[表情] 🥳"}} {
 		req := map[string]any{"client_message_id": uuid.NewString(), "body": map[string]any{"type": "sticker", "sticker_id": tc.id, "name": "伪造名称", "url": "无效地址"}}
 		if len(ids) > 0 {
 			req["reply_to_message_id"] = ids[0]
@@ -288,7 +303,7 @@ func TestStickerMessages(t *testing.T) {
 	if err := json.Unmarshal(forwarded[0].Body, &bundle); err != nil || len(bundle.Items) != 2 {
 		t.Fatalf("合并转发：%s %v", forwarded[0].Body, err)
 	}
-	for i, want := range []string{"[表情] 大笑", "[表情] 收到"} {
+	for i, want := range []string{"[表情] 大笑", "[表情] 🥳"} {
 		if forwarded[i+1].Summary != want || bundle.Items[i].Summary != want {
 			t.Fatalf("第 %d 条转发摘要错误", i)
 		}
@@ -304,7 +319,7 @@ func TestStickerMessages(t *testing.T) {
 		m := row.(map[string]any)
 		seen[m["id"].(string)] = m["summary"]
 	}
-	if old, ok := seen[ids[0]]; !ok || old != nil || seen[ids[1]] != "[表情] 收到" {
+	if old, ok := seen[ids[0]]; !ok || old != nil || seen[ids[1]] != "[表情] 🥳" {
 		t.Fatalf("历史表情摘要：%v", seen)
 	}
 }
