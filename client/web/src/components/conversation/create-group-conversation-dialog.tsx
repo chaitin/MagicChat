@@ -305,7 +305,12 @@ function CreateGroupMemberItem({
     >
       <Label htmlFor={checkboxId}>
         <ItemMedia>
-          <SelectionListAvatar avatar={candidate.avatar} name={displayName} />
+          <SelectionListAvatar
+            ownerId={candidate.id}
+            ownerKind={candidate.type}
+            avatar={candidate.avatar}
+            name={displayName}
+          />
         </ItemMedia>
         <ItemContent className="min-w-0">
           <ItemTitle className="truncate">{displayName}</ItemTitle>

@@ -20,7 +20,8 @@ import {
   EmptyHeader,
   EmptyMedia,
 } from "@/components/ui/empty"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { getAvatarInitial } from "@/lib/avatar"
 import { formatActivityTime } from "@/lib/activity-time"
@@ -154,7 +155,11 @@ export function GlobalSearchCommand({
   const requestedDirectory = React.useRef(false)
   React.useEffect(() => {
     if (!open) requestedDirectory.current = false
-    else if (hasKeyword && showDirectoryResults && !requestedDirectory.current) {
+    else if (
+      hasKeyword &&
+      showDirectoryResults &&
+      !requestedDirectory.current
+    ) {
       requestedDirectory.current = true
       onOpen?.()
     }
@@ -434,7 +439,12 @@ export function GlobalSearchCommand({
                     onSelect={() => selectMessageResult(result)}
                     value={`message:${result.message.id}`}
                   >
-                    <MessageSearchResultAvatar result={result} />
+                    <MessageSearchResultAvatar
+                      result={result}
+                      conversation={conversations.find(
+                        (item) => item.id === result.conversation.id
+                      )}
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2 text-sm font-medium">
                         <span className="min-w-0 flex-1 truncate">
@@ -521,7 +531,13 @@ function DirectorySearchResultAvatar({ item }: { item: DirectorySearchItem }) {
   return (
     <Avatar className="size-8 rounded-sm bg-muted after:rounded-sm">
       {item.avatar && (
-        <AvatarImage alt={name} className="rounded-sm" src={item.avatar} />
+        <ProfileAvatarImage
+          ownerId={item.id}
+          ownerKind={item.type}
+          alt={name}
+          className="rounded-sm"
+          src={item.avatar}
+        />
       )}
       <AvatarFallback className="rounded-sm">
         {item.type === "app" ? (
@@ -536,14 +552,26 @@ function DirectorySearchResultAvatar({ item }: { item: DirectorySearchItem }) {
 
 function MessageSearchResultAvatar({
   result,
+  conversation,
 }: {
   result: ClientMessageSearchResult
+  conversation?: ClientConversation
 }) {
+  if (conversation)
+    return (
+      <ConversationAvatar
+        className="size-8"
+        conversation={conversation}
+        sourceAvatarClassName="size-4"
+      />
+    )
   const name = result.conversation.name || "会话"
   return (
     <Avatar className="size-8 rounded-sm bg-muted after:rounded-sm">
-      {result.conversation.avatar && (
-        <AvatarImage
+      {result.conversation.type === "group" && result.conversation.avatar && (
+        <ProfileAvatarImage
+          ownerId={result.conversation.id}
+          ownerKind="group"
           alt={name}
           className="rounded-sm"
           src={result.conversation.avatar}

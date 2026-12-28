@@ -3,7 +3,8 @@ import { Bot, NotificationOff, Pin } from "@/components/icons"
 import { ConversationListItemMenu } from "@/components/conversation-list-item-menu"
 import { ConversationAvatar } from "@/components/conversation/conversation-avatar"
 import { Badge } from "@/components/ui/badge"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar"
 import { formatActivityTime } from "@/lib/activity-time"
 import type {
@@ -179,7 +180,9 @@ function ConversationListAvatar({
       {conversation.type === "topic" && sourceSender ? (
         <Avatar className="size-8 rounded-full bg-muted after:rounded-full">
           {sourceSender.avatar && (
-            <AvatarImage
+            <ProfileAvatarImage
+              ownerId={sourceSender.id}
+              ownerKind={sourceSender.type}
               alt={sourceSender.name}
               className="rounded-full"
               src={sourceSender.avatar}

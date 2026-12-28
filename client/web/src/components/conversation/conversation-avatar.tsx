@@ -3,15 +3,11 @@ import { Bot } from "@/components/icons"
 import { useSdk } from "@/sdk/context"
 
 import { GroupAvatar } from "@/components/group-avatar"
-import {
-  Avatar,
-  AvatarBadge,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar"
+import { Avatar, AvatarBadge, AvatarFallback } from "@/components/ui/avatar"
 import type { ClientConversation } from "@/lib/client-data-api"
 import {
   getConversationAvatarName,
+  getConversationAvatarOwner,
   getConversationAvatarType,
 } from "@/lib/conversation-avatar-presentation"
 import { cn } from "@/lib/utils"
@@ -49,7 +45,9 @@ export function ConversationAvatar({
               )}
             >
               {sourceSender.avatar && (
-                <AvatarImage
+                <ProfileAvatarImage
+                  ownerId={sourceSender.id}
+                  ownerKind={sourceSender.type}
                   alt={sourceSender.name}
                   className="rounded-full"
                   src={sourceSender.avatar}
@@ -97,10 +95,13 @@ function BaseConversationAvatar({
   online?: boolean
 }) {
   const sdk = useSdk()
+  const ownerId = conversation.avatar
+    ? getConversationAvatarOwner(conversation, sdk?.identity.user.id)
+    : undefined
   if (avatarType === "group") {
     return (
       <GroupAvatar
-        groupId={conversation.type === "group" ? conversation.id : undefined}
+        groupId={ownerId}
         avatar={conversation.avatar}
         className={className}
         name={avatarName}
@@ -114,13 +115,7 @@ function BaseConversationAvatar({
         <ProfileAvatarImage
           alt={avatarName}
           ownerKind={avatarType === "app" ? "app" : "user"}
-          ownerId={
-            conversation.type === "topic"
-              ? undefined
-              : conversation.members?.find(
-                  (member) => member.id !== sdk?.identity.user.id
-                )?.id
-          }
+          ownerId={ownerId}
           className="rounded-sm"
           src={conversation.avatar}
         />

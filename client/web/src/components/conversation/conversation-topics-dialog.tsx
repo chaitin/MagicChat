@@ -7,7 +7,8 @@ import { formatActivityTime } from "@/lib/activity-time"
 import { getAvatarInitial } from "@/lib/avatar"
 import { useOptionalClientData } from "@/lib/client-data-context"
 import { getClientDataErrorMessage } from "@/lib/client-data-state"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -219,7 +220,9 @@ function TopicListItem({
       type="button"
     >
       <Avatar className="mt-0.5 size-8">
-        <AvatarImage
+        <ProfileAvatarImage
+          ownerId={topic.topic?.sourceSender.id}
+          ownerKind={topic.topic?.sourceSender.type}
           alt={sourceProfile.name}
           src={sourceProfile.avatar || undefined}
         />

@@ -7,7 +7,8 @@ import {
   type MentionCandidate,
 } from "@/lib/conversation-composer"
 import { cn } from "@/lib/utils"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Button } from "@/components/ui/button"
 
 export function MentionCandidateMenu({
@@ -69,7 +70,9 @@ export function MentionCandidateMenu({
                 <UserGroup className="size-3.5" />
               </AvatarFallback>
             ) : candidate.avatar ? (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={candidate.id}
+                ownerKind={candidate.targetType}
                 alt={candidate.label}
                 className="rounded-sm"
                 src={candidate.avatar}

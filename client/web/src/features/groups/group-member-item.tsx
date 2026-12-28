@@ -1,7 +1,8 @@
 import { MinusSquare } from "@/components/icons"
 import type { ClientConversationMember } from "@/lib/client-data-api"
 import { getMemberDisplayName } from "./group-members"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Button } from "@/components/ui/button"
 import { UserProfilePopover } from "@/components/user-profile-popover"
 
@@ -64,7 +65,9 @@ function GroupMemberItemContent({
     <>
       <Avatar className="size-8 rounded-sm bg-muted after:rounded-sm">
         {member.avatar && (
-          <AvatarImage
+          <ProfileAvatarImage
+            ownerId={member.id}
+            ownerKind={member.type}
             alt={displayName}
             className="rounded-sm"
             src={member.avatar}

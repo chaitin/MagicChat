@@ -4,7 +4,8 @@ import { Blocks, Camera, X } from "@/components/icons"
 import { toast } from "sonner"
 
 import { AppAccessUserCombobox } from "@/components/contacts/app-access-user-combobox"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -260,7 +261,10 @@ function AppProfileDialogContent({
         >
           <Avatar className="size-17 rounded-sm bg-muted after:rounded-sm">
             {previewAvatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={savedApp.id}
+                ownerKind={"app"}
+                localPreview={!!pendingAvatar}
                 alt={previewName}
                 className="rounded-sm object-cover"
                 src={previewAvatar}

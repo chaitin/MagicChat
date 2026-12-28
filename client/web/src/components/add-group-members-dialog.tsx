@@ -17,7 +17,8 @@ import type {
   ContactApp,
   ContactUser,
 } from "@/lib/client-data-api"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -61,8 +62,13 @@ type AddGroupMemberCandidate = AddGroupUserCandidate | AddGroupAppCandidate
 export function AddGroupMembersDialog({
   conversation,
 }: AddGroupMembersDialogProps) {
-  const { addGroupConversationMembers, contactApps, contacts, me, refreshContacts } =
-    useClientData()
+  const {
+    addGroupConversationMembers,
+    contactApps,
+    contacts,
+    me,
+    refreshContacts,
+  } = useClientData()
   const [keyword, setKeyword] = React.useState("")
   const [open, setOpen] = React.useState(false)
   const [tab, setTab] = React.useState<"users" | "apps">("users")
@@ -391,7 +397,9 @@ function AddGroupMemberItem({
             data-size="sm"
           >
             {candidate.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={candidate.id}
+                ownerKind={candidate.type}
                 alt={displayName}
                 className="rounded-sm"
                 src={candidate.avatar}

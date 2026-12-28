@@ -5,7 +5,8 @@ import { Mail, Phone, UserPen, UserRound } from "@/components/icons"
 import { formatContactPhone } from "@/lib/contact-format"
 import { useClientData, useClientUser } from "@/lib/client-data-context"
 import { cn } from "@/lib/utils"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
   SheetDescription,
   SheetHeader,
@@ -49,7 +50,8 @@ export function DirectConversationInfo({
         <div className="flex justify-center">
           <Avatar className="size-20 rounded-sm bg-muted after:rounded-sm">
             {user.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={user.id}
                 alt={displayName}
                 className="rounded-sm"
                 src={user.avatar}

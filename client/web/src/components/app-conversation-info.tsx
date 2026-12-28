@@ -5,7 +5,8 @@ import { Bot, Circle } from "@/components/icons"
 import { useClientData } from "@/lib/client-data-context"
 import { useContactProfile } from "@/features/contacts/use-contact-profile"
 import { cn } from "@/lib/utils"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
   SheetDescription,
   SheetHeader,
@@ -65,7 +66,9 @@ export function AppConversationInfo({
         <div className="flex flex-col items-center gap-3 text-center">
           <Avatar className="size-20 rounded-sm bg-muted after:rounded-sm">
             {appAvatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={appId}
+                ownerKind={"app"}
                 alt={appName}
                 className="rounded-sm"
                 src={appAvatar}

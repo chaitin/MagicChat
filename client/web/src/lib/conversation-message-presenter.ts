@@ -105,6 +105,7 @@ function getMessageTopic(
     archived: message.topic.archived,
     conversationId: message.topic.conversationId,
     recentReplies: message.topic.recentReplies.map((reply) => ({
+      sender: reply.sender.type === "system" ? undefined : { id: reply.sender.id, type: reply.sender.type },
       author: getTopicReplyAuthor(
         reply.sender,
         conversation,

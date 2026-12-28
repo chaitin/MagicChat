@@ -142,6 +142,8 @@ function areMessageTopicsEqual(
     const nextReply = next.recentReplies[index]
     return (
       reply.id === nextReply.id &&
+      reply.sender?.id === nextReply.sender?.id &&
+      reply.sender?.type === nextReply.sender?.type &&
       reply.author === nextReply.author &&
       reply.avatar === nextReply.avatar &&
       reply.summary === nextReply.summary &&

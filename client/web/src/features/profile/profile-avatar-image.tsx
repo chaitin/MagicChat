@@ -1,20 +1,30 @@
 import * as React from "react"
+import type { HeldAvatar } from "@sdk"
 import { AvatarImage } from "@/components/ui/avatar"
 import { useSdk } from "@/sdk/context"
+import { WorkspaceContext } from "@/lib/workspace-context"
 
-// 本地 URI 由 SDK 共享和释放，组件只负责忽略过期的读取结果。
+function release(avatar?: HeldAvatar | null) {
+  void avatar?.release().catch(() => {})
+}
+
+// 同一实体换图时保留上一份句柄，拿到替换图或离开视图才释放。
 export function ProfileAvatarImage({
   ownerId,
   ownerKind = "user",
+  localPreview = false,
   src,
   ...props
 }: React.ComponentProps<typeof AvatarImage> & {
   ownerId: string | null | undefined
   ownerKind?: "user" | "app" | "group"
+  localPreview?: boolean
 }) {
   const sdk = useSdk()
+  const workspace = React.useContext(WorkspaceContext)
+  const preview = localPreview && src?.startsWith("data:image/")
   const key =
-    sdk && ownerId && src
+    sdk && ownerId && src && !preview
       ? JSON.stringify([sdk.identity.user.id, ownerKind, ownerId])
       : null
   const [resolved, setResolved] = React.useState<{
@@ -22,6 +32,11 @@ export function ProfileAvatarImage({
     key: string
     url?: string
   }>()
+  const held = React.useRef<HeldAvatar | null>(null)
+  React.useEffect(() => () => {
+    release(held.current)
+    held.current = null
+  }, [sdk, key])
   React.useEffect(() => {
     if (!sdk || !ownerId || !key) return
     let active = true
@@ -37,14 +52,17 @@ export function ProfileAvatarImage({
       try {
         const avatar =
           mode === "cache"
-            ? await sdk.client.avatars.get(ownerKind, ownerId, {
+            ? await sdk.client.avatars.acquire(ownerKind, ownerId, {
                 cacheOnly: true,
               })
-            : await sdk.client.avatars.get(ownerKind, ownerId)
-        if (!active) return
+            : await sdk.client.avatars.acquire(ownerKind, ownerId)
+        if (!active) return release(avatar)
         // 资料失效也会发出变更事件，缓存未命中时不要覆盖仍可用的旧图。
         if (avatar || mode === "online") {
+          const previous = held.current
+          held.current = avatar
           setResolved({ sdk, key, url: avatar?.localUri })
+          release(previous)
           if (!avatar?.stale) {
             unsubscribe()
             return
@@ -52,17 +70,16 @@ export function ProfileAvatarImage({
         }
       } catch (error) {
         if (!active) return
-        const network =
-          error &&
-          typeof error === "object" &&
-          "code" in error &&
-          error.code === "network"
-        if (mode === "online")
-          setResolved({
-            sdk,
-            key,
-            url: ownerKind === "group" && !network ? undefined : src,
-          })
+        // 临时断网保留同一实体的本地图；失权等错误不得回退到原地址。
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? error.code
+            : undefined
+        if (code !== "network" && code !== "offline") {
+          release(held.current)
+          held.current = null
+          setResolved({ sdk, key })
+        }
       }
       loading = false
       if (pending) void load(pending)
@@ -92,7 +109,9 @@ export function ProfileAvatarImage({
           ? resolved?.key === key && resolved.sdk === sdk
             ? resolved.url
             : undefined
-          : src || undefined
+          : preview || (workspace && !sdk)
+            ? src || undefined
+            : undefined
       }
       {...props}
     />

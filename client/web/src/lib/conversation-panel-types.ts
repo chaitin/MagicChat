@@ -34,6 +34,7 @@ export type ConversationPanelMessageTopic = {
 }
 
 export type ConversationPanelTopicReply = {
+  sender?: { id: string; type: "user" | "app" }
   author: string
   avatar: string
   id: string

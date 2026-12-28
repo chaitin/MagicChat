@@ -68,7 +68,11 @@ export function AppAccessUserCombobox({
 
             return (
               <ComboboxItem key={user.id} value={user}>
-                <SelectionListAvatar avatar={user.avatar} name={displayName} />
+                <SelectionListAvatar
+                  ownerId={user.id}
+                  avatar={user.avatar}
+                  name={displayName}
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{displayName}</span>
                   <span className="block truncate text-xs text-muted-foreground">

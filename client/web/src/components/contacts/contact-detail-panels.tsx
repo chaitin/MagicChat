@@ -16,7 +16,8 @@ import {
   UserProfilePopoverLink,
   type UserProfile,
 } from "@/components/user-profile-popover"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -96,7 +97,9 @@ export function AppDetailPanel({
             data-testid="contact-detail-avatar"
           >
             {app.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={app.id}
+                ownerKind={"app"}
                 alt={app.name}
                 className="rounded-sm"
                 src={app.avatar}
@@ -328,7 +331,8 @@ export function ContactDetailPanel({
             data-testid="contact-detail-avatar"
           >
             {contact.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={contact.id}
                 alt={displayName}
                 className="rounded-sm"
                 src={contact.avatar}

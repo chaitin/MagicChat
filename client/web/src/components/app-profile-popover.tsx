@@ -14,7 +14,7 @@ import {
   UserProfilePopoverLink,
   type UserProfile,
 } from "@/components/user-profile-popover"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
   Popover,
@@ -89,7 +89,9 @@ export function AppProfilePopover({
         >
           <Avatar className="size-full rounded-sm bg-muted after:rounded-sm">
             {preview.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={preview.id}
+                ownerKind={"app"}
                 alt={preview.name}
                 className="rounded-sm"
                 src={preview.avatar}

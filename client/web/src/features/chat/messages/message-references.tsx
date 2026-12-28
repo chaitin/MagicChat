@@ -1,6 +1,7 @@
 import { MessagesSquare } from "@/components/icons"
 import { getAvatarInitial } from "@/lib/avatar"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import type {
   ConversationPanelMessage,
   ConversationPanelReplyTarget,
@@ -64,7 +65,9 @@ export function TopicReplyPreview({
               <div className="flex min-w-0 items-center gap-2" key={reply.id}>
                 <Avatar className="size-5 shrink-0 rounded-sm bg-background after:rounded-sm">
                   {reply.avatar && (
-                    <AvatarImage
+                    <ProfileAvatarImage
+                      ownerId={reply.sender?.id}
+                      ownerKind={reply.sender?.type}
                       alt={reply.author}
                       className="rounded-sm"
                       src={reply.avatar}
