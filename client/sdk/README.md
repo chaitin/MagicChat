@@ -1,15 +1,17 @@
-# MagicChat Client SDK · 0.20.0
+# MagicChat Client SDK · 0.24.0
 
 升级顺序：先部署兼容旧请求头的服务端，再更新客户端。新版原生端只发送 `X-MagicChat-Native-Session: 2`，浏览器仍使用 Cookie。升级前请发完待发消息、保存草稿并关闭旧页面。新存储目录和原生凭据标识不迁移旧数据，可能需要重新登录。
 
 独立的 IM SDK，使用 Rust/WASM 内核、纯 TypeScript API 和异步宿主。首版供开发集成与验证，不依赖 React，不需要改造已有客户端。协议以仓库的 `docs/server-sync-v2-design.md` 为准。
 
+**0.24.0 同版本重建提示：** `client.request` 不再提供项目、任务、群与项目关联、文档路由和筛选。通过该入口调用旧路由时，不会联网，返回 `request_not_allowed`。桌面项目封面读取方法已移至应用层。请重新构建并配套替换 JS、Worker、WASM、声明及移动端原生库；不要混用旧版同号包。聊天里的实体名片仍按消息协议解析，不加载对应业务数据。
+
 ## 1. 发行包与运行环境
 
-构建的 `magicchat-client-sdk-0.20.0.tgz` 包含内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 需分别重建。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包。
+构建的 `magicchat-client-sdk-0.24.0.tgz` 包含内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 需分别重建。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包。
 
 ```sh
-npm install ./magicchat-client-sdk-0.20.0.tgz
+npm install ./magicchat-client-sdk-0.24.0.tgz
 ```
 
 | 入口 | 作用与要求 |
@@ -19,7 +21,61 @@ npm install ./magicchat-client-sdk-0.20.0.tgz
 | `@magicchat/client-sdk/web` | 模块 Worker、同源 Cookie、Web Locks、SQLite WASM OPFS SAH Pool。要求安全上下文和浏览器支持；不支持时明确失败，不降级为易丢失的内存库 |
 | `@magicchat/client-sdk/mobile` | `nativeMobileHost` 对接随包交付的 Android、iOS 引擎；`mobileHost` 和 `runMobileEngine` 供其他自有宿主使用 |
 | `@magicchat/client-sdk/runtime` | 自有平台接入的协议驱动，定义 `Platform`、`Database`、`Core` 及帧类型 |
+| `@magicchat/client-sdk/messages` | 无平台依赖的正文解析和消息类型 |
+| `@magicchat/client-sdk/preferences` | 作用域偏好存储工厂和后端接口，不需要账号实例 |
+| `@magicchat/client-sdk/web/preferences` | 首屏可同步读取的 Web 偏好，不启动 Worker |
 | `@magicchat/client-sdk/core.wasm` | 三端共用的内核模块，单实例对应一个账号，禁止跨账号复用已初始化的模块实例 |
+
+### 从 0.23.0 升级
+
+Web 去掉单独的 `stage / prepareSend / flush` 队列。三端统一用 `drafts.open(id)`；首屏要立即输入时用 `drafts.bind(id)` 同步取得句柄，订阅 `watch((state, ownEdit) => ...)` 并处理 `ready` 的读取错误。更新直接调用 `update`，持久化由 SDK 防抖。页面离开调用 `close()`，切后台调用 `flush()`；同一 Client 的其他页面不受影响。
+
+- `body` 是当前可编辑内容。调用 `send(snapshot, compose, replyId?)` 后原文移到 `submittingDraft`；此时仍可 `update` 和 `flush` 下一句。只有消息和下一句的变更在同一事务提交后才算本地受理。不要在成功回调中再清空输入。
+- 明确未受理时恢复两段正文并移动提及位置；`pendingReview` 非空时暂停提交，展示上一条并让用户先核对队列和记录。`resolveReview(review, false)` 只保留后续编辑，`true` 将原文合并回输入框，两者都不会发送。`sendOther('media' | 'transcript', dispatch)` 保留原草稿，只落盘核对类型，不保存音频和临时路径。
+- `review` 和 `following` 是保留的恢复字段。仍使用 SQLite v7，可读取已有草稿和旧版核对记录；不可混用旧版内核和新 JS。`npm run check:consumer` 校验 0.19～0.24 的消费示例。
+
+### 从 0.22.0 升级
+
+**破坏性变更**：草稿编辑器不再接受 `editor.send(body)`。传入展示时持有的快照，以及把该快照转换为消息正文的同步函数。快照只在当前编辑会话内有效，不要序列化后传回或在点击发送时取新快照配旧正文。编辑器共享同一会话的状态；自动保存不会使未编辑的正文失效。
+
+```ts
+const editor = await client.drafts.open(conversationId)
+try {
+  editor.update({ text: '收到' })
+  const snapshot = editor.current()
+  const row = await editor.send(snapshot, draft => ({ type: 'text', content: draft.text }))
+  // 此时仅表示本地已受理，不表示已投递。
+  if (row.parsedBody?.type === 'text') console.log(row.localId)
+} finally {
+  await editor.close()
+}
+```
+
+- 旧快照或持久化版本冲突时以 `draft_changed` 拒绝过期提交。重新读取草稿并让用户核对，不自动重发。底层 `messages.send({ consumeDraft, ... })` 保持原语义：版本不符仍可受理但不会清除新草稿。不要对同一会话混用两种编辑方式。
+- 主动 `close()` 和 `logout()` 立即停止接收新操作，等待草稿写入，随后释放 Worker。草稿失败仍执行关闭或尝试登出，并报告错误。账号交接前草稿保存失败时，原账号保持可用，修复存储后可重试。已失效的账号或故障 Worker 无法保证落盘。Web 退出时仍有同步备份保护。
+- 完整消息按 `sendStatus` 区分。`sent` 具有服务端 id 和 seq，待发、重试、失败消息使用 localId 和 clientMessageId，不能用于推进已读。`body` 保留原始 JSON，`parsedBody` 为已投影内容，未知类型保留 raw，撤回后无正文。轻量发送回执不一定是完整消息。语音时长统一读 `durationMs`，旧的 `durationMS` 仅作展示兼容。
+- 所有内置 Web Host 通过同一语音通道注入机制校验 Cookie 身份。离线和关闭立即停止旧流；只有排队的 PCM 会复制，正常发送不增加一次复制。
+- `avatars.acquire(kind,id)`、`attachments.acquire(ref)`、`stickers.acquireImage(id)` 共享 `ResourceHandle` 契约。无头像时返回 null。每个句柄都应在 finally 中等待 release，重复释放安全。缓存清理跳过在用头像，刷新时旧版保留至最后一个句柄归还，失去权限可提前失效。`avatars.get` 仅用于非持有型读取。
+- 作用域偏好使用 `app`、`server(id)`、`account(key)`。旧字符串接口和浏览器同步接口不得访问 `magicchat:preferences:` 保留前缀。不把访问凭据存入偏好。
+- SQLite 仍为 v7，无需清库。新指令依赖配套内核，需同时升级 JS、WASM、Worker 和移动端原生包。`npm run check:consumer` 编译 0.19～0.23 的调用样例，并校验新签名。
+
+### 从 0.21.0 升级
+
+沿用 SQLite v7，升级不清理当前 SDK 数据。Web 必须一起发布 JS、Worker、WASM 和 portable 子目录；移动端重新执行配套原生包准备与构建。手写完整 Client 需补充 `speech`，消息类型穷举分支需覆盖新的正文类型。`npm run check:consumer` 编译 0.19～0.22 调用示例。
+
+1. **消息正文**：`readConfirmedBody(raw)` 校验已确认消息并投影文本、Markdown、链接、卡片、投票、图表、媒体、表情、合并转发和系统事件。合并转发最多 5 层、总计 50 个叶子；不支持表情的展示端可传 `{stickers:false}`，无法完整解析时返回 undefined。`readMessageBody(raw)` 还支持未确认的附件和实体名片，未知格式返回 unknown 与原文。链接的打开权限仍由平台校验。
+2. **转写**：Web 使用 `createWebRuntime(...).createClient(...)`，原生和桌面使用账号管理器返回的 Client。先检查 `client.speech.available`，再用 `create({onTranscript,onCompleted,onError})` 创建单次流。等待 connect 后按序 sendAudio（16 kHz 单声道 PCM16，单帧最多 64 KiB），结束调用 commit 一次，取消调用 close。离线和账号关闭使旧流失效。连接和提交超时分别为 10 秒和 15 秒，不重传已发送音频。桌面独立连接复用账号 Worker 的认证；移动端由原生桥提供传输，无桥时不降级到页面 WebSocket。
+3. **偏好**：`createPreferences(storage)` 接受 getItem、setItem、removeItem。Web 与桌面分别有 `createWebPreferences()`、`createDesktopPreferences(directory)`。每个应用创建一个实例，使用 app、server(serverId)、account(accountKey) 的 get/set/remove，值为 JSON，缺失返回 undefined，同一键的操作按调用顺序执行。strings 只用于已经发布的字符串键，Web sync 用于首屏主题等同步偏好。不得在此保存凭据、草稿或附件。
+4. **Electron 验证**：在安装了同仓 Desktop 的 Electron 和 ws 后执行 `npm run test:electron`。此命令将本地发行包解压至独立资源目录，在 Electron 内置 Node 中启动 Worker，验证 SQLite、WASM 和偏好读写，不覆盖图形进程或安装程序验收。正式打包需保留 SDK 目录结构，Worker 能解析 ws。
+
+### 从 0.20.0 升级
+
+本次沿用 SQLite v7，不清空已接入 SDK 的账号数据。JS、Worker、WASM 及 Android/iOS 原生宿主必须配套升级，不能只替换移动端 JS。旧的 `attachments.acquire(fileId)` 仍可用，手写完整 Client 的实现需要补齐新接口。
+
+- 消息的 `attachmentRef` 可为 `{type:'pending', localId}` 或 `{type:'remote', fileId}`。传给 `attachments.acquire(ref)` 取得短期句柄，使用后在 finally 中等待 release。暂存预览只读当前账号本地副本，确认后改用正式引用。不要跨实例复用 localId 或保存 URI；图片可能被服务端转码。
+- `await client.drafts.open(conversationId)` 取得同一 Client 内共享的编辑会话，支持 current、watch、update、flush、send、close。update(null) 表示清空。flush 等待当前写入，保存失败时保留未提交状态；切账号或退出前等待编辑器 close 或 drafts.flushAll。存储失败重试只针对草稿写入，不重放消息。
+- 自有编辑器使用 `drafts.saveVersion(id, body)` 取得 revision，传给 `messages.send({conversationId:id, body:message, consumeDraft:{revision}})`。受理与按版本清除在同一事务中完成。返回 draftConsumed=false 表示新草稿未被消费，不表示发送失败。不要再无条件清空；结果不明时先核对发送队列。不要对同一会话混用编辑器和直接写入。
+- 仅在 Electron 主进程使用 `@magicchat/client-sdk/desktop` 的 `desktopResources.openStream(handle, {start,end,signal})` 和 `exportTo(handle, absolutePath)`。范围为包含末字节的区间。读完再归还句柄；取消、释放或账号关闭都会中断读取。导出只使用系统保存对话框批准的位置，目标必须不存在，目标文件系统须支持硬链接。不可将路径、原始句柄或任意文件访问能力交给渲染进程。
 
 ### 从 0.19.0 升级
 
@@ -108,7 +164,9 @@ const restored = await accounts.restore(account.key, { online: false })
 await restored.client.setOnline(true)
 ```
 
-- 桌面账号管理器每次管理一个活动实例。`current()` 返回 `{ account, client }` 或 `null`；`list()` 返回按最近使用时间排序的账号摘要，不返回令牌。`restore()` 未传键时选最近账号；`switchTo(key, options?)` 切换后用返回的新 Client，旧实例已关闭。管理器返回的实例已经 `start()`，不要再次启动。生命周期操作统一通过管理器执行。
+- Desktop 和 Mobile 账号管理器各自只持有一个活动实例。`current()` 返回 `{ account, client }` 或 `null`；`list()` 返回按最近使用时间排序的账号摘要，不返回令牌。`restore()` 未传键时选最近账号；切换后以 `switchTo(key, options?)` 的返回值为准。同一有效账号可复用实例。管理器返回的实例已经 `start()`，不要再次启动。
+- **托管生命周期。** 优先使用 `accounts.close()` 和 `accounts.logout()`。直接调用托管 Client 的同名方法也会同步停用该实例，管理器等待释放完成才允许交接。旧 Client 不能作用于重新打开的同一账号。自行 `createClient` 的实例仍由调用者负责关闭。`current() === null` 只表示没有可用实例，不代表宿主已释放，切换和退出仍须等待 Promise。
+- **终止与恢复。** 收到 `auth.expired`（含身份错配）时旧实例已不再是当前实例，失效登录被清除，重新登录后仍可使用原账号的本地数据。引擎终止、无法安全隔离历史或撤权标记写入失败时停用实例，保留登录和聊天库，应用应撤下旧页面并按故障类型复核后再恢复。普通离线、临时网络错误或局部同步失败不会自动退出。不能确认宿主关闭时报告 `sdk_close_unconfirmed`，该管理器不再允许启动或切换账号；完全关闭并重启应用后再试。
 - 账号键绑定服务器 ID、规范化 URL 和用户 ID。主进程用宿主 `safeStorage` 加密整份记录，保存到 `sessions/<key>.session`，只写密文临时文件再原子替换。不保存密码和验证码。安全存储不可用或 Linux 为 `basic_text` 时拒绝保存，不降级为明文。Node 自定义适配须提供等价系统密钥保护。
 - `accounts.logout()` 请求撤销当前原生会话并清理本机登录记录；离线时清理本机记录后仍报告 `offline`，不代表远端已撤销。`accounts.remove(key)` 仅移除本机记录，不请求远端。两者都不删除聊天数据库和草稿。
 - 支持该能力的移动端桥接还提供 `accounts.logoutSaved(key, lastUsedAt)`，仅用于非活动账号。使用所选记录的键与版本，在账号锁内复核后经原生传输登出，不激活该账号。返回 `false` 表示仅确认本地移除，远端结果未知；若目标已变更或本地清理不能确认则拒绝。旧桥不提供此入口，不得默认为本地移除。
@@ -116,41 +174,31 @@ await restored.client.setOnline(true)
 - `auth.login({email, password})` 或 `auth.login({email, code})` 只登录，不创建客户端。原生应用优先使用各自平台的 `createAccountManager`，桌面端与移动端共享账号切换规则，不共享存储实现。Web 返回身份，不返回令牌，已有 Cookie 可用 `auth.restore()`，同源只允许一个活动身份。
 - JS 认证错误可读取 `code`，如 `rate_limited`、`cancelled`、`account_mismatch`，限流时可能带 `retryAfterSeconds`。原生登录错误可通过可选的 `loginStage` 区分登录请求（`request`）、未收到原生会话（`missing_session`）、会话校验（`session`）和本人身份复核（`identity`）。不要自动重放验证码登录。`client.account.getMe()` 返回当前用户的 ID、姓名、昵称、邮箱、手机号和头像。
 
-### 已认证的业务请求（0.12.0）
+### 应用层与当前账号的授权传输
 
-项目、任务和文档模块可以保留自己的数据模型，改为经同一个 `client` 发送 JSON 请求。**移交账号后停止旧代码对该会话的刷新与注销。** 不要复制令牌给第二套 HTTP 客户端。桌面账号管理器负责切换；旧页面必须释放订阅，以新实例重新建立查询。业务缓存键仍应包含服务器 ID、规范化地址及用户 ID。
+应用自己维护接口、模型、权限快照和缓存。Web 使用同源 Cookie；移动端由可信原生桥选择只读操作，见 `Engine.readApplicationJSON`。不要为应用另起一套令牌刷新、注销或聊天连接。切换账号后释放旧订阅，不能把旧实例的请求转交新账号。
+
+Desktop 仅在可信 Main 创建账号管理器时注册 `applicationRoute(operation)`。回调须列举允许的方法、路径和参数，并校验输入后返回 `{method, path, query?, body?}`；`query` 是未经预编码的字符串键值对数组，可保留重复键。`manager.requestApplicationJSON(client, operation, signal?)` 返回原始响应字符串，由应用校验信封和字段。此方法不在 IM Client 上，不能透传给 Renderer。未注册或启用 `requireEmptyQueue` 时禁用。
+
+每次调用都绑定当前 Client 和联网周期。专用端口只复用账号 Worker 的同源授权传输、身份核对、凭据轮换和失效通知，不进入聊天调度、缓存或发件箱。不接受任意主机、请求头、登录或消息发送。取消、断网或关窗不等于回滚；写入回执不明须先查询，不可自动重放。
+
+### IM 与账号的受限 JSON 请求
 
 ```typescript
-const page = await client.request<{
-  personal_project: { id: string }
-  projects: { id: string; name: string }[]
-}>({ method: 'GET', path: '/projects', query: { limit: 20 } })
-const path = '/projects/' + page.personal_project.id + '/tasks'
-const tasks = await client.request({
-  method: 'GET', path, query: { keyword: '发布', label: ['前端', '验收'] },
-})
-const created = await client.request<{ id: string }>({
-  method: 'POST', path, body: { title: '联调检查' },
-})
+const status = await client.request({ method: 'GET', path: '/push/status' })
 ```
 
 `client.request<T>(input, options?)` 只返回成功响应的 `data`，保留服务端字段名。`T` 是调用者提供的类型，不替代业务字段校验。`path` 相对于 `/api/client`，ID 段必须为 UUID。禁止绝对地址、内嵌查询串、路径转义、自定义请求头和上传参数。方法和路径同时匹配才会发出，其他请求返回 `request_not_allowed`。
 
 | 路径 | 允许的方法 |
 |---|---|
-| `/projects`、`/projects/:id/tasks`、`/projects/:id/documents` | GET、POST |
-| `/projects/:id`、`/projects/:id/tasks/:taskId`、`/documents/:id` | GET、PATCH、DELETE |
-| `/projects/:id/groups`、`/projects/:id/members`、`/projects/:id/tasks/:taskId/activities` | GET |
-| `/projects/:id/groups/:groupId`、`/conversations/:id/projects/:projectId` | PUT、DELETE |
-| `/v2/sync/groups/:id/projects` | GET，仅群成员，返回 `{ projects: [{ id, name, avatar, description }] }`，不接受查询参数 |
-| `/projects/:id/tasks/:taskId/comments`、`/documents/:id/move` | POST |
 | `/push/preferences`、`/push/status` | 偏好 GET、PUT；状态仅 GET |
 | `/push/grants`、`/push/grants/:installationId/revoke` | 私服注册 PUT、撤销 POST，安装实例 ID 为 UUID |
 | `/push/routes/resolve` | POST，解析通知目标 |
 | `/blocked-users/:userId`、`/conversations/:id/reports` | 屏蔽状态 GET、屏蔽 PUT、取消 DELETE；举报 POST |
 | `/me/deactivation/code`、`/me/deactivation` | 均为 POST；请求验证码时省略 body，确认时仅传 `{ code: "八位数字" }`。错误验证码返回 `invalid_code`，不刷新会话 |
 
-- 分页列表用 `limit`、`cursor`（文档列表无分页）；任务列表还支持 `keyword`、`status`、`priority`、`assignee_user_id`、`label` 和 `start_date_from/to`、`due_date_from/to`。除数字 `limit` 和可重复的 `label` 字符串数组外，筛选值传字符串。不要预先 URL 编码。写入正文用普通 JSON 对象，不传文件、循环引用或深度超过 32 的结构。
+- 不接受 `query`。写入正文用普通 JSON 对象，不传文件、循环引用或深度超过 32 的结构。
 - 复用当前账号的优先级调度、身份检查和凭据轮换，不写 IM 数据库，不排队离线重放。离线报 `offline`；并发 401 共享刷新，刷新后每个请求至多重试一次。`signal` 取消等待并不撤销已经发出的写入。网络失败、取消或关闭时若提交结果不确定，先查询业务状态，不要直接重复创建。
 - 开始 `close()` 或 `logout()` 即停止接收业务调用，未完成的等待者收到 `closed`。登录失效发出 `auth.expired`，旧实例后续请求返回 `unauthorized`。登录和直接恢复都只接受 HTTPS，回环地址可使用 HTTP 调试。
 - 这里只是当前账号的传输入口。推送授权必须使用对应账号的 Client，不能把其他账号的撤销操作转到当前账号。公共推送网关独立接入；前后台由设备生命周期上报。账号注销成功后由宿主移除对应本机账号并清理业务状态。不要在日志或离线队列中记录推送授权、路由令牌和验证码。
@@ -278,6 +326,13 @@ try {
 
 ### 浏览器
 
+聊天主窗口可用 `runtime = createWebRuntime(server, workerURL)`，在 `runtime.auth.restore()` 后把返回的 `userId` 传给 `await runtime.createClient(userId, { online: navigator.onLine })`，再调用 `await client.start()`。这个入口在基础 Client 上增加两项 Web 能力，不改变其他平台的 Client 接口：
+
+- `client.speech.create({ onTranscript, onCompleted, onError })` 创建单次转写流。等待 `connect()` 成功后用 `sendAudio(pcm)` 发送 16 kHz 单声道 PCM16 的 ArrayBuffer，结束时 `commit()` 一次，取消时 `close()`。SDK 在独立 WebSocket 握手前后复核 Cookie 身份；离线、身份失效、登出或关闭实例会停止转写，不重传录音。
+- Web 使用 `client.drafts.restore(normalize, maxAgeMs)` 批量恢复摘要，normalize 返回带毫秒时间戳 updatedAt 的对象或 null。通过编辑会话的 `update(body)` 暂存、`update(null)` 清除。宿主观察同一会话的未确认变更并在隐藏或退出时同步备份，浏览器禁用存储或强制杀进程时无法保证恢复。
+
+不需要上述能力也可以直接使用基础 Client：
+
 ```typescript
 import { createClient } from '@magicchat/client-sdk'
 import { login, webHost } from '@magicchat/client-sdk/web'
@@ -293,12 +348,36 @@ await client.start()
 
 ## 2. API 约定
 
+### 只读运行状态、执行结果和标准字段
+
+这组增量接口不改变原有成功返回值、消息状态、事件名、错误码和 `outcome` 的含义。不需要改业务页面或迁移数据库。请同时更新 JS、Worker、WASM 和嵌入内核的移动端库；手写完整 `Client` 的模拟对象需要补齐 `state`，仅模拟部分能力时建议使用 `Pick<Client, ...>`。
+
+```ts
+const initial = client.state.current()
+const stop = client.state.subscribe(({ lifecycle, online, connection, lastFullSync }) => {
+  // 立即收到当前快照；之后只在状态变化时收到新快照。
+  if (lifecycle === 'active' && online && connection === 'ready') {
+    // 实时就绪不等于数据已完成校准。
+  }
+})
+stop()
+```
+
+- `current()` 是同步、不可变的只读快照，不触发网络或数据库操作。`lifecycle` 依次表示 `idle`、`starting`、`active`、`closing`、`closed`，认证失效或终止故障分别保留 `expired`、`failed`；终止后不再推送变化。切换账号使用新实例的状态。快照不代替关闭回执。
+- `online` 表示当前实例是否允许联网，`connection` 是 `offline / connecting / ready / disconnected`。套接字临时断开时仍允许 HTTP，主动离线则立即停用。`lastFullSync` 只记录最近一次带 `scope: 'all'` 的完整报告：`null`（尚无）、`complete`（无失败项）、`partial`（有失败项）。不把局部补拉、登录或断线重连当作完成全量同步。
+- `SDKError.outcome` 仍表示命令有没有交给内部通道。新增 `execution` 说明**这次调用失败时能确认什么**：`not_started` 尚未进入实际操作，`rejected` 有明确拒绝证据，`unknown` 无法确认。旧宿主没有传递证据、提交后取消等待、异常回执或多步骤已有副作用时保守处理。文本草稿只有在确认未受理时才直接恢复，回执丢失仍要核对。
+- `SDKError.recovery` 只提供下一步建议，不自动执行：`none` 不直接重试，`retry` 故障解除后可重试，`retry_with_same_key` 使用原幂等键及相同操作参数（例如转发），`reconcile` 先核对原操作，`reauthenticate` 先重新认证。`retryable` 仍只描述故障的可恢复性。重新认证也不代表允许重放写入。消息发送成功仍只表示**本地受理**，最终投递看原有状态事件；已有本地任务应使用 `messages.retry(localId)`，不要再调一次 `send`。
+- 会话查询和订阅新增 `historyVisibleFromSeq`、`lastEventSeq`、`lastMessageAt`、`lastMentionedSeq`、`lastChoiceSeq`、`topicName`。`lastReadSeq` 是本地有效位置（包括待上报和历史起点约束），`confirmedReadSeq` 只表示服务端已确认位置，不能互换。
+- 完整消息提供 `senderId`、`senderType`、`senderName`、`replyToMessageId`、`createdAt`、`revoked` 和 `revokedAt`。时间投影为 Unix 毫秒；缺少服务端时间时为 `null`，本地受理时间仍读 `localCreatedAt`。未提供的可选身份字段不从其他账号或资料猜测。保留原始协议字段，轻量投递回执不承诺完整正文或消息属性。
+
+### 基础调用
+
 - `start()` 完成本地数据库初始化和状态恢复；不代表联网校准已经完成。`connection.changed` 的 `ready` 仅表示实时连接就绪。需要等待 HTTP 校准时，显式调用 `sync()`，检查返回的 `failed` 数组。
 - `close()` 销毁本地实例，不注销账号。`logout()` 尝试撤销远端会话并关闭实例。二者均不主动删除用户草稿或整个数据库；宿主负责清除安全凭据及设备数据保留策略。
 - `setOnline(false)` 暂停联网、断开 WS、清空在线状态；`setOnline(true)` 恢复连接和发送任务。网络可用和窗口处于前台是两个不同信号。网络已断时由服务端租约到期移除前台状态。
 - 可选 `Options` 含 `priority: 'high' | 'normal' | 'low'` 和 `signal: AbortSignal`。取消只停止调用者等待，不能撤销已提交的写入，也不取消其他等待者的共享请求。
 - 常规查询只需要一个异步调用。离线且未缓存返回 `offline`，不会用空历史冒充查询成功。错误通过 `SDKError.code` 区分，例如 `unauthorized`、`account_mismatch`、`conversation_unavailable`、`storage`、`cancelled`。
-- 数据对象中的服务端字段沿用 `snake_case`，SDK 调用参数和本地补充字段使用 `camelCase`。JSON 边界拒绝超出 JavaScript 安全整数范围的整数，避免进度悄悄失真。
+- 服务端原始字段沿用 `snake_case`；新代码优先使用 SDK 的 `camelCase` 领域字段。JSON 边界拒绝超出 JavaScript 安全整数范围的整数，避免进度悄悄失真。
 
 | 功能 | 接口 | 说明 |
 |---|---|---|
@@ -513,7 +592,7 @@ Android 与 iOS 使用相同的 Rust 原生宿主，在后台串行队列中通�
 
 ```kotlin
 dependencies {
-    implementation(files("libs/magicchat-sdk-0.20.0.aar"))
+    implementation(files("libs/magicchat-sdk-0.24.0.aar"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 }
 ```
@@ -560,9 +639,11 @@ await client.start()
 
 两端会先发 `ready`，再由 `start()` 初始化业务状态。原生引擎 `setForeground(false/true)` 会协调上报和联网暂停、恢复；若宿主需要后台保持连接，则用 `client.device.setForeground` 并独立管理网络状态，不要重复驱动两种生命周期入口。退出登录调用 `logout()`；仅结束实例使用 `close()`。不要向业务层开放原生 IO 结果帧的写入权限。
 
+Android / iOS 的 `Engine.readApplicationJSON` 只供可信原生宿主读取同源 JSON，复用当前实例的认证传输，不经过聊天命令分发。宿主必须在原生端固定允许的资源名称和查询参数；不向 JS 转发通用资源选择、路径、请求头或凭据。只允许 GET、单个资源段和可选 UUID；Android 在 IO 线程调用。应用负责返回数据的解析、取消等待和实例切换后的结果校验。
+
 原生引擎用 `ready.value.closeAck = true` 声明支持关闭回执。调用原生 `close()` 后仍须转发最后的 `{"t":"closed"}`，收到后才移除监听。即使投递失败也不能提前解绑。`nativeMobileHost` 同时等待关闭调用和回执，超过 35 秒以 `sdk_close_unconfirmed` 拒绝，不能视为账号锁已释放。旧桥未声明该能力时只等待桥自身关闭。重开同一账号前必须等待上一实例关闭成功。
 
-原生引擎终止时通道在清空订阅前发出 `sync.failed`（`scope: "engine"`）。移动账号管理器在此事件、历史隔离失败或撤权标记写入失败时收回当前实例，不将故障误判为用户注销。通过管理器将离线恢复的同一账号切回在线时，先验证本人身份，再启动联网。注销本机凭据清理失败会返回 `local_logout_unconfirmed`，不应提示已完成本机退出。
+原生引擎终止时通道在清空订阅前发出 `sync.failed`（`scope: "engine"`），按托管实例的终止规则处理。通过管理器将离线恢复的同一账号切回在线时，先验证本人身份，再启动联网。临时网络错误保留本地实例；身份复核明确失效时，即使原生端只返回错误而未另发事件，也会收回实例并通知一次。注销本机凭据清理失败会返回 `local_logout_unconfirmed`，不应提示已完成本机退出。
 
 ### 从源码重建
 

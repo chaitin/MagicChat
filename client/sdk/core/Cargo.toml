@@ -1,6 +1,6 @@
 [package]
 name = "magicchat-core"
-version = "0.20.0"
+version = "0.24.0"
 edition = "2021"
 publish = false
 

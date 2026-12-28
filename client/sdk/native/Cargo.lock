@@ -60,7 +60,7 @@ dependencies = [
 
 [[package]]
 name = "magicchat-mobile"
-version = "0.20.0"
+version = "0.24.0"
 dependencies = [
  "jni",
  "rusqlite",

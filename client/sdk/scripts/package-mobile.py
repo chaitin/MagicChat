@@ -10,7 +10,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / 'dist/mobile'
-VERSION = '0.20.0'
+VERSION = '0.24.0'
 
 
 def android():

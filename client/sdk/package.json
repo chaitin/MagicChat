@@ -1,6 +1,6 @@
 {
   "name": "@magicchat/client-sdk",
-  "version": "0.20.0",
+  "version": "0.24.0",
   "description": "独立的跨平台 IM 客户端 SDK",
   "type": "module",
   "files": [
@@ -25,7 +25,8 @@
     "build:core": "node scripts/cargo.mjs build --locked --target wasm32-unknown-unknown --release && node scripts/copy.mjs",
     "build": "npm run build:core && tsc",
     "check:api": "node scripts/check-api.mjs",
-    "check:consumer": "tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --target es2022 tests/api/consumer.mts tests/api/0.19.mts tests/api/0.20.mts",
+    "check:consumer": "tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --target es2022 tests/api/consumer.mts tests/api/0.19.mts tests/api/0.20.mts tests/api/0.21.mts tests/api/0.22.mts tests/api/0.23.mts tests/api/0.24.mts",
+    "test:electron": "node --test tests/electron-package.mjs",
     "test": "node --test tests/*.test.mjs",
     "test:web": "node tests/browser.mjs",
     "test:server": "node tests/server/run.mjs",
