@@ -62,6 +62,30 @@ public final class Engine: @unchecked Sendable {
             pump(f)
         }
     }
+    /// 仅供可信原生宿主读取同源 JSON，资源名由宿主固定；不暴露凭据、任意路径或写入。
+    public func readApplicationJSON(resource: String, itemID: UUID?, query: [String: String]) async throws -> String {
+        guard resource.range(of: #"^[a-z][a-z0-9_-]{0,63}$"#, options: .regularExpression) != nil,
+              let net = queue.sync(execute: { closed || handle == 0 ? nil : transport })
+        else { throw TransportError("unavailable") }
+        var components = URLComponents()
+        components.path = "/" + resource + (itemID.map { "/" + $0.uuidString.lowercased() } ?? "")
+        if !query.isEmpty {
+            components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        guard let path = components.string else { throw TransportError("invalid_request") }
+        do {
+            let result = try await net.request(path: path, method: "GET", body: nil)
+            guard queue.sync(execute: { !closed }) else { throw TransportError("closed") }
+            return result
+        } catch let error as TransportError {
+            if error.code == "unauthorized" || error.code == "account_mismatch" {
+                enqueue(["t":"disconnect", "error":error.code])
+            }
+            throw error
+        }
+    }
+
     public func setForeground(_ active:Bool){
         enqueue(["t":"call","id":0,"op":"device.lifecycle","args":["foreground":active]])
     }

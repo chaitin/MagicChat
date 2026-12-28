@@ -6,6 +6,7 @@ import { openNodeDatabase } from './desktop/database.js'
 import { nodeFiles } from './desktop/files.js'
 import { network } from './common/network.js'
 import { serveSpeech } from './desktop/speech.js'
+import { serveApplication, type ApplicationRequest } from './desktop/application.js'
 import type { MessagePort } from 'node:worker_threads'
 const port = parentPort!
 const send = (f: Frame) => port.postMessage(f)
@@ -42,6 +43,11 @@ const engine = await runEngine(
   send,
 )
 port.on('message', (frame: Frame & { port?: MessagePort }) => {
+  if (frame.t === 'application' && frame.port && workerData.application) {
+    void serveApplication(frame.port, frame.args as ApplicationRequest, transport.request,
+      error => engine.input({ t: 'disconnect', error }))
+    return
+  }
   if (frame.t === 'speech' && frame.port) {
     void serveSpeech(frame.port, transport.openSpeech)
     return

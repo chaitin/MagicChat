@@ -122,7 +122,7 @@ test('移动宿主接口：独立工作线程中的 WASM 访问 SQLite 和 HTTP�
   await c.start()
   const id = crypto.randomUUID()
   assert.equal((await c.contacts.getUser(id)).name, '测试成员')
-  assert.deepEqual(await c.request({ method: 'GET', path: '/projects' }), {
+  assert.deepEqual(await c.request({ method: 'GET', path: '/push/status' }), {
     owner: userId,
   })
   await c.setOnline(false)

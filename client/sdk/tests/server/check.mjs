@@ -55,16 +55,6 @@ try {
   assert.equal(me.id, target.userId)
   assert.equal(me.email, 'sdk-owner@example.test')
   assert.equal(me.token, undefined)
-  const projects = await c.request({ method: 'GET', path: '/projects', query: { limit: 10 } })
-  assert.ok(Array.isArray(projects.projects))
-  const tasks = '/projects/' + projects.personal_project.id + '/tasks'
-  const task = await c.request({ method: 'POST', path: tasks, body: { title: '联调任务' } })
-  assert.equal(task.project_id, projects.personal_project.id)
-  const taskPage = await c.request({ method: 'GET', path: tasks, query: { keyword: '联调', limit: 10 } })
-  assert.ok(taskPage.tasks.some((v) => v.id === task.id))
-  const removed = await c.request({ method: 'DELETE', path: tasks + '/' + task.id })
-  assert.equal(removed.task_id, task.id)
-  assert.equal(rotations, 1)
   const changed = await c.account.updateProfile({
     nickname: '联调昵称',
     avatar: '/assets/avatars/builtin/07.webp',
@@ -264,8 +254,6 @@ try {
     await receiver.start()
     await bounded(connected.promise, '接收方握手')
     stop()
-    const otherProjects = await receiver.request({ method: 'GET', path: '/projects' })
-    assert.notEqual(otherProjects.personal_project.id, projects.personal_project.id)
     // 仅对本次内存测试账号创建的应用执行管理写入。
     const createdApp = await c.apps.create({
       name: '联调应用',

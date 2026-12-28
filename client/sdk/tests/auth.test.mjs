@@ -397,7 +397,7 @@ test('并发 401 合并刷新，刷新后的身份不符时不使用新身份进
   assert.deepEqual(calls, [null])
 })
 
-test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等待者不撤销其他请求', async (t) => {
+test('桌面宿主、推送偏好和 IM 同时遇到 401 只轮换一次，取消等待者不撤销其他请求', async (t) => {
   const gate = Promise.withResolvers(),
     refreshStarted = Promise.withResolvers(),
     release = Promise.withResolvers()
@@ -410,21 +410,24 @@ test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等�
       await release.promise
       return fresh
     }
-    if (['/v2/sync/state', '/projects', '/push/preferences'].includes(path)) {
+    if (['/v2/sync/state', '/example', '/push/preferences'].includes(path)) {
       if (headers.authorization === 'Bearer ' + old.token) {
         if (++arrived === 3) gate.resolve()
         await gate.promise
         return { statusCode: 401 }
       }
-      if (path === '/projects') return { projects: [{ name: '联合验证' }] }
+      if (path === '/example') return { name: '联合验证' }
       if (path === '/push/preferences') return { pause_when_desktop_active: true }
     }
   })
-  const manager = desktop.createAccountManager(settings(t))
+  const manager = desktop.createAccountManager({
+    ...settings(t),
+    applicationRoute: () => ({ method: 'GET', path: '/example' }),
+  })
   t.after(() => manager.close())
   const { client } = await manager.login({ ...target, email: user.email, password: '测试' })
   const controller = new AbortController()
-  const project = client.request({ method: 'GET', path: '/projects' })
+  const application = manager.requestApplicationJSON(client, 'load')
   const cancelled = client
     .request({ method: 'GET', path: '/push/preferences' }, { signal: controller.signal })
     .catch((e) => e.code)
@@ -433,9 +436,9 @@ test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等�
   controller.abort()
   release.resolve()
   assert.equal(await cancelled, 'cancelled')
-  assert.deepEqual(await project, { projects: [{ name: '联合验证' }] })
+  assert.deepEqual(JSON.parse(await application).data, { name: '联合验证' })
   assert.deepEqual((await sync).failed, [])
-  const business = requests.filter((r) => r.path === '/projects')
+  const business = requests.filter((r) => r.path === '/example')
   assert.deepEqual(
     business.map((r) => r.headers.authorization),
     ['Bearer ' + old.token, 'Bearer ' + fresh.token],
@@ -444,6 +447,152 @@ test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等�
   await manager.logout()
   assert.equal(requests.at(-1).body.refresh_token, fresh.refresh_token)
 })
+test('桌面通道默认关闭，只读管理器即便配置路由也无法开启', async (t) => {
+  const { target, user, requests } = await fixture(t)
+  for (const options of [
+    {},
+    { requireEmptyQueue: true, applicationRoute: () => ({ method: 'GET', path: '/example' }) },
+  ]) {
+    const manager = desktop.createAccountManager({ ...settings(t), ...options })
+    try {
+      const { client } = await manager.login({ ...target, email: user.email, password: '测试' })
+      assert.equal(client.requestApplicationJSON, undefined)
+      await assert.rejects(manager.requestApplicationJSON(client, 'load'), {
+        code: 'request_not_allowed',
+        outcome: 'not_started',
+      })
+    } finally {
+      await manager.close()
+    }
+  }
+  assert.equal(
+    requests.some((r) => r.path === '/example'),
+    false,
+  )
+})
+
+test('桌面宿主只发固定同源 JSON，拦截认证、消息、绝对地址和自定义头，失败写入不重放', async (t) => {
+  const { target, user, requests } = await fixture(t, ({ path }) => {
+    if (path === '/example') return { statusCode: 503 }
+  })
+  // 故意模拟错误的宿主映射，验证 Worker 的第二层限制。
+  const manager = desktop.createAccountManager({ ...settings(t), applicationRoute: (v) => v })
+  t.after(() => manager.close())
+  const { client } = await manager.login({ ...target, email: user.email, password: '测试' })
+  const send = (input) => manager.requestApplicationJSON(client, input)
+  const path = '/example'
+  const invalid = [
+    ...[
+      '/auth/logout',
+      '/auth/native/refresh',
+      '/me/deactivation',
+      '/me',
+      '/apps',
+      '/push/grants',
+      '/conversations/' + uid() + '/messages',
+      '/v2/sync/messages',
+      'https://example.test/x',
+      '//example.test',
+      '/a/../auth/logout',
+      '/a/%2e%2e',
+      '/a?x',
+      '/a#x',
+      '/a//b',
+    ].map((path) => ({ method: 'POST', path })),
+    { method: 'POST', path, headers: {} },
+    { method: 'POST', path, upload: {} },
+    { method: 'GET', path, body: {} },
+    { method: 'POST', path, query: [['key', 'value']] },
+    { method: 'GET', path, query: [['key', {}]] },
+    { method: 'HEAD', path },
+  ]
+  for (const input of invalid) await assert.rejects(send(input), { code: 'request_not_allowed' })
+  for (const v of [1n, new Map(), NaN, String.fromCharCode(0xd800)])
+    await assert.rejects(send({ method: 'POST', path, body: { v } }), {
+      code: 'invalid_arguments',
+      outcome: 'not_started',
+    })
+  assert.equal(
+    requests.some((r) => r.method === 'POST' && r.path !== '/auth/login'),
+    false,
+  )
+  await assert.rejects(send({ method: 'POST', path, body: { key: '一次提交' } }), {
+    code: 'network',
+    outcome: 'unknown',
+    retryable: false,
+  })
+  await client.setOnline(false)
+  await assert.rejects(send({ method: 'POST', path, body: {} }), { code: 'offline', outcome: 'not_started' })
+  await client.setOnline(true)
+  assert.deepEqual(await client.messages.pending(), [])
+  assert.equal(requests.filter((r) => r.path === path).length, 1)
+})
+
+test('桌面请求绑定具体引擎和联网周期，取消、切换、同账号重开不交付旧值；认证失效只通知一次', async (t) => {
+  const waits = Array.from({ length: 3 }, () => ({
+    arrived: Promise.withResolvers(),
+    release: Promise.withResolvers(),
+  }))
+  let calls = 0,
+    expired = false
+  const a = await fixture(t, async ({ path }) => {
+    if (path === '/auth/native/refresh') return { statusCode: 401 }
+    if (path !== '/example') return
+    if (expired) return { statusCode: 401 }
+    const item = waits[calls++]
+    if (item) {
+      item.arrived.resolve()
+      await item.release.promise
+    }
+    return { name: '甲' }
+  })
+  const b = await fixture(t, ({ path }) => (path === '/example' ? { name: '乙' } : undefined))
+  const manager = desktop.createAccountManager({
+    ...settings(t),
+    applicationRoute: () => ({ method: 'GET', path: '/example' }),
+  })
+  t.after(() => manager.close())
+  const login = ({ target, user }) => manager.login({ ...target, email: user.email, password: '测试' })
+  const first = await login(a)
+  const read = (active, signal) => manager.requestApplicationJSON(active.client, 'read', signal)
+  const cancel = new AbortController()
+  await assert.rejects(read(first, AbortSignal.abort()), { code: 'cancelled', outcome: 'not_started' })
+  let next
+  for (const [i, code] of ['cancelled', 'offline', 'closed'].entries()) {
+    const result = assert.rejects(read(first, i === 0 ? cancel.signal : undefined), { code })
+    await waits[i].arrived.promise
+    if (i === 0) cancel.abort()
+    if (i === 1) await first.client.setOnline(false)
+    if (i === 2) next = await login(b)
+    await result
+    waits[i].release.resolve()
+    if (i === 1) await first.client.setOnline(true)
+  }
+  assert.equal(JSON.parse(await read(next)).data.name, '乙')
+  const reopened = await manager.switchTo(first.account.key)
+  assert.notEqual(reopened.client, first.client)
+  for (const old of [first, next]) await assert.rejects(read(old), { code: 'closed', outcome: 'not_started' })
+  assert.equal(JSON.parse(await read(reopened)).data.name, '甲')
+  const notified = Promise.withResolvers()
+  let events = 0
+  reopened.client.subscribe((event) => {
+    if (event.name === 'auth.expired') {
+      events++
+      notified.resolve()
+    }
+  })
+  expired = true
+  await assert.rejects(read(reopened), (e) => ['unauthorized', 'closed'].includes(e.code))
+  await notified.promise
+  assert.equal(manager.current(), null)
+  await assert.rejects(read(reopened), { code: 'closed', outcome: 'not_started' })
+  assert.equal(events, 1)
+  assert.deepEqual(
+    (await manager.list()).map((v) => v.key),
+    [next.account.key],
+  )
+})
+
 test('关闭和退出立即停止接受请求，释放前台时不回传旧结果，重复退出只撤销一次', async (t) => {
   for (const operation of ['close', 'logout']) {
     const entered = Promise.withResolvers(),

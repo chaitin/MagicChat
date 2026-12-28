@@ -58,10 +58,13 @@ func TestIndependentSDK(t *testing.T) {
 	now := time.Now().UTC()
 	owner := insertTestUser(t, db, "sdk-owner@example.test", "甲", store.UserStatusActive, now)
 	peer := insertTestUser(t, db, "sdk-peer@example.test", "乙", store.UserStatusActive, now)
-	// 测试用户绕过正式开户流程，补齐项目列表要求的个人工作区。
-	for _, userID := range []string{owner.ID, peer.ID} {
-		if err := project.ProvisionPersonalWorkspace(db, userID, now); err != nil {
-			t.Fatal(err)
+	desktop := os.Getenv("SDK_DESKTOP_TEST") == "1"
+	if desktop {
+		// 仅应用层验收使用个人工作区，聊天 SDK 不具备办公接口。
+		for _, userID := range []string{owner.ID, peer.ID} {
+			if err := project.ProvisionPersonalWorkspace(db, userID, now); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	group := insertTestConversation(t, db, testConversationInput{createdByUserID: owner.ID, kind: store.ConversationKindGroup, memberIDs: []string{owner.ID, peer.ID}, name: "联调群", now: now})
@@ -72,6 +75,8 @@ func TestIndependentSDK(t *testing.T) {
 	script := "tests/server/check.mjs"
 	if web {
 		script = "../web/scripts/sdk-server.mjs"
+	} else if desktop {
+		script = "../desktop/scripts/sdk-probe/projects-server.mjs"
 	}
 	cmd := exec.CommandContext(ctx, "node", script, srv.URL, group.ID, peer.ID, app.ID)
 	cmd.Dir = os.Getenv("SDK_TEST_ROOT")

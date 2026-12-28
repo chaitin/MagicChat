@@ -20,7 +20,7 @@ const client = await runMobileEngine(
     },
     transport: {
       request: async ({ path, body }) => {
-        if (path === '/projects')
+        if (path === '/push/status')
           return JSON.stringify({ success: true, data: { owner: workerData.userId } })
         if (path !== '/v2/resolve/users') throw new Error('不支持的请求')
         return JSON.stringify({

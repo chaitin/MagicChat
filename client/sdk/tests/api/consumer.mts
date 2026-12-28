@@ -9,7 +9,7 @@ const sent: Message = await client.messages.send({
   body: { type: 'text', content: '资料' },
 })
 await client.messages.retry(sent.localId)
-await client.request<{ id: string }>({ method: 'GET', path: '/projects' })
+await client.request<{ registered: boolean }>({ method: 'GET', path: '/push/status' })
 client.conversations.watch({ limit: 30 }, (rows) => rows.map((row) => row.unreadCount))
 client.contacts.watch({ kind: 'members', groupId: conversationId }, (rows) => rows.map((row) => row.role))
 client.subscribe((event) => {

@@ -1,6 +1,8 @@
 import { Worker } from 'node:worker_threads'
 export {createDesktopPreferences} from './desktop/preferences.js'
 import { desktopSpeechSocket } from './desktop/speech.js'
+import { applicationTransport, type ApplicationTransport } from './desktop/application.js'
+export type { ApplicationRequest } from './desktop/application.js'
 import { accountKey } from './runtime.js'
 import type { WorkerOutput } from './common/frames.js'
 import type { Host } from '../typescript/index.js'
@@ -10,7 +12,7 @@ export type { SafeStorage, Account } from './desktop/account-store.js'
 export { desktopResources, type ReadRange } from './desktop/resources.js'
 export type { AccountOptions, ActiveAccount, SignIn } from './desktop/accounts.js'
 export function createAccountManager(options: AccountOptions) {
-  return manage(options, desktopHost)
+  return manage(options, openDesktop)
 }
 export { login, createNativeAuth as createAuth, AuthError } from './auth/index.js'
 export type {
@@ -25,12 +27,15 @@ export type {
 } from './auth/index.js'
 const owners = new Set<string>()
 export function desktopHost(options: Credentials & { directory: string }): Host {
+  return openDesktop(options)
+}
+function openDesktop(options: Credentials & { directory: string }, attach?: (send: ApplicationTransport) => void): Host {
   return async (target, receive) => {
     if (!options.session?.token) throw new Error('session_required')
     const key = await accountKey(target)
     if (owners.has(key)) throw new Error('account_busy')
     const worker = new Worker(new URL('./desktop-worker.js', import.meta.url), {
-      workerData: { directory: options.directory, key, target, session: options.session },
+      workerData: { directory: options.directory, key, target, session: options.session, application: !!attach },
       execArgv: [],
     })
     owners.add(key)
@@ -74,6 +79,7 @@ export function desktopHost(options: Credentials & { directory: string }): Host 
         }
         if (stopping) return
         if (frame.t === 'ready') {
+          attach?.(applicationTransport(worker))
           resolve({
             speech: { open: () => desktopSpeechSocket(worker) },
             post: (msg) => worker.postMessage(msg),

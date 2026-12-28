@@ -120,7 +120,7 @@ const server = createServer(async (req, res) => {
     res.end(JSON.stringify({ success: true, data: { user: { id: currentUser } } }))
     return
   }
-  if (req.url === '/api/client/projects') {
+  if (req.url === '/api/client/push/status') {
     assert.equal(req.headers.authorization, undefined)
     const owner = currentUser
     if (switchDuringResponse) currentUser = switchDuringResponse
@@ -250,8 +250,8 @@ try {
       if(!c.speech.available) throw Error('独立 Worker 的 Host 未注入语音传输')
       await c.device.setForeground(false)
       await c.device.setForeground(true)
-      const project = await c.request({ method: 'GET', path: '/projects' })
-      if (project.owner !== currentUser) throw new Error('项目请求身份不正确')
+      const status = await c.request({ method: 'GET', path: '/push/status' })
+      if (status.owner !== currentUser) throw new Error('推送状态请求身份不正确')
       await c.contacts.refresh()
       const users = await c.contacts.listUsers()
       if (users[0]?.id !== currentUser || users[0]?.pending) throw new Error('目录未正确同步')
@@ -357,7 +357,7 @@ try {
     const c = await createClient({ ...window.target, userId })
     try {
       await c.start()
-      return await c.request({ method: 'GET', path: '/projects' }).catch((e) => e.code)
+      return await c.request({ method: 'GET', path: '/push/status' }).catch((e) => e.code)
     } finally {
       await c.close()
     }

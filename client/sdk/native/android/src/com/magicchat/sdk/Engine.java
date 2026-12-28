@@ -1,9 +1,11 @@
 package com.magicchat.sdk;
 
 import android.content.Context;
+import android.net.Uri;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -32,7 +34,7 @@ public final class Engine implements AutoCloseable {
     private final SessionVault vault;
     private String claimedKey;
     private final AttachmentIO files;
-    private long handle;
+    private volatile long handle;
     private WebSocket socket;
     private WebSocket speech;
     private String speechId;
@@ -118,6 +120,27 @@ public final class Engine implements AutoCloseable {
                 fatal("invalid_frame");
             }
         });
+    }
+
+    /** 仅供可信原生宿主在 IO 线程读取同源 JSON；资源名由宿主固定，不得直接转发 JS 传入的路径。 */
+    public String readApplicationJSON(String resource, String itemId, Map<String, String> query) throws IOException {
+        if (closed.get() || handle == 0 || !resource.matches("[a-z][a-z0-9_-]{0,63}"))
+            throw new IOException("unavailable");
+        Uri.Builder path = new Uri.Builder().path("/" + resource);
+        if (itemId != null) path.appendPath(UUID.fromString(itemId).toString());
+        for (Map.Entry<String, String> pair : query.entrySet())
+            path.appendQueryParameter(pair.getKey(), pair.getValue());
+        try {
+            String result = transport.request(obj("method", "GET", "path", path.toString()), files);
+            if (closed.get()) throw new IOException("closed");
+            return result;
+        } catch (Transport.InvalidSession error) {
+            transport.clearCredentials();
+            submit(() -> pump(obj("t", "disconnect", "error", "unauthorized")));
+            throw new IOException("unauthorized");
+        } catch (Exception error) {
+            throw new IOException("network");
+        }
     }
 
     public void setForeground(boolean active) {
