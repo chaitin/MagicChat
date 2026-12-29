@@ -45,7 +45,9 @@ export function useChatViewport(
       (pending.current && (next !== "latest" || pending.current.direction === "latest"))
     )
       return
-    const rows = el.querySelectorAll<HTMLElement>("[data-message-id]:not([data-delivery])")
+    const rows = el.querySelectorAll<HTMLElement>(
+      "[data-message-id]:not([data-delivery],[data-virtual])",
+    )
     const anchor = next === "before" ? rows[0] : rows[rows.length - 1]
     const request: Move = {
       direction: next,

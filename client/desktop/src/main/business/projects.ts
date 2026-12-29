@@ -326,6 +326,18 @@ export function createProjects(
     },
     allowed,
     remember,
+    async prepareTaskCard(targetId: string, projectId: string, taskId: string, verify: () => void) {
+      // 冷启动可能还没打开过项目页。卡片只允许发起核验，权限仍来自项目列表和任务详情。
+      verify()
+      if (!projects.has(uuid(projectId))) await this.list()
+      verify()
+      const access = grant(projectId)
+      const revision = access.revision
+      const task = await tasks.get({ targetId, projectId, taskId: uuid(taskId) })
+      verify()
+      if (access !== grant(projectId) || revision !== access.revision) throw forbidden()
+      remember(task)
+    },
     async list() {
       const revision = ++listRevision
       const sources = new Map<string, string>()

@@ -15,6 +15,8 @@ import { ProjectsPage } from "../projects/projects-page"
 import { ProjectCreateDialog } from "../projects/project-create-dialog"
 import { CreateGroupConversationDialog } from "./components/create-group-conversation-dialog"
 import { NamecardDialogHost } from "@/components/send-namecard-button"
+import type { ContactLinkTarget } from "../../../../../shared/contact-links"
+import { OpenProject } from "./message-bodies/context"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
 import { SdkConversation } from "./sdk-conversation"
 import { conversationRow, displayReply, sidebarConversations } from "./sdk-display-model"
@@ -172,7 +174,7 @@ function RoomRow({
   )
 }
 function RecordContent({ row, scope }: { row: ReadMessage | ForwardItem; scope: ChatTarget }) {
-  const chart = "details" in row ? row.details?.chart : "chart" in row ? row.chart : undefined
+  const chart = row.rich?.type === "chart" ? row.rich : undefined
   if (row.bundle?.length) {
     const preview = row.bundle[0]
     return (
@@ -485,6 +487,7 @@ function Workspace(props: ShellProps) {
   const [tab, setTab] = useState<AppSection>("chat")
   const [jump, setJump] = useState<{ conversationId: string; messageId?: string }>()
   const [project, selectProject] = useState<string | null>(null)
+  const [contact, selectContact] = useState<ContactLinkTarget>()
   const [unread, setUnread] = useState(false)
   const { connection, rail } = props,
     user = connection.user!
@@ -513,6 +516,7 @@ function Workspace(props: ShellProps) {
         activeSection={tab}
         hasUnreadMessages={unread}
         onSectionChange={(next) => {
+          selectContact(undefined)
           if (next === "chat" && tab === next) {
             document
               .querySelector<HTMLElement>("button[data-unread-conversation]")
@@ -527,6 +531,11 @@ function Workspace(props: ShellProps) {
       <Section
         {...props}
         {...{ go, tab, jump, setUnread, previous }}
+        contact={contact}
+        showContact={(ref) => {
+          selectContact(ref)
+          setTab("contacts")
+        }}
         handled={() => setJump(undefined)}
         createdProjectId={project}
         showProject={(id) => {
@@ -549,7 +558,11 @@ function Section({
   setUnread,
   createdProjectId,
   showProject,
+  contact,
+  showContact,
 }: ShellProps & {
+  contact?: ContactLinkTarget
+  showContact: (ref: ContactLinkTarget) => void
   tab: AppSection
   jump?: { conversationId: string; messageId?: string }
   go: (id: string, messageId?: string) => void
@@ -753,11 +766,13 @@ function Section({
               </button>
             )}
             {room && reader.view ? (
-              <SdkConversation
-                key={reader.view.query.requestId}
-                {...{ reader, room, connection, theme, conversations, composer }}
-                avatar={avatar(room, 36)}
-              />
+              <OpenProject.Provider value={showProject}>
+                <SdkConversation
+                  key={reader.view.query.requestId}
+                  {...{ reader, room, connection, theme, conversations, composer }}
+                  avatar={avatar(room, 36)}
+                />
+              </OpenProject.Provider>
             ) : (
               <div className="flex flex-1 items-center justify-center text-xgui-background-2">
                 <span className="flex size-32 items-center justify-center rounded-full bg-xgui-background-1">
@@ -771,6 +786,7 @@ function Section({
       {tab === "chat" ? null : tab === "contacts" ? (
         <ContactsPage
           {...actions}
+          requestedSelection={contact}
           userId={user.id}
           organizationName={connection.info.organizationName || "通讯录"}
           serverUrl={connection.server.url}
@@ -850,11 +866,7 @@ function Section({
         targetId={targetId}
         theme={theme}
         conversations={conversations}
-        onOpenContact={(ref) => {
-          void unwrap(api.open({ targetId, ...ref }))
-            .then((r) => go(r.id))
-            .catch(() => showToast({ status: "error", title: "无法打开会话" }))
-        }}
+        onOpenContact={showContact}
       />
     </>
   )

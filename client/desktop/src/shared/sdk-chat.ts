@@ -1,5 +1,9 @@
 import type { AuthResult } from "./auth"
+import type { DesktopMessageBody } from "./account-data"
 import type { ChatTarget, DraftProjection, OutgoingRow } from "./sdk-compose"
+
+// 仅含可直接展示的正文。附件、表情和合并转发仍使用各自的授权与投影。
+export type RichBody = Extract<DesktopMessageBody, { type: "link" | "card" | "chart" | "choice" }>
 
 // 只交付显示字段。文件路径、原始帧、SDK 实例和写命令都不跨窗口。
 export type ReadRoom = {
@@ -30,7 +34,7 @@ export type ForwardItem = {
   time: string
   text: string
   kind: "text" | "markdown" | "summary"
-  chart?: import("./sdk-actions").MessageDetails["chart"]
+  rich?: RichBody
   stickerId?: string
   media?: import("./sdk-media").MediaItem
   bundle?: ForwardItem[]
@@ -41,6 +45,7 @@ export type ReadMessage = {
   senderAvatarKey?: string
   senderType?: "user" | "app" | "system"
   content?: string
+  rich?: RichBody
   bundle?: ForwardItem[]
   stickerId?: string
   media?: import("./sdk-media").MediaItem
@@ -57,6 +62,8 @@ export type ReadMessage = {
   details?: import("./sdk-actions").MessageDetails
 }
 export type ReadPage = {
+  /** 仅在话题首屏起点展示，不能参与本会话的消息序号、操作和已读。 */
+  source?: ReadMessage
   messages: ReadMessage[]
   before: boolean
   after: boolean

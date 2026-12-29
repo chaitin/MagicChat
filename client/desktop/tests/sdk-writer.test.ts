@@ -5,6 +5,7 @@ import { Readable } from "node:stream"
 import { existsSync, readFileSync } from "node:fs"
 import { createChatWriter, type WriteSource } from "../src/main/sdk/chat-writer.ts"
 import { mediaIndex } from "../src/main/sdk/media-index.ts"
+import { displayPending } from "../src/renderer/features/chat/sdk-display-model.ts"
 import type { ReadPage, ReadRoom } from "../src/shared/sdk-chat.ts"
 import type { ChatDraft, DraftProjection, OutgoingRow } from "../src/shared/sdk-compose.ts"
 
@@ -114,6 +115,165 @@ function fixture(onOutbox?: (rows: OutgoingRow[]) => void) {
     },
   }
 }
+
+test("纯网址优先于 Markdown，临时气泡和实际入队类型一致，混合内容不转换", async () => {
+  const updates: OutgoingRow[][] = []
+  const { writer, sent } = fixture((rows) => updates.push(rows))
+  let editSeq = 0
+  for (const [text, markdown, url] of [
+    [" https://example.com/docs?tab=api ", false, "https://example.com/docs?tab=api"],
+    ["http://example.com", true, "http://example.com/"],
+    ["www.example.com/path", true, "https://www.example.com/path"],
+    ["查看 https://example.com", false],
+    ["https://example.com/path https://example.com", false],
+    ["[链接](https://example.com)", true],
+    ["file:///private", false],
+    ["https://user:password@example.com", false],
+  ] as const) {
+    editSeq++
+    const snapshotId = writer.edit({ ...target, editSeq, content: { ...draft(text), markdown } })
+    const sending = writer.submit({ ...target, snapshotId, editSeq })
+    const preview = displayPending(updates.at(-1)![0], "room", "me")
+    await sending
+    const expected = url
+      ? { type: "link", url }
+      : { type: markdown ? "markdown" : "text", content: text.trim() }
+    assert.deepEqual(sent.at(-1), expected)
+    assert.deepEqual(preview.body, url ? { ...expected, title: url } : expected)
+  }
+})
+
+test("待发、重试、失败保留富消息类型，名片未确认前不推断地址，重试复用原任务", async () => {
+  const { writer, page, tries } = fixture()
+  const url = "https://example.com/docs?tab=api"
+  const bodies = [
+    { type: "link", url } as const,
+    { type: "markdown", content: "**原文**" } as const,
+    { type: "card", title: "资料", description: "摘要", url } as const,
+    { type: "entity_card", entityType: "task", entityId: randomUUID() } as const,
+    {
+      type: "choice" as const,
+      content: "**日期**",
+      contentType: "markdown" as const,
+      selection: "single" as const,
+      options: [
+        { id: "a", label: "甲" },
+        { id: "b", label: "乙" },
+      ],
+    },
+    {
+      type: "chart" as const,
+      chartType: "pie" as const,
+      title: "统计",
+      description: "合成",
+      data: {
+        items: [
+          { name: "甲", value: 1 },
+          { name: "乙", value: 2 },
+        ],
+      },
+    },
+  ]
+  for (const status of ["pending", "retrying", "failed"] as const) {
+    const items = bodies.map((parsedBody, i) => ({
+      conversationId: "room",
+      conversation_id: "room",
+      localId: i + 1,
+      localCreatedAt: 100,
+      sender: { type: "user", id: "me" },
+      clientMessageId: "c" + i,
+      sendStatus: status,
+      parsedBody,
+    }))
+    writer.update(page, items)
+    const projected = writer.outbox()!.map((row) => displayPending(row, "room", "me"))
+    assert.deepEqual(
+      projected.map((m) => m.body.type),
+      ["link", "markdown", "card", "card", "choice", "chart"],
+    )
+    assert.deepEqual(projected[0].body, { type: "link", title: url, url })
+    assert.deepEqual(projected[4].body, bodies[4])
+    assert.equal(projected[3].body.type === "card" && projected[3].body.url, "")
+    assert.equal(projected[3].deliveryStatus, status === "failed" ? "failed" : "sending")
+  }
+  await writer.retry({ ...target, localId: 1, clientMessageId: "c0" })
+  assert.deepEqual(tries, [1])
+})
+
+test("投票、图表和贴图只在入队成功后消费引用，原文被撤回时保留草稿", async () => {
+  const { writer, client, page, snapshot } = fixture()
+  const id = randomUUID()
+  page.messages[0].id = id
+  const calls: { replyToMessageId?: string }[] = []
+  let revoked = false,
+    reject = false
+  client.messages.get = async () => ({
+    id,
+    sendStatus: "sent",
+    localId: 1,
+    conversationId: "room",
+    conversation_id: "room",
+    seq: 3,
+    revoked,
+  })
+  const send = async (value: { replyToMessageId?: string }) => {
+    if (reject) throw Error("storage")
+    calls.push(value)
+    return {} as never
+  }
+  client.messages.send = client.messages.sendSticker = send
+  const initial = { ...draft("未发文字"), markdown: true, replyTarget: { id } }
+  const sticker = () => writer.sendSticker(snapshot().snapshotId, "builtin:0001", () => {})
+  let editSeq = 0
+  for (const run of [
+    () =>
+      writer.rich({
+        ...target,
+        snapshotId: snapshot().snapshotId,
+        body: {
+          type: "choice",
+          contentType: "markdown",
+          selection: "multiple",
+          content: "**题目**",
+          options: [
+            { id: "a", label: "甲" },
+            { id: "b", label: "乙" },
+          ],
+        },
+      }),
+    () =>
+      writer.rich({
+        ...target,
+        snapshotId: snapshot().snapshotId,
+        body: {
+          type: "chart",
+          chartType: "pie",
+          title: "合成",
+          description: "统计",
+          data: {
+            items: [
+              { name: "甲", value: 1 },
+              { name: "乙", value: 2 },
+            ],
+          },
+        },
+      }),
+    sticker,
+  ]) {
+    writer.edit({ ...target, editSeq: ++editSeq, content: initial })
+    await run()
+    assert.equal(calls.at(-1)?.replyToMessageId, id)
+    assert.deepEqual(snapshot().content, { ...initial, replyTarget: null })
+  }
+  writer.edit({ ...target, editSeq: ++editSeq, content: initial })
+  reject = true
+  await assert.rejects(sticker(), /storage/)
+  assert.deepEqual(snapshot().content, initial)
+  revoked = true
+  await assert.rejects(sticker(), { code: "message_unavailable" })
+  assert.deepEqual(snapshot().content, initial)
+  assert.equal(calls.length, 3)
+})
 
 test("发送立即显示，窗口回读前连发同文不合并，确认和失败逐条接管", async () => {
   const updates: OutgoingRow[][] = []

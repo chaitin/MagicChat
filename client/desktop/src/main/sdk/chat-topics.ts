@@ -154,6 +154,26 @@ export function topicLinks() {
   return {
     record,
     project,
+    source(card: ReadRoom, raw: unknown, rooms: ReadonlyMap<string, ReadRoom>) {
+      if (card.kind !== "topic" || !card.sourceMessageId || !isRecord(raw) || isRevoked(raw)) return
+      const link = sources.get(card.sourceMessageId)
+      const parent = card.parentId && rooms.get(card.parentId)
+      if (
+        !parent ||
+        !link ||
+        link.archived ||
+        unavailable.has(card.id) ||
+        link.id !== card.id ||
+        link.parentId !== parent.id ||
+        link.seq < parent.floor ||
+        raw.conversation_id !== parent.id ||
+        (raw.conversationId != null && raw.conversationId !== parent.id) ||
+        raw.id !== link.sourceId ||
+        raw.seq !== link.seq
+      )
+        return
+      return link
+    },
     revokeReply(id: string) {
       revoked.add(id)
     },

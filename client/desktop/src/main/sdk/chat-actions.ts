@@ -95,7 +95,6 @@ export function details(item: Sent, room: ReadRoom, userId: string): MessageDeta
     canRevoke: (sender.type === "user" && sender.id === userId) || !!room.canModerate,
     reactions,
     choice,
-    chart: body.type === "chart" ? body : undefined,
   }
 }
 
@@ -107,6 +106,7 @@ type Context = {
   rooms: () => ReadonlyMap<string, ReadRoom>
   page: () => ReadPage | undefined
   editor: (snapshotId: string) => Editor
+  sendOther: (snapshotId: string, dispatch: (reply?: string) => Promise<Message>) => Promise<void>
   label: (id: string) => string | undefined
 }
 export function createMessageActions({
@@ -117,6 +117,7 @@ export function createMessageActions({
   rooms,
   page,
   editor,
+  sendOther,
   label,
 }: Context) {
   const pending = new Set<string>()
@@ -197,18 +198,16 @@ export function createMessageActions({
     },
     rich(input: WriteInput<"rich">) {
       return once("rich", async () => {
-        const c = current(),
-          handle = editor(input.snapshotId)
+        const c = current()
         const body = normalizeOutgoingRichMessageBody(input.body)
         const cardKey =
           body.type === "entity_card" ? body.entity_type + ":" + body.entity_id : undefined
         if (cardKey && (typeof body.entity_type !== "string" || !cards.has(cardKey)))
           throw invalid()
-        // 核对标记先落库。不消耗输入中的文字、提及或引用，也不由 UI 重建 SDK 队列任务。
-        await handle.sendOther("media", () => {
+        await sendOther(input.snapshotId, (replyToMessageId) => {
           // 保存核对标记期间可能已切换会话或失去权限。此时尚未发出消息。
           if (!current().canSend || (cardKey && !cards.has(cardKey))) throw invalid()
-          return client.messages.send({ conversationId: c.id, body })
+          return client.messages.send({ conversationId: c.id, body, replyToMessageId })
         })
         return null
       })

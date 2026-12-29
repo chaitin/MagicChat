@@ -17,6 +17,7 @@ import {
 import { lookupNames, type NameSource } from "./participant-names.ts"
 import { createChatWriter, type WriterAccess } from "./chat-writer.ts"
 import { details } from "./chat-actions.ts"
+import { richBody } from "./chat-bodies.ts"
 import { messageTopic, topicLink, topicLinks, type TopicLink } from "./chat-topics.ts"
 import { mediaIndex } from "./media-index.ts"
 import { conversationTools } from "./conversation-tools.ts"
@@ -121,6 +122,7 @@ function project(
   item: Confirmed,
   userId: string,
   mentionName?: (id: string) => string | undefined,
+  full = false,
 ): ReadMessage {
   const sender = messageSender(item)
   const mine = sender?.type === "user" && sender.id === userId
@@ -166,11 +168,13 @@ function project(
     case "card":
     case "link":
     case "chart":
-      summary = body.title
-      break
     case "choice":
-      summary = "[投票] " + body.content
-      break
+      return {
+        ...base,
+        kind: "summary",
+        text: body.type === "choice" ? "[投票] " + body.content : body.title,
+        ...(full && sender && sender.type !== "system" ? { rich: richBody(body) } : {}),
+      }
     case "sticker":
       return { ...base, kind: "summary", text: "[表情]", stickerId: body.stickerId }
     case "forward_bundle":
@@ -267,6 +271,7 @@ export function createChatReader(
     const topics = topicLinks()
     let updateTopics: (() => void) | undefined
     let checkReplies: ((topicId: string, ids: string[]) => void) | undefined
+    let checkSource: ((parentId: string, ids?: string[], removed?: number[]) => void) | undefined
     const emit = (event: ReadUpdate) => {
       if (active()) send(event)
     }
@@ -294,6 +299,7 @@ export function createChatReader(
       movePage = undefined
       updateTopics = undefined
       checkReplies = undefined
+      checkSource = undefined
       extras?.clear()
       assets.clearPage()
       writer?.close()
@@ -455,6 +461,7 @@ export function createChatReader(
           removedSequences.set(event.data.conversationId, removed)
         }
         if (event.data.ids?.length) checkReplies?.(event.data.conversationId, event.data.ids)
+        checkSource?.(event.data.conversationId, event.data.ids, event.data.removedSeqs)
         emit({ ...scope, type: "invalidated", conversationId: event.data.conversationId })
       }
     })
@@ -568,6 +575,7 @@ export function createChatReader(
         windowPage = undefined
         updateTopics = undefined
         checkReplies = undefined
+        checkSource = undefined
         assets.clearPage()
         extras?.update({ messages: [], gap: true, before: false, after: false })
         writer?.update({ messages: [], before: false, after: false, gap: true }, [], false)
@@ -585,6 +593,11 @@ export function createChatReader(
             query.mode === "locate" ? "该条消息已撤回或暂时无法定位" : "消息暂时无法读取，请重试",
         })
       }
+      function sourceLink(page: Page, card: ReadRoom) {
+        if (!writer || page.hasMoreBefore || page.gap) return
+        const link = topics.source(card, page.sourceMessage, rooms)
+        if (link && !removedSequences.get(link.parentId)?.has(link.seq)) return link
+      }
       function accept(page: Page) {
         const card = rooms.get(cid)
         if (!card || !currentPage()) return
@@ -599,11 +612,33 @@ export function createChatReader(
         const { signal } = projectionRequest
         const inPage = new Set(rows.map((m) => m.id))
         const targets = new Set<string>()
+        // 话题首条是父会话的消息。只信任经关系核对的标识，正文与附件从 SDK 本地可见记录重读。
+        const source = sourceLink(page, card)
+        checkSource = undefined
+        if (source) {
+          targets.add(source.sourceId)
+          checkSource = (parentId, ids, removed) => {
+            if (parentId !== source.parentId || !currentPage()) return
+            if (
+              (ids || removed) &&
+              !ids?.includes(source.sourceId) &&
+              !removed?.includes(source.seq)
+            )
+              return
+            // 父会话变更不会触发话题的 watch。先收回旧内容与资源，再核对最新记录。
+            if (windowPage?.source) {
+              delete windowPage.source
+              assets.clearSource()
+              deliverPage?.()
+            }
+            accept(page)
+          }
+        }
         for (const row of rows) {
           const target = messageReply(row)
           if (id(target) && !inPage.has(target) && !isRevoked(row)) targets.add(target)
         }
-        const get = client.messages.get
+        const get = client.messages.get ?? access?.client.messages.get
         if (targets.size && get) {
           // get 只查 SDK 本地库，不翻页、不标读；同一窗口内多次引用只查一次。
           const local = new Map<string, Message | null>()
@@ -645,7 +680,7 @@ export function createChatReader(
         const removed = removedSequences.get(cid) ?? new Set<number>()
         const value: ReadPage = {
           messages: rows.map((m) => {
-            const projected = project(m, userId, mentionName)
+            const projected = project(m, userId, mentionName, !!writer)
             const original = projected.replyTo ? local.get(projected.replyTo) : undefined
             if (original !== undefined)
               projected.replyPreview = replyPreview(m, card, userId, original, removed, mentionName)
@@ -656,6 +691,26 @@ export function createChatReader(
           after: page.hasMoreAfter,
           gap: page.gap,
         }
+        let source: Confirmed | undefined
+        const link = sourceLink(page, card)
+        const parent = link && rooms.get(link.parentId)
+        const original = link && local.get(link.sourceId)
+        if (
+          parent &&
+          original &&
+          confirmed(original, parent) &&
+          original.id === link.sourceId &&
+          original.seq === link.seq &&
+          !original.virtual_type &&
+          !isRevoked(original)
+        ) {
+          const sender = messageSender(original)
+          if (sender && sender.type !== "system" && id(sender.id)) {
+            source = original
+            value.source = project(original, userId, mentionName, true)
+            delete value.source.replyTo
+          }
+        }
         if (moved || !page.gap) resetGap()
         if (page.gap && query.mode === "latest") {
           checkGap()
@@ -665,7 +720,7 @@ export function createChatReader(
         updateTopics = undefined
         checkReplies = undefined
         writer?.update(value, page.messages, query.mode === "latest")
-        if (access) assets.page(value, page.messages, userId, cid, mentionName)
+        if (access) assets.page(value, page.messages, userId, cid, mentionName, source)
         // 仅复用仍在当前消息窗口内的身份。资料补全不参与提及白名单，也不阻塞首屏。
         const names = new Map<string, string>()
         const senders = new Map<string, { type: "user" | "app"; id: string }>()
@@ -679,6 +734,7 @@ export function createChatReader(
           if (name) names.set(key, name)
           senders.set(key, { type: m.senderType, id: m.senderId })
         }
+        if (value.source) collect(value.source)
         for (const m of value.messages) {
           if (m.kind === "revoked") continue
           collect(m)
@@ -714,7 +770,12 @@ export function createChatReader(
           emit({
             ...scope,
             type: "page",
-            page: { ...value, messages, outbox: writer?.outbox() },
+            page: {
+              ...value,
+              ...(value.source && { source: named(value.source) }),
+              messages,
+              outbox: writer?.outbox(),
+            },
             ...(moved ? { range: query } : {}),
             conversationId: cid,
             requestId: query.requestId,
@@ -1059,6 +1120,11 @@ export function createChatReader(
       return view.local(keyword)
     },
     endTyping: () => view?.extras?.endTyping(),
+    taskCard(input: ChatTarget, projectId: string, taskId: string) {
+      const extra = get(input).extras
+      if (!extra) throw unavailable()
+      return extra.taskCard(input, projectId, taskId)
+    },
     tools(scope: ReadScope) {
       const extra = get(scope).extras
       if (!extra) throw unavailable()

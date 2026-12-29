@@ -179,7 +179,7 @@ function AccountProjectsPage({
         />
       )}
       <section className="flex min-h-0 min-w-0 flex-col bg-card" aria-label="项目任务区域">
-        {selectedId ? (
+        {selectedId && list?.projects.some((project) => project.id === selectedId) ? (
           <ProjectTasksPage
             key={selectedId}
             targetId={targetId}

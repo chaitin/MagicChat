@@ -16,7 +16,6 @@ export type MessageDetails = {
   canRevoke: boolean
   reactions: { text: string; count: number; mine: boolean; first?: DesktopMessageReactionUser }[]
   choice?: VoteView
-  chart?: Extract<SendRichMessageBody, { type: "chart" }>
 }
 export type ForwardPlan = {
   messageIds: string[]

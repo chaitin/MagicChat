@@ -160,15 +160,21 @@ export function SdkConversation({
   }, [members, me.id, userName, page])
   const byId = useMemo(() => new Map(page?.messages.map((r) => [r.id, r])), [page])
   const outgoing = useMemo(() => new Map(page?.outbox?.map((r) => [r.clientMessageId, r])), [page])
-  const messages = useMemo(
-    () =>
-      mergeOutgoing(page?.messages ?? [], page?.outbox ?? []).map((row) =>
-        "status" in row
-          ? displayPending(row, room.id, me.id)
-          : displayMessage(row, room.id, me.id, byId.get(row.replyTo ?? "")),
-      ),
-    [page, me.id, room.id, byId],
-  )
+  const messages = useMemo(() => {
+    const result = mergeOutgoing(page?.messages ?? [], page?.outbox ?? []).map((row) =>
+      "status" in row
+        ? displayPending(row, room.id, me.id)
+        : displayMessage(row, room.id, me.id, byId.get(row.replyTo ?? "")),
+    )
+    if (page?.source)
+      result.unshift({
+        ...displayMessage(page.source, room.id, me.id),
+        virtualType: "topic_source",
+        id: "source:" + page.source.id,
+        seq: 0,
+      })
+    return result
+  }, [page, me.id, room.id, byId])
   const last = page?.messages.at(-1)
   const firstWaiting = page?.outbox?.find((row) => row.status !== "failed")
   // 已读跟随选中的会话，不跟随焦点或滚动位置。翻页、回执和草稿变化不重复上报。
@@ -392,7 +398,10 @@ export function SdkConversation({
             value={{
               latest: last?.id,
               senderImage: (message) => {
-                const asset = byId.get(message.id)?.senderAvatarKey
+                const asset =
+                  message.virtualType === "topic_source"
+                    ? page?.source?.senderAvatarKey
+                    : byId.get(message.id)?.senderAvatarKey
                 if (!asset) return
                 return (fallback) => (
                   <RoomAvatar key={asset} scope={target} asset={asset} fallback={fallback} />

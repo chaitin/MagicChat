@@ -15,6 +15,7 @@ import {
   parseMentionTemplate,
 } from "../../shared/message-mentions.ts"
 import { createMessageActions } from "./chat-actions.ts"
+import { draftLink, richBody } from "./chat-bodies.ts"
 import type { TopicChange } from "./chat-topics.ts"
 import type { MediaSource } from "./media-index.ts"
 import type { MediaKind } from "../../shared/sdk-media.ts"
@@ -239,13 +240,50 @@ export function createChatWriter(
     room: () => (live() ? getRoom() : undefined),
     page: () => page,
     label: (id) => names.get(id)?.label,
-    editor(token) {
-      const handle = writable()
-      if (!token || token !== snapshotId || snapshot?.pendingReview || snapshot?.submittingDraft)
-        throw stale()
-      return handle
-    },
+    editor: checkedEditor,
+    sendOther,
   })
+  function checkedEditor(token: string) {
+    const handle = writable()
+    if (!token || token !== snapshotId || snapshot?.pendingReview || snapshot?.submittingDraft)
+      throw stale()
+    return handle
+  }
+  async function verifyReply(reply: string) {
+    const target = await client.messages.get(reply)
+    if (
+      !target ||
+      target.sendStatus !== "sent" ||
+      target.id !== reply ||
+      target.conversationId !== cid ||
+      target.conversation_id !== cid ||
+      !Number.isSafeInteger(target.seq) ||
+      target.seq < Math.max(1, getRoom()?.floor ?? Infinity) ||
+      target.virtual_type ||
+      isRevoked(target)
+    )
+      throw new AuthFailure("message_unavailable", "引用的消息不可用，请取消引用后再发送")
+  }
+  // 非正文消息共享 SDK 的核对标记，入队后只消费本次引用，不清空文字、提及或下一份草稿。
+  async function sendOther(key: string, dispatch: (reply?: string) => Promise<Message>) {
+    const handle = checkedEditor(key)
+    const body = snapshot!.body
+    const reply = storedContent(body).replyTarget?.id
+    await handle.sendOther("media", async () => {
+      if (reply) await verifyReply(reply)
+      if (writable() !== handle || snapshot?.body !== body) throw stale()
+      return dispatch(reply)
+    })
+    if (reply && live()) {
+      try {
+        const draft = storedContent(handle.current().body)
+        if (draft.replyTarget?.id === reply)
+          handle.update(draft.text || draft.markdown ? { ...draft, replyTarget: null } : null)
+      } catch {
+        // 账号关闭时 SDK 统一收尾，不能把已经受理的消息误报为发送失败。
+      }
+    }
+  }
   function writable() {
     if (!live() || !getRoom()?.canSend || !editor || !snapshot || snapshot.loading) throw stale()
     return editor
@@ -314,43 +352,58 @@ export function createChatWriter(
     )
       return []
     const body = item.parsedBody
-    const summary =
-      body?.type === "sticker"
-        ? "[表情]"
-        : body?.type === "choice"
-          ? "[投票] " + body.content
-          : body?.type === "chart"
-            ? "[图表] " + body.title
-            : body?.type === "entity_card"
-              ? "[名片]"
-              : body?.type === "file"
-                ? "[文件] " + body.name
-                : body?.type === "image"
-                  ? "[图片]"
-                  : body?.type === "video"
-                    ? "[视频]"
-                    : body?.type === "voice"
-                      ? "[语音]"
-                      : null
-    if (!summary && body?.type !== "text" && body?.type !== "markdown") return []
-    return [
-      {
-        localId: item.localId,
-        stickerId: body?.type === "sticker" ? body.stickerId : undefined,
-        clientMessageId: item.clientMessageId,
-        time: item.localCreatedAt,
-        status: item.sendStatus,
-        ...(item.sendStatus === "failed"
-          ? { reason: failureReason(item.error, body?.type === "image") }
-          : {}),
-        text:
-          summary ??
-          formatMentionText(
-            body?.type === "text" || body?.type === "markdown" ? body.content : "",
-            (t) => names.get(t.id)?.label,
-          ),
-      },
-    ]
+    const row: OutgoingRow = {
+      localId: item.localId,
+      clientMessageId: item.clientMessageId,
+      time: item.localCreatedAt,
+      status: item.sendStatus,
+      text: "",
+    }
+    if (item.sendStatus === "failed") row.reason = failureReason(item.error, body?.type === "image")
+    switch (body?.type) {
+      case "text":
+      case "markdown":
+        row.text = formatMentionText(body.content, (t) => names.get(t.id)?.label)
+        if (body.type === "markdown") row.markdown = body.content
+        break
+      case "link":
+      case "card":
+      case "chart":
+      case "choice":
+        row.rich = richBody(body)
+        if (body.type === "choice") row.text = "[投票] " + body.content
+        else if (body.type === "link") row.text = row.rich ? body.url : "[链接]"
+        else row.text = body.title
+        break
+      case "entity_card": {
+        // 服务端受理前没有权威标题、说明和跳转地址，不凭实体 ID 构造可点击名片。
+        const label = {
+          user: "联系人名片",
+          app: "应用名片",
+          group: "群聊名片",
+          project: "项目卡片",
+          task: "任务卡片",
+        }[body.entityType]
+        row.text = label
+        row.rich = { type: "card", title: label, description: "", url: "" }
+        break
+      }
+      case "sticker":
+        row.stickerId = body.stickerId
+        row.text = "[表情]"
+        break
+      case "file":
+        row.text = "[文件] " + body.name
+        break
+      case "image":
+      case "video":
+      case "voice":
+        row.text = { image: "[图片]", video: "[视频]", voice: "[语音]" }[body.type]
+        break
+      default:
+        return []
+    }
+    return [row]
   }
   function clearMembers() {
     memberRevision++
@@ -503,12 +556,9 @@ export function createChatWriter(
       lifetime = new AbortController()
     },
     async sendSticker(key: string, stickerId: string, check: () => void) {
-      const handle = writable()
-      if (!key || key !== snapshotId || snapshot?.pendingReview || snapshot?.submittingDraft)
-        throw stale()
-      await handle.sendOther("media", () => {
+      await sendOther(key, (replyToMessageId) => {
         check()
-        return client.messages.sendSticker({ conversationId: cid, stickerId })
+        return client.messages.sendSticker({ conversationId: cid, stickerId, replyToMessageId })
       })
       return null
     },
@@ -524,30 +574,9 @@ export function createChatWriter(
       },
       check: () => Promise<void>,
     ) {
-      const handle = writable()
-      if (
-        !snapshotKey ||
-        snapshotId !== snapshotKey ||
-        snapshot?.pendingReview ||
-        snapshot?.submittingDraft
-      )
-        throw stale()
+      const handle = checkedEditor(snapshotKey)
       const lengthError = messageLengthError(input.caption ?? "")
       if (lengthError) throw new AuthFailure("invalid_caption", lengthError)
-      const reply = storedContent(snapshot!.body).replyTarget?.id
-      if (reply) {
-        const original = await client.messages.get(reply)
-        if (
-          !original ||
-          original.id !== reply ||
-          original.conversationId !== cid ||
-          original.conversation_id !== cid ||
-          original.sendStatus !== "sent" ||
-          isRevoked(original) ||
-          original.seq < (getRoom()?.floor ?? Infinity)
-        )
-          throw stale()
-      }
       const mentioned = parseMentionTemplate(input.caption ?? "", () => undefined).filter(
         (part) => part.type === "mention",
       )
@@ -556,8 +585,7 @@ export function createChatWriter(
         if (mentioned.some((part) => names.get(part.id)?.targetType !== part.targetType))
           throw new AuthFailure("mention_unavailable", "无法确认被提及的对象，请检查附件说明")
       }
-      if (writable() !== handle || snapshotId !== snapshotKey) throw stale()
-      await handle.sendOther("media", async () => {
+      await sendOther(snapshotKey, async (reply) => {
         await check()
         if (writable() !== handle) throw stale()
         if (mentioned.some((part) => names.get(part.id)?.targetType !== part.targetType))
@@ -569,16 +597,6 @@ export function createChatWriter(
         if (kind === "video") return client.messages.sendVideo(data)
         return client.messages.sendVoice({ ...data, durationMs: input.durationMs! })
       })
-      // 附件只消费随本次发送的引用，不能把受理后的收尾问题误报为发送失败。
-      if (reply && live()) {
-        try {
-          const draft = storedContent(handle.current().body)
-          if (draft.replyTarget?.id === reply)
-            handle.update(draft.text || draft.markdown ? { ...draft, replyTarget: null } : null)
-        } catch {
-          /* 账号关闭时 SDK 会统一收尾。 */
-        }
-      }
       return null
     },
     attach,
@@ -704,29 +722,19 @@ export function createChatWriter(
       const lengthError = messageLengthError(message)
       if (lengthError) throw new AuthFailure("invalid_draft", lengthError)
       const reply = draft.replyTarget?.id
+      const link = !draft.mentions.length ? draftLink(message) : undefined
       const preview: OutgoingRow = {
         clientMessageId: "submitting:" + randomUUID(),
         localId: 0,
         text: draft.text.trim(),
+        ...(link ? { rich: richBody(link) } : draft.markdown ? { markdown: message } : {}),
         time: Date.now(),
         status: "pending",
       }
       submitting = preview
       publishOutbox()
       try {
-        if (reply) {
-          const target = await client.messages.get(reply)
-          if (
-            !target ||
-            target.sendStatus !== "sent" ||
-            target.id !== reply ||
-            target.conversationId !== cid ||
-            target.conversation_id !== cid ||
-            target.seq < (getRoom()?.floor ?? Infinity) ||
-            isRevoked(target)
-          )
-            throw new AuthFailure("message_unavailable", "引用的消息不可用，请取消引用后再发送")
-        }
+        if (reply) await verifyReply(reply)
         // 旧草稿仍可编辑，但已离群的对象不能借其历史提及直接送出。
         if (draft.mentions.length) {
           await members()
@@ -743,7 +751,7 @@ export function createChatWriter(
           (body) => {
             const current = content(body)
             if (encodeMentions(current.text, current.mentions).trim() !== message) throw stale()
-            return { type: current.markdown ? "markdown" : "text", content: message }
+            return link ?? { type: current.markdown ? "markdown" : "text", content: message }
           },
           reply,
         )

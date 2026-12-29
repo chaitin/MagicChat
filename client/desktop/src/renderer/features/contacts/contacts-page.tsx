@@ -88,6 +88,8 @@ export function ContactsPage({
   const viewportRef = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
   const [selection, setSelection] = useState<Selection | null>(null)
+  const openedCard = useRef<Selection | null>(null)
+  const sdkDirectory = api ? directory : null
   const [busyKey, setBusyKey] = useState("")
   const [appDialog, setAppDialog] = useState<"edit" | "credentials" | null>(null)
   const [credentials, setCredentials] = useState<DesktopClientAppCredentials | null>(null)
@@ -102,6 +104,15 @@ export function ContactsPage({
   }, [detailProfile])
   useEffect(() => {
     if (!requestedSelection || loading || !window.desktop) return
+    // 正式入口只展示主进程已授权的目录项，不调用旧版 resolveContact 或自动创建会话。
+    if (api) {
+      if (openedCard.current === requestedSelection) return
+      openedCard.current = requestedSelection
+      if (sdkDirectory && entityFor(sdkDirectory, requestedSelection))
+        setSelection(requestedSelection)
+      else showToast({ status: "error", title: "该名片当前不可用" })
+      return
+    }
     let active = true
     setSelection(null)
     void window.desktop.accountData
@@ -122,7 +133,7 @@ export function ContactsPage({
     return () => {
       active = false
     }
-  }, [requestedSelection, targetId, showToast, loading])
+  }, [requestedSelection, targetId, showToast, loading, api, sdkDirectory])
 
   async function load(refresh = false, background = false) {
     if (!window.desktop) return

@@ -106,7 +106,7 @@ function displayBody(row: ReadMessage | ForwardItem): DesktopMessageBody {
   }
   if (row.media) return mediaBody(row.media)
   if (row.stickerId) return { type: "sticker", stickerId: row.stickerId }
-  if ("chart" in row && row.chart) return row.chart
+  if (row.rich) return row.rich
   return {
     type: row.kind === "markdown" ? "markdown" : "text",
     content: "content" in row ? (row.content ?? row.text) : row.text,
@@ -138,15 +138,7 @@ export function displayMessage(
       ? { type: "revoked" }
       : row.senderType === "system"
         ? { type: "system_event", event: "system", summary: row.text }
-        : vote
-          ? {
-              type: "choice",
-              content: row.text.replace(/^\[投票\] /, ""),
-              contentType: "text",
-              selection: vote.selection,
-              options: vote.options.map(({ id, label }) => ({ id, label })),
-            }
-          : (row.details?.chart ?? displayBody(row))
+        : displayBody(row)
   return {
     id: row.id,
     conversationId: room,
@@ -212,7 +204,9 @@ export function displayPending(row: OutgoingRow, room: string, me: string): Desk
       time: Number.isFinite(new Date(row.time).getTime()) ? new Date(row.time).toISOString() : "",
       mine: true,
       author: "我",
-      kind: "text",
+      kind: row.markdown != null ? "markdown" : "text",
+      content: row.markdown,
+      rich: row.rich,
       text: row.text,
       media: row.media,
       stickerId: row.stickerId,

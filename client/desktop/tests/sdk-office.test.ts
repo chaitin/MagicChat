@@ -585,6 +585,45 @@ test("个人项目只使用本账号头像并归还句柄；普通项目缺图�
   service.closeCovers()
   await assert.rejects(service.projectCover(req))
 })
+test("冷启动从卡片打开任务，先核验项目再取任务，迟到的结果不授予窗口权限", async () => {
+  const { session, directory } = fixture()
+  const taskId = randomUUID()
+  const calls: string[] = []
+  let visible = true,
+    invalidate = true
+  const verify = () => {
+    if (!visible) throw Error("卡片已失效")
+  }
+  session.client.contacts.getUsers = async () => []
+  const dispatch: ProjectDispatch = async ({ path }) => {
+    calls.push(path)
+    if (path === "/projects") return { projects: [{ id, name: "授权项目", is_personal: false }] }
+    if (invalidate) visible = false
+    return {
+      id: taskId,
+      project_id: id,
+      creator: { id: user, name: "甲" },
+      title: "任务",
+      description: "",
+      status: "todo",
+      priority: 1,
+      labels: [],
+      created_at: "",
+      updated_at: "",
+    }
+  }
+  const service = createProjects({ session, directory, dispatch }, {} as never, () => {})
+  await assert.rejects(service.prepareTaskCard(targetId, id, taskId, verify), /卡片已失效/)
+  assert.deepEqual(calls, ["/projects", "/projects/" + id + "/tasks/" + taskId])
+  assert.throws(() => service.allowed(id, taskId))
+  visible = true
+  invalidate = false
+  await service.prepareTaskCard(targetId, id, taskId, verify)
+  service.allowed(id, taskId)()
+  await assert.rejects(service.prepareTaskCard(targetId, randomUUID(), taskId, verify), {
+    code: "forbidden",
+  })
+})
 test("只有完整、有效且未过期的项目刷新才撤权；重新授权不能恢复旧任务和姓名许可", async () => {
   const { session, directory } = fixture()
   const removed: string[] = []

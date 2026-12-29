@@ -505,6 +505,7 @@ function MessageRow({
     <article
       {...attrs}
       data-message-id={message.id}
+      data-virtual={message.virtualType}
       className={cn(
         "group/message-row relative flex items-start gap-2",
         selectionActive && "py-2 pr-3 pl-10",
@@ -557,6 +558,7 @@ function MessageRow({
         )}
       >
         <div className="flex max-w-full min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          {message.virtualType === "topic_source" && <Badge variant="secondary">话题来源</Badge>}
           {senderMention ? (
             <button
               type="button"
@@ -625,14 +627,14 @@ function MessageRow({
               initialExpanded={initialExpanded}
               onExpand={onExpand}
               choice={message.choice}
-              showChoiceResponseCounts={showChoiceResponseCounts}
+              showChoiceResponseCounts={showChoiceResponseCounts && !!message.choice}
               onReeditRevoked={
                 getDesktopMessageEditableBody(message) || presentation?.reeditable.has(message.id)
                   ? () => onReeditRevokedMessage(message)
                   : undefined
               }
               onChoiceRespond={
-                message.virtualType === "topic_source"
+                message.virtualType === "topic_source" || message.deliveryStatus || !message.choice
                   ? undefined
                   : (optionIds) => onSubmitChoice(message, optionIds)
               }

@@ -657,8 +657,190 @@ function topicFixture() {
   const message = () => events.filter((e) => e.type === "page").at(-1)!.page.messages[0]
   const rooms = () => events.filter((e) => e.type === "rooms").at(-1)!.rooms
   send()
-  return { reader, access, topic, parent, list, send, message, rooms, pages, notify }
+  return { reader, access, topic, parent, list, send, message, rooms, pages, notify, events }
 }
+test("正式页保留链接、实体卡片和 Markdown 投票，过滤未授权地址和 SDK 额外字段", () => {
+  const { reader, pages, message } = topicFixture()
+  const id = randomUUID(),
+    task = randomUUID()
+  const show = (
+    parsedBody: NonNullable<Page["messages"][number]["parsedBody"]>,
+    choice?: object,
+  ) => {
+    const sample = page("a")
+    Object.assign(sample.messages[0], { parsedBody: { ...parsedBody, secret: "不透传" }, choice })
+    pages[0](sample)
+    assert.ok(!JSON.stringify(message()).includes("不透传"))
+    return displayMessage(message(), "a", "me")
+  }
+  const link = { type: "link", title: "文档", url: "https://example.com/path" } as const
+  assert.deepEqual(show(link).body, link)
+  const card = { type: "card" as const, title: "资料", description: "说明", url: link.url }
+  for (const url of [
+    link.url,
+    ...["contact", "app", "group"].map((kind) => "jiying://" + kind + "/" + id),
+    "jiying://task/" + id + "/" + task,
+    "/projects/" + id + "?taskId=" + task,
+    "/projects/" + id,
+  ]) {
+    assert.deepEqual(show({ ...card, url }).body, { ...card, url })
+  }
+  for (const url of [
+    "file:///private",
+    "javascript:alert(1)",
+    "https://user:password@example.com",
+    "//example.com",
+    "/projects/" + id + "/extra",
+    "jiying://contact/invalid",
+  ]) {
+    for (const body of [card, link]) {
+      assert.equal(show({ ...body, url }).body.type, "text")
+      assert.ok(!JSON.stringify(message()).includes(url))
+    }
+  }
+  const poll = {
+    type: "choice" as const,
+    contentType: "markdown" as const,
+    content: "**日期**",
+    selection: "multiple" as const,
+    options: [
+      { id: "a", label: "甲" },
+      { id: "b", label: "乙" },
+    ],
+  }
+  assert.deepEqual(show(poll).body, poll)
+  assert.equal(message().details?.choice, undefined)
+  const voted = show(poll, {
+    my_option_ids: ["b"],
+    response_count: 2,
+    options: [{ id: "b", response_count: 2 }],
+  })
+  assert.deepEqual(voted.body, poll)
+  assert.deepEqual(voted.choice?.myOptionIds, ["b"])
+  assert.equal(voted.choice?.options[1].responseCount, 2)
+  reader.close()
+})
+
+test("任务卡片只授权当前窗口可见的任务，嵌套转发可打开，离页或撤回后立即失效", () => {
+  const { reader, pages, message } = topicFixture()
+  const projectId = randomUUID(),
+    taskId = randomUUID()
+  const sample = page("a")
+  const card = {
+    type: "card" as const,
+    title: "任务",
+    description: "任务说明",
+    url: "/projects/" + projectId + "?taskId=" + taskId,
+  }
+  const link = { type: "link" as const, title: "文档", url: "https://example.com/docs" }
+  const entry = {
+    senderType: "user" as const,
+    senderName: "甲",
+    sentAt: "2026-01-01",
+    summary: "不透传",
+  }
+  sample.messages[0].parsedBody = {
+    type: "forward_bundle",
+    itemCount: 2,
+    items: [
+      { ...entry, body: link },
+      {
+        ...entry,
+        body: { type: "forward_bundle", itemCount: 1, items: [{ ...entry, body: card }] },
+      },
+    ],
+  }
+  pages[0](sample)
+  const { body } = displayMessage(message(), "a", "me")
+  assert.ok(body.type === "forward_bundle" && body.items[1].body.type === "forward_bundle")
+  assert.deepEqual(body.items[0].body, link)
+  assert.deepEqual(body.items[1].body.items[0].body, card)
+  const verify = reader.taskCard(latest, projectId, taskId)
+  assert.throws(() => reader.taskCard(latest, projectId, randomUUID()))
+  assert.throws(() => reader.taskCard({ ...latest, requestId: "过期" }, projectId, taskId))
+  sample.messages[0].revoked = true
+  pages[0](sample)
+  assert.throws(verify)
+  assert.ok(!JSON.stringify(message()).includes(taskId))
+  reader.close()
+})
+
+test("话题起点只展示经父会话核对的来源，独立于消息和翻页，撤回及删除收回附件", async () => {
+  const { reader, topic, list, pages, events, access, notify } = topicFixture()
+  list(topic)
+  const query = { ...latest, conversationId: topic.id }
+  reader.select(query)
+  const fileId = randomUUID()
+  const parent = page("a").messages[0]
+  assert.ok(parent.sendStatus === "sent")
+  parent.parsedBody = { type: "image", fileId, caption: "只读原图" }
+  parent.attachmentRef = { type: "remote", fileId }
+  access.client.messages.get = async () => parent
+  const sourceMessage = {
+    id: parent.id,
+    seq: 2,
+    conversation_id: "a",
+    body: { type: "text", content: "不用旧快照" },
+  }
+  const sample = { ...page(topic.id, 1), sourceMessage }
+  const show = async (input: Page) => {
+    pages.at(-1)!(input)
+    await new Promise<void>((resolve) => setImmediate(resolve))
+    return events.filter((e) => e.type === "page").at(-1)!.page
+  }
+  for (const stale of [
+    { ...sample, hasMoreBefore: true },
+    { ...sample, sourceMessage: { ...sourceMessage, seq: 3 } },
+    { ...sample, sourceMessage: { ...sourceMessage, conversation_id: "b" } },
+  ])
+    assert.equal((await show(stale)).source, undefined)
+  const first = await show(sample)
+  assert.deepEqual(
+    first.messages.map((m) => m.seq),
+    [1],
+  )
+  assert.equal(first.source?.media?.caption, "只读原图")
+  assert.equal(first.source?.details, undefined)
+  assert.ok(!JSON.stringify(first).includes(fileId))
+  const key = first.source!.media!.key
+  const assets = reader.media(scope).assets
+  assert.equal(assets.find(key).item.kind, "image")
+  parent.revoked = true
+  notify({ name: "messages.changed", data: { conversationId: "a", ids: [parent.id] } })
+  assert.throws(() => assets.find(key))
+  assert.equal((await show(sample)).source, undefined)
+  parent.revoked = false
+  notify({ name: "messages.changed", data: { conversationId: "a", removedSeqs: [2] } })
+  assert.equal((await show(sample)).source, undefined)
+  reader.close()
+})
+test("切换会话后不回填话题来源，不为迟到的旧页签发媒体权限", async () => {
+  const { reader, topic, list, pages, events, access } = topicFixture()
+  list(topic)
+  const source = page("a").messages[0]
+  assert.ok(source.sendStatus === "sent")
+  const fileId = randomUUID()
+  source.parsedBody = { type: "image", fileId }
+  source.attachmentRef = { type: "remote", fileId }
+  let resolve!: (value: typeof source) => void
+  access.client.messages.get = () =>
+    new Promise((done) => {
+      resolve = done
+    })
+  reader.select({ ...latest, conversationId: topic.id })
+  pages.at(-1)!({
+    ...page(topic.id, 1),
+    sourceMessage: { id: source.id, seq: source.seq, conversation_id: "a" },
+  })
+  reader.select(latest)
+  const count = events.length
+  resolve(source)
+  await new Promise<void>((done) => setImmediate(done))
+  assert.equal(events.length, count)
+  assert.deepEqual(reader.media(scope).assets.keysForFile(fileId), [])
+  reader.close()
+})
+
 test("话题撤回附带系统消息时，旧摘要不能重新出现在来源气泡", async () => {
   const { reader, access, topic, list, send, message, notify } = topicFixture()
   list(topic)

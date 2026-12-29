@@ -86,6 +86,9 @@ function fixture() {
     rooms: () => rooms,
     page: () => page,
     editor: () => editor as never,
+    sendOther: async (_, dispatch) => {
+      await editor.sendOther("media", dispatch)
+    },
     label: () => undefined,
   })
   session.update(rows)

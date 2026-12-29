@@ -24,6 +24,7 @@ import type {
   LocalFileRow,
 } from "../../shared/sdk-tools.ts"
 import { validateStickerUpload } from "../../../../shared/sticker-image-processing.ts"
+import { parseTaskLink } from "../../../../shared/task-links.ts"
 import { readImage, withUpload } from "./directory.ts"
 import type { WriterAccess, createChatWriter } from "./chat-writer.ts"
 import { topicLink, type TopicChange } from "./chat-topics.ts"
@@ -133,13 +134,14 @@ export function conversationTools(
     stickers.clear()
     topics.clear()
   }
-  function permitted(id: string) {
+  function permitted(id: string, preview = false) {
     if (typeof id !== "string" || !id) return false
     function contains(m: Pick<ForwardItem, "stickerId" | "bundle">): boolean {
       return m.stickerId === id || !!m.bundle?.some(contains)
     }
     return (
       stickers.has(id) ||
+      !!(preview && page?.source && contains(page.source)) ||
       !!page?.messages.some((m) => m.kind !== "revoked" && contains(m)) ||
       !!page?.outbox?.some((m) => m.stickerId === id)
     )
@@ -436,7 +438,7 @@ export function conversationTools(
     },
     async stickerImage(input: ToolInput<"stickerImage">, io: typeof desktopResources) {
       current(input)
-      if (!permitted(input.id)) throw unavailable()
+      if (!permitted(input.id, true)) throw unavailable()
       const signal = controller.signal
       const handle = await client.stickers.acquireImage(input.id, {
         variant: input.thumbnail ? "thumbnail" : "original",
@@ -444,7 +446,7 @@ export function conversationTools(
       })
       const url = await readImage(io, handle, signal, 5 * 1024 * 1024)
       current(input)
-      if (signal.aborted || !permitted(input.id)) throw unavailable()
+      if (signal.aborted || !permitted(input.id, true)) throw unavailable()
       return url
     },
     async stickerEdit(input: ToolInput<"stickerEdit">) {
@@ -503,6 +505,31 @@ export function conversationTools(
   }
   return {
     commands,
+    // 仅用于主窗口从可见卡片打开任务；输入里的项目和任务标识本身不是授权。
+    taskCard(input: ChatTarget, projectId: string, taskId: string) {
+      const view = selected
+      function matches(row: Pick<ForwardItem, "rich" | "bundle">): boolean {
+        const task = row.rich?.type === "card" && parseTaskLink(row.rich.url)
+        return (
+          !!(task && task.projectId === projectId && task.taskId === taskId) ||
+          !!row.bundle?.some(matches)
+        )
+      }
+      function verify() {
+        current(input)
+        if (
+          selected !== view ||
+          !page ||
+          !(
+            page.messages.some((m) => m.kind !== "revoked" && matches(m)) ||
+            (page.source && matches(page.source))
+          )
+        )
+          throw unavailable()
+      }
+      verify()
+      return verify
+    },
     clear,
     endTyping,
     close() {

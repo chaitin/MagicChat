@@ -9,7 +9,10 @@ export type TaskWindowContext = {
   view?: "project"
   projectName?: string
 }
-export type TaskWindowOpenInput = Omit<TaskWindowContext, "taskId"> & { taskId?: string }
+export type TaskWindowOpenInput = Omit<TaskWindowContext, "taskId"> & {
+  taskId?: string
+  cardSource?: import("./sdk-compose").ChatTarget
+}
 export type TaskWindowChange = Pick<TaskWindowContext, "targetId" | "projectId"> & {
   removed?: true
 }

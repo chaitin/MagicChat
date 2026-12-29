@@ -3,6 +3,7 @@ import type { ActiveAccount } from "@magicchat/client-sdk/desktop"
 import { AuthFailure } from "../../shared/auth.ts"
 import { fromUser, isRevoked, messageSender } from "../../../../shared/sdk-display.ts"
 import { formatMentionText } from "../../shared/message-mentions.ts"
+import { richBody } from "./chat-bodies.ts"
 import type { MediaItem } from "../../shared/sdk-media.ts"
 import type { MentionChoice, MentionMember } from "../../shared/sdk-compose.ts"
 import type { ForwardItem, ReadPage, ReadRoom } from "../../shared/sdk-chat.ts"
@@ -48,14 +49,15 @@ function forwardItems(
       case "text":
         return { ...base, kind: body.type, text: format(body.content) }
       case "chart":
-        return { ...base, text: body.title, chart: body }
+        return { ...base, text: body.title, rich: richBody(body) }
       case "card":
         return {
           ...base,
+          rich: richBody(body),
           text: "[名片] " + body.title + (body.description ? "\n" + body.description : ""),
         }
       case "link":
-        return { ...base, text: "[链接] " + body.title }
+        return { ...base, text: "[链接] " + body.title, rich: richBody(body) }
       case "sticker":
         return {
           ...base,
@@ -155,6 +157,7 @@ export function mediaIndex(active: () => boolean) {
       userId: string,
       cid: string,
       mention?: (id: string) => string | undefined,
+      source?: Extract<Message, { sendStatus: "sent" }>,
     ) {
       const keep = new Set<string>()
       function attach(
@@ -186,8 +189,23 @@ export function mediaIndex(active: () => boolean) {
           source: ref,
         })
       }
-      for (const row of rows) {
-        if (row.conversationId !== cid || row.conversation_id !== cid) continue
+      for (const row of source ? [...rows, source] : rows) {
+        const root = row === source ? page.source : undefined
+        if (row === source) {
+          if (
+            !root ||
+            root.kind === "revoked" ||
+            page.before ||
+            page.gap ||
+            row.id !== root.id ||
+            row.seq !== root.seq ||
+            isRevoked(row) ||
+            row.conversationId === cid ||
+            row.conversation_id !== row.conversationId
+          )
+            continue
+        } else if (row.conversationId !== cid || row.conversation_id !== cid) continue
+        const prefix = root ? "source:" : ""
         const revoked = isRevoked(row)
         // 聊天中的发送人不一定是通讯录成员。按本页已确认的发送人签发独立头像键，
         // 同一发送人共用授权；最后一条消息离页时与该页附件一起收回。
@@ -199,16 +217,18 @@ export function mediaIndex(active: () => boolean) {
             uuid.test(sender.id) &&
             !(sender.type === "user" && sender.id === userId)
           ) {
-            const target = page.messages.find(
-              (m) =>
-                m.id === row.id &&
-                m.seq === row.seq &&
-                (m.kind === "revoked") === revoked &&
-                m.senderId === sender.id &&
-                m.senderType === sender.type,
-            )
+            const target =
+              root ??
+              page.messages.find(
+                (m) =>
+                  m.id === row.id &&
+                  m.seq === row.seq &&
+                  (m.kind === "revoked") === revoked &&
+                  m.senderId === sender.id &&
+                  m.senderType === sender.type,
+              )
             if (target) {
-              const key = "sender:" + sender.type + ":" + sender.id
+              const key = prefix + "sender:" + sender.type + ":" + sender.id
               keep.add(key)
               target.senderAvatarKey = put(messages, key, key, {
                 item: { key: randomUUID(), kind: "image", name: "头像" },
@@ -222,13 +242,13 @@ export function mediaIndex(active: () => boolean) {
         if (revoked) continue
         const body = row.parsedBody
         if (row.sendStatus === "sent" && body?.type === "forward_bundle") {
-          const parent = page.messages.find(
-            (m) => m.id === row.id && m.seq === row.seq && m.kind !== "revoked",
-          )
+          const parent =
+            root ??
+            page.messages.find((m) => m.id === row.id && m.seq === row.seq && m.kind !== "revoked")
           if (parent)
             parent.bundle = forwardItems(
               body,
-              "bundle:" + row.id,
+              prefix + "bundle:" + row.id,
               (key, child) => attach(key, child, { type: "remote", fileId: child.fileId }),
               mention,
             )
@@ -254,12 +274,12 @@ export function mediaIndex(active: () => boolean) {
         )
           continue
         const destination = confirmed
-          ? page.messages.find((m) => m.id === row.id && m.kind !== "revoked")
+          ? (root ?? page.messages.find((m) => m.id === row.id && m.kind !== "revoked"))
           : page.outbox?.find(
               (m) => m.localId === row.localId && m.clientMessageId === row.clientMessageId,
             )
         if (!destination) continue
-        const key = confirmed ? row.id : "pending:" + row.localId
+        const key = confirmed ? prefix + row.id : "pending:" + row.localId
         destination.media = attach(key, body, ref, row.clientMessageId)
       }
       for (const key of messages.keys()) if (!keep.has(key)) drop(messages, key)
@@ -276,6 +296,9 @@ export function mediaIndex(active: () => boolean) {
       return asset
     },
     clearPage,
+    clearSource() {
+      for (const key of messages.keys()) if (key.startsWith("source:")) drop(messages, key)
+    },
     close() {
       clearPage()
       for (const key of avatars.keys()) drop(avatars, key)

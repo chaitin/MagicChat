@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react"
 import { parseContactLink } from "../../../../../../shared/contact-links"
 import { cardDisplayTitle } from "../../../../../../shared/card-title"
 import { parseTaskLink } from "../../../../../../shared/task-links"
+import type { ChatTarget } from "../../../../shared/sdk-compose"
 import { openContactEvent } from "@/components/send-namecard-button"
 import {
   CalendarCheckIcon,
@@ -96,6 +97,8 @@ export function LinkBody({
 
 export function CardBody({
   targetId,
+  cardSource,
+  onOpenProject,
   title,
   description,
   url,
@@ -104,6 +107,8 @@ export function CardBody({
   description: string
   url: string
   targetId: string
+  cardSource?: ChatTarget | null
+  onOpenProject?: () => void
 }) {
   const { showToast } = useAnimatedToast()
 
@@ -146,7 +151,12 @@ export function CardBody({
 
   async function openTask(projectId: string, taskId: string) {
     try {
-      const result = await window.desktop!.taskWindows.open({ targetId, projectId, taskId })
+      const result = await window.desktop!.taskWindows.open({
+        targetId,
+        projectId,
+        taskId,
+        cardSource: cardSource ?? undefined,
+      })
       if (!result.ok) throw new Error(result.error.message)
     } catch (reason) {
       showToast({
@@ -159,19 +169,22 @@ export function CardBody({
   return (
     <button
       type="button"
+      disabled={!url}
       className={
         contact || task
           ? "flex w-80 max-w-full cursor-pointer items-center gap-3 overflow-hidden text-left"
           : "grid w-80 max-w-full cursor-pointer gap-2 text-left"
       }
       onClick={() => {
+        if (onOpenProject) return onOpenProject()
         if (task) {
           void openTask(task.projectId, task.taskId)
           return
         }
-        const target = parseContactLink(url)
-        if (target)
-          window.dispatchEvent(new CustomEvent(openContactEvent, { detail: { targetId, target } }))
+        if (contact)
+          window.dispatchEvent(
+            new CustomEvent(openContactEvent, { detail: { targetId, target: contact } }),
+          )
         else if (!url.startsWith("jiying:")) void openLink()
         else showToast({ status: "error", title: "卡片链接格式不正确" })
       }}
@@ -186,7 +199,7 @@ export function CardBody({
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate">{displayTitle}</span>
-            {task ? (
+            {task && (taskStatus || taskPriority) ? (
               <span className="flex items-center text-xs text-muted-foreground">
                 {taskStatus && <span className="truncate">{taskStatus}</span>}
                 {taskStatus && taskPriority && (
@@ -324,7 +337,7 @@ export function ChoiceBody({
       ) : (
         <div className="grid gap-2">{optionRows}</div>
       )}
-      {!answered && (
+      {!answered && canRespond && (
         <div className="mt-3 border-t border-foreground/10 pt-3">
           <Button
             className="w-full bg-xgui-brand text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"

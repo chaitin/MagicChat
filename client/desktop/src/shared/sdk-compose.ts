@@ -1,5 +1,5 @@
 import type { AuthResult } from "./auth"
-import type { ReadScope } from "./sdk-chat"
+import type { ReadScope, RichBody } from "./sdk-chat"
 import type { MessageBridge } from "./sdk-actions"
 
 export type MentionChoice = { targetType: "user" | "app" | "all"; id: string; label: string }
@@ -22,6 +22,8 @@ export type DraftProjection = {
   review?: { id: string; text: string; kind: "text" | "media" | "transcript" }
 }
 export type OutgoingRow = {
+  rich?: RichBody
+  markdown?: string
   stickerId?: string
   media?: import("./sdk-media").MediaItem
   localId: number

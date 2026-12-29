@@ -226,6 +226,16 @@ export async function installProjects(
         }
         const id = typeof raw === "string" ? raw : raw?.targetId
         const { context, p } = service(id)
+        if (!ctx && channel === channels.open && raw?.cardSource) {
+          const { projectId, taskId } = parseTaskWindowOpenInput(raw)
+          if (!taskId || raw.cardSource.targetId !== id) throw invalid()
+          const visible = controller.reader(id).taskCard(raw.cardSource, projectId, taskId)
+          await p.prepareTaskCard(id, projectId, taskId, () => {
+            trusted(e)
+            visible()
+          })
+          catalog = p
+        }
         if (raw?.projectId) p.known(raw.projectId)
         const verify = raw?.taskId ? p.allowed(raw.projectId, raw.taskId) : context.session.check
         if (writes.has(channel)) {

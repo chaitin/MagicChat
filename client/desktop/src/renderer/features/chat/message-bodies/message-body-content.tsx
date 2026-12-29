@@ -1,6 +1,7 @@
 import { MessageMultiple02Icon } from "@hugeicons/core-free-icons"
 import { useContext } from "react"
-import { SdkBubbleTarget } from "./context"
+import { OpenProject, SdkBubbleTarget } from "./context"
+import { projectIdFromCardURL } from "../../../../shared/message-link"
 import { StickerImage } from "../sdk-conversation-tools"
 import type { DesktopMessageBody, DesktopMessageChoiceState } from "../../../../shared/account-data"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
@@ -49,6 +50,7 @@ export function MessageBodyContent({
   onExpand?: () => void
 }) {
   const target = useContext(SdkBubbleTarget)
+  const openProject = useContext(OpenProject)
   switch (body.type) {
     case "sticker":
       return target ? <StickerImage target={target} id={body.stickerId} /> : <span>[表情]</span>
@@ -86,15 +88,19 @@ export function MessageBodyContent({
       return <VoiceBody body={body} targetId={targetId} />
     case "link":
       return <LinkBody title={body.title} url={body.url} flush={flushInteractiveCard} />
-    case "card":
+    case "card": {
+      const project = projectIdFromCardURL(body.url)
       return (
         <CardBody
           targetId={targetId}
+          cardSource={target}
+          onOpenProject={project && openProject ? () => openProject(project) : undefined}
           title={body.title}
           description={body.description}
           url={body.url}
         />
       )
+    }
     case "chart":
       return <ChartBody body={body} />
     case "choice":
