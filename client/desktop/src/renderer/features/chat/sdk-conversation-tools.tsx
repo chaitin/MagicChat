@@ -299,15 +299,21 @@ export function StickerImage({
     <img
       alt="表情"
       draggable={false}
-      hidden={children == null && status === "loading"}
+      hidden={status === "loading"}
       className={thumbnail ? "size-full object-contain" : "size-32 object-contain"}
       src={src}
       onLoad={() => setStatus("ready")}
       onError={() => setStatus("failed")}
     />
   )
-  // 选择面板的缩略图和悬浮预览沿用各自的占位，不在按钮内嵌套重试按钮。
-  if (children != null) return image || children
+  // 拿到地址后仍需等待图片加载完成，悬浮原图就绪前保留底下的缩略图。
+  if (children != null)
+    return (
+      <>
+        {image}
+        {status !== "ready" && children}
+      </>
+    )
   return (
     <span className="relative block size-32">
       {image}
@@ -354,6 +360,7 @@ function StickerCell({
     observer.observe(ref.current!)
     return () => observer.disconnect()
   }, [])
+  const placeholder = <span aria-hidden className="absolute inset-1 rounded-md bg-foreground/10" />
   return (
     <ContextMenu modal={false} onOpenChange={() => play(false)}>
       <ContextMenuTrigger asChild>
@@ -368,10 +375,12 @@ function StickerCell({
           onPointerEnter={() => play(true)}
           onPointerLeave={() => play(false)}
         >
-          {visible && (
+          {visible ? (
             <StickerImage id={item.id} target={target} thumbnail>
-              <span className="line-clamp-2 text-xs">{item.name}</span>
+              {placeholder}
             </StickerImage>
+          ) : (
+            placeholder
           )}
           {visible && hover && (
             <span className="pointer-events-none absolute inset-1 grid place-items-center [&_img]:size-full [&_img]:bg-muted">
@@ -455,9 +464,9 @@ export function StickerPicker({
       showToast({ status: "error", title: errorText(e) })
     }
   }
-  // 旧版 10 × 8 静态网格，加标题和上下内边距。各分类等高，切换时不移动标签。
+  // 静态表情 8 行、7 个行间距和上下内边距。各分类等高，切换时不移动标签。
   const panelSize =
-    "h-[min(18.125rem,calc(var(--radix-popover-content-available-height)-2.75rem))] flex-none"
+    "h-[min(16.375rem,calc(var(--radix-popover-content-available-height)-2.75rem))] flex-none"
   return (
     <Tabs
       value={tab}
