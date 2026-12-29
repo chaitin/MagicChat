@@ -24,6 +24,7 @@ Android 最低版本为 Android 8.0（API 26），仅支持 arm64-v8a 和 x86_64
 
 ### 界面组件与图标
 
+- 在「我」中长按「调试」3 秒，点「XGUI 组件」查看分组目录。每个示例都有独立路由，切换应用主题可对比明暗样式。示例使用本地数据，保存、删除和视频播放仅作模拟。新增示例时在对应分类文件实现页面，并在[组件目录](src/features/debug/xgui/catalog.tsx)登记。
 - 列表、按钮、输入框和弹层优先复用 [XGUI](src/xgui/index.ts)。页面从 `@/xgui` 导入组件，通过 `useXGUITheme()` 获取当前主题颜色。需要自定义交互时，使用 React Native 原生组件和同一套主题色。
 - 图标使用 [AppIcon](src/components/icons/app-icon.tsx) 和 `react-native-svg` 渲染。按单个模块导入，例如 `import Image01Icon from "@hugeicons/core-free-icons/dist/esm/Image01Icon"`，避免将整个图标库打入安装包。
 

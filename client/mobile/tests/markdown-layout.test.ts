@@ -112,6 +112,8 @@ test("我页只在长按调试 3 秒后进入，子页仍然单击打开", () =>
   assert.equal(items.get("主题配色").delayLongPress, undefined)
   items.get("Markdown 排版").onPress()
   assert.deepEqual(paths, ["/debug", "/debug/markdown-layout"])
+  items.get("XGUI 组件").onPress()
+  assert.equal(paths.at(-1), "/debug/xgui")
 })
 
 test("排版页只在登录后挂载，不再注册旧对照路由", () => {
