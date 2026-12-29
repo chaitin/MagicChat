@@ -476,13 +476,18 @@ export function MediaSend({
               if (!next && !busy && !protect) dismiss()
             }}
           >
-            <DialogContent className="sm:max-w-md" showCloseButton={!isVoice && !busy && !protect}>
+            <DialogContent
+              className="sm:max-w-md"
+              showCloseButton={!isVoice && !busy && !protect}
+              {...(isVoice && { "aria-describedby": undefined })}
+            >
               <DialogHeader>
-                <DialogTitle>{isVoice ? "录音预览" : "发送到「" + room + "」"}</DialogTitle>
-                <DialogDescription className="break-all">
-                  {isVoice ? "发送语音到「" + room + "」" : selection.name} ·{" "}
-                  {fileSize(selection.sizeBytes)}
-                </DialogDescription>
+                <DialogTitle>{isVoice ? "录音" : "发送到「" + room + "」"}</DialogTitle>
+                {!isVoice && (
+                  <DialogDescription className="break-all">
+                    {selection.name} · {fileSize(selection.sizeBytes)}
+                  </DialogDescription>
+                )}
               </DialogHeader>
               {isVoice && (
                 <div className="grid min-w-0 gap-4">
@@ -542,12 +547,12 @@ export function MediaSend({
                   placeholder="添加说明（可选）"
                 />
               )}
-              <p className="text-xs text-muted-foreground">
-                {draft.content.replyTarget ? "本次会引用已选择的消息。" : ""}
-                {isVoice
-                  ? "「发送文字」只将转录内容填入输入框，不会直接发送。"
-                  : "文字草稿不会一起发送。"}
-              </p>
+              {(!isVoice || draft.content.replyTarget) && (
+                <p className="text-xs text-muted-foreground">
+                  {draft.content.replyTarget && "本次会引用已选择的消息。"}
+                  {!isVoice && "文字草稿不会一起发送。"}
+                </p>
+              )}
               {error && (
                 <p role="alert" className="text-xs text-destructive">
                   {error}
