@@ -31,7 +31,7 @@ impl Client {
         &self,
         path: &str,
         upload: &Value,
-        send: Option<(&str, u64)>,
+        send: Option<(&str, u64, i64)>,
     ) -> Result {
         let ticket = self.files.uploads.borrow_mut().enter(self.priority)?;
         ticket.await.map_err(|_| "closed")?;
@@ -67,7 +67,9 @@ impl Client {
     pub(crate) async fn recover_files(&self) -> Result<()> {
         let rows=self.db(vec![
             sql("SELECT file_id AS id FROM attachments UNION ALL SELECT file_id AS id FROM avatar_cache UNION ALL SELECT file_id AS id FROM sticker_cache", json!([])),
-            sql("SELECT client_message_id AS id FROM messages WHERE seq IS NULL AND json_type(data,'$.attachment')='object'",json!([]))
+            sql("SELECT client_message_id AS id FROM messages WHERE seq IS NULL AND json_type(data,'$.attachment')='object'
+                 UNION ALL SELECT json_extract(data,'$.attachment.prepared.key') AS id FROM messages
+                 WHERE seq IS NULL AND json_type(data,'$.attachment.prepared.key')='text'",json!([]))
         ], false).await?;
         let keys = |index: usize| -> Result<Vec<String>> {
             array(&rows[index])?

@@ -80,6 +80,7 @@ export function MentionCandidateMenu({
                   targetId={targetId}
                   type={candidate.targetType}
                   id={candidate.id}
+                  renderImage={candidate.renderImage}
                   theme={theme}
                   label={candidate.label}
                   size={24}

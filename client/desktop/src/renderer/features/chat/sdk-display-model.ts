@@ -7,6 +7,25 @@ import type { ForwardItem, ReadMessage, ReadRoom } from "../../../shared/sdk-cha
 import type { MediaItem } from "../../../shared/sdk-media.ts"
 import type { OutgoingRow } from "../../../shared/sdk-compose.ts"
 
+const topicLifetime = 60 * 60 * 1000
+
+// 仅筛选侧栏，完整会话列表仍供历史话题、搜索定位和转发使用。
+export function sidebarConversations(
+  conversations: DesktopConversation[],
+  selected: string | undefined,
+  now: number,
+) {
+  let nextExpiry = Infinity
+  const visible = conversations.filter((item) => {
+    if (item.type !== "topic" || item.unreadCount > 0 || item.id === selected) return true
+    const activity = Date.parse(item.lastMessageAt ?? item.createdAt)
+    if (!Number.isFinite(activity) || now - activity > topicLifetime) return false
+    nextExpiry = Math.min(nextExpiry, activity + topicLifetime + 1)
+    return true
+  })
+  return { visible, nextExpiry }
+}
+
 // 仅转换展示数据，不以消息 ID 代替文件标识，媒体仍由 Main 颁发的短期键渲染。
 export function conversationRow(card: ReadRoom): DesktopConversation {
   return {
@@ -94,6 +113,19 @@ function displayBody(row: ReadMessage | ForwardItem): DesktopMessageBody {
   }
 }
 
+export function displayReply(row: ReadMessage, quote?: ReadMessage): DesktopMessage["replyTo"] {
+  if (!row.replyTo || row.kind === "revoked") return
+  const source = quote?.id === row.replyTo ? quote : row.replyPreview
+  return {
+    id: row.replyTo,
+    author: source?.author ?? "引用消息",
+    summary: source?.text || "原消息暂不可用",
+    ...(!source?.mine && source?.senderId && source.senderType && source.senderType !== "system"
+      ? { senderId: source.senderId, senderType: source.senderType }
+      : {}),
+  }
+}
+
 export function displayMessage(
   row: ReadMessage,
   room: string,
@@ -129,14 +161,7 @@ export function displayMessage(
     content: row.text,
     clientMessageId: "",
     body,
-    replyTo:
-      row.replyTo && row.kind !== "revoked"
-        ? {
-            id: row.replyTo,
-            author: quote?.author ?? "引用消息",
-            summary: quote?.text ?? "点击定位原消息",
-          }
-        : undefined,
+    replyTo: displayReply(row, quote),
     reactions:
       row.details?.reactions.map((r) => ({
         text: r.text,
@@ -153,12 +178,38 @@ export function displayMessage(
       : undefined,
   }
 }
+// 只向按服务端 seq 排好的窗口插入本地行，绝不改变确认行顺序或让待发参与已读。
+export function mergeOutgoing(confirmed: ReadMessage[], outbox: OutgoingRow[]) {
+  const merged: (ReadMessage | OutgoingRow)[] = []
+  const timeOf = (row: OutgoingRow) =>
+    row.localId && Number.isFinite(row.time) ? row.time : Infinity
+  const locals = [...outbox].sort(
+    (a, b) => timeOf(a) - timeOf(b) || (a.localId || Infinity) - (b.localId || Infinity),
+  )
+  let index = 0
+  for (const row of confirmed) {
+    const time = Date.parse(row.time)
+    while (index < locals.length) {
+      const local = locals[index]
+      if (
+        timeOf(local) < time ||
+        (local.time === time && local.localId && local.localId < (row.localId ?? 0))
+      ) {
+        merged.push(local)
+        index++
+      } else break
+    }
+    merged.push(row)
+  }
+  return merged.concat(locals.slice(index))
+}
+
 export function displayPending(row: OutgoingRow, room: string, me: string): DesktopMessage {
   const message = displayMessage(
     {
       id: "pending:" + row.clientMessageId,
       seq: 0,
-      time: new Date(row.time).toISOString(),
+      time: Number.isFinite(new Date(row.time).getTime()) ? new Date(row.time).toISOString() : "",
       mine: true,
       author: "我",
       kind: "text",

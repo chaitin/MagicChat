@@ -132,10 +132,22 @@ function ReactionUsersPopover({
     knownName ??
     participantFallback(current?.type ?? first?.type)
   if (reaction.count === 1) {
-    return (
+    const participant = current ?? first
+    const label = (
       <span ref={labelRef} className="min-w-0 truncate" title={name}>
         {name}
       </span>
+    )
+    if (!participant?.id) return label
+    return (
+      <ContactProfilePopover
+        type={participant.type ?? "user"}
+        id={participant.id}
+        fallbackName={name}
+        triggerClassName="min-w-0 max-w-full shrink text-foreground"
+      >
+        {label}
+      </ContactProfilePopover>
     )
   }
 
@@ -208,13 +220,13 @@ function ReactionUsersPopover({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex min-w-0 cursor-pointer rounded-sm font-medium text-xgui-link outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          className="inline-flex min-w-0 cursor-pointer rounded-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           aria-label={`查看表情 ${reaction.text} 的 ${reaction.count} 位参与者`}
         >
           <span ref={labelRef} className="truncate" title={name}>
             {name}
           </span>
-          等
+          <span className="shrink-0">等人</span>
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" aria-label="表情参与者" className="w-48 p-1">

@@ -267,7 +267,7 @@ window.desktop = {
         chatTools: {},
         sdkOffice,
         writer: {
-          onForeground: subscribe,
+          read: done,
           members: () => ok([{ id: peer, label: "林一", targetType: "user" }]),
           flush: done,
           edit: () => ok("sample"),

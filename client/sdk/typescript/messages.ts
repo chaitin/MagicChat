@@ -78,6 +78,27 @@ function concerns(event: Event, conversationId: string) {
 }
 
 export function messagesAPI(call: Call, subscribe: Subscribe) {
+  // 既有宿主实现的 Client 仍然可赋值；新内核随包提供失败消息处理能力。
+  const local: {
+    /** 用同一图片转换得到的 WebP 重试，沿用原键、说明、引用及原件预览。 */
+    retryImage?: (
+      input: { conversationId: string; localId: number; clientMessageId: string; source: string | Blob },
+      o?: Options,
+    ) => Promise<Message>
+    /** 仅移除本机未确认的终态失败记录，不会撤回远端消息。 */
+    deleteFailed?: (
+      input: {
+        conversationId: string
+        localId: number
+        clientMessageId: string
+      },
+      o?: Options,
+    ) => Promise<null>
+  } = {
+    deleteFailed: (input, o) => call<null>('messages.deleteFailed', input, o),
+    retryImage: (input, o) =>
+      withSource(input, (args) => call<Message>('messages.retryImage', args, o)).then(projectMessage),
+  }
   function sendAttachment<K extends AttachmentKind>(
     kind: K,
     input: AttachmentMessage & (K extends 'voice' ? { durationMs: number } : unknown),
@@ -149,6 +170,7 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
       call<Message>(a.consumeDraft ? 'messages.sendWithDraft' : 'messages.send', a, o).then(projectMessage),
     retry: (localId: number, o?: Options) =>
       call<Message>('messages.retry', { localId }, o).then(projectMessage),
+    ...local,
     revoke: (conversationId: string, messageId: string, o?: Options) =>
       call<JsonObject>('messages.revoke', { conversationId, messageId }, o),
     react: (

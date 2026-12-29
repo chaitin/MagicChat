@@ -36,6 +36,7 @@ export type ForwardItem = {
   bundle?: ForwardItem[]
 }
 export type ReadMessage = {
+  localId?: number
   senderId?: string
   senderAvatarKey?: string
   senderType?: "user" | "app" | "system"
@@ -51,6 +52,7 @@ export type ReadMessage = {
   text: string
   kind: "text" | "markdown" | "revoked" | "summary"
   replyTo?: string
+  replyPreview?: Pick<ReadMessage, "author" | "text" | "mine" | "senderId" | "senderType">
   topic?: import("./account-data").DesktopMessage["topic"]
   details?: import("./sdk-actions").MessageDetails
 }
@@ -59,6 +61,7 @@ export type ReadPage = {
   before: boolean
   after: boolean
   gap: boolean
+  checkingGap?: boolean
   outbox?: OutgoingRow[]
 }
 export type ReadScope = { targetId: string; viewId: string }
@@ -88,7 +91,9 @@ export type ReadUpdate = ReadScope &
       }
     | { type: "rooms"; rooms: ReadRoom[] }
     | { type: "connection"; state: "ready" | "connecting" | "disconnected" | "offline" }
+    | { type: "queueError"; conversationId?: string; message: string }
     | { type: "page"; requestId: string; conversationId: string; page: ReadPage; range?: ReadQuery }
+    | { type: "outbox"; requestId: string; conversationId: string; rows: OutgoingRow[] }
     | { type: "draft"; requestId: string; conversationId: string; draft: DraftProjection }
     | { type: "membersChanged"; requestId: string; conversationId: string }
     | { type: "invalidated"; conversationId: string; lostAccess?: boolean }

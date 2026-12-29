@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { existsSync, readFileSync } from "node:fs"
 import { accountFailure } from "../src/main/sdk/owner.ts"
 import { conversationTools } from "../src/main/sdk/conversation-tools.ts"
+import { needsChatImageConversion, prepareSticker } from "../../shared/sticker-image-processing.ts"
 import type { WriteSource, createChatWriter } from "../src/main/sdk/chat-writer.ts"
 import type { ReadRoom, ReadQuery } from "../src/shared/sdk-chat.ts"
 import type { LiveStatus } from "../src/shared/sdk-tools.ts"
@@ -232,6 +233,34 @@ test("收藏当前消息表情无需先打开面板，未授权、撤回和旧�
   tools.close()
 })
 
+const gif = Uint8Array.from(
+  Buffer.from(
+    "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQABwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBDAABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7",
+    "base64",
+  ),
+)
+
+test("GIF 表情按文件内容识别，转换前检查尺寸，原件不能作为聊天图片或转换成品", async () => {
+  const source = new Blob([gif], { type: "application/octet-stream" })
+  let calls = 0
+  const convert = async () => {
+    calls++
+    return source
+  }
+  const oversized = gif.slice()
+  oversized.fill(255, 6, 10)
+  await assert.rejects(prepareSticker(new Blob([oversized]), convert), /像素过大/)
+  await assert.rejects(prepareSticker(source.slice(0, 6), convert), /GIF/)
+  await assert.rejects(
+    prepareSticker(new Blob(["不是图片"], { type: "image/gif" }), convert),
+    /请选择/,
+  )
+  assert.equal(calls, 0)
+  await assert.rejects(prepareSticker(source, convert), /WebP/)
+  assert.equal(calls, 1)
+  assert.throws(() => needsChatImageConversion(gif))
+})
+
 test("表情上传复核 WebP 尺寸与名称，临时文件按次清理，拒绝与丢回执分开处理", async () => {
   const { api, client, tools } = fixture()
   const bytes = Uint8Array.from(
@@ -255,6 +284,7 @@ test("表情上传复核 WebP 尺寸与名称，临时文件按次清理，拒�
     { name: " " },
     { name: "九个字不能直接提交" },
     { bytes: large.buffer },
+    { bytes: gif.buffer },
     { bytes: new ArrayBuffer(16) },
   ])
     await assert.rejects(api.stickerEdit({ ...input, ...invalid }))

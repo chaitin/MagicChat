@@ -2,12 +2,14 @@ import {
   Activity,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
   type ComponentProps,
 } from "react"
-import { OfficeDialog, unwrap } from "../contacts/sdk-directory"
+import { ClientAppDialog } from "../contacts/client-app-dialog"
+import { unwrap } from "../contacts/sdk-directory"
 import { ContactsPage } from "../contacts/contacts-page"
 import { ProjectsPage } from "../projects/projects-page"
 import { ProjectCreateDialog } from "../projects/project-create-dialog"
@@ -15,7 +17,7 @@ import { CreateGroupConversationDialog } from "./components/create-group-convers
 import { NamecardDialogHost } from "@/components/send-namecard-button"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
 import { SdkConversation } from "./sdk-conversation"
-import { conversationRow } from "./sdk-display-model"
+import { conversationRow, displayReply, sidebarConversations } from "./sdk-display-model"
 import { AppRail, SectionPlaceholder, type AppSection } from "./components/app-navigation"
 import { ConversationSidebar } from "./components/conversation-sidebar"
 import type { DesktopContactDirectory, LocalSearchResult } from "../../../shared/account-data"
@@ -52,7 +54,7 @@ import { useSdkReader } from "./use-sdk-reader"
 import { HistoryTools, SessionTools, StickerImage } from "./sdk-conversation-tools"
 import { MessageControls, Poll, Reactions, TopicControl, type Tools } from "./sdk-message-tools"
 import { ChartBody } from "./message-bodies/chart-body"
-import { PendingBubble, useVisibleRead, type SdkComposerHandle } from "./sdk-composer"
+import { PendingBubble, type SdkComposerHandle } from "./sdk-composer"
 
 const kind = { direct: "私聊", app: "应用", topic: "话题", group: "群聊" }
 const clock = new Intl.DateTimeFormat("zh-CN", {
@@ -270,6 +272,7 @@ function Bubble({
   reply?: () => void
   quote?: ReadMessage
 }) {
+  const preview = displayReply(row, quote)
   return (
     <li
       data-anchor={highlight || undefined}
@@ -294,9 +297,9 @@ function Bubble({
           highlight && "ring-2 ring-primary ring-offset-2 ring-offset-background",
         )}
       >
-        {row.replyTo && row.kind !== "revoked" && (
+        {preview && (
           <p className="mb-1 truncate border-l-2 pl-2 text-xs text-muted-foreground">
-            {quote ? quote.author + "：" + quote.text : "引用消息"}
+            {preview.author}：{preview.summary}
           </p>
         )}
         <RecordContent row={row} scope={scope} />
@@ -322,7 +325,6 @@ function Reading({ reader, room }: { reader: ReturnType<typeof useSdkReader>; ro
   const initialized = useRef(false)
   const [unseen, setUnseen] = useState(false)
   const last = page?.messages.at(-1)?.seq ?? 0
-  useVisibleRead(area, target, room, page, query.mode === "latest")
   useLayoutEffect(() => {
     const el = area.current
     if (!page || !el) return
@@ -446,7 +448,7 @@ function Reading({ reader, room }: { reader: ReturnType<typeof useSdkReader>; ro
           </>
         )}
       </div>
-      {page?.gap && (
+      {page?.gap && !page.checkingGap && (
         <div
           role="status"
           className="border-t bg-background px-5 py-2 text-center text-sm text-muted-foreground"
@@ -563,6 +565,19 @@ function Section({
   const api = window.desktop!.sdkOffice!,
     chat = window.desktop!.chatTools!
   const reader = useSdkReader(bridge, targetId, tab === "chat")
+  const [resuming, setResuming] = useState(false)
+  async function resumeQueue() {
+    if (!reader.scope || resuming) return
+    setResuming(true)
+    try {
+      await unwrap(chat.retryConnection(reader.scope))
+      reader.queueResumed()
+    } catch {
+      showToast({ status: "error", title: "未能恢复队列，请检查连接和本地存储" })
+    } finally {
+      setResuming(false)
+    }
+  }
   const { showToast } = useAnimatedToast()
   const viewport = useRef<HTMLDivElement>(null),
     composer = useRef<SdkComposerHandle>(null)
@@ -572,9 +587,26 @@ function Section({
   const [refresh, reload] = useState(0)
   const draft = reader.view?.draft,
     selected = reader.view?.target.conversationId
-  const rooms = reader.rooms ?? [],
-    conversations = rooms.map(conversationRow),
-    room = rooms.find((r) => r.id === selected)
+  const rooms = reader.rooms ?? []
+  const room = rooms.find((r) => r.id === selected)
+  const conversations = useMemo(() => reader.rooms?.map(conversationRow) ?? [], [reader.rooms])
+  const [clock, setClock] = useState(0)
+  const { visible, nextExpiry } = useMemo(
+    () => sidebarConversations(conversations, selected, Date.now()),
+    [conversations, selected, clock],
+  )
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return
+    // 静置时只等最近一个话题到期；休眠恢复后按实际时间重新判断。
+    const refresh = () => setClock((value) => value + 1)
+    const delay = Math.max(0, Math.min(nextExpiry - Date.now(), 2_147_483_647))
+    const timer = window.setTimeout(refresh, delay)
+    window.addEventListener("focus", refresh)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("focus", refresh)
+    }
+  }, [nextExpiry, clock])
   useEffect(() => {
     if (!reader.rooms) return
     setUnread(reader.rooms.some((r) => !r.muted && r.unread > 0))
@@ -588,12 +620,20 @@ function Section({
   useEffect(() => {
     let live = true
     // 仅通过已绑定目录取得授权。头像请求只使用受控的实体 ID。
-    void unwrap(api.directory({ targetId, refresh: !!action || refresh > 0 }))
+    void unwrap(
+      api.directory({
+        targetId,
+        refresh: action === "app" ? "if-missing" : !!action || refresh > 0,
+      }),
+    )
       .then((book) => {
         if (live) setDirectory(book)
       })
       .catch(() => {
-        if (live && action) showToast({ status: "error", title: "无法加载通讯录" })
+        if (live && action) {
+          if (action === "app") showAction(undefined)
+          showToast({ status: "error", title: "无法加载通讯录" })
+        }
       })
     return () => {
       live = false
@@ -640,7 +680,10 @@ function Section({
     resolvedTheme: theme,
     mentionLabelResolver: () => undefined,
     onCreateGroup: () => showAction("group"),
-    onCreateApp: () => showAction("app"),
+    onCreateApp: () => {
+      setDirectory(undefined)
+      showAction("app")
+    },
     onCreateProject: () => showAction("project"),
     onSelectSearchResult: found,
     onSearchResultCloseAutoFocus: () => composer.current?.focus(),
@@ -658,17 +701,14 @@ function Section({
           <ConversationSidebar
             {...actions}
             viewportRef={viewport}
-            conversations={conversations}
+            conversations={visible}
             currentUserId={user.id}
             draftConversationIds={drafts}
             loading={!reader.rooms}
             selectedId={selected ?? null}
             avatarFor={(id) => avatar(rooms.find((r) => r.id === id))}
             onSelect={(id) => {
-              if (id === selected) {
-                previous.current = ""
-                reader.retry()
-              } else reader.select(id)
+              if (id !== selected) reader.select(id)
             }}
             onRefresh={() => {
               reload((n) => n + 1)
@@ -689,6 +729,18 @@ function Section({
             }}
           />
           <section className="flex min-h-0 min-w-0 flex-col bg-card" aria-label="聊天区域">
+            {reader.queueError && (
+              <div role="alert" className="p-2 text-center text-xs text-destructive">
+                {reader.queueError.message}部分消息可能已送达，请勿重复发送。
+                <button
+                  className="ml-2 underline"
+                  disabled={resuming}
+                  onClick={() => void resumeQueue()}
+                >
+                  {resuming ? "正在恢复…" : "恢复待发队列"}
+                </button>
+              </div>
+            )}
             {((reader.link && reader.link !== "ready") || reader.error) && (
               <button
                 className="p-2 text-xs text-muted-foreground"
@@ -746,18 +798,21 @@ function Section({
           }}
         />
       )}
-      {action === "app" && (
-        <OfficeDialog
-          api={api}
+      {action === "app" && directory && (
+        <ClientAppDialog
+          mode="create"
           targetId={targetId}
-          me={user.id}
+          serverUrl={connection.server.url}
+          currentUserId={user.id}
           theme={theme}
-          kind="owned"
-          go={go}
-          close={() => {
+          users={directory.users}
+          credentials={null}
+          onClose={() => {
             showAction(undefined)
             reload((n) => n + 1)
           }}
+          onChanged={() => undefined}
+          onAvatarChanged={() => undefined}
         />
       )}
       {action === "project" && (

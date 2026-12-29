@@ -48,8 +48,11 @@ try {
     !process.argv.includes("--verify") &&
     existsSync(join(snapkit, "package.json"))
   ) {
-    if (JSON.parse(readFileSync(join(snapkit, "package.json"), "utf8")).version !== "0.5.0")
-      throw Error("请安装锁定版本的 SnapKit")
+    const { version } = JSON.parse(readFileSync(join(snapkit, "package.json"), "utf8"))
+    const { dependencies } = JSON.parse(readFileSync(resolve("package.json"), "utf8"))
+    const pinned = dependencies["@chaitin/snapkit"]
+    if (!version || !pinned?.endsWith(`/v${version}/chaitin-snapkit-${version}.tgz`))
+      throw Error("SnapKit 版本与 package.json 不一致，请执行 pnpm install --frozen-lockfile")
     cpSync(realpathSync(snapkit), join(root, "node_modules/@chaitin/snapkit"), { recursive: true })
   }
   writeFileSync(

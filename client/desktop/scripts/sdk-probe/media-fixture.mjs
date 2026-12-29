@@ -432,7 +432,7 @@ export function mediaFixture(server, id, rows, append, first, revoke) {
     assert.equal(await text.inputValue(), "附件期间保留草稿")
     assert.equal(uploads.length, 5)
     await voice.scrollIntoViewIfNeeded()
-    await expectRead(app, page)
+    await expectRead(page)
     console.log("通过：合成静音轨录制、实时转录与试听、取消、文字仅入草稿、单独发送语音")
     const videoPreview = await openWindow(video, "播放视频")
     await videoPreview.waitForFunction(

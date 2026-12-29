@@ -1,7 +1,12 @@
+import type { ReactNode } from "react"
 import { pinyin } from "pinyin-pro"
 import type { DesktopConversation } from "../../../shared/account-data.ts"
 import { parseMentionTemplate, type MentionLabelResolver } from "../../lib/message-mentions.ts"
-import {encodeMentions} from "../../../shared/message-mentions.ts"
+import {
+  builtinAssistantAppId,
+  builtinAssistantDefaultName,
+  encodeMentions,
+} from "../../../shared/message-mentions.ts"
 
 export type DraftMention = {
   start: number
@@ -12,6 +17,7 @@ export type DraftMention = {
 }
 
 export type MentionCandidate = {
+  renderImage?: (fallback: ReactNode) => ReactNode
   id: string
   label: string
   description: string
@@ -19,7 +25,7 @@ export type MentionCandidate = {
   searchText: string
 }
 
-export const builtinAssistantAppId = "00000000-0000-0000-0000-000000000001"
+export { builtinAssistantAppId }
 
 export function createMentionCandidates(
   conversation: DesktopConversation | null,
@@ -36,7 +42,8 @@ export function createMentionCandidates(
   const candidates = group
     ? members
     : members.filter((member) => member.type === "app" && member.id === builtinAssistantAppId)
-  const fallbackAssistantName = resolveLabel?.({ id: builtinAssistantAppId, type: "app" })?.trim() || "茉莉"
+  const fallbackAssistantName =
+    resolveLabel?.({ id: builtinAssistantAppId, type: "app" })?.trim() || builtinAssistantDefaultName
   const seen = new Set<string>()
   return [
     ...(group

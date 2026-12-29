@@ -16,11 +16,15 @@ import type { SelectedMessageFileStore } from "../message-files/selected-message
 import { fileIdentity, matchesFile, removeTemporaryMedia } from "../message-files/file-identity.ts"
 import { detectImageContentType, selectionLifetimeMs } from "../message-files/selection-policy.ts"
 import { gone } from "./media-index.ts"
+import {
+  chatImageSourceLimit,
+  needsChatImageConversion,
+} from "../../../../shared/sticker-image-processing.ts"
+import { messageLengthError } from "../../shared/message-mentions.ts"
 
 type Writer = Pick<ReturnType<typeof createChatWriter>, "selection" | "sendMedia">
 type Picked = SelectedMessageFile | SelectedMessageMedia
 const invalid = () => new AuthFailure("invalid_file", "文件格式不支持、内容已变化或超过大小限制")
-const maxImage = 5 * 1024 * 1024
 async function openSelected(path: string, identity: string) {
   const file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
   try {
@@ -79,6 +83,7 @@ export function createSelections(
       durationMs?: number
       busy: boolean
       uncertain: boolean
+      requiresConversion: boolean
       dispose: () => Promise<void>
     }
   >()
@@ -114,13 +119,16 @@ export function createSelections(
       const info = await lstat(file.path)
       const mime =
         kind === "voice" ? "audio/webm" : (file.contentType ?? "application/octet-stream")
-      if (!info.isFile() || info.size !== sizeBytes || (kind === "image" && sizeBytes > maxImage))
-        throw invalid()
+      if (!info.isFile() || info.size !== sizeBytes) throw invalid()
+      if (kind === "image" && sizeBytes > chatImageSourceLimit)
+        throw new AuthFailure("invalid_file", "图片原件超过 20 MiB，请改用文件发送")
+      let imageSource: ArrayBuffer | undefined
+      let requiresConversion = false
       if (kind === "image" || kind === "video") {
         const src = await openSelected(file.path, fileIdentity(info))
         try {
-          const buffer = Buffer.alloc(16)
-          await src.read(buffer, 0, 16, 0)
+          const buffer = Buffer.alloc(kind === "image" ? sizeBytes : 16)
+          const { bytesRead } = await src.read(buffer, 0, buffer.length, 0)
           if (
             kind === "image"
               ? detectImageContentType(buffer) !== mime
@@ -129,6 +137,19 @@ export function createSelections(
                 : buffer.readUInt32BE() !== 0x1a45dfa3
           )
             throw invalid()
+          if (kind === "image") {
+            if (bytesRead !== sizeBytes || fileIdentity(await src.stat()) !== fileIdentity(info))
+              throw invalid()
+            try {
+              requiresConversion = needsChatImageConversion(buffer)
+            } catch (reason) {
+              throw new AuthFailure(
+                "invalid_file",
+                reason instanceof Error ? reason.message : "图片读取失败",
+              )
+            }
+            imageSource = buffer.buffer
+          }
         } finally {
           await src.close()
         }
@@ -177,6 +198,7 @@ export function createSelections(
         selection,
         identity: fileIdentity(info),
         mime,
+        requiresConversion,
         durationMs,
         busy: false,
         uncertain: false,
@@ -185,7 +207,7 @@ export function createSelections(
       timer = setTimeout(cancel, Math.max(0, file.selectedAt + selectionLifetimeMs - Date.now()))
       timer.unref()
       signal.addEventListener("abort", cancel, { once: true })
-      return selection
+      return imageSource ? { ...selection, imageSource } : selection
     } catch (error) {
       await files.release(token, targetId).catch(() => {})
       throw error
@@ -366,11 +388,15 @@ export function createSelections(
       if (entry.uncertain)
         throw new AuthFailure("unconfirmed", "附件受理结果未确认，只能核对或另存原件")
       const { kind, name } = entry.selection
+      if (entry.requiresConversion)
+        throw new AuthFailure("media_not_accepted", "图片尚未完成格式转换或缩放")
       if (
         input.caption !== undefined &&
-        (typeof input.caption !== "string" || input.caption.length > 5000)
+        (typeof input.caption !== "string" || input.caption.length > 100000)
       )
         throw invalid()
+      const lengthError = messageLengthError(input.caption ?? "")
+      if (lengthError) throw new AuthFailure("media_not_accepted", lengthError)
       const file =
         kind === "video"
           ? files.getMedia(

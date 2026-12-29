@@ -1,9 +1,12 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
+import { Readable } from "node:stream"
+import { existsSync, readFileSync } from "node:fs"
 import { createChatWriter, type WriteSource } from "../src/main/sdk/chat-writer.ts"
+import { mediaIndex } from "../src/main/sdk/media-index.ts"
 import type { ReadPage, ReadRoom } from "../src/shared/sdk-chat.ts"
-import type { ChatDraft, DraftProjection } from "../src/shared/sdk-compose.ts"
+import type { ChatDraft, DraftProjection, OutgoingRow } from "../src/shared/sdk-compose.ts"
 
 const target = { targetId: "account", viewId: "window", requestId: "page", conversationId: "room" }
 const draft = (text: string): ChatDraft => ({
@@ -12,7 +15,7 @@ const draft = (text: string): ChatDraft => ({
   mentions: [],
   replyTarget: null,
 })
-function fixture() {
+function fixture(onOutbox?: (rows: OutgoingRow[]) => void) {
   let focused = true,
     live = true
   const card = {
@@ -55,11 +58,13 @@ function fixture() {
     drafts: { bind: () => editor },
     messages: {
       retry: async (n: number) => tries.push(n),
+      deleteFailed: async (input: unknown) => sent.push(input),
       sendFile: async (value: unknown) => sent.push(value),
     },
     contacts: { listGroupMembers: async () => [] },
     conversations: { markRead: async (_: string, seq: number) => reads.push(seq) },
   } as unknown as WriteSource
+  const assets = mediaIndex(() => live)
   const writer = createChatWriter(
     { client, focused: () => focused },
     "me",
@@ -68,6 +73,10 @@ function fixture() {
     (state) => {
       snapshot = state
     },
+    undefined,
+    undefined,
+    onOutbox,
+    assets.memberAvatars,
   )
   writer.attach()
   const page: ReadPage = {
@@ -81,6 +90,12 @@ function fixture() {
   writer.update(page, [])
   return {
     writer,
+    assets,
+    client,
+    editor,
+    submitting() {
+      change({ body: null, submittingDraft: { kind: "text", body: saved } })
+    },
     contacts: client.contacts,
     reads,
     tries,
@@ -99,6 +114,86 @@ function fixture() {
     },
   }
 }
+
+test("发送立即显示，窗口回读前连发同文不合并，确认和失败逐条接管", async () => {
+  const updates: OutgoingRow[][] = []
+  const { writer, editor, page, submitting } = fixture((rows) => updates.push(rows))
+  const pending = (n: number) => ({
+    conversationId: "room",
+    conversation_id: "room",
+    localId: n,
+    localCreatedAt: n,
+    sender: { type: "user", id: "me" },
+    clientMessageId: "key" + n,
+    sendStatus: "pending" as const,
+    draftConsumed: true,
+    parsedBody: { type: "text" as const, content: "相同文字" },
+  })
+  for (const editSeq of [1, 2]) {
+    let release!: () => void
+    editor.send = () =>
+      new Promise<void>((resolve) => {
+        release = resolve
+      })
+    const snapshotId = writer.edit({ ...target, editSeq, content: draft("相同文字") })
+    const sending = writer.submit({ ...target, editSeq, snapshotId })
+    submitting()
+    const preview = updates.at(-1)!
+    assert.equal(preview.length, editSeq)
+    assert.equal(preview.at(-1)?.text, "相同文字")
+    assert.equal(preview.at(-1)?.status, "pending")
+    assert.equal(page.outbox?.length, 0)
+    writer.onQueued({ ...pending(editSeq), conversationId: "other" })
+    writer.onQueued({ ...pending(editSeq), draftConsumed: false })
+    assert.equal(updates.at(-1), preview)
+    assert.deepEqual(writer.outbox(), preview)
+    writer.onQueued(pending(editSeq))
+    release()
+    await sending
+    writer.update(page, [])
+    assert.equal(writer.outbox()?.length, editSeq)
+  }
+  assert.deepEqual(
+    writer.outbox()?.map((r) => r.clientMessageId),
+    ["key1", "key2"],
+  )
+  writer.update(page, [pending(1), pending(2)])
+  assert.equal(writer.outbox()?.length, 2)
+  writer.update(page, [
+    {
+      sendStatus: "sent",
+      id: "m4",
+      seq: 4,
+      localId: 1,
+      conversationId: "room",
+      conversation_id: "room",
+      clientMessageId: "key1",
+    },
+    { ...pending(2), sendStatus: "failed" },
+  ])
+  assert.deepEqual(
+    writer.outbox()?.map((r) => [r.clientMessageId, r.status]),
+    [["key2", "failed"]],
+  )
+})
+
+test("入队被拒撤下临时气泡，历史页不插入待发消息", async () => {
+  const updates: OutgoingRow[][] = []
+  const { writer, editor, page } = fixture((rows) => updates.push(rows))
+  editor.send = async () => {
+    throw Error("storage")
+  }
+  const snapshotId = writer.edit({ ...target, editSeq: 1, content: draft("未受理") })
+  const send = () => writer.submit({ ...target, editSeq: 1, snapshotId })
+  await assert.rejects(send(), /storage/)
+  assert.deepEqual(
+    updates.map((rows) => rows.length),
+    [1, 0],
+  )
+  writer.update(page, [], false)
+  await assert.rejects(send(), /storage/)
+  assert.equal(updates.length, 2)
+})
 
 test("原图片说明的提及也要核对当前群名单，离群成员不能随附件发送", async () => {
   const { writer, snapshot, sent } = fixture()
@@ -160,37 +255,67 @@ test("历史引用只接受当前页与有效草稿，保留已编辑内容，�
   assert.deepEqual(sent, [])
   assert.deepEqual(reads, [])
 })
-test("定位命中会话末尾也不能借输入权限标已读或重试旧队列", async () => {
+test("定位和历史页按会话标已读，但不能借输入权限重试旧队列", async () => {
   const { writer, page, reads, tries } = fixture()
   writer.update(page, [], false)
   const snapshotId = writer.edit({ ...target, editSeq: 1, content: draft("历史草稿") })
   assert.ok(snapshotId)
   await writer.read({ ...target, seq: 3 })
-  assert.deepEqual(reads, [])
+  assert.deepEqual(reads, [3])
   await assert.rejects(writer.retry({ ...target, localId: 1, clientMessageId: "unknown" }))
   assert.deepEqual(tries, [])
 })
-test("只有前台已展示的最新确认行可推进已读，不跨缺口或历史页，不接受伪造序号", async () => {
+test("失焦时按当前会话的新序号标已读，不等消息同步、末条渲染或滚动到底", async () => {
   const { writer, page, card, reads, blur } = fixture()
-  const read = (seq = 3) => writer.read({ ...target, seq })
-  await read(12)
+  blur()
   page.gap = true
-  await read()
-  page.gap = false
-  page.after = true
-  await read()
-  page.after = false
+  page.checkingGap = true
   card.lastSeq = 4
+  await writer.read({ ...target, seq: 4 })
+  card.lastRead = 4
+  card.lastSeq = 5
+  writer.update({ ...page, after: true, messages: [] }, [], false)
+  await writer.read({ ...target, seq: 5 })
+  assert.deepEqual(reads, [4, 5])
+})
+test("已读拒绝其他会话、伪造和过期序号，失权或离页后不再上报", async () => {
+  const { writer, card, reads, expire } = fixture()
+  const read = (seq = 3) => writer.read({ ...target, seq })
+  await writer.read({ ...target, conversationId: "other", seq: 3 })
+  await read(12)
+  await read(2)
+  card.floor = 4
   await read()
-  card.lastSeq = 3
+  card.floor = 1
   card.canRead = false
   await read()
   card.canRead = true
+  card.lastRead = 3
+  await read()
+  card.lastSeq = 4
+  expire()
+  await read(4)
   assert.deepEqual(reads, [])
-  await read()
-  blur()
-  await read()
-  assert.deepEqual(reads, [3])
+})
+test("相同已读请求在途时去重，连续收信仍能上报更新序号", async () => {
+  const { writer, client, card, reads } = fixture()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  client.conversations.markRead = async (id, seq) => {
+    assert.equal(id, target.conversationId)
+    reads.push(seq)
+    if (seq === 3) await gate
+    return { lastReadSeq: seq, pending: true }
+  }
+  const first = writer.read({ ...target, seq: 3 })
+  await writer.read({ ...target, seq: 3 })
+  card.lastSeq = 4
+  await writer.read({ ...target, seq: 4 })
+  release()
+  await first
+  assert.deepEqual(reads, [3, 4])
 })
 test("过期快照不能发送；合法提及在主进程按保存的 Markdown 草稿编码，失权后拒绝编辑", async () => {
   const { writer, sent, expire } = fixture()
@@ -211,6 +336,35 @@ test("过期快照不能发送；合法提及在主进程按保存的 Markdown �
   expire()
   assert.throws(() => writer.edit({ ...target, editSeq: 3, content }), { code: "draft_changed" })
 })
+test("提及头像只授权当前群成员，不写入草稿，翻页保留，换名单、禁言和关闭后收回", async () => {
+  const { writer, contacts, assets, snapshot, page } = fixture()
+  const user = { type: "user" as const, role: "member" as const, id: randomUUID(), name: "小林" }
+  const app = { ...user, type: "app" as const, id: randomUUID(), name: "助手" }
+  contacts.listGroupMembers = async () => [user, app]
+  const [all, member, bot] = await writer.members()
+  assert.equal(all.avatarKey, undefined)
+  const key = member.avatarKey!,
+    appKey = bot.avatarKey!
+  assert.throws(() => assets.find(user.id))
+  assert.deepEqual(assets.find(key).source, { type: "avatar", kind: "user", id: user.id })
+  assert.deepEqual(assets.find(appKey).source, { type: "avatar", kind: "app", id: app.id })
+  const content = { ...draft("@小林 "), mentions: [{ ...member, start: 0, end: 3 }] }
+  writer.edit({ ...target, editSeq: 1, content })
+  assert.ok(!JSON.stringify(snapshot().content).includes(key))
+  assets.page(page, [], "me", "room")
+  const held = assets.find(key)
+  contacts.listGroupMembers = async () => [app]
+  assert.equal((await writer.members())[1].avatarKey, appKey)
+  assert.equal(held.controller.signal.aborted, true)
+  assert.throws(() => assets.find(key))
+  writer.cancelSelections()
+  assert.throws(() => assets.find(appKey))
+  const renewed = (await writer.members())[1].avatarKey!
+  assert.notEqual(renewed, appKey)
+  writer.close()
+  assert.throws(() => assets.find(renewed))
+})
+
 test("刷新提及候选替换旧名单，已离群的提及不再入队，保留原草稿供修改", async () => {
   const { writer, contacts, snapshot, sent } = fixture()
   const id = randomUUID()
@@ -233,7 +387,7 @@ test("刷新提及候选替换旧名单，已离群的提及不再入队，保�
   assert.throws(() => writer.edit({ ...target, editSeq: 3, content }), { code: "invalid_draft" })
 })
 test("新名单先返回以及群成员权限撤销时，迟到的旧名单都不会重新进入候选", async () => {
-  const { writer, contacts } = fixture()
+  const { writer, contacts, assets } = fixture()
   const old = { type: "user" as const, role: "member" as const, id: randomUUID(), name: "旧成员" }
   const current = { ...old, id: randomUUID(), name: "新成员" }
   let release!: (rows: (typeof old)[]) => void
@@ -246,9 +400,10 @@ test("新名单先返回以及群成员权限撤销时，迟到的旧名单都�
   }
   const first = delayed()
   contacts.listGroupMembers = async () => [current]
-  await writer.members()
+  const key = (await writer.members())[1].avatarKey!
   release([old])
   assert.deepEqual(await first, [])
+  assert.equal(assets.find(key).source.type, "avatar")
   assert.equal(writer.label(old.id), undefined)
   assert.equal(writer.label(current.id), current.name)
   assert.equal(
@@ -257,11 +412,138 @@ test("新名单先返回以及群成员权限撤销时，迟到的旧名单都�
   )
   const second = delayed()
   writer.invalidateMembers({ name: "members.revoked", data: { groupId: "room" } })
+  assert.throws(() => assets.find(key))
   release([old])
   assert.deepEqual(await second, [])
   assert.equal(writer.label(current.id), undefined)
   assert.deepEqual(await writer.members(), [])
 })
+test("文字按提及展开后的码点计数，超限不入队、保留草稿，五千个表情可发送", async () => {
+  const updates: OutgoingRow[][] = []
+  const { writer, sent, snapshot } = fixture((rows) => updates.push(rows))
+  const [all] = await writer.members()
+  const content = {
+    ...draft("@所有人" + "甲".repeat(4994)),
+    markdown: true,
+    mentions: [{ ...all, start: 0, end: 4 }],
+  }
+  const key = writer.edit({ ...target, editSeq: 1, content })
+  await assert.rejects(writer.submit({ ...target, editSeq: 1, snapshotId: key }), /5000/)
+  assert.equal(snapshot().content.text, content.text)
+  assert.deepEqual(updates, [])
+  assert.deepEqual(sent, [])
+  const text = "🙂".repeat(5000)
+  const snapshotId = writer.edit({ ...target, editSeq: 2, content: draft(text) })
+  await writer.submit({ ...target, editSeq: 2, snapshotId })
+  assert.deepEqual(sent, [{ type: "text", content: text }])
+})
+
+test("旧图必须读取授权副本，转换中撤权不投递；合规图片直接沿用原键", async () => {
+  const { writer, client, page, tries, expire } = fixture()
+  const args = { ...target, localId: 7, clientMessageId: "k" }
+  const image = {
+    localId: 7,
+    clientMessageId: "k",
+    localCreatedAt: 1,
+    sendStatus: "failed" as const,
+    conversationId: "room",
+    conversation_id: "room",
+    sender: { type: "user", id: "me" },
+    parsedBody: { type: "image" as const, sizeBytes: 12, contentType: "image/jpeg" },
+    attachmentRef: { type: "pending" as const, localId: 7 },
+  }
+  const webp = Buffer.from(
+    "UklGRjAAAABXRUJQVlA4ICQAAABQAQCdASoQABAAAUAmJQBOgCgAAP7wxAvih5rewdyYxYeGUAA=",
+    "base64",
+  )
+  const jpeg = Buffer.from([255, 216, 255, 192, 0, 8, 8, 0, 16, 0, 16, 1])
+  let bytes = jpeg,
+    released = 0,
+    converted = 0,
+    staged = ""
+  client.attachments = {
+    acquire: async (ref: unknown) => {
+      assert.deepEqual(ref, image.attachmentRef)
+      return {
+        sizeBytes: bytes.length,
+        release: async () => {
+          released++
+        },
+      }
+    },
+  } as unknown as WriteSource["attachments"]
+  const resources = {
+    openStream: async () => ({ stream: Readable.from([bytes]) }),
+  } as unknown as NonNullable<Parameters<typeof writer.retry>[1]>["resources"]
+  const encode = async (input: Buffer, mime: string) => {
+    assert.deepEqual(input, jpeg)
+    assert.equal(mime, "image/jpeg")
+    converted++
+    return Uint8Array.from(webp).buffer
+  }
+  client.messages.retryImage = async ({ source, ...keys }) => {
+    assert.deepEqual(keys, { localId: 7, clientMessageId: "k", conversationId: "room" })
+    assert.ok(typeof source === "string")
+    staged = source
+    assert.deepEqual(readFileSync(source), webp)
+    return { ...image, sendStatus: "pending" as const }
+  }
+  writer.update(page, [image])
+  await assert.rejects(writer.retry({ ...args, clientMessageId: "wrong" }, { resources, encode }))
+  await assert.rejects(
+    writer.retry(args, { resources, encode: async () => new ArrayBuffer(0) }),
+    /无法处理/,
+  )
+  assert.equal(staged, "")
+  await writer.retry(args, { resources, encode })
+  assert.ok(staged && !existsSync(staged))
+  bytes = webp
+  writer.update(page, [image])
+  await writer.retry(args, { resources, encode })
+  assert.equal(converted, 1)
+  bytes = jpeg
+  writer.update(page, [image])
+  staged = ""
+  await assert.rejects(
+    writer.retry(args, {
+      resources,
+      encode: async (...a) => {
+        expire()
+        return encode(...a)
+      },
+    }),
+  )
+  assert.equal(staged, "")
+  assert.deepEqual(tries, [7])
+  assert.equal(released, 4)
+})
+
+test("本机删除校验当前失败行并与重试互斥，错误信息不泄漏原始路径", async () => {
+  const { writer, page, sent } = fixture()
+  const row = {
+    sendStatus: "failed" as const,
+    localCreatedAt: 1,
+    localId: 7,
+    clientMessageId: "k",
+    conversationId: "room",
+    conversation_id: "room",
+    sender: { type: "user", id: "me" },
+    parsedBody: { type: "text" as const, content: "消息" },
+    error: "/tmp/private",
+  }
+  const args = { ...target, localId: 7, clientMessageId: "k" }
+  writer.update(page, [row])
+  assert.doesNotMatch(page.outbox![0].reason!, /private/)
+  await assert.rejects(writer.deleteFailed({ ...args, clientMessageId: "wrong" }))
+  await assert.rejects(writer.deleteFailed({ ...args, conversationId: "other" }))
+  const deleting = writer.deleteFailed(args)
+  await assert.rejects(writer.retry(args))
+  await deleting
+  await assert.rejects(writer.deleteFailed(args))
+  assert.deepEqual(sent, [{ conversationId: "room", localId: 7, clientMessageId: "k" }])
+  assert.deepEqual(writer.outbox(), [])
+})
+
 test("只重试本人在本会话可见的失败任务，同键的确认记录优先于待发副本", async () => {
   const { writer, tries, page } = fixture()
   const row = {

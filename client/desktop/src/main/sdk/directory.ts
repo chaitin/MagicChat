@@ -1,5 +1,7 @@
 import type { ActiveAccount, desktopResources } from "@magicchat/client-sdk/desktop"
 import { mkdtemp, writeFile, rm } from "node:fs/promises"
+import { randomUUID } from "node:crypto"
+import type { Asset } from "./media-index.ts"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AuthFailure, type AuthUser } from "../../shared/auth.ts"
@@ -179,6 +181,39 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
       assertVisible({ id, type })
     return type
   }
+  // 资料卡不依赖聊天分页。预览期间沿用通讯录头像的可见范围，失权时立即释放。
+  const previews = new Set<Asset>()
+  function prunePreviews() {
+    for (const asset of previews) {
+      if (asset.source.type !== "avatar") continue
+      try {
+        avatarType(asset.source.id, asset.source.kind)
+      } catch {
+        asset.controller.abort()
+      }
+    }
+  }
+  signal.addEventListener(
+    "abort",
+    () => {
+      for (const asset of previews) asset.controller.abort()
+    },
+    { once: true },
+  )
+  function previewAvatar(id: string, type: AvatarRequest["type"]): Asset {
+    check()
+    const kind = avatarType(uuid(id), type)
+    const asset: Asset = {
+      controller: new AbortController(),
+      identity: kind + ":" + id,
+      item: { key: randomUUID(), kind: "image", name: "头像" },
+      mime: "",
+      source: { type: "avatar", kind, id },
+    }
+    previews.add(asset)
+    asset.controller.signal.addEventListener("abort", () => previews.delete(asset), { once: true })
+    return asset
+  }
   const receipt = (value: { id: string; syncPending: boolean }) => ({
     id: value.id,
     syncPending: value.syncPending,
@@ -197,6 +232,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
     check()
     if (stamp !== epoch) throw forbidden()
     visible = new Set([...people, ...groups, ...apps].map(key))
+    prunePreviews()
     stopPresence(visible)
     const result: DesktopContactDirectory = {
       users: people.map((u) => ({
@@ -230,23 +266,24 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
     }
     return result
   }
-  // 只合并当前账号正在进行的检索准备，不缓存第二份名单。空目录也是有效快照。
-  let searchRead: Promise<DesktopContactDirectory> | undefined
-  function forSearch() {
-    return (searchRead ??= directory(false)
+  // 资料卡与搜索共享当前账号的在途读取，不缓存第二份名单。空目录也是有效快照。
+  let pendingRead: Promise<DesktopContactDirectory> | undefined
+  function ensureDirectory() {
+    return (pendingRead ??= directory(false)
       .catch((error) => {
         check()
         if (error?.code !== "directory_not_ready" || !client.state.current().online) throw error
         return directory(true)
       })
       .finally(() => {
-        searchRead = undefined
+        pendingRead = undefined
       }))
   }
   async function owned() {
     const rows = await client.apps.listOwned({ signal })
     check()
     ownedIds = new Set(rows.map((row) => row.id))
+    prunePreviews()
     return rows.map(appView)
   }
   async function owner(id: string) {
@@ -345,6 +382,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
     if (action === "delete") {
       const value = await client.apps.delete(id!)
       ownedIds.delete(id!)
+      prunePreviews()
       return receipt(value)
     }
     if (action === "enable" || action === "disable") {
@@ -396,7 +434,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
   }
   return {
     directory,
-    forSearch,
+    ensureDirectory,
     async shareContact({ type, id, conversationId }: OfficeInput<"shareContact">) {
       if (type !== "user" && type !== "group" && type !== "app") throw invalid()
       const ref = { type, id: uuid(id) }
@@ -425,6 +463,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
     editGroup,
     editApp,
     avatar,
+    previewAvatar,
     assertVisible,
     invalidate(id?: string) {
       epoch++
@@ -434,6 +473,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
         visible.clear()
         ownedIds.clear()
       }
+      prunePreviews()
     },
     async createGroup(input: OfficeInput<"createGroup">) {
       if (

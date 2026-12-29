@@ -26,7 +26,8 @@ import {
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
-import { prepareAppAvatar } from "@/lib/app-avatar-processing"
+import { prepareAppAvatar, prepareAppAvatarFile } from "@/lib/app-avatar-processing"
+import { unwrap } from "./sdk-directory"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -74,6 +75,11 @@ export function ClientAppDialog({
   const nameId = useId()
   const descriptionId = useId()
   const visibilityId = useId()
+  const office = window.desktop?.sdkOffice
+  const avatarInput = useRef<HTMLInputElement>(null)
+  const [avatarFile, setAvatarFile] = useState<Blob>()
+  const [preview, setPreview] = useState("")
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const pendingAvatarRef = useRef<SelectedClientAppAvatar | null>(null)
   const [pendingAvatar, setPendingAvatar] = useState<SelectedClientAppAvatar | null>(null)
   const [selectingAvatar, setSelectingAvatar] = useState(false)
@@ -84,13 +90,12 @@ export function ClientAppDialog({
   )
   const [userIds, setUserIds] = useState<string[]>(credentials?.app.userIds ?? [])
   const [secret, setSecret] = useState(credentials?.connectionSecret ?? "")
-  const [createdCredentials, setCreatedCredentials] = useState<DesktopClientAppCredentials | null>(
-    null,
-  )
+  const [createdId, setCreatedId] = useState("")
   const [busy, setBusy] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const [resetting, setResetting] = useState(false)
-  const accessCredentials = createdCredentials ?? credentials
+  const guideId = createdId || (mode === "credentials" ? credentials?.app.id : undefined)
+  const avatarUrl = preview || pendingAvatar?.resourceUrl
   const grantableUsers = users.filter(
     (user) => user.id.toLowerCase() !== currentUserId.toLowerCase(),
   )
@@ -106,10 +111,25 @@ export function ClientAppDialog({
     }
   }, [targetId])
 
-  async function selectAvatar() {
+  useEffect(() => {
+    if (!avatarFile) return
+    const url = URL.createObjectURL(avatarFile)
+    setPreview(url)
+    return () => URL.revokeObjectURL(url)
+  }, [avatarFile])
+
+  async function selectAvatar(file?: File) {
     if (busy || selectingAvatar) return
+    if (office && !file) {
+      avatarInput.current?.click()
+      return
+    }
     setSelectingAvatar(true)
     try {
+      if (file) {
+        setAvatarFile(await prepareAppAvatarFile(file))
+        return
+      }
       const result = await window.desktop!.accountData.selectClientAppAvatar(targetId)
       if (!result.ok) throw new Error(result.error.message)
       if (!result.data) return
@@ -130,10 +150,21 @@ export function ClientAppDialog({
     }
   }
 
-  async function resetSecret(appId: string) {
+  async function loadSecret(appId: string, rotate: boolean) {
     if (resetting) return
     setResetting(true)
     try {
+      if (office) {
+        // 创建回执不含密钥；仅在明确查看或重置时刷新本人应用授权。
+        setSecret("")
+        await unwrap(office.owned({ targetId }))
+        const result = await unwrap(office.secret({ targetId, id: appId, rotate }))
+        setSecret(result.secret)
+        setResetOpen(false)
+        if (rotate) showToast({ title: "连接密钥已重置", status: "success" })
+        return
+      }
+      if (!rotate) return
       const result = await window.desktop!.accountData.regenerateClientAppSecret({
         targetId,
         id: appId,
@@ -145,8 +176,11 @@ export function ClientAppDialog({
       setSecret(result.data.connectionSecret)
       setResetOpen(false)
       showToast({ title: "连接密钥已重置", status: "success" })
-    } catch {
-      showToast({ title: "重置连接密钥失败", status: "error" })
+    } catch (error) {
+      showToast({
+        title: office && error instanceof Error ? error.message : "重置连接密钥失败",
+        status: "error",
+      })
     } finally {
       setResetting(false)
     }
@@ -160,7 +194,7 @@ export function ClientAppDialog({
       showToast({ title: "无法打开开发文档", status: "error" })
     }
   }
-  if ((mode === "credentials" || createdCredentials) && accessCredentials) {
+  if (guideId) {
     const server = serverUrl ? new URL(serverUrl) : null
     const webSocketURL = server
       ? `${server.protocol === "https:" ? "wss:" : "ws:"}//${server.host}/api/app/ws`
@@ -182,9 +216,19 @@ export function ClientAppDialog({
               <DialogDescription className="sr-only">查看应用连接信息和开发文档</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4">
-              <CredentialField label="应用 ID" value={accessCredentials.app.id} />
+              <CredentialField label="应用 ID" value={guideId} />
               <CredentialField label="WebSocket 地址" value={webSocketURL} />
-              <CredentialField label="连接密钥" value={secret} />
+              {office && !secret ? (
+                <Button
+                  variant="outline"
+                  disabled={resetting}
+                  onClick={() => void loadSecret(guideId, false)}
+                >
+                  查看连接密钥
+                </Button>
+              ) : (
+                <CredentialField label="连接密钥" value={secret} />
+              )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2">
@@ -223,7 +267,7 @@ export function ClientAppDialog({
                 disabled={resetting}
                 onClick={(event) => {
                   event.preventDefault()
-                  void resetSecret(accessCredentials.app.id)
+                  void loadSecret(guideId, true)
                 }}
               >
                 {resetting ? "重置中…" : "确认重置"}
@@ -253,15 +297,51 @@ export function ClientAppDialog({
     if (!canCreate) return
     setBusy(true)
     try {
-      const result = await window.desktop!.accountData.createClientApp({
-        targetId,
+      const values = {
         name: name.trim(),
         description: description.trim(),
         visibility,
-        userIds: visibility === "restricted" ? userIds : [],
-      })
+        userIds: visibility === "restricted" ? selectedUsers.map((user) => user.id) : [],
+      }
+      if (office) {
+        const result = await office
+          .editApp({ targetId, action: "create", values })
+          .catch(() => null)
+        if (!result || (!result.ok && result.error.code === "unconfirmed")) {
+          setUnconfirmed(true)
+          throw new Error("创建结果尚未确认，请先到“我的应用”核对，不要重复提交")
+        }
+        if (!result.ok) throw new Error(result.error.message)
+        const { id, syncPending } = result.data
+        let pending = syncPending
+        let avatarFailed = false
+        if (avatarFile) {
+          try {
+            await unwrap(office.owned({ targetId }))
+            const upload = await unwrap(
+              office.avatar({ targetId, type: "app", id, bytes: await avatarFile.arrayBuffer() }),
+            )
+            pending ||= upload.syncPending
+            onAvatarChanged()
+          } catch {
+            avatarFailed = true
+          }
+        }
+        setCreatedId(id)
+        setAvatarFile(undefined)
+        if (avatarFailed) {
+          showToast({ title: "应用已创建，但头像未确认，请在应用资料中核对", status: "error" })
+        } else {
+          showToast({
+            title: pending ? "应用已创建，等待同步，请勿重复提交" : "应用已创建",
+            status: "success",
+          })
+        }
+        onChanged()
+        return
+      }
+      const result = await window.desktop!.accountData.createClientApp({ targetId, ...values })
       if (!result.ok) throw new Error(result.error.message)
-      let nextCredentials = result.data
       let avatarError: string | null = null
       if (pendingAvatar) {
         try {
@@ -271,7 +351,6 @@ export function ClientAppDialog({
             selectionToken: pendingAvatar.token,
           })
           if (!uploaded.ok) throw new Error(uploaded.error.message)
-          nextCredentials = { ...result.data, app: uploaded.data }
           const invalidated = await window
             .desktop!.accountData.invalidateAvatar({ targetId, type: "app", id: uploaded.data.id })
             .catch(() => null)
@@ -290,8 +369,8 @@ export function ClientAppDialog({
           setPendingAvatar(null)
         }
       }
-      setCreatedCredentials(nextCredentials)
-      setSecret(nextCredentials.connectionSecret)
+      setCreatedId(result.data.app.id)
+      setSecret(result.data.connectionSecret)
       showToast({ title: "应用已创建", status: "success" })
       if (avatarError) {
         showToast({ title: `应用已创建，但头像上传失败：${avatarError}`, status: "error" })
@@ -310,6 +389,7 @@ export function ClientAppDialog({
     userIds.some((id) => id.toLowerCase() === user.id.toLowerCase()),
   )
   const canCreate =
+    !unconfirmed &&
     !busy &&
     !selectingAvatar &&
     name.trim().length > 0 &&
@@ -338,6 +418,19 @@ export function ClientAppDialog({
           }}
         >
           <div className="flex items-center gap-4">
+            {office && (
+              <input
+                ref={avatarInput}
+                type="file"
+                hidden
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  event.target.value = ""
+                  if (file) void selectAvatar(file)
+                }}
+              />
+            )}
             <Button
               aria-label="上传应用头像"
               className="group/avatar-change relative h-auto shrink-0 overflow-hidden rounded-sm bg-muted p-0 hover:bg-background"
@@ -346,10 +439,10 @@ export function ClientAppDialog({
               variant="ghost"
               onClick={() => void selectAvatar()}
             >
-              {pendingAvatar ? (
+              {avatarUrl ? (
                 <img
                   className="size-17 rounded-sm object-cover"
-                  src={pendingAvatar.resourceUrl}
+                  src={avatarUrl}
                   alt={name.trim() || "应用头像预览"}
                 />
               ) : (

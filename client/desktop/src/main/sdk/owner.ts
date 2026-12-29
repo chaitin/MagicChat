@@ -96,6 +96,51 @@ export function accountFailure(error: unknown, write = false): AuthFailure {
     Number.isSafeInteger(retryAfterSeconds) ? retryAfterSeconds : undefined,
   )
 }
+function loginFailure(error: unknown, method: SignInInput["method"] | "third-party"): never {
+  if (error instanceof AuthFailure) throw error
+  const { code, loginStage } = (error ?? {}) as { code?: string; loginStage?: string }
+  // 桌面宿主启动失败时有些错误只有 message。只匹配固定标记，不展示原始异常。
+  const reason = code ?? (error instanceof Error ? error.message : undefined)
+  const failure = accountFailure(error)
+  const reject = (message: string): never => {
+    throw new AuthFailure(failure.code, message, failure.retryAfterSeconds)
+  }
+  if (loginStage === "missing_session")
+    reject("服务器未返回桌面登录凭据，请联系管理员检查服务器版本和网关配置")
+  if (loginStage === "identity")
+    reject(
+      failure.code === "internal"
+        ? "无法核实账号身份，请联系管理员检查账号服务"
+        : "核实账号身份失败：" + failure.message,
+    )
+  if (loginStage === "request" && reason === "unauthorized")
+    reject(
+      method === "email-code"
+        ? "邮箱或验证码不正确，验证码也可能已过期，请重新获取"
+        : "邮箱或密码不正确，请核对后重试",
+    )
+  switch (reason) {
+    case "account_busy":
+      reject("账号数据正在使用中，请完全退出其他即应客户端后重试")
+    case "worker_failure":
+    case "core_failure":
+      reject("本机账号服务启动失败，请完全退出即应后重试。若仍失败，请检查数据目录的读写权限")
+    case "storage":
+      reject("无法读写本机账号数据，请检查磁盘空间和数据目录权限")
+    case "sdk_close_unconfirmed":
+      reject("无法确认上次登录已关闭，请完全退出即应后重新打开")
+    case "auth_failed":
+      reject("服务器未接受登录请求，请联系管理员检查登录服务")
+  }
+  if (failure.code === "internal")
+    reject(
+      method === "third-party"
+        ? "第三方登录未完成，请重新授权或尝试其他登录方式"
+        : "登录未完成，请稍后重试或尝试其他登录方式",
+    )
+  throw failure
+}
+
 function target(server: ServerProfile) {
   return { serverId: server.id, serverUrl: server.url }
 }
@@ -331,7 +376,7 @@ export function createAccountOwner({
         input.method === "password" ? { password: input.secret } : { code: input.secret }
       return activate(server, info, () =>
         manager.login({ ...target(server), email, ...credentials }, lifetime.signal),
-      )
+      ).catch((error) => loginFailure(error, input.method))
     },
     async thirdParty(
       input: ThirdPartySignInInput,
@@ -349,7 +394,7 @@ export function createAccountOwner({
           authorize(server, provider.name),
           lifetime.signal,
         ),
-      )
+      ).catch((error) => loginFailure(error, "third-party"))
     },
     async list(): Promise<AccountSummary[]> {
       const items = await manager.list()

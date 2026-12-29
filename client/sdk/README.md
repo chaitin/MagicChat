@@ -391,6 +391,8 @@ stop()
 | 转发 | `messages.forward` | 逐条或合并，按目标返回 sent / failed；不进入离线发送队列 |
 | 群操作 | `groups.join`、`leave`、`dissolve`、`rename`、`setAnnouncement`、`setVisibility`、`setAvatar`、`addMembers`、`removeMember`、`setMemberRole` | 均须在线。建群用 conversations.create，查询用 contacts，不另存一套群资料 |
 | 本地定位 | `messages.get(id)`、`messages.pending()` | 按服务端消息 ID 查本地记录；查看最近 500 条未完成或失败的发送任务 |
+| 本机删除 | `messages.deleteFailed({ conversationId, localId, clientMessageId })` | 仅删除本人尚未确认的终态失败记录及暂存附件；不是撤回，迟到的服务端确认仍可同步回来 |
+| 旧图重试 | `messages.retryImage({ conversationId, localId, clientMessageId, source })` | 仅用于将失败图片的原件转换为合规 WebP 后原键重试，保留原件预览、引用和说明。转换副本会持久化，之后使用普通 retry 即可。 |
 | 发送与互动 | `messages.send`、`retry(localId)`、`revoke`、`react`、`vote` | send 返回本地已提交的 pending 记录，不是服务端确认。其他互动需要联网 |
 | 草稿 | `drafts.get`、`save(conversationId, body)`、`clear` | 草稿单独持久化，正文为 JSON 对象 |
 | 话题 | `topics.list`、`get`、`create`、`participate`、`archive` | 列表和详情只读；参与、归档必须显式操作 |

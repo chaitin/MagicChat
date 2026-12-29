@@ -103,6 +103,53 @@ function fixture() {
   }
 }
 
+test("验证码与第三方登录识别宿主固定错误，不透传路径、凭据或未知错误", async () => {
+  const { options } = fixture()
+  let reason: unknown
+  const fail = async () => {
+    throw reason
+  }
+  const owner = createAccountOwner({
+    ...options,
+    manager: { ...options.manager, login: fail, loginWithThirdParty: fail },
+    auth: () => ({
+      getInfo: async () => ({
+        emailCodeLoginEnabled: true,
+        thirdPartyProviders: [{ key: "demo", name: "测试" }],
+      }),
+    }),
+  } as unknown as Parameters<typeof createAccountOwner>[0])
+  const { targetId } = await owner.connect(server)
+  const email = () =>
+    owner.login({ targetId, method: "email-code", email: "a@example.test", secret: "00000000" })
+  const thirdParty = () => owner.thirdParty({ targetId, providerKey: "demo" }, () => fail)
+  for (const login of [email, thirdParty]) {
+    for (const [error, message] of [
+      [Error("account_busy"), /账号数据正在使用/],
+      [Error("worker_failure"), /本机账号服务启动失败/],
+      [{ code: "storage" }, /磁盘空间/],
+      [{ code: "auth_failed", loginStage: "identity" }, /核实账号身份/],
+      [{ code: "secure_storage_unavailable" }, /密钥环/],
+      [Error("worker_failure: /private/test"), /登录未完成/],
+    ] as const) {
+      reason = error
+      await assert.rejects(login(), (e) => {
+        const problem = accountFailure(e)
+        assert.match(problem.message, message)
+        assert.doesNotMatch(problem.message, /private|00000000|example.test/)
+        return true
+      })
+    }
+  }
+  reason = { code: "invalid_session", loginStage: "missing_session" }
+  await assert.rejects(email(), { code: "invalid_session", message: /未返回桌面登录凭据/ })
+  reason = { code: "unauthorized", loginStage: "request" }
+  await assert.rejects(email(), { code: "unauthorized", message: /验证码/ })
+  reason = { code: "rate_limited", retryAfterSeconds: 30 }
+  await assert.rejects(email(), { code: "rate_limited", retryAfterSeconds: 30 })
+  await owner.close()
+})
+
 test("不猜最近账号，恢复前核对服务器与用户身份", async () => {
   const { owner, entries, options, restores } = fixture()
   assert.equal(await owner.restore(), null)

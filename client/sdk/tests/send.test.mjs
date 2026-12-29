@@ -147,6 +147,89 @@ test('离线受理后重启恢复，超时重试沿用幂等键，回执和同�
   assert.equal(list.messages[0].localId, pending.localId)
 })
 
+test(
+  '本机删除仅允许同会话同键失败任务，已确认、待发和错误键均保留，重启不恢复',
+  { timeout: 6000 },
+  async (t) => {
+    const cid = uid(),
+      posts = []
+    const { start } = await fixture(t, ({ path, body, userId }) => {
+      if (path.endsWith('/state'))
+        return {
+          conversations: [
+            {
+              id: cid,
+              type: 'group',
+              last_message_seq: 0,
+              last_event_seq: 0,
+              history_visible_from_seq: 1,
+            },
+          ],
+        }
+      if (path !== '/conversations/' + cid + '/messages') return
+      posts.push(body.client_message_id)
+      if (posts.length === 1) return { statusCode: 400, code: 'invalid_request' }
+      return {
+        message: {
+          ...body,
+          id: uid(),
+          seq: 1,
+          conversation_id: cid,
+          sender: { id: userId, type: 'user' },
+        },
+      }
+    })
+    const c = await start(false)
+    const send = () =>
+      c.messages.send({
+        conversationId: cid,
+        body: { type: 'text', content: '相同内容' },
+      })
+    const a = await send(),
+      b = await send()
+    const key = ({ localId, clientMessageId }) => ({
+      conversationId: cid,
+      localId,
+      clientMessageId,
+    })
+    const remove = (args) => c.messages.deleteFailed(args)
+    await assert.rejects(remove(key(a)), { code: 'not_failed' })
+    const failed = status(c, 'failed'),
+      sent = status(c, 'sent')
+    await c.setOnline(true)
+    await Promise.all([failed, sent])
+    await c.sync([cid])
+    await assert.rejects(remove(key(b)), { code: 'not_failed' })
+    await assert.rejects(remove({ ...key(a), conversationId: uid() }), {
+      code: 'not_failed',
+    })
+    await assert.rejects(remove({ ...key(a), clientMessageId: uid() }), {
+      code: 'not_failed',
+    })
+    assert.equal((await c.messages.pending()).length, 1)
+    const changed = Promise.withResolvers()
+    const stop = c.subscribe((e) => {
+      if (e.name === 'messages.changed' && e.data.conversationId === cid) changed.resolve()
+    })
+    await remove(key(a))
+    await changed.promise
+    stop()
+    await assert.rejects(c.messages.retry(a.localId), { code: 'not_failed' })
+    await c.close()
+    const reopened = await start(false)
+    assert.deepEqual(await reopened.messages.pending(), [])
+    const page = await reopened.messages.list({
+      conversationId: cid,
+      localOnly: true,
+    })
+    assert.deepEqual(
+      page.messages.map((m) => m.localId),
+      [b.localId],
+    )
+    assert.deepEqual(posts, [a.clientMessageId, b.clientMessageId])
+  },
+)
+
 test('同会话高优先级不越过前一条发送，永久失败保留，手动重试不更换 ID', async (t) => {
   const cid = uid(),
     order = []

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { EventEmitter, once } from "node:events"
 import assert from "node:assert/strict"
 import { WebSocketServer } from "ws"
 import { actionFixture } from "./action-fixture.mjs"
@@ -75,12 +76,14 @@ export function readFixture(server, first, peer, access, messaging = false) {
   })
   const posts = [],
     receipts = []
+  const readEvents = new EventEmitter()
   let offline = false,
     failedOnce = false
   const delivered = new Map()
   function handleSend(path, body) {
     if (path === "/conversations/" + id + "/read") {
       receipts.push(body.up_to_seq)
+      readEvents.emit(String(body.up_to_seq))
       return { conversation_id: id, last_read_seq: body.up_to_seq }
     }
     if (path !== "/conversations/" + id + "/messages") return null
@@ -111,11 +114,11 @@ export function readFixture(server, first, peer, access, messaging = false) {
     await input.waitFor()
     return input
   }
-  async function verifyWriting(app, page, verifyFirstSearch) {
+  async function verifyWriting(page, verifyFirstSearch) {
     const input = await enterChat(page)
     const feed = chatRows(page)
     await feed.locator("[data-latest-confirmed]").waitFor()
-    await expectRead(app, page)
+    await expectRead(page)
     const peerImage = feed
       .locator("article")
       .last()
@@ -128,6 +131,38 @@ export function readFixture(server, first, peer, access, messaging = false) {
     assert.equal(await feed.getByText(/操作已取消|图片加载失败/).count(), 0)
     console.log("通过：首次进入对话，无需点击，聊天图片和对方头像均加载成功")
     await verifyFirstSearch()
+    const viewport = page.locator('[data-chat-history] [data-slot="scroll-area-viewport"]').first()
+    const position = () =>
+      viewport.evaluate(async (el) => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        return {
+          top: el.scrollTop,
+          gap: el.scrollHeight - el.clientHeight - el.scrollTop,
+          anchor: getComputedStyle(el).overflowAnchor,
+        }
+      })
+    const initial = await position()
+    assert.ok(initial.gap <= 1, "进入会话应贴底")
+    assert.equal(initial.anchor, "none", "贴底时浏览器不应自行调整阅读位置")
+    const backToLatest = page.getByRole("button", { name: "回到最新消息", exact: true })
+    await backToLatest.waitFor({ state: "hidden" })
+    await input.fill("多行草稿\n".repeat(8))
+    const taller = await position()
+    assert.ok(taller.top > initial.top && taller.gap <= 1, "输入框增高后应继续贴底")
+    await viewport.evaluate((el) => (el.scrollTop -= 160))
+    const scrolled = await position()
+    assert.equal(scrolled.anchor, "auto", "上翻阅读时应恢复浏览器锚定")
+    await backToLatest.waitFor()
+    await input.clear()
+    const restored = await position()
+    assert.ok(
+      restored.gap > 1 && Math.abs(restored.top - scrolled.top) <= 1,
+      "上翻后应保留阅读位置",
+    )
+    await viewport.evaluate((el) => (el.scrollTop = el.scrollHeight - el.clientHeight - 2))
+    await backToLatest.waitFor({ state: "hidden" })
+    await viewport.evaluate((el) => (el.scrollTop = el.scrollHeight))
+    assert.equal((await position()).anchor, "none", "重新到底后应恢复贴底跟随")
     await input.fill("首行")
     await input.press("Control+Enter")
     assert.equal(await input.inputValue(), "首行\n")
@@ -135,6 +170,9 @@ export function readFixture(server, first, peer, access, messaging = false) {
     await input.fill("@")
     const option = (name) => page.getByRole("option", { name, exact: true })
     await option(peer.name).waitFor()
+    const memberImage = option(peer.name).locator("img")
+    await memberImage.evaluate((node) => node.decode())
+    assert.match(await memberImage.getAttribute("src"), /^jiying-media:[/][/]sdk[/][a-f0-9-]+$/)
     function changeMembers() {
       groupVersion++
       for (const socket of sockets)
@@ -149,6 +187,7 @@ export function readFixture(server, first, peer, access, messaging = false) {
     assert.equal(await option(peer.name).count(), 0)
     changeMembers()
     await option(peer.name).waitFor()
+    await memberImage.evaluate((node) => node.decode())
     assert.equal(await option(replacement.name).count(), 0)
     await input.clear()
     console.log("通过：群名单变化时已打开的 @ 菜单即时替换成员，未保留离群候选")
@@ -202,8 +241,7 @@ export function readFixture(server, first, peer, access, messaging = false) {
     assert.ok(keys.length >= 2)
     assert.equal(new Set(keys).size, 1)
     assert.equal(delivered.size, 3)
-    await feed.locator("[data-latest-confirmed]").scrollIntoViewIfNeeded()
-    await expectRead(app, page)
+    await expectRead(page)
     await page
       .locator('[data-chat-history] [data-slot="scroll-area-viewport"]')
       .first()
@@ -230,6 +268,7 @@ export function readFixture(server, first, peer, access, messaging = false) {
     await page.getByText("已选择 1 条消息").waitFor({ state: "hidden" })
     const row = append("历史页期间新消息")
     assert.equal(sockets.size, 1)
+    const read = once(readEvents, String(row.seq), { signal: AbortSignal.timeout(9000) })
     for (const socket of sockets)
       push(
         socket,
@@ -238,24 +277,29 @@ export function readFixture(server, first, peer, access, messaging = false) {
         { message: row },
         { conversation_id: id, seq: row.seq },
       )
-    await page.locator('header[data-unread="1"]').waitFor()
-    assert.ok(receipts.every((n) => n < row.seq))
+    // 等待服务端收到这条消息的已读，而不是要求界面先闪出未读角标。
+    await read
+    await expectRead(page)
+    assert.ok(await history.isVisible(), "新消息已读不应跳出历史页")
     await page.getByRole("button", { name: /回到最新/ }).waitFor()
     await messageAction(page, history, "回复")
     await page.getByRole("button", { name: "取消回复" }).waitFor()
     assert.ok(await history.isVisible(), "引用时应留在历史页")
-    assert.ok(receipts.every((n) => n < row.seq))
+    assert.equal(receipts.at(-1), row.seq)
     await page.getByRole("button", { name: /回到最新/ }).click()
     await feed.getByText("历史页期间新消息", { exact: true }).waitFor()
+    await page
+      .getByRole("button", { name: "回到最新消息", exact: true })
+      .waitFor({ state: "hidden" })
     await page
       .getByText(/聊天记录第48条/)
       .first()
       .waitFor()
-    await expectRead(app, page)
+    await expectRead(page)
     assert.equal(await input.inputValue(), "下一句尚未发送")
     await page.getByRole("button", { name: "取消回复" }).click()
-    console.log("通过：历史页悬停、右键多选、原位引用，手动回到最新保留原文和草稿，不提前标读")
-    console.log("通过：断网待发跨进程恢复、同键去重、关窗保留后续草稿，历史页不标已读")
+    console.log("通过：历史页收信自动已读，悬停、右键多选、原位引用和返回最新保留原文及草稿")
+    console.log("通过：断网待发跨进程恢复、同键去重、关窗保留后续草稿")
     await page
       .locator('[data-chat-history] [data-slot="scroll-area-viewport"]')
       .first()
@@ -277,7 +321,7 @@ export function readFixture(server, first, peer, access, messaging = false) {
     const replies = posts.filter((p) => p.body.content === "从历史页发送的回复")
     assert.equal(replies.length, 1)
     assert.equal(replies[0].reply_to_message_id, rows[48].id)
-    await expectRead(app, page)
+    await expectRead(page)
     assert.equal(await input.inputValue(), "")
     console.log("通过：在历史页编辑、引用和发送，受理后自动回到最新，消息只提交一次")
     const sentReply = feed.getByRole("article").filter({ hasText: "从历史页发送的回复" })
@@ -295,7 +339,7 @@ export function readFixture(server, first, peer, access, messaging = false) {
     assert.equal(await input.inputValue(), "下一句尚未发送")
     assert.equal(posts.filter((p) => p.body.content === "从历史页发送的回复").length, 1)
     console.log("通过：从引用定位原消息后仍可编辑，回到最新保留输入，不自动发送")
-    await actions.verify(page, app)
+    await actions.verify(page)
     assert.equal(delivered.size, 6, "每条富消息只入队一次，重新编辑不自动发出")
     await verifyTools(page, view)
   }
@@ -421,7 +465,22 @@ export function readFixture(server, first, peer, access, messaging = false) {
     await button("选择表情").click()
     await dialog.getByRole("tab", { name: "我的收藏" }).click()
     await button("发送表情 上传验收", dialog).waitFor()
-    await page.keyboard.press("Escape")
+    const picker = dialog.getByLabel("选择表情图片")
+    assert.equal(await picker.getAttribute("accept"), null, "选择表情图片不应按后缀筛选")
+    // 合成的红、蓝两帧，分别停留 70 和 120 毫秒。
+    await picker.setInputFiles({
+      name: "两帧",
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from(
+        "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQABwAAACwAAAAABAAEAAAICQABCBxIsCCAgAAh+QQBDAABACwAAAAABAAEAIEAAP8AAAAAAAAAAAAICQABCBxIsCCAgAA7",
+        "base64",
+      ),
+    })
+    await preview.evaluate((img) => img.decode())
+    await page.getByLabel("表情名称").fill("动图验收")
+    await button("添加", dialog).click()
+    await preview.waitFor({ state: "hidden" })
+    assert.equal(library.length, 3)
     await dialog.waitFor({ state: "hidden" })
     assert.equal(await draft.inputValue(), "表情之后的草稿")
     console.log("通过：SDK 表情网格、收藏、发送、移除、消息收藏、选图上传及草稿保留")
@@ -696,7 +755,18 @@ export function readFixture(server, first, peer, access, messaging = false) {
       const file = form.get("file")
       assert.equal(file.type, "image/webp")
       assert.ok(file.size > 0 && file.size <= 512 * 1024)
-      assert.equal(form.get("name"), "上传验收")
+      if (form.get("name") === "动图验收") {
+        const bytes = Buffer.from(await file.arrayBuffer())
+        assert.equal(bytes.toString("ascii", 8, 16), "WEBPVP8X")
+        assert.equal(bytes.readUInt16LE(42), 0)
+        let offset = 44
+        for (const duration of [70, 120]) {
+          assert.equal(bytes.toString("ascii", offset, offset + 4), "ANMF")
+          assert.equal(bytes.readUIntLE(offset + 20, 3), duration)
+          offset += 8 + bytes.readUInt32LE(offset + 4)
+        }
+        assert.equal(offset, bytes.length)
+      } else assert.equal(form.get("name"), "上传验收")
       const item = { id: randomUUID(), name: form.get("name"), url: sticker.url }
       library.unshift(item)
       return item

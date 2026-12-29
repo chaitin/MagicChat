@@ -40,7 +40,7 @@ export interface OfficeBridge {
   ): Promise<AuthResult<null>>
   onPresence(callback: (event: DirectoryPresence) => void): () => void
   directory(
-    input: OfficeTarget & { refresh: boolean },
+    input: OfficeTarget & { refresh: boolean | "if-missing" },
   ): Promise<AuthResult<DesktopContactDirectory>>
   open(input: OfficeTarget & ContactRef): Promise<AuthResult<OfficeReceipt>>
   group(input: OfficeTarget & { id: string }): Promise<AuthResult<GroupView>>

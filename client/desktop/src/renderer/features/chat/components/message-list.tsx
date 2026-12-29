@@ -57,6 +57,7 @@ export const MessagePresentation = createContext<{
   }
   reeditable: ReadonlySet<string>
   status: (message: DesktopMessage) => string | undefined
+  deliveryNote?: (message: DesktopMessage) => ReactNode
 } | null>(null)
 
 export const MessageList = memo(function MessageList({
@@ -164,6 +165,17 @@ export const MessageList = memo(function MessageList({
     return () => window.cancelAnimationFrame(frame)
   }, [loading, loadingBefore, beforeMessagesError, messages, historyRef, onReachTop])
 
+  // 插入本地失败行后，真实的历史缺口仍由相邻的已确认序号决定。
+  const gapStarts = useMemo(() => {
+    let previous = 0
+    const starts = new Set<string>()
+    for (const message of messages) {
+      if (message.seq <= 0) continue
+      if (previous > 0 && message.seq > previous + 1) starts.add(message.id)
+      previous = message.seq
+    }
+    return starts
+  }, [messages])
   const conversationId = messages[0]?.conversationId
   if (conversationId && expandedMessageIdsRef.current.conversationId !== conversationId) {
     expandedMessageIdsRef.current = { conversationId, ids: new Set() }
@@ -200,12 +212,12 @@ export const MessageList = memo(function MessageList({
             onReachGap()
           }
           if (!beforeMessagesError && event.currentTarget.scrollTop <= 80) onReachTop()
+          // 即使没有下一页，手动滚到底时也要通知会话恢复最新消息订阅。
           if (
-            hasMoreAfterMessages &&
             event.currentTarget.scrollHeight -
               event.currentTarget.scrollTop -
               event.currentTarget.clientHeight <=
-              80
+            80
           )
             onReachBottom()
         }}
@@ -250,14 +262,11 @@ export const MessageList = memo(function MessageList({
               <div role="list" aria-label="聊天记录" className="flex w-full flex-col gap-5">
                 {messages.map((message, index) => (
                   <Fragment key={message.id}>
-                    {message.seq > 0 &&
-                      messages[index - 1]?.seq > 0 &&
-                      message.seq > messages[index - 1].seq + 1 &&
-                      message.seq !== messageGap?.beforeSeq && (
-                        <div className="text-center text-xs text-muted-foreground">
-                          中间消息未保存在本地
-                        </div>
-                      )}
+                    {gapStarts.has(message.id) && message.seq !== messageGap?.beforeSeq && (
+                      <div className="text-center text-xs text-muted-foreground">
+                        中间消息未保存在本地
+                      </div>
+                    )}
                     {messageGap && message.seq === messageGap.beforeSeq && (
                       <div
                         ref={gapRef}
@@ -689,6 +698,7 @@ function MessageRow({
             }
           />
         </div>
+        {message.deliveryStatus && presentation?.deliveryNote?.(message)}
       </div>
       {message.isMine && (
         <ContactProfilePopover type="user" id={userId} fallbackName={userName}>

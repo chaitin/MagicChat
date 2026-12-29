@@ -105,9 +105,12 @@ export function installDirectory(
       return result
     })
   }
-  route(OFFICE.directory, ({ directory }, raw) =>
-    directory.directory((raw as OfficeInput<"directory">).refresh === true),
-  )
+  route(OFFICE.directory, ({ directory }, raw) => {
+    const { refresh } = raw as OfficeInput<"directory">
+    return refresh === "if-missing"
+      ? directory.ensureDirectory()
+      : directory.directory(refresh === true)
+  })
   route(OFFICE.setPresence, async ({ directory }, raw) =>
     directory.setPresence(raw as OfficeInput<"setPresence">, (value) =>
       send(OFFICE.presence, value),
@@ -127,7 +130,7 @@ export function installDirectory(
     const list =
       category === "messages"
         ? null
-        : await directory.forSearch().catch((error) => {
+        : await directory.ensureDirectory().catch((error) => {
             session.check()
             const problem = directoryProblem(error)
             if (category !== "all") throw problem

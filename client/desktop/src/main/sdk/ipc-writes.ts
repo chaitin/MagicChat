@@ -19,6 +19,7 @@ const mutations = new Set<string>([
   chat.submit,
   chat.resolve,
   chat.retry,
+  chat.deleteFailed,
   chat.read,
   chat.revoke,
   chat.reedit,

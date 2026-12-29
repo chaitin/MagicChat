@@ -54,6 +54,35 @@ async function fixture(t: TestContext, beforeAccept?: () => void) {
   return { calls, path, files, dir, selections, send, signal }
 }
 
+test("已授权图片超过尺寸或大小限制必须转换，原令牌不能直接提交；合规 PNG 不改写", async (t) => {
+  const { selections, send, calls } = await fixture(t)
+  const png = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64",
+  )
+  async function pick(bytes: Buffer) {
+    return selections.importBytes({
+      ...target,
+      name: "图.png",
+      bytes: Uint8Array.from(bytes).buffer,
+    })
+  }
+  const wide = Buffer.from(png)
+  wide.writeUInt32BE(1921, 16)
+  for (const sample of [wide, Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)])]) {
+    const source = await pick(sample)
+    assert.ok(source.imageSource)
+    await assert.rejects(send(source.token), { code: "media_not_accepted" })
+    await selections.discard({ ...target, token: source.token })
+  }
+  const selected = await pick(png)
+  const submit = (caption: string) =>
+    selections.send({ ...target, token: selected.token, snapshotId: "s", caption })
+  await assert.rejects(submit("字".repeat(5001)), /5000/)
+  await submit("🙂".repeat(5000))
+  assert.deepEqual(calls, [png])
+})
+
 test("选择时绑定文件身份，替换同大小原件或传入绝对路径均不能入队", async (t) => {
   const { calls, selections, path, send } = await fixture(t)
   await writeFile(path, "ab")

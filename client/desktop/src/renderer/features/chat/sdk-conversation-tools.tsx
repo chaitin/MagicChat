@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
-import { Heart, Plus, Smile, Sticker } from "lucide-react"
+import { Heart, Plus, RotateCw, Smile, Sticker } from "lucide-react"
+import { Spinner } from "@/components/ui/spinner"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -276,29 +277,57 @@ export function StickerImage({
   thumbnail?: boolean
   children?: ReactNode
 }) {
-  const [src, set] = useState("")
+  const [src, setSrc] = useState<string>()
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading")
+  const [attempt, retry] = useState(0)
   useEffect(() => {
     let live = true
-    set("")
+    setSrc(undefined)
+    setStatus("loading")
     void unwrap(window.desktop!.chatTools!.stickerImage({ ...target, id, thumbnail }))
       .then((url) => {
-        if (live) set(url)
+        if (live) setSrc(url)
       })
-      .catch(() => {})
+      .catch(() => {
+        if (live) setStatus("failed")
+      })
     return () => {
       live = false
     }
-  }, [target, id, thumbnail])
-  return src ? (
+  }, [target, id, thumbnail, attempt])
+  const image = src && status !== "failed" && (
     <img
       alt="表情"
       draggable={false}
+      hidden={children == null && status === "loading"}
       className={thumbnail ? "size-full object-contain" : "size-32 object-contain"}
       src={src}
-      onError={() => set("")}
+      onLoad={() => setStatus("ready")}
+      onError={() => setStatus("failed")}
     />
-  ) : (
-    (children ?? "[表情]")
+  )
+  // 选择面板的缩略图和悬浮预览沿用各自的占位，不在按钮内嵌套重试按钮。
+  if (children != null) return image || children
+  return (
+    <span className="relative block size-32">
+      {image}
+      {status === "loading" && (
+        <span className="absolute inset-0 grid place-items-center rounded-xl border bg-muted/50 text-muted-foreground">
+          <Spinner className="size-6" aria-label="表情加载中" />
+        </span>
+      )}
+      {status === "failed" && (
+        <button
+          type="button"
+          aria-label="重新加载表情"
+          title="重新加载表情"
+          className="grid size-full place-items-center rounded-xl border bg-muted/50 text-muted-foreground hover:bg-muted"
+          onClick={() => retry((value) => value + 1)}
+        >
+          <RotateCw className="size-5" aria-hidden />
+        </button>
+      )}
+    </span>
   )
 }
 function StickerCell({
@@ -496,7 +525,6 @@ export function StickerPicker({
                         hidden
                         ref={upload}
                         type="file"
-                        accept="image/jpeg,image/png,image/webp"
                         aria-label="选择表情图片"
                         onChange={(event) => {
                           const file = event.target.files?.[0]

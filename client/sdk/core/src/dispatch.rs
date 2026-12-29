@@ -89,6 +89,8 @@ impl Client {
             "messages.send" | "messages.sendAttachment" => self.send(&a, p).await,
             "messages.sendWithDraft" if a["consumeDraft"].is_object() => self.send(&a, p).await,
             "messages.retry" => self.retry(seq(&a["localId"])?).await,
+            "messages.retryImage" => self.retry_image(&a).await,
+            "messages.deleteFailed" => self.delete_failed(&a).await,
             "messages.revoke" | "react" | "vote" => self.message_action(op, &a, p).await,
             _ => self.conversation_command(op, &a, p).await,
         }

@@ -134,7 +134,7 @@ async function launch(writing = messaging) {
     timeout: 20000,
   })
   page = await app.firstWindow({ timeout: 12000 })
-  // Playwright 的页面焦点模拟可能掩盖桌面窗口的失焦，已读检查必须等待真实前台。
+  // Playwright 的页面焦点模拟可能掩盖桌面窗口的失焦，键盘交互需要真实前台。
   if (writing && process.platform === "linux") {
     const client = await page.context().newCDPSession(page)
     await client.send("Emulation.setFocusEmulationEnabled", { enabled: false })
@@ -244,7 +244,7 @@ try {
   assert.deepEqual(JSON.parse(config).accountSessions, {})
   assert.equal(existsSync(join(profile, "accounts")), false)
   if (messaging) {
-    await chat.verifyWriting(app, page, verifyFirstSearch)
+    await chat.verifyWriting(page, verifyFirstSearch)
     await chat.office.quitWithPendingWrite(app, page, first)
     app = undefined
   } else await stop()

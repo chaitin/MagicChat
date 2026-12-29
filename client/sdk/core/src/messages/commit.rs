@@ -109,6 +109,10 @@ impl Client {
         }
         drop(guard);
         for (local, msg, upload) in confirmed {
+            // 只有确认事务提交后才放行下一条，不再等待退避或尚未返回的 HTTP。
+            if let Some(wake) = self.outbox.awaiting_ack.borrow_mut().remove(&local) {
+                let _ = wake.send(());
+            }
             self.finish_send(cid,generation,&upload,msg,json!({
                 "conversationId":cid,"localId":local,"client_message_id":msg["client_message_id"],
                 "id":msg["id"],"sendStatus":"sent"

@@ -35,15 +35,16 @@ import { SdkBubbleTarget } from "./message-bodies/context"
 import { RoomAvatar } from "./sdk-attachment"
 import { MessageSelectionToolbar } from "./components/message-selection-toolbar"
 import { ForwardMessageDialog } from "./components/forward-message-dialog"
-import { SdkComposer, useVisibleRead, type SdkComposerHandle } from "./sdk-composer"
+import { SdkComposer, type SdkComposerHandle } from "./sdk-composer"
 import { TopicControl } from "./sdk-message-tools"
-import { displayMessage, displayPending } from "./sdk-display-model"
+import { displayMessage, displayPending, mergeOutgoing } from "./sdk-display-model"
 import { searchText, type MentionCandidate } from "./conversation-mentions"
 import type { useSdkReader } from "./use-sdk-reader"
 import { useChatViewport } from "./use-chat-viewport"
 import { unwrap } from "../contacts/sdk-directory"
 
 type MessageOperation =
+  | { kind: "deleteFailed"; row: OutgoingRow }
   | { kind: "revoke" | "topic"; id: string }
   | { kind: "forward"; ids: string[]; mode: "merged" | "separate" }
 type Props = {
@@ -104,16 +105,28 @@ export function SdkConversation({
   const group =
     room.kind === "group" ||
     reader.rooms?.some((r) => r.id === room.parentId && r.kind === "group") === true
+  const assistantTitle = reader.rooms?.find((r) => r.builtin)?.title
+  const canLoadMembers = canCompose && !draft?.loading
   useEffect(() => {
     let live = true
     setMembers([])
-    if (!canCompose || !group) return
+    if (!canLoadMembers) return
     void unwrap(writer.members(target))
       .then((rows) => {
         if (live)
           setMembers(
-            rows.map((m) => ({
+            rows.map(({ avatarKey, ...m }) => ({
               ...m,
+              renderImage: avatarKey
+                ? (fallback: ReactNode) => (
+                    <RoomAvatar
+                      key={avatarKey}
+                      scope={target}
+                      asset={avatarKey}
+                      fallback={fallback}
+                    />
+                  )
+                : undefined,
               description:
                 m.targetType === "all" ? "所有成员" : m.targetType === "app" ? "应用" : "成员",
               searchText: searchText(
@@ -126,7 +139,7 @@ export function SdkConversation({
     return () => {
       live = false
     }
-  }, [writer, target, canCompose, group, memberRevision])
+  }, [writer, target, canLoadMembers, memberRevision, assistantTitle])
   const labels = useMemo(() => {
     const map = new Map<string, string>()
     function add(type: MentionTarget["type"], id: string, value: string) {
@@ -148,16 +161,21 @@ export function SdkConversation({
   const byId = useMemo(() => new Map(page?.messages.map((r) => [r.id, r])), [page])
   const outgoing = useMemo(() => new Map(page?.outbox?.map((r) => [r.clientMessageId, r])), [page])
   const messages = useMemo(
-    () => [
-      ...(page?.messages ?? []).map((row) =>
-        displayMessage(row, room.id, me.id, byId.get(row.replyTo ?? "")),
+    () =>
+      mergeOutgoing(page?.messages ?? [], page?.outbox ?? []).map((row) =>
+        "status" in row
+          ? displayPending(row, room.id, me.id)
+          : displayMessage(row, room.id, me.id, byId.get(row.replyTo ?? "")),
       ),
-      ...(page?.outbox ?? []).map((row) => displayPending(row, room.id, me.id)),
-    ],
     [page, me.id, room.id, byId],
   )
   const last = page?.messages.at(-1)
-  useVisibleRead(area, target, room, page, latest)
+  const firstWaiting = page?.outbox?.find((row) => row.status !== "failed")
+  // 已读跟随选中的会话，不跟随焦点或滚动位置。翻页、回执和草稿变化不重复上报。
+  useEffect(() => {
+    if (!room.canRead || room.lastSeq <= 0) return
+    void writer.read({ ...target, seq: room.lastSeq }).catch(() => {})
+  }, [writer, target, room.canRead, room.lastSeq])
   const viewport = useChatViewport(area, query, page, target, reader.move, problem)
   useEffect(() => {
     if (canCompose && !draft?.loading && !draft?.review) focus()
@@ -235,7 +253,15 @@ export function SdkConversation({
     if (!op || op.kind === "forward" || pending) return
     setPending(true)
     try {
-      if (op.kind === "revoke") {
+      if (op.kind === "deleteFailed") {
+        await unwrap(
+          writer.deleteFailed({
+            ...target,
+            localId: op.row.localId,
+            clientMessageId: op.row.clientMessageId,
+          }),
+        )
+      } else if (op.kind === "revoke") {
         const reply = await unwrap(writer.revoke({ ...target, messageId: op.id }))
         if (reply.editable) setEditable((old) => new Set(old).add(op.id))
       } else {
@@ -328,7 +354,10 @@ export function SdkConversation({
       }}
     >
       <ChatHeader
-        conversation={{ ...current, memberCount: current.memberCount || members.length }}
+        conversation={{
+          ...current,
+          memberCount: current.memberCount || (group ? members.length : 0),
+        }}
         targetId={targetId}
         resolvedTheme={theme}
         currentUserId={me.id}
@@ -371,6 +400,32 @@ export function SdkConversation({
               },
               reeditable: editable,
               status: (m) => outgoing.get(m.clientMessageId)?.status,
+              deliveryNote: (m) => {
+                const row = outgoing.get(m.clientMessageId)
+                if (!row) return null
+                if (row.status === "failed")
+                  return (
+                    <div className="flex max-w-full flex-wrap justify-end gap-x-2 text-xs text-destructive">
+                      <span>{row.reason || "发送失败"}</span>
+                      <button
+                        className="underline"
+                        disabled={pending || !!selection}
+                        onClick={() => open({ kind: "deleteFailed", row })}
+                      >
+                        删除失败消息
+                      </button>
+                    </div>
+                  )
+                const note =
+                  row.status === "retrying"
+                    ? "正在自动重试"
+                    : firstWaiting?.status === "retrying"
+                      ? "排队中，等待前一条重试"
+                      : row !== firstWaiting
+                        ? "排队中"
+                        : ""
+                return note && <span className="text-xs text-muted-foreground">{note}</span>
+              },
               allow: (m) => {
                 const info = byId.get(m.id)?.details
                 return {
@@ -464,7 +519,7 @@ export function SdkConversation({
               />
             </SdkBubbleTarget.Provider>
           </MessagePresentation.Provider>
-          {page?.gap && (
+          {page?.gap && !page.checkingGap && (
             <button
               type="button"
               className="p-2 text-xs text-muted-foreground"
@@ -493,7 +548,7 @@ export function SdkConversation({
                 historyQuote={quote}
                 onAccepted={accepted}
                 candidates={members}
-                assistantName={reader.rooms?.find((r) => r.builtin)?.title}
+                assistantName={group ? assistantTitle : members[0]?.label}
               />
             </div>
           )}
@@ -526,11 +581,19 @@ export function SdkConversation({
         >
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>{op.kind === "topic" ? "创建话题" : "撤回消息"}</DialogTitle>
+              <DialogTitle>
+                {op.kind === "deleteFailed"
+                  ? "删除失败消息"
+                  : op.kind === "topic"
+                    ? "创建话题"
+                    : "撤回消息"}
+              </DialogTitle>
               <DialogDescription>
-                {op.kind === "topic"
-                  ? "以这条消息为起点创建独立话题？"
-                  : "确认撤回这条消息？其他成员将无法再查看原文。"}
+                {op.kind === "deleteFailed"
+                  ? "只从本机删除这条失败记录及其暂存附件，无法恢复。不会撤回已送达的消息。"
+                  : op.kind === "topic"
+                    ? "以这条消息为起点创建独立话题？"
+                    : "确认撤回这条消息？其他成员将无法再查看原文。"}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -538,7 +601,11 @@ export function SdkConversation({
                 取消
               </Button>
               <Button disabled={pending} onClick={() => void confirm()}>
-                {op.kind === "topic" ? "确认创建话题" : "确认撤回"}
+                {op.kind === "deleteFailed"
+                  ? "仅从本机删除"
+                  : op.kind === "topic"
+                    ? "确认创建话题"
+                    : "确认撤回"}
               </Button>
             </DialogFooter>
           </DialogContent>

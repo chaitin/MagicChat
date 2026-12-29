@@ -5,6 +5,7 @@ use std::collections::{hash_map::Entry, VecDeque};
 pub(crate) struct Outbox {
     waiting: RefCell<HashMap<String, VecDeque<oneshot::Sender<()>>>>,
     pub(super) sending: RefCell<HashMap<String, bool>>,
+    pub(crate) awaiting_ack: RefCell<HashMap<i64, oneshot::Sender<()>>>,
 }
 
 // 单个会话内按调用顺序暂存、受理。失败或提前返回也必须让下一条继续。

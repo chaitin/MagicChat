@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { AuthFailure } from "../../shared/auth.ts"
 import { Readable } from "node:stream"
 import type { desktopResources } from "@magicchat/client-sdk/desktop"
 import type { MediaOpen, MediaProgress } from "../../shared/sdk-media.ts"
@@ -131,7 +132,12 @@ export function createMediaStore(io: Resources) {
         })
       let file: Handle | null
       if (source.type === "avatar") {
-        file = await client.avatars.acquire(source.kind, source.id, { signal })
+        file = await client.avatars.acquire(source.kind, source.id, {
+          signal,
+          ...(audience === "preview" ? { refresh: true } : {}),
+        })
+        if (!file && audience === "preview")
+          throw new AuthFailure("avatar_not_found", "暂无可预览的头像")
       } else {
         try {
           file = await client.attachments.acquire(source, { signal })
@@ -155,6 +161,12 @@ export function createMediaStore(io: Resources) {
         throw gone()
       }
       held = file
+      if (
+        source.type === "avatar" &&
+        audience === "preview" &&
+        (!file.sizeBytes || file.sizeBytes > 5 * 1024 * 1024)
+      )
+        throw gone()
       const mime = await mimeOf(io, asset, file, signal)
       if (signal.aborted) throw gone()
       // 图片消息可能只有文件 ID。缓存完成后用已识别的格式建议另存扩展名。

@@ -141,7 +141,8 @@ test('旧库升级保留草稿，离线批量查状态不联网；文件变短�
 
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
+import { waitFor } from './fixture.mjs'
 import { fileURLToPath } from 'node:url'
 
 async function filesFixture(t, options = {}) {
@@ -219,6 +220,11 @@ async function filesFixture(t, options = {}) {
       const bytes = Buffer.from(await form.get(field).arrayBuffer())
       contents.set(id, { size: bytes.length, bytes })
       uploads.push({ field, form, id, path: req.url, bytes })
+      if (options.rejectImages && field === 'image' && uploads.length <= options.rejectImages) {
+        res.writeHead(400)
+        res.end(JSON.stringify({ success: false, error: { code: 'invalid_request' } }))
+        return
+      }
       if (req.url.endsWith('/temporary-files')) return respond({ file: { id, size_bytes: bytes.length } })
       const cid = req.url.split('/')[4]
       return respond({
@@ -400,6 +406,50 @@ test('传输取消后不保留半个附件', async (t) => {
   assert.equal((await c.attachments.getState(a)).status, 'not_downloaded')
   assert.equal((await c.attachments.getUsage()).count, 0)
 })
+
+for (const remove of [false, true]) {
+  test('旧图片原键重试保留说明、引用和原件，重启后' + (remove ? '删除两份暂存' : '投递转换副本'), { timeout: 8000 }, async (t) => {
+    const { start, directory, uploads } = await filesFixture(t, { rejectImages: remove ? 2 : 1 })
+    const original = join(directory, '旧图片.jpg'), source = join(directory, '成品.webp')
+    writeFileSync(original, 'original')
+    writeFileSync(source, 'converted')
+    const conversationId = uid(), replyToMessageId = uid()
+    let c = await start()
+    const status = (value) => waitFor(c, 'message.send_status_changed', (m) => m.status === value)
+    const failed = status('failed')
+    const row = await c.messages.sendImage({
+      conversationId, source: original, contentType: 'image/jpeg', caption: '说明', replyToMessageId,
+    })
+    await failed
+    await c.setOnline(false)
+    const args = { conversationId, localId: row.localId, clientMessageId: row.clientMessageId }
+    await assert.rejects(c.messages.retryImage({ ...args, clientMessageId: uid(), source }), { code: 'not_failed' })
+    await assert.rejects(c.messages.retryImage({ ...args, source: join(directory, '不存在') }))
+    assert.equal((await c.messages.pending())[0].sendStatus, 'failed')
+    await c.messages.retryImage({ ...args, source })
+    await assert.rejects(c.messages.retryImage({ ...args, source }), { code: 'not_failed' })
+    rmSync(source)
+    await c.close()
+    c = await start(false)
+    const preview = await c.attachments.acquire(row.attachmentRef)
+    assert.equal(readFileSync(new URL(preview.localUri), 'utf8'), 'original')
+    await preview.release()
+    const done = status(remove ? 'failed' : 'sent')
+    await c.setOnline(true)
+    assert.equal((await done).localId, row.localId)
+    assert.equal(uploads.length, 2)
+    const { form, bytes } = uploads[1]
+    assert.equal(bytes.toString(), 'converted')
+    assert.equal(form.get('image').type, 'image/webp')
+    assert.equal(form.get('client_message_id'), row.clientMessageId)
+    assert.equal(form.get('reply_to_message_id'), replyToMessageId)
+    assert.equal(form.get('caption'), '说明')
+    if (remove) await c.messages.deleteFailed(args)
+    assert.equal(readFileSync(original, 'utf8'), 'original')
+    assert.deepEqual(await c.messages.pending(), [])
+    assert.deepEqual(readdirSync(directory, { recursive: true }).filter((f) => f.endsWith('.upload')), [])
+  })
+}
 
 test('单独上传后直接打开；离线发送四类附件，重启后保留原内容与幂等键', async (t) => {
   const { start, directory, uploads, downloads } = await filesFixture(t)

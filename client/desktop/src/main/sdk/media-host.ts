@@ -32,6 +32,7 @@ import { createSelections } from "./media-selection"
 import { voiceTranscription } from "./voice-transcription"
 import { toggleRecordingShortcut } from "../shortcut-manager"
 import type { sdkAccounts } from "./auth"
+import type { OfficeContext } from "./office-host"
 
 type Accounts = Awaited<ReturnType<typeof sdkAccounts>>
 type Input<K extends keyof SdkMediaBridge> = Parameters<SdkMediaBridge[K]>[0]
@@ -101,6 +102,7 @@ export async function installMedia(
   page: string,
   isolatedTest: boolean,
   handle: <T>(channel: string, operation: (raw: unknown) => Promise<T>) => void,
+  office: (targetId: string) => OfficeContext,
   developmentUrl?: string,
   systemServices = false,
 ) {
@@ -283,7 +285,9 @@ export async function installMedia(
   ) {
     ipcMain.handle(channel, async (event) => {
       try {
-        await operation(event, checked(event))
+        const lease = checked(event)
+        if (lease.asset.source.type === "avatar") throw gone()
+        await operation(event, lease)
         return { ok: true, data: null }
       } catch (error) {
         const { code, message } = accountFailure(error)
@@ -351,17 +355,14 @@ export async function installMedia(
     store.release(input)
     return null
   })
-  handle(MEDIA_SDK.preview, async (raw) => {
-    const input = raw as MediaOpen
-    const epoch = ++opening
-    const lease = await acquire(input, "preview")
-    if (epoch !== opening || closed || lease.signal.aborted) {
+  function showPreview(epoch: number, lease: Lease, input: MediaOpen, avatarTitle?: string) {
+    if (epoch !== opening || closed || blocked || lease.signal.aborted) {
       lease.release()
       throw gone()
     }
     closePreview()
     current = lease
-    currentInput = input
+    currentInput = avatarTitle ? undefined : input
     lease.signal.addEventListener(
       "abort",
       () => {
@@ -373,10 +374,10 @@ export async function installMedia(
     try {
       preview.open(
         {
-          title: name,
-          saved: saved(input),
+          title: avatarTitle ?? name,
+          ...(avatarTitle ? { viewOnly: true } : { saved: saved(input) }),
           category: lease.asset.item.kind === "video" ? "video" : "image",
-          originalName: name,
+          originalName: avatarTitle ? avatarTitle + "头像" : name,
           contentType: lease.mime,
           resourceUrl: "jiying-media://sdk/" + lease.token,
         },
@@ -387,6 +388,34 @@ export async function installMedia(
       throw error
     }
     return null
+  }
+  handle(MEDIA_SDK.preview, async (raw) => {
+    const input = raw as MediaOpen
+    return showPreview(++opening, await acquire(input, "preview"), input)
+  })
+  handle(MEDIA_SDK.previewAvatar, async (raw) => {
+    const request = raw as Input<"previewAvatar">
+    if (blocked || closed || typeof request?.name !== "string" || request.name.length > 256)
+      throw gone()
+    const title = request.name.trim() || "头像"
+    const { directory, session } = office(request.targetId)
+    const asset = directory.previewAvatar(request.id, request.type)
+    const input = {
+      targetId: request.targetId,
+      viewId: randomUUID(),
+      requestId: randomUUID(),
+      key: asset.item.key,
+    }
+    const epoch = ++opening
+    try {
+      const lease = await store.acquire(session.client, asset, input, "preview")
+      lease.signal.addEventListener("abort", () => asset.controller.abort(), { once: true })
+      session.check()
+      return showPreview(epoch, lease, input, title)
+    } catch (error) {
+      asset.controller.abort()
+      throw error
+    }
   })
   handle(MEDIA_SDK.saved, async (raw) => saved(raw as Input<"saved">))
   handle(MEDIA_SDK.save, async (raw) => run(save(main()!, raw as MediaOpen, false)))

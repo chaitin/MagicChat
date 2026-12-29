@@ -1,13 +1,5 @@
-import {
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Ref,
-  type RefObject,
-} from "react"
-import type { ReadMessage, ReadPage, ReadRoom } from "../../../shared/sdk-chat"
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react"
+import type { ReadMessage, ReadRoom } from "../../../shared/sdk-chat"
 import type {
   ChatTarget,
   ChatDraft,
@@ -28,91 +20,7 @@ import {
   type MentionCandidate,
 } from "./conversation-mentions"
 import type { MentionChoice } from "../../../shared/sdk-compose"
-
-// 只在已确认的最后一条确实进入可见区域时上报。Main 再次检查焦点、权限、缺口及最新水位。
-export function useVisibleRead(
-  area: RefObject<HTMLDivElement | null>,
-  target: ChatTarget,
-  room: ReadRoom,
-  page: ReadPage | undefined,
-  latest: boolean,
-) {
-  const tail = page?.messages.at(-1)
-  useEffect(() => {
-    const writer = window.desktop?.writer
-    const node = area.current?.querySelector("[data-latest-confirmed]")
-    if (
-      !latest ||
-      !writer ||
-      !room.canRead ||
-      !node ||
-      !tail ||
-      page?.gap ||
-      page?.after ||
-      tail.seq !== room.lastSeq ||
-      tail.seq <= room.lastRead
-    )
-      return
-    let visible = false,
-      inFlight = false,
-      recheck = false,
-      closed = false
-    const report = () => {
-      if (
-        closed ||
-        !visible ||
-        !node.isConnected ||
-        document.visibilityState !== "visible" ||
-        !document.hasFocus()
-      )
-        return
-      if (inFlight) {
-        recheck = true
-        return
-      }
-      inFlight = true
-      void writer
-        .read({ ...target, seq: tail.seq })
-        .catch(() => {})
-        .finally(() => {
-          inFlight = false
-          if (recheck) {
-            recheck = false
-            report()
-          }
-        })
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        visible = entry.isIntersecting && entry.intersectionRect.height > 0
-        report()
-      },
-      { root: area.current },
-    )
-    observer.observe(node)
-    // 渲染页可能先于原生窗口收到 focus。原生焦点交还后只重新检查仍在视区的同一条消息。
-    const stop = writer.onForeground(report)
-    window.addEventListener("focus", report)
-    document.addEventListener("visibilitychange", report)
-    return () => {
-      closed = true
-      stop()
-      observer.disconnect()
-      window.removeEventListener("focus", report)
-      document.removeEventListener("visibilitychange", report)
-    }
-  }, [
-    target,
-    area,
-    latest,
-    room.canRead,
-    room.lastSeq,
-    room.lastRead,
-    tail?.seq,
-    page?.gap,
-    page?.after,
-  ])
-}
+import { encodeMentions, messageLengthError } from "../../../shared/message-mentions"
 
 export function PendingBubble({
   row,
@@ -159,7 +67,7 @@ export function PendingBubble({
       </div>
       {row.status === "failed" ? (
         <div className="flex items-center gap-2 text-xs text-destructive">
-          {error || "发送失败"}
+          {error || row.reason || "发送失败"}
           <Button variant="outline" size="sm" disabled={busy} onClick={() => void retry()}>
             重试发送
           </Button>
@@ -208,7 +116,10 @@ export function SdkComposer({
   const [closingReview, setClosingReview] = useState(false)
   const sequence = useRef(draft.editSeq)
   const receipt = useRef<ReturnType<WriteBridge["edit"]> | null>(null)
-  const flight = useRef(false)
+  const flight = useRef<number | null>(null)
+  const [following, setFollowing] = useState<{ seq: number; content: ChatDraft }>()
+  const [accepting, setAccepting] = useState(false)
+  const lengthError = messageLengthError(encodeMentions(value.text, value.mentions))
   const textArea = useRef<HTMLTextAreaElement>(null)
   const [rich, setRich] = useState<"chart" | "choice">()
   const [upload, setUpload] = useState<{ file: File; owner: ChatTarget }>()
@@ -230,6 +141,7 @@ export function SdkComposer({
     return () => window.removeEventListener("blur", flush)
   }, [target, writer])
   function edit(content: ChatDraft) {
+    setFollowing(undefined)
     setError("")
     setValue(content)
     const editSeq = ++sequence.current
@@ -239,7 +151,10 @@ export function SdkComposer({
     }))
     receipt.current = ack
     void ack.then((result) => {
-      if (!result.ok && sequence.current === editSeq) setError(result.error.message)
+      if (!result.ok && sequence.current === editSeq) {
+        setFollowing(undefined)
+        setError(result.error.message)
+      }
     })
   }
   useImperativeHandle(ref, () => ({
@@ -281,13 +196,43 @@ export function SdkComposer({
     change(node.value.slice(0, pos) + value + node.value.slice(node.selectionEnd))
     focus(pos + value.length)
   }
-  async function submit() {
-    if (flight.current || draft.submitting || draft.loading || draft.review || !value.text.trim())
+  // 只记住明确按下发送的下一句。待本地受理及该次编辑的回显都到达，再用新快照提交。
+  useLayoutEffect(() => {
+    if (!following || accepting || flight.current !== null || draft.submitting) return
+    if (draft.editSeq < following.seq && !draft.review && !draft.loading) return
+    setFollowing(undefined)
+    if (
+      draft.loading ||
+      draft.review ||
+      draft.warning ||
+      sequence.current !== following.seq ||
+      draft.editSeq !== following.seq ||
+      draft.content.text !== following.content.text ||
+      draft.content.markdown !== following.content.markdown ||
+      draft.content.replyTarget?.id !== following.content.replyTarget?.id ||
+      encodeMentions(draft.content.text, draft.content.mentions) !==
+        encodeMentions(following.content.text, following.content.mentions)
+    ) {
+      setError("草稿已变化，请核对后发送")
       return
-    flight.current = true
+    }
+    void submit()
+  }, [following, accepting, draft])
+  async function submit() {
+    if (draft.loading || draft.review || draft.preserveText || !value.text.trim() || lengthError)
+      return
+    const editSeq = sequence.current
+    if (flight.current !== null || draft.submitting) {
+      if (flight.current !== null && editSeq > flight.current)
+        setFollowing({ seq: editSeq, content: value })
+      else if (flight.current !== editSeq) setError("上一条仍在受理，请稍后确认发送")
+      return
+    }
+    flight.current = editSeq
+    setAccepting(true)
+    let accepted = false
     typing(false)
     setError("")
-    const editSeq = sequence.current
     try {
       const ack = receipt.current && (await receipt.current)
       if (ack && !ack.ok) {
@@ -304,11 +249,16 @@ export function SdkComposer({
         snapshotId: ack ? ack.data : draft.snapshotId,
       })
       if (!result.ok) setError(result.error.message)
-      else onAccepted()
+      else {
+        accepted = true
+        onAccepted()
+      }
     } catch {
       setError("未收到受理结果，请先核对记录，不要重复发送")
     } finally {
-      flight.current = false
+      if (!accepted) setFollowing(undefined)
+      flight.current = null
+      setAccepting(false)
     }
   }
   async function resolve(restore: boolean) {
@@ -329,9 +279,14 @@ export function SdkComposer({
       (historyQuote?.id === value.replyTarget.id ? historyQuote : undefined))
   return (
     <>
-      {(error || draft.warning) && (
+      {following && (
+        <p role="status" className="text-xs text-muted-foreground">
+          上一条受理后发送，继续编辑可取消
+        </p>
+      )}
+      {(error || lengthError || draft.warning) && (
         <p role="alert" className="text-xs text-destructive">
-          {error || draft.warning}
+          {error || lengthError || draft.warning}
         </p>
       )}
       {draft.review ? (
@@ -383,7 +338,7 @@ export function SdkComposer({
               targetId={target.targetId}
               resolvedTheme={theme}
               disabled={draft.loading || draft.preserveText}
-              sending={draft.submitting}
+              sending={!!lengthError || !!following || (draft.submitting && !accepting)}
               replyTarget={
                 value.replyTarget
                   ? {

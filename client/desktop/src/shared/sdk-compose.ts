@@ -3,6 +3,7 @@ import type { ReadScope } from "./sdk-chat"
 import type { MessageBridge } from "./sdk-actions"
 
 export type MentionChoice = { targetType: "user" | "app" | "all"; id: string; label: string }
+export type MentionMember = MentionChoice & { avatarKey?: string }
 export type ChatDraft = {
   text: string
   markdown: boolean
@@ -27,6 +28,7 @@ export type OutgoingRow = {
   clientMessageId: string
   text: string
   status: "pending" | "retrying" | "failed"
+  reason?: string
   time: number
 }
 export type ChatTarget = ReadScope & { conversationId: string; requestId: string }
@@ -39,8 +41,8 @@ export const WRITE_CHANNELS = {
   resolve: "desktop-sdk:v1:draft-resolve",
   flush: "desktop-sdk:v1:draft-flush",
   retry: "desktop-sdk:v1:retry",
+  deleteFailed: "desktop-sdk:v1:delete-failed",
   read: "desktop-sdk:v1:read-visible",
-  foreground: "desktop-sdk:v1:foreground",
   members: "desktop-sdk:v1:mention-members",
   revoke: "desktop-sdk:v1:message-revoke",
   reedit: "desktop-sdk:v1:message-reedit",
@@ -52,14 +54,16 @@ export const WRITE_CHANNELS = {
   rich: "desktop-sdk:v1:message-rich",
 } as const
 export interface WriteBridge extends MessageBridge {
-  onForeground(callback: () => void): () => void
   edit(input: ChatTarget & { editSeq: number; content: ChatDraft }): Promise<AuthResult<string>>
   quote(input: ChatTarget & { messageId: string; snapshotId: string }): Promise<AuthResult<null>>
   submit(input: ChatTarget & { editSeq: number; snapshotId: string }): Promise<AuthResult<null>>
   resolve(input: ChatTarget & { reviewId: string; restore: boolean }): Promise<AuthResult<null>>
   flush(input: ChatTarget): Promise<AuthResult<null>>
   retry(input: ChatTarget & { localId: number; clientMessageId: string }): Promise<AuthResult<null>>
+  deleteFailed(
+    input: ChatTarget & { localId: number; clientMessageId: string },
+  ): Promise<AuthResult<null>>
   read(input: ChatTarget & { seq: number }): Promise<AuthResult<null>>
-  members(input: ChatTarget): Promise<AuthResult<MentionChoice[]>>
+  members(input: ChatTarget): Promise<AuthResult<MentionMember[]>>
 }
 export type WriteInput<K extends keyof WriteBridge> = Parameters<WriteBridge[K]>[0]

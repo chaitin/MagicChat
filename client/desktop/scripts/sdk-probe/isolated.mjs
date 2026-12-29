@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync } from "node:fs"
 import { join } from "node:path"
 
-// Playwright 激活 WebContents 不等于窗口管理器交还焦点，已读验收同时要求两者。
+// Playwright 激活 WebContents 不等于窗口管理器交还焦点，键盘和采集操作需要两者。
 export async function focusMain(app, page) {
   await page.bringToFront()
   const main = await app.browserWindow(page)
@@ -48,18 +48,8 @@ export async function focusMain(app, page) {
   await page.waitForFunction(() => document.hasFocus() && !document.hidden)
 }
 
-// 只有回环验收在等待已读时才做焦点交接。没有失焦不重试，不模拟业务事件或回执。
-export async function expectRead(app, page) {
-  const main = await app.browserWindow(page)
-  const read = page.locator('header[data-unread="0"]')
-  await focusMain(app, page)
-  try {
-    await read.waitFor({ timeout: 3500 })
-  } catch (reason) {
-    if (await main.evaluate((win) => win.isFocused())) throw reason
-    await focusMain(app, page)
-    await read.waitFor()
-  }
+export async function expectRead(page) {
+  await page.locator('header[data-unread="0"]').waitFor()
 }
 export async function messageAction(page, article, name) {
   await article.locator('[data-slot="context-menu-trigger"]').first().click({ button: "right" })

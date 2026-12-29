@@ -29,6 +29,8 @@ import type { ScreenCaptureState } from "../../../shared/desktop"
 import type { ChatTarget, DraftProjection } from "../../../shared/sdk-compose"
 import type { MediaSelection, SdkMediaBridge } from "../../../shared/sdk-media"
 import { fileSize } from "./sdk-attachment"
+import { prepareChatImage } from "../../../../../shared/sticker-image-processing"
+import { messageLengthError } from "../../../shared/message-mentions"
 
 async function unwrap<T>(result: Promise<AuthResult<T>>) {
   const reply = await result.catch(() => {
@@ -153,12 +155,17 @@ export function MediaSend({
   const [cap, setCap] = useState({ screenshot: false, recording: false })
   const [capture, setCapture] = useState<ScreenCaptureState>()
   const selected = useRef<MediaSelection | null>(null)
+  const original = useRef<MediaSelection | null>(null)
   const job = useRef<AbortController | null>(null)
   const stopVoice = useRef<(() => void) | undefined>(undefined)
   const sending = useRef(false)
   const disabled = busy || draft.loading || draft.submitting || !!draft.review
   function discard(value: MediaSelection) {
     void api.discard({ ...target, token: value.token }).catch(() => {})
+  }
+  function releaseOriginal() {
+    if (original.current) discard(original.current)
+    original.current = null
   }
   function clearTranscript() {
     reviewingVoice.current?.abort()
@@ -169,6 +176,7 @@ export function MediaSend({
     if (sending.current) return
     clearTranscript()
     if (selected.current) discard(selected.current)
+    releaseOriginal()
     selected.current = null
     setSelection(null)
     setCaption("")
@@ -223,6 +231,7 @@ export function MediaSend({
       job.current = null
       reviewingVoice.current?.abort()
       if (selected.current && !sending.current) discard(selected.current)
+      releaseOriginal()
     }
   }, [api, target])
   async function prepare(
@@ -235,8 +244,38 @@ export function MediaSend({
     setError("")
     setTranscript({ state: "partial", text: "" })
     try {
-      const value = await pick(task.signal)
+      let value = await pick(task.signal)
       if (!value) return
+      if (value.kind === "image" && !task.signal.aborted) {
+        const { imageSource, ...source } = value
+        try {
+          if (!imageSource) throw Error("未能读取图片，请重新选择")
+          const prepared = await prepareChatImage(imageSource)
+          task.signal.throwIfAborted()
+          value = source
+          // 原图不合规时，使用主进程重新校验并签发的成品令牌预览、发送。
+          if (prepared) {
+            const bytes = await prepared.arrayBuffer()
+            task.signal.throwIfAborted()
+            const converted = await unwrap(
+              api.importBytes({ ...target, bytes, name: "image.webp" }),
+            )
+            if (task.signal.aborted || converted.kind !== "image") {
+              discard(converted)
+              throw Error("图片处理已中断")
+            }
+            original.current = source
+            value = {
+              ...converted,
+              imageSource: undefined,
+              canSaveOriginal: source.canSaveOriginal,
+            }
+          }
+        } catch (reason) {
+          discard(source)
+          throw reason
+        }
+      }
       if (task.signal.aborted) {
         discard(value)
         return
@@ -277,7 +316,12 @@ export function MediaSend({
     if (!selection || busy) return
     setBusy(true)
     try {
-      if (await unwrap(api.saveOriginal({ ...target, token: selection.token }))) setSaved(true)
+      if (
+        await unwrap(
+          api.saveOriginal({ ...target, token: original.current?.token ?? selection.token }),
+        )
+      )
+        setSaved(true)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "无法另存原件")
     } finally {
@@ -286,6 +330,8 @@ export function MediaSend({
   }
   async function submit(description = caption) {
     if (!selection || sending.current || disabled || uncertain) return
+    const lengthError = messageLengthError(description)
+    if (lengthError) return setError(lengthError)
     sending.current = true
     setBusy(true)
     setError("")
@@ -302,6 +348,7 @@ export function MediaSend({
         return
       }
       selected.current = null
+      releaseOriginal()
       clearTranscript()
       setSelection(null)
       setCaption("")
@@ -490,7 +537,7 @@ export function MediaSend({
                   value={caption}
                   onChange={(event) => setCaption(event.target.value)}
                   aria-label="附件说明"
-                  maxLength={5000}
+                  maxLength={100000}
                   disabled={busy || uncertain}
                   placeholder="添加说明（可选）"
                 />

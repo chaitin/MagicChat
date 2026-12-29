@@ -100,7 +100,17 @@ impl Client {
         }
         result
     }
+    pub(crate) async fn discard_prepared_image(&self, upload: &Value) {
+        if upload["field"] == "image" {
+            if let Ok(key) = id(&upload["prepared"], "key") {
+                if let Err(code) = self.discard(&key, true).await {
+                    self.emit("attachment.error", json!({"code":code}));
+                }
+            }
+        }
+    }
     pub(crate) async fn sent_file(&self, upload: &Value, body: &Value) {
+        self.discard_prepared_image(upload).await;
         let Some(key) = upload["key"].as_str() else {
             return;
         };

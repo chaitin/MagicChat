@@ -172,7 +172,7 @@ impl Client {
         &self,
         request: Value,
         p: usize,
-        send: Option<(&str, u64)>,
+        send: Option<(&str, u64, i64)>,
     ) -> Result {
         if !self.online.get() {
             return Err("offline".into());
@@ -184,8 +184,12 @@ impl Client {
                 return Err("offline".into());
             }
             // 暂存和上传并发许可之外，等待 HTTP 槽位时也可能失权。
-            if let Some((cid, generation)) = send {
+            if let Some((cid, generation, local)) = send {
                 self.check_send_access(cid, generation)?;
+                // 排队等上传或 HTTP 槽位时，原消息也可能已经被同步确认。
+                if !self.outbox.awaiting_ack.borrow().contains_key(&local) {
+                    return Err("cancelled".into());
+                }
             }
             self.effect("http", request).await
         }

@@ -34,7 +34,7 @@ function checkJpeg(view: DataView) {
 }
 
 // 通过分块区分 WebP 动图与普通图片，避免走 Canvas 后只剩首帧。
-function inspect(bytes: Uint8Array) {
+function inspect(bytes: Uint8Array, mode: "chat" | "sticker" | "stickerWithGif" = "sticker") {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4))
   const le24 = (at: number) =>
@@ -76,6 +76,7 @@ function inspect(bytes: Uint8Array) {
     checkDimensions(width, height)
     if (
       animated &&
+      mode !== "chat" &&
       (bytes.length > maxBytes || Math.max(width, height) > maxEdge)
     )
       throw Error(animationError)
@@ -88,10 +89,14 @@ function inspect(bytes: Uint8Array) {
       if (tag(p + 4) === "IDAT") break
     }
     if (bytes.length < 24 || tag(12) !== "IHDR") throw Error(readError)
-    checkDimensions(view.getUint32(16), view.getUint32(20))
+    const width = view.getUint32(16),
+      height = view.getUint32(20)
+    checkDimensions(width, height)
+    return { webp: false, animated: false, width, height }
   } else if (bytes[0] === 255 && bytes[1] === 216) {
     checkJpeg(view)
   } else {
+    if (mode === "stickerWithGif") throw Error("请选择 JPG、静态 PNG、GIF 或 WebP 图片")
     throw Error("请选择 JPG、静态 PNG 或 WebP 图片，动图请先转为 WebP")
   }
   return { webp: false, animated: false }
@@ -105,11 +110,74 @@ export function validateStickerUpload(bytes: Uint8Array) {
     throw Error("请选择宽高不超过 512 像素的 WebP 表情")
 }
 
-export async function prepareSticker(source: Blob): Promise<Blob> {
+export const chatEdge = 1920
+export const chatBytes = 5 * 1024 * 1024
+export const chatImageSourceLimit = 20 * 1024 * 1024
+
+export function needsChatImageConversion(bytes: Uint8Array) {
+  if (!bytes.length || bytes.length > chatImageSourceLimit)
+    throw Error("请选择不超过 20 MiB 的原图")
+  const { width, height, animated } = inspect(bytes, "chat")
+  const convert =
+    !width ||
+    !height ||
+    Math.max(width, height) > chatEdge ||
+    bytes.length > chatBytes
+  if (convert && animated)
+    throw Error(
+      "动态 WebP 宽高不能超过 1920 像素，大小不能超过 5 MiB，请改用文件发送",
+    )
+  return convert
+}
+
+export async function prepareChatImage(bytes: ArrayBuffer) {
+  const convert = needsChatImageConversion(new Uint8Array(bytes))
+  const source = new Blob([bytes])
+  const output = await encode(source, chatEdge, chatBytes, !convert)
+  // 合规原图只解码验证，不重新导入，也不把动图转成首帧。
+  return output === source ? null : output
+}
+
+export type GifStickerOptions = {
+  width: number
+  height: number
+  maxEdge: number
+  maxBytes: number
+  animationBudget: number
+}
+
+// 只有提供逐帧转换器的表情选择器才能接收 GIF，不放宽聊天图片和成品校验。
+export async function prepareSticker(
+  source: Blob,
+  convertGif?: (data: ArrayBuffer, options: GifStickerOptions) => Promise<Blob>,
+): Promise<Blob> {
   if (!source.size || source.size > 16 * 1024 * 1024)
     throw Error("请选择不超过 16 MiB 的原图")
-  const { webp, animated } = inspect(new Uint8Array(await source.arrayBuffer()))
+  const data = await source.arrayBuffer()
+  const bytes = new Uint8Array(data)
+  const signature = String.fromCharCode(...bytes.subarray(0, 6))
+  if (convertGif && (signature === "GIF87a" || signature === "GIF89a")) {
+    if (bytes.length < 13) throw Error("无法读取 GIF 动图，请检查文件是否完整")
+    const view = new DataView(data)
+    const width = view.getUint16(6, true),
+      height = view.getUint16(8, true)
+    checkDimensions(width, height)
+    const result = await convertGif(data, { width, height, maxEdge, maxBytes, animationBudget })
+    validateStickerUpload(new Uint8Array(await result.arrayBuffer()))
+    return result
+  }
+  const { webp, animated } = inspect(bytes, convertGif ? "stickerWithGif" : "sticker")
   const original = webp ? source.slice(0, source.size, "image/webp") : source
+  return encode(original, maxEdge, maxBytes, webp, animated)
+}
+
+async function encode(
+  original: Blob,
+  edge: number,
+  limit: number,
+  keep: boolean,
+  animated = false,
+) {
   const url = URL.createObjectURL(original)
   try {
     const image = new Image()
@@ -122,8 +190,8 @@ export async function prepareSticker(source: Blob): Promise<Blob> {
     const w = image.naturalWidth,
       h = image.naturalHeight
     checkDimensions(w, h)
-    const scale = Math.min(1, maxEdge / Math.max(w, h))
-    if (webp && scale === 1 && source.size <= maxBytes) return original
+    const scale = Math.min(1, edge / Math.max(w, h))
+    if (keep && scale === 1 && original.size <= limit) return original
     if (animated) throw Error(animationError)
     const canvas = document.createElement("canvas")
     canvas.width = Math.max(1, Math.round(w * scale))
@@ -137,9 +205,13 @@ export async function prepareSticker(source: Blob): Promise<Blob> {
       )
       if (blob?.type !== "image/webp")
         throw Error("此浏览器不支持转换为 WebP，请选择合规的 WebP 文件")
-      if (blob.size > 0 && blob.size <= maxBytes) return blob
+      if (blob.size > 0 && blob.size <= limit) return blob
     }
-    throw Error("压缩后仍超过 512 KiB，请换一张图片")
+    throw Error(
+      limit === chatBytes
+        ? "压缩后仍超过 5 MiB，请改用文件发送"
+        : "压缩后仍超过 512 KiB，请换一张图片",
+    )
   } finally {
     URL.revokeObjectURL(url)
   }

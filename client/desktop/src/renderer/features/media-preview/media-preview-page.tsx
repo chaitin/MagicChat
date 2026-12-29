@@ -288,6 +288,7 @@ function ImagePreview({
     <PreviewToolbar
       bridge={bridge}
       saved={payload.saved}
+      viewOnly={payload.viewOnly}
       category="image"
       zoom={Math.round(zoom * 100)}
       onZoomChange={changeZoom}
@@ -503,6 +504,7 @@ function PreviewToolbar({
   children,
   bridge,
   saved,
+  viewOnly = false,
   category,
   zoom,
   onZoomChange,
@@ -514,6 +516,7 @@ function PreviewToolbar({
   children: ReactNode
   bridge: MediaPreviewBridge | undefined
   saved?: boolean
+  viewOnly?: boolean
   category: "image" | "video"
   zoom?: number
   onZoomChange?: (percentage: number) => void
@@ -656,7 +659,7 @@ function PreviewToolbar({
                 <HugeiconsIcon icon={RotateTopRightIcon} aria-hidden className="size-4" />
                 向右旋转 90 度
               </ContextMenuItem>
-              <ContextMenuSeparator />
+              {!viewOnly && <ContextMenuSeparator />}
             </>
           )}
           {category === "video" && videoControls && (
@@ -730,7 +733,7 @@ function PreviewToolbar({
               <ContextMenuSeparator />
             </>
           )}
-          {!download && (
+          {!viewOnly && !download && (
             <ContextMenuItem
               className={menuItemClassName}
               disabled={!bridge || busy !== null}
@@ -740,7 +743,7 @@ function PreviewToolbar({
               {fileLabel}
             </ContextMenuItem>
           )}
-          {bridge?.saveCurrent && (
+          {!viewOnly && bridge?.saveCurrent && (
             <ContextMenuItem
               className={menuItemClassName}
               disabled={busy !== null}
@@ -750,7 +753,7 @@ function PreviewToolbar({
               另存为
             </ContextMenuItem>
           )}
-          {category === "image" && (
+          {!viewOnly && category === "image" && (
             <ContextMenuItem
               className={menuItemClassName}
               disabled={!bridge || busy !== null}
@@ -974,24 +977,26 @@ function PreviewToolbar({
               </button>
             </>
           )}
-          {category === "image" && (
+          {!viewOnly && category === "image" && (
             <span className="mx-1 h-5 shrink-0 border-l border-border" aria-hidden />
           )}
-          <button
-            type="button"
-            title={fileLabel}
-            aria-label={fileLabel}
-            disabled={!bridge || busy !== null}
-            className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
-            onClick={() => void run(download ? "save" : "folder")}
-          >
-            {download ? (
-              <Download aria-hidden className="size-4" />
-            ) : (
-              <FolderOpen aria-hidden className="size-4" />
-            )}
-          </button>
-          {category === "image" && (
+          {!viewOnly && (
+            <button
+              type="button"
+              title={fileLabel}
+              aria-label={fileLabel}
+              disabled={!bridge || busy !== null}
+              className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+              onClick={() => void run(download ? "save" : "folder")}
+            >
+              {download ? (
+                <Download aria-hidden className="size-4" />
+              ) : (
+                <FolderOpen aria-hidden className="size-4" />
+              )}
+            </button>
+          )}
+          {!viewOnly && category === "image" && (
             <button
               type="button"
               title="复制图片"

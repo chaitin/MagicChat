@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react"
+import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import type { ReadBridge, ReadMove, ReadPage, ReadQuery } from "../../../shared/sdk-chat"
 import type { ChatTarget } from "../../../shared/sdk-compose"
 
@@ -31,7 +31,10 @@ export function useChatViewport(
   const latest = query.mode === "latest"
   function measure(el: HTMLDivElement) {
     lastScroll.current = el.scrollTop
-    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+    // 缩放和分数像素布局可能让视觉贴底时仍有几像素的测量尾差。
+    atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 4
+    // 贴底时由 ResizeObserver 跟随，避免浏览器锚定产生的滚动被误判为上翻。
+    el.style.overflowAnchor = latest && atBottom.current && !pending.current ? "none" : "auto"
     setAway(!atBottom.current)
   }
   function shift(next: Direction) {
@@ -42,7 +45,7 @@ export function useChatViewport(
       (pending.current && (next !== "latest" || pending.current.direction === "latest"))
     )
       return
-    const rows = el.querySelectorAll<HTMLElement>("[data-message-id]")
+    const rows = el.querySelectorAll<HTMLElement>("[data-message-id]:not([data-delivery])")
     const anchor = next === "before" ? rows[0] : rows[rows.length - 1]
     const request: Move = {
       direction: next,
@@ -94,10 +97,17 @@ export function useChatViewport(
     }
     measure(el)
   }, [area, query, page, latest])
+  const onResize = useEffectEvent((el: HTMLDivElement) => {
+    // 按布局变化前的位置决定是否跟随，避免把草稿恢复或气泡换行误判为用户上翻。
+    if (initialized.current && latest && atBottom.current && !pending.current) {
+      el.scrollTop = el.scrollHeight
+    }
+    measure(el)
+  })
   useLayoutEffect(() => {
     const el = area.current
     if (!el) return
-    const resize = new ResizeObserver(() => measure(el))
+    const resize = new ResizeObserver(() => onResize(el))
     resize.observe(el)
     if (el.firstElementChild) resize.observe(el.firstElementChild)
     return () => {
@@ -112,11 +122,14 @@ export function useChatViewport(
   return {
     loadingBefore,
     beforeMessagesError,
-    showBackToLatest: away || !latest,
-    hasMoreAfterMessages: !latest,
+    // 定位和翻页窗口也可能已经覆盖最后一条消息，不能用订阅模式代替分页结果。
+    showBackToLatest: away,
+    hasMoreAfterMessages: !latest && !!page?.after,
     onScrollToBottom: bottom,
     onViewportScroll(el: HTMLDivElement) {
       direction.current = el.scrollTop - lastScroll.current
+      // 代码滚动已同步测量。迟到的同位置事件不能抢在尺寸回调前取消贴底。
+      if (direction.current === 0) return
       if (pending.current) pending.current.offset -= direction.current
       measure(el)
     },

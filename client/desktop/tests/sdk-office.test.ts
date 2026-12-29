@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { Readable } from "node:stream"
 import { createDirectory, type OfficeSession } from "../src/main/sdk/directory.ts"
+import { createMediaStore } from "../src/main/sdk/media-store.ts"
 import { createProjects, projectPort, taskFiles } from "../src/main/business/projects.ts"
 import {
   projectRoute,
@@ -10,9 +11,11 @@ import {
   type ProjectDispatch,
 } from "../src/main/business/project-api.ts"
 import { accountFailure } from "../src/main/sdk/owner.ts"
+import { OFFICE, type OfficeBridge } from "../src/shared/sdk-office.ts"
 import { installDirectory, type Accounts } from "../src/main/sdk/office-host.ts"
 import {
   ACCOUNT_DATA_CHANNELS,
+  type DesktopContactDirectory,
   type LocalSearchCategory,
   type LocalSearchResponse,
 } from "../src/shared/account-data.ts"
@@ -71,6 +74,59 @@ function fixture() {
   }
 }
 
+test("独立头像预览按通讯录身份授权，隔离聊天窗口，撤权和换号后释放", async () => {
+  const { directory, session, controller } = fixture()
+  const peer = randomUUID()
+  session.client.contacts.listUsers = async () => [{ id: peer, name: "成员", type: "user" }]
+  session.client.contacts.listApps = async () => [{ id: app, name: "应用", type: "app" }]
+  assert.throws(() => directory.previewAvatar(peer, "user"), { code: "forbidden" })
+  await directory.directory(false)
+  assert.throws(() => directory.previewAvatar(peer, "app"), { code: "forbidden" })
+  assert.throws(() => directory.previewAvatar("file:///private", "user"))
+  const released: string[] = []
+  session.client.avatars = {
+    async acquire(kind: string, id: string, options: { refresh: boolean }) {
+      assert.equal(options.refresh, true)
+      assert.equal(kind, id === peer ? "user" : "app")
+      return {
+        contentType: "image/png",
+        sizeBytes: 12,
+        release: async () => {
+          released.push(id)
+        },
+      }
+    },
+  } as unknown as OfficeSession["client"]["avatars"]
+  const store = createMediaStore({} as never)
+  const open = async (id: string, type: "user" | "app") => {
+    const asset = directory.previewAvatar(id, type)
+    const lease = await store.acquire(
+      session.client,
+      asset,
+      {
+        targetId,
+        viewId: randomUUID(),
+        requestId: randomUUID(),
+        key: asset.item.key,
+      },
+      "preview",
+    )
+    assert.throws(() => store.lookup(lease.token, "chat"))
+    assert.equal(store.lookup(lease.token, "preview"), lease)
+    return lease
+  }
+  const person = await open(peer, "user")
+  const application = await open(app, "app")
+  session.client.contacts.listUsers = async () => []
+  await directory.directory(false)
+  assert.throws(() => store.lookup(person.token, "preview"))
+  assert.equal(application.signal.aborted, false)
+  controller.abort()
+  assert.throws(() => store.lookup(application.token, "preview"))
+  await store.close()
+  assert.deepEqual(released, [peer, app])
+})
+
 function searchFixture() {
   const { session, controller } = fixture()
   let initialized = false,
@@ -96,6 +152,9 @@ function searchFixture() {
     },
   })
   let search!: (raw: unknown) => Promise<LocalSearchResponse>
+  let directory!: (
+    raw: Parameters<OfficeBridge["directory"]>[0],
+  ) => Promise<DesktopContactDirectory>
   const owner = {
     workspace: () => session,
     reader: () => ({
@@ -110,9 +169,11 @@ function searchFixture() {
     () => null,
     (channel, operation) => {
       if (channel === ACCOUNT_DATA_CHANNELS.searchLocal) search = operation as typeof search
+      if (channel === OFFICE.directory) directory = operation as typeof directory
     },
   )
   return {
+    directory: (refresh: boolean | "if-missing" = "if-missing") => directory({ targetId, refresh }),
     search: (category: LocalSearchCategory, query = "搜索") =>
       search({ targetId, category, query }),
     counts: () => ({ reads, refreshes, messages }),
@@ -125,6 +186,39 @@ function searchFixture() {
     leave: () => controller.abort(),
   }
 }
+
+test("冷启动打开资料卡才补齐通讯录，与并发搜索共享请求，后续离线复用", async () => {
+  const f = searchFixture()
+  await assert.rejects(f.directory(false), { code: "directory_not_ready" })
+  assert.equal(f.counts().refreshes, 0)
+  const [book, other, results] = await Promise.all([
+    f.directory(),
+    f.directory(),
+    f.search("contacts"),
+  ])
+  assert.equal(book, other)
+  assert.equal(book.users[0].nickname, "搜索用户")
+  assert.equal(results.contacts.items[0].id, user)
+  assert.equal(f.counts().refreshes, 1)
+  f.online(false)
+  assert.deepEqual(await f.directory(), book)
+  assert.equal(f.counts().refreshes, 1)
+})
+
+test("资料卡离线不启动首次同步，联网可重试，退出账号后不交付迟到资料", async () => {
+  const f = searchFixture()
+  f.online(false)
+  await assert.rejects(f.directory(), { code: "directory_not_ready" })
+  assert.equal(f.counts().refreshes, 0)
+  f.online(true)
+  f.sync(async () => {
+    throw { code: "forbidden" }
+  })
+  await assert.rejects(f.directory(), { code: "forbidden" })
+  f.sync(async () => f.leave())
+  await assert.rejects(f.directory(), { name: "AbortError" })
+  assert.equal(f.counts().refreshes, 2)
+})
 
 test("冷启动首次搜索按需同步一次，切分类或断网后复用本地目录", async () => {
   const f = searchFixture()

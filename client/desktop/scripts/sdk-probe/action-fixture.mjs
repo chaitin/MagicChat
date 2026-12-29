@@ -159,7 +159,7 @@ export function actionFixture(id, rows, append, first) {
     }
     return null
   }
-  async function verify(page, app) {
+  async function verify(page) {
     const feed = page.getByRole("list", { name: "聊天记录" })
     const input = page.getByRole("combobox", { name: "输入消息" })
     const row = (text) => feed.getByRole("article").filter({ hasText: text }).first()
@@ -181,12 +181,17 @@ export function actionFixture(id, rows, append, first) {
     assert.equal(await input.inputValue(), "下一句尚未发送")
     console.log("通过：投票创建与答复、图表入队，保留原文字草稿")
     const sample = row("聊天记录第84条")
-    await sample.locator('span[title="乙"]').first().waitFor()
-    assert.equal(await sample.getByRole("button", { name: /查看表情 赞/ }).count(), 0)
+    const single = sample
+      .getByRole("button", { name: "乙资料", exact: true })
+      .filter({ has: page.locator('span[title="乙"]') })
+    await single.click()
+    await dialog.getByText("用户资料", { exact: true }).waitFor()
+    await page.keyboard.press("Escape")
+    await dialog.waitFor({ state: "hidden" })
     await sample.getByRole("button", { name: "添加表情 赞" }).click()
     const multiple = sample.getByRole("button", { name: "查看表情 赞 的 2 位参与者" })
     await multiple.waitFor()
-    assert.equal(await multiple.textContent(), "乙等")
+    assert.equal(await multiple.textContent(), "乙等人")
     await multiple.click()
     const participants = dialog.locator('[data-slot="scroll-area-viewport"]')
     await participants.getByText("乙", { exact: true }).waitFor()
@@ -196,6 +201,7 @@ export function actionFixture(id, rows, append, first) {
     await sample.getByRole("button", { name: "移除表情 赞" }).click()
     await sample.getByRole("button", { name: "移除表情 赞" }).waitFor({ state: "hidden" })
     await multiple.waitFor({ state: "hidden" })
+    await single.waitFor()
     await messageAction(page, sample, "多选")
     await row("聊天记录第83条").getByRole("checkbox").click()
     await page.getByText("已选择 2 条消息").waitFor()
@@ -226,9 +232,8 @@ export function actionFixture(id, rows, append, first) {
     await page.waitForFunction(
       () => document.querySelector('textarea[aria-label="输入消息"]')?.value === "失败验收",
     )
-    // 撤回产生新的系统消息。先实际滚到它，再断言已读，而不是把撤回命令当成阅读。
-    await feed.getByText("撤回了一条消息", { exact: true }).scrollIntoViewIfNeeded()
-    await expectRead(app, page)
+    await feed.getByText("撤回了一条消息", { exact: true }).waitFor()
+    await expectRead(page)
     await messageAction(page, sample, "创建话题")
     await button("确认创建话题").click()
     const sidebar = page.getByRole("navigation", { name: "对话列表" })

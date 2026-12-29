@@ -42,7 +42,8 @@ type Source = {
   contacts?: NameSource
   state: Client["state"]
   conversations: Pick<Client["conversations"], "watch">
-  messages: Pick<Client["messages"], "watch" | "locate" | "search">
+  messages: Pick<Client["messages"], "watch" | "locate" | "search" | "list"> &
+    Partial<Pick<Client["messages"], "get">>
   subscribe: Client["subscribe"]
 }
 const size = 40
@@ -63,6 +64,8 @@ function room(row: Room): ReadRoom {
   const last = row.lastMessage
   const floor = historyFloor(row, Infinity)
   const visible = last && last.seq >= floor
+  // 话题可能先收到新消息时间，稍后才有摘要。只使用可见历史范围内的活动时间。
+  const topicTime = row.type === "topic" && row.lastMessageSeq >= floor ? row.lastMessageAt : null
   return {
     id: row.id,
     title: label(row),
@@ -86,7 +89,7 @@ function room(row: Room): ReadRoom {
     canModerate: row.canModerateMessages === true,
     lastSeq: row.lastMessageSeq,
     summary: visible ? (last.revoked ? "消息已撤回" : last.summary) : "",
-    time: visible ? (row.lastMessageAt ?? last.createdAt) : row.createdAt,
+    time: visible ? (row.lastMessageAt ?? last.createdAt) : (topicTime ?? row.createdAt),
   }
 }
 function confirmed(item: Message, card: ReadRoom): item is Confirmed {
@@ -128,6 +131,7 @@ function project(
       : (senderName(item, sender) ?? participantFallback(sender?.type))
   const base = {
     id: item.id,
+    localId: item.localId,
     senderId: sender?.type === "system" ? undefined : sender?.id,
     senderType: sender?.type,
     seq: item.seq,
@@ -176,6 +180,67 @@ function project(
   return { ...base, text: summary || "[暂不支持的消息]", kind: "summary" }
 }
 
+type Preview = NonNullable<ReadMessage["replyPreview"]>
+
+// 页外引用只传署名和摘要。原消息可能已撤回，不能直接把旧回复中保存的快照交给页面。
+function replyPreview(
+  row: Confirmed,
+  card: ReadRoom,
+  userId: string,
+  local: Message | null,
+  removed: ReadonlySet<number>,
+  mentionName: (id: string) => string | undefined,
+): Preview | undefined {
+  const target = messageReply(row)
+  if (!target || target === row.id || isRevoked(row)) return
+  const snapshot = isRecord(row.reply_to) ? row.reply_to : undefined
+  if (
+    snapshot &&
+    (snapshot.id !== target ||
+      (snapshot.conversation_id != null && snapshot.conversation_id !== card.id) ||
+      typeof snapshot.seq !== "number" ||
+      !Number.isSafeInteger(snapshot.seq) ||
+      snapshot.seq < Math.max(1, card.floor) ||
+      snapshot.seq >= row.seq ||
+      removed.has(snapshot.seq))
+  )
+    return
+  if (local) {
+    if (
+      !confirmed(local, card) ||
+      local.id !== target ||
+      local.seq >= row.seq ||
+      removed.has(local.seq)
+    )
+      return
+    if (snapshot && snapshot.seq !== local.seq) return
+    const { author, mine, senderId, senderType, text } = project(local, userId, mentionName)
+    const revoked = snapshot && (isRevoked(snapshot) || snapshot.summary === "该消息已被撤回")
+    return { author, mine, senderId, senderType, text: revoked ? "消息已撤回" : text }
+  }
+  if (!snapshot) return
+  const sender = messageSender(snapshot)
+  if (!sender || (sender.type !== "system" && !id(sender.id))) return
+  const text = isRevoked(snapshot)
+    ? "消息已撤回"
+    : typeof snapshot.summary === "string"
+      ? snapshot.summary.trim()
+      : ""
+  if (!text) return
+  const mine = sender.type === "user" && sender.id === userId
+  return {
+    author: mine
+      ? "我"
+      : sender.type === "system"
+        ? "系统"
+        : (participantName(sender.id, sender.name) ?? participantFallback(sender.type)),
+    senderId: sender.type === "system" ? undefined : sender.id,
+    senderType: sender.type,
+    mine,
+    text: formatMentionText(text, (target) => mentionName(target.id)),
+  }
+}
+
 // 一个已授权主窗口只保留一份列表和一个消息窗口。换页替换订阅，定位和搜索分别取消。
 export function createChatReader(
   client: Source,
@@ -189,12 +254,14 @@ export function createChatReader(
     let rooms = new Map<string, ReadRoom>()
     let selected: ReadQuery | undefined
     let stopPage: (() => void) | undefined
-    let nameRequest: AbortController | undefined
+    let projectionRequest: AbortController | undefined
     let movePage: ((input: ReadMove) => Promise<null>) | undefined
     let cancelMove: (() => void) | undefined
+    let cancelGap: (() => void) | undefined
     let writer: ReturnType<typeof createChatWriter> | undefined
     let search: AbortController | undefined, location: AbortController | undefined
     let revision = 0
+    const removedSequences = new Map<string, Set<number>>()
     const active = () => live && current()
     const assets = mediaIndex(active)
     const topics = topicLinks()
@@ -220,7 +287,9 @@ export function createChatReader(
         )
       : undefined
     function clearPage() {
-      nameRequest?.abort()
+      cancelGap?.()
+      cancelGap = undefined
+      projectionRequest?.abort()
       cancelMove?.()
       movePage = undefined
       updateTopics = undefined
@@ -299,7 +368,10 @@ export function createChatReader(
     }
     function remove(ids: string[]) {
       const lost = new Set(ids)
-      for (const id of lost) topics.remove(id)
+      for (const id of lost) {
+        topics.remove(id)
+        removedSequences.delete(id)
+      }
       const retained = new Map(rooms)
       for (const [key, item] of rooms)
         if (lost.has(key) || (item.parentId && lost.has(item.parentId))) retained.delete(key)
@@ -343,6 +415,20 @@ export function createChatReader(
     }
     const stopEvents = client.subscribe((event) => {
       if (!active()) return
+      if (event.name === "outbox.failed") {
+        emit({
+          ...scope,
+          type: "queueError",
+          conversationId: event.data.conversationId,
+          message:
+            event.data.code === "storage"
+              ? "本地收发记录读写失败，请检查可用空间。"
+              : "待发队列异常。",
+        })
+      }
+      if (event.name === "message.send_status_changed" && event.data.sendStatus === "pending") {
+        writer?.onQueued(event.data)
+      }
       if (selected && writer?.invalidateMembers(event)) {
         emit({
           ...scope,
@@ -363,6 +449,11 @@ export function createChatReader(
       }
       if (event.name === "messages.changed") {
         revision++
+        if (event.data.removedSeqs?.length && rooms.has(event.data.conversationId)) {
+          const removed = removedSequences.get(event.data.conversationId) ?? new Set<number>()
+          for (const seq of event.data.removedSeqs) removed.add(seq)
+          removedSequences.set(event.data.conversationId, removed)
+        }
         if (event.data.ids?.length) checkReplies?.(event.data.conversationId, event.data.ids)
         emit({ ...scope, type: "invalidated", conversationId: event.data.conversationId })
       }
@@ -415,15 +506,63 @@ export function createChatReader(
           },
           () => rooms,
           (link, row) => currentPage() && acceptTopic(link, row),
+          (rows) => {
+            if (currentPage())
+              emit({
+                ...scope,
+                type: "outbox",
+                conversationId: cid,
+                requestId: query.requestId,
+                rows,
+              })
+          },
+          assets.memberAvatars,
         )
         writer.attach()
       }
       extras?.start(query, rooms.get(cid)!, writer)
       let windowPage: ReadPage | undefined
+      let deliveredQuery = query
       let resolvedNames = new Map<string, string>()
+      let windowLimit = size
+      let gapFailed = false
+      let deliverPage: (() => void) | undefined
+      function resetGap() {
+        cancelGap?.()
+        cancelGap = undefined
+        gapFailed = false
+      }
+      // 实时回显可先于同步区间落库。先等 SDK 的定向校准，持续缺口只主动补拉一次。
+      function checkGap() {
+        if (cancelGap || gapFailed || !client.state.current().online) return
+        const controller = new AbortController()
+        const { signal } = controller
+        const timer = setTimeout(async () => {
+          if (signal.aborted || !currentPage()) return
+          const previous = windowPage
+          const result = await client.messages
+            .list({ conversationId: cid, limit: windowLimit, refresh: true }, { signal })
+            .catch(() => undefined)
+          if (signal.aborted || !currentPage() || !windowPage?.gap) return
+          cancelGap = undefined
+          if (result && !result.gap && windowPage === previous) {
+            accept(result)
+            return
+          }
+          gapFailed = true
+          windowPage.checkingGap = false
+          deliverPage?.()
+        }, 800)
+        cancelGap = () => {
+          clearTimeout(timer)
+          controller.abort()
+        }
+      }
       function fail(error: unknown) {
         if (!currentPage()) return
-        nameRequest?.abort()
+        resetGap()
+        deliverPage = undefined
+        projectionRequest?.abort()
         resolvedNames.clear()
         cancelMove?.()
         windowPage = undefined
@@ -446,7 +585,7 @@ export function createChatReader(
             query.mode === "locate" ? "该条消息已撤回或暂时无法定位" : "消息暂时无法读取，请重试",
         })
       }
-      function accept(page: Page, moved = false) {
+      function accept(page: Page) {
         const card = rooms.get(cid)
         if (!card || !currentPage()) return
         const rows = page.messages.filter((m): m is Confirmed => confirmed(m, card))
@@ -455,7 +594,47 @@ export function createChatReader(
           fail(new AuthFailure("message_unavailable", "定位失败"))
           return
         }
-        nameRequest?.abort()
+        projectionRequest?.abort()
+        projectionRequest = new AbortController()
+        const { signal } = projectionRequest
+        const inPage = new Set(rows.map((m) => m.id))
+        const targets = new Set<string>()
+        for (const row of rows) {
+          const target = messageReply(row)
+          if (id(target) && !inPage.has(target) && !isRevoked(row)) targets.add(target)
+        }
+        const get = client.messages.get
+        if (targets.size && get) {
+          // get 只查 SDK 本地库，不翻页、不标读；同一窗口内多次引用只查一次。
+          const local = new Map<string, Message | null>()
+          const reads = Array.from(targets, async (target) => {
+            const item = await get(target, { signal })
+            local.set(target, item)
+          })
+          void Promise.allSettled(reads).then(() => {
+            if (signal.aborted || !currentPage()) return
+            renderPage(page, rows, rooms.get(cid)!, local, signal)
+          })
+        } else {
+          renderPage(
+            page,
+            rows,
+            card,
+            new Map(Array.from(targets, (target) => [target, null])),
+            signal,
+          )
+        }
+      }
+      function renderPage(
+        page: Page,
+        rows: Confirmed[],
+        card: ReadRoom,
+        local: Map<string, Message | null>,
+        signal: AbortSignal,
+      ) {
+        // 翻页后的首份快照可能被更新的订阅覆盖，只在真正交付时切换滚动锚点。
+        let moved = deliveredQuery !== query
+        deliveredQuery = query
         const labels = new Map<string, string>()
         for (const row of rows) {
           const sender = messageSender(row)
@@ -463,14 +642,24 @@ export function createChatReader(
           if (sender?.id && name && !isRevoked(row)) labels.set(sender.id, name)
         }
         const mentionName = (id: string) => writer?.label(id) ?? labels.get(id)
+        const removed = removedSequences.get(cid) ?? new Set<number>()
         const value: ReadPage = {
-          messages: rows.map((m) => ({
-            ...project(m, userId, mentionName),
-            ...(writer ? { details: details(m, card, userId) } : {}),
-          })),
+          messages: rows.map((m) => {
+            const projected = project(m, userId, mentionName)
+            const original = projected.replyTo ? local.get(projected.replyTo) : undefined
+            if (original !== undefined)
+              projected.replyPreview = replyPreview(m, card, userId, original, removed, mentionName)
+            if (writer) projected.details = details(m, card, userId)
+            return projected
+          }),
           before: page.hasMoreBefore,
           after: page.hasMoreAfter,
           gap: page.gap,
+        }
+        if (moved || !page.gap) resetGap()
+        if (page.gap && query.mode === "latest") {
+          checkGap()
+          value.checkingGap = !!cancelGap
         }
         windowPage = value
         updateTopics = undefined
@@ -480,15 +669,8 @@ export function createChatReader(
         // 仅复用仍在当前消息窗口内的身份。资料补全不参与提及白名单，也不阻塞首屏。
         const names = new Map<string, string>()
         const senders = new Map<string, { type: "user" | "app"; id: string }>()
-        for (const m of value.messages) {
-          if (
-            m.mine ||
-            m.kind === "revoked" ||
-            !m.senderId ||
-            !m.senderType ||
-            m.senderType === "system"
-          )
-            continue
+        function collect(m: Preview) {
+          if (m.mine || !m.senderId || !m.senderType || m.senderType === "system") return
           const key = participantKey(m.senderType, m.senderId)
           const peer = card.entity
             ? card.entity.type === m.senderType && card.entity.id === m.senderId
@@ -496,6 +678,11 @@ export function createChatReader(
           const name = participantName(m.senderId, m.author, peer && card.title)
           if (name) names.set(key, name)
           senders.set(key, { type: m.senderType, id: m.senderId })
+        }
+        for (const m of value.messages) {
+          if (m.kind === "revoked") continue
+          collect(m)
+          if (m.replyPreview) collect(m.replyPreview)
         }
         const missing = []
         for (const [key, sender] of senders) {
@@ -505,25 +692,29 @@ export function createChatReader(
           else missing.push(sender)
         }
         resolvedNames = names
+        function named<T extends Preview>(m: T): T {
+          if (
+            !m.senderId ||
+            !m.senderType ||
+            m.senderType === "system" ||
+            m.mine ||
+            participantName(m.senderId, m.author)
+          )
+            return m
+          const author = names.get(participantKey(m.senderType, m.senderId))
+          return author ? { ...m, author } : m
+        }
         const deliver = () => {
+          if (signal.aborted) return
           const messages = value.messages.map((m) => {
-            if (
-              !m.senderId ||
-              !m.senderType ||
-              m.senderType === "system" ||
-              m.kind === "revoked" ||
-              m.mine ||
-              participantName(m.senderId, m.author)
-            )
-              return m
-            const author = names.get(participantKey(m.senderType, m.senderId))
-            return author ? { ...m, author } : m
+            if (m.kind === "revoked") return m
+            return m.replyPreview ? { ...named(m), replyPreview: named(m.replyPreview) } : named(m)
           })
           extras?.update(value)
           emit({
             ...scope,
             type: "page",
-            page: { ...value, messages },
+            page: { ...value, messages, outbox: writer?.outbox() },
             ...(moved ? { range: query } : {}),
             conversationId: cid,
             requestId: query.requestId,
@@ -593,10 +784,9 @@ export function createChatReader(
             deliver()
           }
         }
+        deliverPage = deliver
         deliver()
         if (missing.length && client.contacts && currentPage() && windowPage === value) {
-          nameRequest = new AbortController()
-          const { signal } = nameRequest
           void lookupNames(client.contacts, missing, signal).then((result) => {
             if (signal.aborted || !currentPage() || windowPage !== value || !result.size) return
             for (const [key, name] of result) names.set(key, name)
@@ -661,7 +851,8 @@ export function createChatReader(
             stopPage?.()
             stopPage = () => stop?.()
             selected = query = next
-            accept(page, true)
+            windowLimit = size + overlap
+            accept(page)
             resolve(null)
           }
           const failed = (error: unknown) => {

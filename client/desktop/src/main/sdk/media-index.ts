@@ -4,6 +4,7 @@ import { AuthFailure } from "../../shared/auth.ts"
 import { fromUser, isRevoked, messageSender } from "../../../../shared/sdk-display.ts"
 import { formatMentionText } from "../../shared/message-mentions.ts"
 import type { MediaItem } from "../../shared/sdk-media.ts"
+import type { MentionChoice, MentionMember } from "../../shared/sdk-compose.ts"
 import type { ForwardItem, ReadPage, ReadRoom } from "../../shared/sdk-chat.ts"
 
 type Client = ActiveAccount["client"]
@@ -86,6 +87,7 @@ function forwardItems(
 export function mediaIndex(active: () => boolean) {
   const assets = new Map<string, Asset>()
   const messages = new Map<string, Asset>(),
+    members = new Map<string, Asset>(),
     avatars = new Map<string, Asset>()
   function drop(map: Map<string, Asset>, key: string) {
     const old = map.get(key)
@@ -106,8 +108,27 @@ export function mediaIndex(active: () => boolean) {
   }
   function clearPage() {
     for (const key of messages.keys()) drop(messages, key)
+    for (const key of members.keys()) drop(members, key)
   }
   return {
+    // 提及候选来自当前群的完整名单，独立于通讯录和消息翻页。只在菜单可见时取图。
+    memberAvatars(choices: MentionChoice[]): MentionMember[] {
+      const keep = new Set<string>()
+      const rows = choices.map((choice) => {
+        const { targetType: kind, id } = choice
+        if ((kind !== "user" && kind !== "app") || !uuid.test(id)) return choice
+        const key = kind + ":" + id
+        keep.add(key)
+        const avatar = put(members, key, key, {
+          item: { key: randomUUID(), kind: "image", name: "头像" },
+          mime: "",
+          source: { type: "avatar", kind, id },
+        })
+        return { ...choice, avatarKey: avatar.key }
+      })
+      for (const key of members.keys()) if (!keep.has(key)) drop(members, key)
+      return rows
+    },
     rooms(cards: Map<string, ReadRoom>, rows: Room[]) {
       const keep = new Set<string>()
       for (const row of rows) {
@@ -166,7 +187,8 @@ export function mediaIndex(active: () => boolean) {
         })
       }
       for (const row of rows) {
-        if (row.conversationId !== cid || row.conversation_id !== cid || isRevoked(row)) continue
+        if (row.conversationId !== cid || row.conversation_id !== cid) continue
+        const revoked = isRevoked(row)
         // 聊天中的发送人不一定是通讯录成员。按本页已确认的发送人签发独立头像键，
         // 同一发送人共用授权；最后一条消息离页时与该页附件一起收回。
         if (row.sendStatus === "sent") {
@@ -181,7 +203,7 @@ export function mediaIndex(active: () => boolean) {
               (m) =>
                 m.id === row.id &&
                 m.seq === row.seq &&
-                m.kind !== "revoked" &&
+                (m.kind === "revoked") === revoked &&
                 m.senderId === sender.id &&
                 m.senderType === sender.type,
             )
@@ -196,6 +218,8 @@ export function mediaIndex(active: () => boolean) {
             }
           }
         }
+        // 撤回后仍可显示当前页发送人的头像，但不能再为正文或转发附件签发授权。
+        if (revoked) continue
         const body = row.parsedBody
         if (row.sendStatus === "sent" && body?.type === "forward_bundle") {
           const parent = page.messages.find(

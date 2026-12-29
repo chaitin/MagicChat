@@ -94,7 +94,6 @@ function ActiveContactProfilePopover({
   const navigatedToConversationRef = useRef(false)
   const [busy, setBusy] = useState(false)
   const [openingAvatar, setOpeningAvatar] = useState(false)
-  const [preview, setPreview] = useState("")
   const [snapshot, setSnapshot] = useState<{
     targetId: string
     data: DesktopContactDirectory
@@ -116,11 +115,16 @@ function ActiveContactProfilePopover({
   useEffect(() => {
     if (!open || !window.desktop) return
     let cancelled = false
-    void window.desktop.accountData
-      .getContacts(targetId)
+    const { sdkOffice, accountData } = window.desktop
+    const request = sdkOffice
+      ? sdkOffice.directory({ targetId, refresh: "if-missing" })
+      : accountData.getContacts(targetId)
+    void request
       .then((result) => {
         if (cancelled) return
         if (result.ok) setSnapshot({ targetId, data: result.data })
+        // 离线且尚无目录快照时，仍可查看消息附带的姓名或应用名。
+        else if (sdkOffice && ["directory_not_ready", "offline"].includes(result.error.code)) return
         else showToast({ title: result.error.message, status: "error" })
       })
       .catch(() => {
@@ -135,6 +139,18 @@ function ActiveContactProfilePopover({
     if (openingAvatar) return
     setOpeningAvatar(true)
     try {
+      if (window.desktop?.sdkMedia) {
+        const result = await window.desktop.sdkMedia.previewAvatar({ targetId, type, id, name })
+        if (!result.ok) {
+          if (result.error.code === "avatar_not_found") {
+            showToast({ title: "暂无可预览的头像", status: "info" })
+            return
+          }
+          throw new Error(result.error.message)
+        }
+        setOpen(false)
+        return
+      }
       const avatar = await window.desktop!.accountData.getAvatar({
         targetId,
         type,
@@ -145,10 +161,6 @@ function ActiveContactProfilePopover({
       if (!avatar.ok) throw new Error(avatar.error.message)
       if (avatar.data.status !== "ready") {
         showToast({ title: "暂无可预览的头像", status: "info" })
-        return
-      }
-      if (window.desktop?.sdkOffice) {
-        if (avatar.data.resourceUrl?.startsWith("data:image/")) setPreview(avatar.data.resourceUrl)
         return
       }
       setOpen(false)
@@ -242,7 +254,7 @@ function ActiveContactProfilePopover({
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
-        if (!next) setPreview("")
+        if (!next) setSnapshot(null)
       }}
     >
       <PopoverTrigger
@@ -269,11 +281,6 @@ function ActiveContactProfilePopover({
         className="w-72 max-w-[calc(100vw-2rem)]"
       >
         <div className="flex flex-col gap-4">
-          {preview && (
-            <button type="button" onClick={() => setPreview("")} aria-label="收起头像">
-              <img src={preview} className="w-full rounded-md" alt={name} />
-            </button>
-          )}
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -283,6 +290,7 @@ function ActiveContactProfilePopover({
               onClick={() => void openAvatarPreview()}
             >
               <EntityAvatar
+                key={directory ? "ready" : "pending"}
                 targetId={targetId}
                 type={type}
                 id={id}

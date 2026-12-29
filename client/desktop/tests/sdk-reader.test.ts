@@ -2,9 +2,56 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createChatReader } from "../src/main/sdk/chat-reader.ts"
 import type { ReadUpdate } from "../src/shared/sdk-chat.ts"
-import { conversationRow, displayMessage } from "../src/renderer/features/chat/sdk-display-model.ts"
+import {
+  conversationRow,
+  displayMessage,
+  mergeOutgoing,
+  sidebarConversations,
+} from "../src/renderer/features/chat/sdk-display-model.ts"
 import { groupConversationList } from "../src/renderer/features/chat/conversation-list-order.ts"
 import { randomUUID } from "node:crypto"
+
+test("失败行归位，已确认行保留服务端顺序，同毫秒按本地编号插入", () => {
+  const row = (seq: number, time: number) => ({
+    seq,
+    id: String(seq),
+    time: new Date(time).toISOString(),
+    localId: seq * 2,
+    text: "重复",
+    kind: "text" as const,
+    mine: true,
+    author: "我",
+  })
+  const confirmed = [row(1, 100), row(2, 300), row(3, 290)]
+  const failure = (localId: number, time: number) => ({
+    clientMessageId: String(localId),
+    status: "failed" as const,
+    time,
+    localId,
+    text: "重复",
+  })
+  const list = mergeOutgoing(confirmed, [failure(7, 320), failure(3, 300), failure(1, 50)])
+  assert.deepEqual(
+    list.map((r) => r.localId),
+    [1, 2, 3, 4, 6, 7],
+  )
+  assert.deepEqual(
+    confirmed.map((r) => r.seq),
+    [1, 2, 3],
+  )
+})
+
+test("队列存储故障有独立提示，不使聊天页失效或转发任意错误内容", () => {
+  const { notify, events } = fixture()
+  notify({ name: "outbox.failed", data: { code: "storage" } })
+  const event = events.at(-1)
+  assert.ok(event?.type === "queueError" && event.message.includes("空间"))
+  notify({ name: "outbox.failed", data: { code: "/private", conversationId: "a" } })
+  const next = events.at(-1)
+  assert.ok(
+    next?.type === "queueError" && next.conversationId === "a" && !next.message.includes("private"),
+  )
+})
 
 type Client = Parameters<typeof createChatReader>[0]
 type Room = Parameters<Parameters<Client["conversations"]["watch"]>[1]>[0][number]
@@ -80,6 +127,9 @@ function fixture() {
       },
     },
     messages: {
+      async list({ conversationId }) {
+        return page(conversationId)
+      },
       watch(_, fn) {
         pages.push(fn)
         return () => {
@@ -119,6 +169,173 @@ function fixture() {
   }
 }
 const latest = { ...scope, conversationId: "a", mode: "latest" as const, requestId: "first" }
+test("页外引用使用服务端摘要，批量补齐原作者，保留定位 ID 且不透传原始字段", async () => {
+  const { reader, client, pages, events } = fixture()
+  const sender = randomUUID()
+  const calls: string[] = []
+  client.messages.get = async (target) => {
+    calls.push(target)
+    return null
+  }
+  client.contacts = {
+    async getUsers(ids) {
+      assert.deepEqual(ids, [sender])
+      return [{ id: sender, version: 1, name: "李明", nickname: "小李", phone: "", email: "" }]
+    },
+    getApps: async () => [],
+  }
+  reader.select(latest)
+  const sample = page("a", 50)
+  assert.ok(sample.messages[0].sendStatus === "sent")
+  const reply = {
+    ...sample.messages[0],
+    reply_to_message_id: "m1",
+    reply_to: {
+      id: "m1",
+      seq: 1,
+      sender: { type: "user", id: sender },
+      summary: "原消息摘要",
+      body: "不可透传",
+    },
+  }
+  pages[0]({ ...sample, messages: [reply, { ...reply, id: "m51", seq: 51 }] })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.deepEqual(calls, ["m1"])
+  const last = events.at(-1)!
+  assert.ok(last.type === "page")
+  assert.equal(last.page.messages.length, 2)
+  for (const row of last.page.messages) {
+    const preview = displayMessage(row, "a", "me").replyTo
+    assert.equal(preview?.id, "m1")
+    assert.equal(preview?.author, "小李")
+    assert.equal(preview?.summary, "原消息摘要")
+  }
+  assert.doesNotMatch(JSON.stringify(events), /不可透传/)
+  reader.close()
+})
+
+test("同页原文优先；页外旧记录只存引用 ID 时读取本机原文，撤回后不能恢复过期摘要", async () => {
+  const { reader, client, pages, events } = fixture()
+  const original = {
+    ...page("a", 1).messages[0],
+    parsedBody: { type: "text" as const, content: "真实内容" },
+  }
+  let revoked = false,
+    reads = 0
+  client.messages.get = async () => {
+    reads++
+    return { ...original, revoked }
+  }
+  reader.select(latest)
+  const sample = page("a", 50)
+  const reply = { ...sample.messages[0], replyToMessageId: "m1" }
+  const stale = {
+    ...reply,
+    reply_to: { id: "m1", seq: 1, sender: { type: "user", id: "me" }, summary: "过期摘要" },
+  }
+  pages[0]({ ...sample, messages: [original, stale] })
+  const same = events.at(-1)!
+  assert.ok(same.type === "page")
+  assert.equal(
+    displayMessage(same.page.messages[1], "a", "me", same.page.messages[0]).replyTo?.summary,
+    "真实内容",
+  )
+  assert.equal(reads, 0)
+  pages[0]({ ...sample, messages: [reply] })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  const before = events.at(-1)!
+  assert.ok(before.type === "page")
+  assert.deepEqual(displayMessage(before.page.messages[0], "a", "me").replyTo, {
+    id: "m1",
+    author: "我",
+    summary: "真实内容",
+  })
+  revoked = true
+  pages[0]({ ...sample, messages: [stale] })
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  const after = events.at(-1)!
+  assert.ok(after.type === "page")
+  assert.equal(displayMessage(after.page.messages[0], "a", "me").replyTo?.summary, "消息已撤回")
+  assert.doesNotMatch(JSON.stringify(after), /过期摘要|真实内容/)
+  reader.close()
+})
+
+test("页外引用校验历史起点、身份、会话和删除事件，不显示越界摘要", () => {
+  const { reader, lists, pages, events, notify } = fixture()
+  lists[0]([room("a", undefined, 5)])
+  reader.select(latest)
+  notify({ name: "messages.changed", data: { conversationId: "a", removedSeqs: [7] } })
+  const sample = page("a", 50)
+  const snapshot = {
+    id: "m6",
+    seq: 6,
+    sender: { type: "app", id: "bot", name: "机器人" },
+    summary: "不可见内容",
+  }
+  const first = sample.messages[0]
+  assert.ok(first.sendStatus === "sent")
+  const samples = [
+    { ...snapshot, seq: 4 },
+    { ...snapshot, id: "other" },
+    { ...snapshot, conversation_id: "b" },
+    { ...snapshot, seq: 7 },
+    { ...snapshot, seq: 60 },
+    { ...snapshot, revoked: true },
+    { ...snapshot, summary: "[图片] 花园" },
+  ]
+  pages[0]({
+    ...sample,
+    messages: samples.map((reply_to, i) => ({
+      ...first,
+      id: "msg" + i,
+      seq: 50 + i,
+      reply_to_message_id: "m6",
+      reply_to,
+    })),
+  })
+  const last = events.at(-1)!
+  assert.ok(last.type === "page")
+  assert.doesNotMatch(JSON.stringify(last), /不可见内容/)
+  const previews = last.page.messages.map((row) => displayMessage(row, "a", "me").replyTo)
+  assert.deepEqual(
+    previews.slice(0, 5).map((r) => r?.summary),
+    Array(5).fill("原消息暂不可用"),
+  )
+  assert.equal(previews[5]?.summary, "消息已撤回")
+  assert.equal(previews[6]?.author, "机器人")
+  assert.equal(previews[6]?.summary, "[图片] 花园")
+  reader.close()
+})
+
+test("切换会话后不回填迟到的页外引用", async () => {
+  const { reader, client, pages, events } = fixture()
+  let resolve!: (value: null) => void
+  client.messages.get = () =>
+    new Promise((done) => {
+      resolve = done
+    })
+  reader.select(latest)
+  const sample = page("a", 50)
+  pages[0]({
+    ...sample,
+    messages: [
+      {
+        ...sample.messages[0],
+        reply_to_message_id: "m1",
+        reply_to: { id: "m1", seq: 1, sender: { type: "user", id: "me" }, summary: "旧会话摘要" },
+      },
+    ],
+  })
+  reader.select({ ...latest, conversationId: "b", requestId: "next" })
+  pages[1](page("b"))
+  const count = events.length
+  resolve(null)
+  await new Promise<void>((done) => setImmediate(done))
+  assert.equal(events.length, count)
+  assert.doesNotMatch(JSON.stringify(events), /旧会话摘要/)
+  reader.close()
+})
+
 test("非联系人和应用按类型补齐署名，跳过占位、撤回和冲突身份，同页只查一次", async () => {
   const { reader, client, pages, events } = fixture()
   const id = randomUUID()
@@ -233,6 +450,81 @@ test("发送人名称补查迟到时不得回填已撤回消息或失效会话",
     signals.map((signal) => signal.aborted),
     [true, true],
   )
+  assert.equal(events.length, count)
+  reader.close()
+})
+
+test("实时回显短暂缺口不闪提示，持续缺口仅补拉一次，失败才开放重试", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const { reader, client, pages, events } = fixture()
+  const last = () => {
+    const current = events.at(-1)!
+    assert.ok(current.type === "page")
+    return current.page
+  }
+  let requests = 0
+  client.messages.list = async (q) => {
+    requests++
+    assert.deepEqual(q, { conversationId: "a", limit: 40, refresh: true })
+    if (requests === 1) throw Error("offline")
+    return page("a", 6)
+  }
+  reader.select(latest)
+  const gap = { ...page("a", 5), gap: true }
+  pages[0](gap)
+  assert.ok(last().gap && last().checkingGap)
+  t.mock.timers.tick(100)
+  pages[0](page("a", 5))
+  t.mock.timers.tick(2000)
+  assert.equal(requests, 0)
+  assert.equal(last().gap, false)
+  pages[0](gap)
+  t.mock.timers.tick(500)
+  pages[0](gap)
+  t.mock.timers.tick(300)
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(requests, 1)
+  assert.ok(last().gap && !last().checkingGap)
+  pages[0](gap)
+  t.mock.timers.tick(2000)
+  assert.equal(requests, 1)
+  pages[0](page("a", 5))
+  pages[0](gap)
+  t.mock.timers.tick(800)
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(requests, 2)
+  assert.equal(last().gap, false)
+  assert.equal(last().messages[0].seq, 6)
+  reader.close()
+})
+
+test("离线缺口不空等，切换会话后取消后台补拉并丢弃迟到结果", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const { reader, client, pages, events, ready } = fixture()
+  let finish!: (value: Page) => void
+  let signal: AbortSignal | undefined
+  client.messages.list = (_, options) => {
+    signal = options?.signal
+    return new Promise((resolve) => {
+      finish = resolve
+    })
+  }
+  reader.select(latest)
+  let online = false
+  client.state = { ...client.state, current: () => ({ ...ready, online }) }
+  const gap = { ...page("a"), gap: true }
+  pages[0](gap)
+  const event = events.at(-1)!
+  assert.ok(event.type === "page" && event.page.gap && !event.page.checkingGap)
+  online = true
+  pages[0](gap)
+  t.mock.timers.tick(800)
+  reader.select({ ...latest, conversationId: "b", requestId: "other" })
+  pages[1](page("b"))
+  assert.equal(signal?.aborted, true)
+  const count = events.length
+  finish(page("a", 3))
+  await new Promise<void>((resolve) => setImmediate(resolve))
   assert.equal(events.length, count)
   reader.close()
 })
@@ -392,6 +684,53 @@ test("话题撤回附带系统消息时，旧摘要不能重新出现在来源�
   assert.deepEqual(message().topic?.recentReplies, [])
   reader.close()
 })
+test("对话侧栏仅隐藏超过一小时的已读话题，保留未读、当前话题与普通会话", () => {
+  const { reader, topic, list, rooms } = topicFixture()
+  const now = Date.parse("2026-12-29T12:00:00Z")
+  const cutoff = now - 60 * 60 * 1000
+  const old = { ...topic, createdAt: cutoff - 1, unreadCount: 0 }
+  list(old)
+  const all = rooms().map(conversationRow)
+  const sidebar = (selected?: string) => sidebarConversations(all, selected, now)
+  assert.deepEqual(
+    sidebar().visible.map((r) => r.id),
+    ["a", "b"],
+  )
+  assert.equal(sidebar().nextExpiry, Infinity)
+  assert.deepEqual(sidebar(topic.id).visible, all)
+  assert.equal(sidebar("a").visible.length, 2)
+  assert.equal(rooms().length, 3, "隐藏不删除话题，也不影响搜索和定位")
+  list({ ...old, muted: true, unreadCount: 1 })
+  const unread = sidebarConversations(rooms().map(conversationRow), undefined, now)
+  assert.equal(unread.visible.length, 3)
+  assert.equal(unread.nextExpiry, Infinity)
+  reader.close()
+})
+
+test("空话题按创建时间到期，新消息先到时间也能恢复展示并重新计时", () => {
+  const { reader, topic, list, rooms } = topicFixture()
+  const start = Date.parse("2026-12-29T12:00:00Z")
+  const hour = 60 * 60 * 1000
+  const empty = { ...topic, createdAt: start, unreadCount: 0 }
+  list(empty)
+  const sidebar = (now: number) => sidebarConversations(rooms().map(conversationRow), "a", now)
+  assert.equal(sidebar(start).nextExpiry, start + hour + 1)
+  assert.equal(sidebar(start + hour).visible.length, 3)
+  const now = start + hour + 1
+  assert.equal(sidebar(now).visible.length, 2)
+  const updated = { ...empty, lastMessageSeq: 1, lastMessageAt: now }
+  list(updated)
+  const result = sidebar(now)
+  assert.equal(result.nextExpiry, now + hour + 1)
+  assert.deepEqual(
+    groupConversationList(result.visible).pinned.map((r) => r.id),
+    ["a", topic.id],
+  )
+  list({ ...updated, historyVisibleFromSeq: 2 })
+  assert.equal(sidebar(now).visible.length, 2)
+  reader.close()
+})
+
 test("话题列表先到也必须匹配来源序号，隐藏和父会话历史收缩不泄露旧预览", () => {
   const { reader, topic, list, message } = topicFixture()
   list({ ...topic, source_message_seq: 3 })
@@ -615,7 +954,134 @@ test("新字段投影只交付公开消息，冲突的历史起点从严，撤�
   assert.equal(removed.kind, "revoked")
   assert.equal(removed.content, undefined)
 })
-test("历史页允许当前会话编辑和发送，拒绝跨页写入，已读仍只在最新页生效", async () => {
+test("私聊、应用与非群话题只可提及内置助手，名称随资料更新，群话题仍使用父群名单", async () => {
+  const { client, reader: prior, pages, lists } = fixture()
+  prior.close()
+  const assistantId = "00000000-0000-0000-0000-000000000001"
+  const token = "{(@app/" + assistantId + ")}"
+  const sent: unknown[] = [],
+    groups: string[] = []
+  const access = {
+    focused: () => true,
+    client: {
+      drafts: {
+        bind() {
+          let change!: (state: { body: unknown }) => void
+          return {
+            ready: Promise.resolve(),
+            watch(fn: typeof change) {
+              change = fn
+              fn({ body: null })
+              return () => {}
+            },
+            update(body: unknown) {
+              change({ body })
+            },
+            async send(state: { body: object }, compose: (body: object) => unknown) {
+              sent.push(compose(state.body))
+            },
+            async sendOther(_kind: string, dispatch: () => Promise<void>) {
+              await dispatch()
+            },
+            close: async () => {},
+          }
+        },
+      },
+      typing: { watch: () => () => {} },
+      messages: { sendImage: async ({ caption }: { caption: string }) => sent.push(caption) },
+      contacts: {
+        async listGroupMembers(id: string) {
+          groups.push(id)
+          return []
+        },
+      },
+    },
+  } as unknown as NonNullable<Parameters<typeof createChatReader>[3]>
+  const reader = createChatReader(client, "me", () => true, access)
+  reader.start(scope, () => {})
+  const publish = (name?: string) =>
+    lists.at(-1)!([
+      { ...room("direct"), type: "direct", canSend: true },
+      { ...room("app"), type: "app", canSend: true, name: "普通应用" },
+      { ...room("group"), canSend: true },
+      ...["direct", "app", "group"].map((id) => ({
+        ...room(id + "Topic", id),
+        source_message_id: id + "Source",
+        source_message_seq: 2,
+        participating: true,
+        canSend: true,
+      })),
+      ...(name
+        ? [{ ...room("assistant"), type: "app" as const, isBuiltinAssistant: true, name }]
+        : []),
+    ])
+  publish()
+  for (const conversationId of ["direct", "app", "directTopic", "appTopic"]) {
+    const input = { ...latest, conversationId }
+    reader.select(input)
+    pages.at(-1)!(page(conversationId))
+    const writer = reader.writer(input)
+    if (conversationId === "direct") {
+      assert.equal((await writer.members())[0].label, "茉莉")
+      publish("小助理")
+    }
+    const choices = await writer.members()
+    assert.equal(choices.length, 1)
+    const { avatarKey, ...choice } = choices[0]
+    assert.deepEqual(choice, { id: assistantId, label: "小助理", targetType: "app" })
+    assert.deepEqual(reader.media(scope).assets.find(avatarKey!).source, {
+      type: "avatar",
+      kind: "app",
+      id: assistantId,
+    })
+    const content = {
+      text: "@小助理 你好",
+      markdown: false,
+      replyTarget: null,
+      mentions: [{ ...choice, start: 0, end: 4 }],
+    }
+    for (const invalid of [
+      { id: randomUUID() },
+      { targetType: "user" as const },
+      { id: "all", targetType: "all" as const },
+    ]) {
+      assert.throws(
+        () =>
+          writer.edit({
+            ...input,
+            editSeq: 1,
+            content: { ...content, mentions: [{ ...content.mentions[0], ...invalid }] },
+          }),
+        { code: "invalid_draft" },
+      )
+    }
+    const snapshotId = writer.edit({ ...input, editSeq: 1, content })
+    const image = {
+      kind: "image" as const,
+      source: "sample",
+      name: "图片",
+      contentType: "image/png",
+    }
+    await assert.rejects(
+      writer.sendMedia(snapshotId, { ...image, caption: "{(@user/all)}" }, async () => {}),
+      { code: "mention_unavailable" },
+    )
+    await writer.sendMedia(snapshotId, { ...image, caption: token }, async () => {})
+    await writer.submit({ ...input, snapshotId, editSeq: 1 })
+    assert.deepEqual(sent.splice(0), [token, { type: "text", content: token + " 你好" }])
+  }
+  assert.deepEqual(groups, [])
+  const input = { ...latest, conversationId: "groupTopic" }
+  reader.select(input)
+  assert.deepEqual(
+    (await reader.writer(input).members()).map((m) => m.id),
+    ["all"],
+  )
+  assert.deepEqual(groups, ["group"])
+  reader.close()
+})
+
+test("历史页允许当前会话编辑和发送，失焦时按会话最新序号标已读，离页后失效", async () => {
   const { client, reader: prior } = fixture()
   prior.close()
   const events: ReadUpdate[] = []
@@ -687,9 +1153,13 @@ test("历史页允许当前会话编辑和发送，拒绝跨页写入，已读�
   assert.throws(() => reader.writer({ ...input, conversationId: "other" }), {
     code: "conversation_unavailable",
   })
-  release([{ ...room("a"), canSend: true, lastMessageSeq: 2, lastReadSeq: 0 }])
+  focused = false
+  release([{ ...room("a"), canSend: true, lastMessageSeq: 21, lastReadSeq: 20 }])
   await editor.read({ ...input, seq: 2 })
   assert.deepEqual(reads, [])
+  await editor.read({ ...input, seq: 21 })
+  assert.deepEqual(reads, [21])
+  focused = true
   const action = { ...input, messageId: "m2", text: "赞", reacted: true }
   const operations = reader.messageActions(input)
   await assert.rejects(operations.react({ ...action, messageId: "hidden" }))
@@ -698,6 +1168,8 @@ test("历史页允许当前会话编辑和发送，拒绝跨页写入，已读�
   assert.equal(reader.recordingTarget(), undefined)
   assert.throws(() => editor.edit({ ...input, editSeq: 2, content }))
   release([{ ...room("a", undefined, 3), canSend: true }])
+  await editor.read({ ...input, seq: 20 })
+  assert.deepEqual(reads, [21])
   await assert.rejects(operations.react(action))
   assert.throws(() => reader.messageActions(input))
   assert.throws(() => reader.writer(input))

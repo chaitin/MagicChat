@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { encodeGifSticker } from "@/lib/gif-sticker"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
 import type { ChatTarget } from "../../../shared/sdk-compose"
 import { prepareSticker } from "../../../../../shared/sticker-image-processing"
@@ -36,22 +37,25 @@ export function StickerUploadDialog({
   const sending = useRef(false)
   const active = useRef(true)
   useEffect(() => {
-    let disposed = false
+    const controller = new AbortController()
+    const { signal } = controller
     let url: string | undefined
     active.current = true
-    void prepareSticker(file)
+    setError("")
+    setPreview(undefined)
+    void prepareSticker(file, (data, options) => encodeGifSticker(data, options, signal))
       .then(async (blob) => {
         const bytes = await blob.arrayBuffer()
-        if (disposed) return
+        if (signal.aborted) return
         url = URL.createObjectURL(blob)
         setPreview({ url, bytes })
       })
       .catch((e) => {
-        if (!disposed) setError(e instanceof Error ? e.message : "无法制作表情")
+        if (!signal.aborted) setError(e instanceof Error ? e.message : "无法制作表情")
       })
     return () => {
       active.current = false
-      disposed = true
+      controller.abort()
       if (url) URL.revokeObjectURL(url)
     }
   }, [file])

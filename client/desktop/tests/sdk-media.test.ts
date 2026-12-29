@@ -181,13 +181,13 @@ test("聊天头像按本页发送人签发，不依赖通讯录；跨会话、�
     revoked: m.seq === 5,
   }))
   index.page(view, rows, "me", "c")
-  const [user, other, app, mismatch, revoked] = view.messages
+  const [user, other, app, mismatch, stale] = view.messages
   const key = user.senderAvatarKey!
   assert.ok(key && key !== senderId)
   assert.equal(other.senderAvatarKey, key)
   assert.notEqual(app.senderAvatarKey, key)
   assert.equal(mismatch.senderAvatarKey, undefined)
-  assert.equal(revoked.senderAvatarKey, undefined)
+  assert.equal(stale.senderAvatarKey, undefined, "撤回状态不一致时不使用旧投影")
   assert.deepEqual(index.find(key).source, { type: "avatar", kind: "user", id: senderId })
   assert.deepEqual(index.find(app.senderAvatarKey!).source, {
     type: "avatar",
@@ -202,6 +202,41 @@ test("聊天头像按本页发送人签发，不依赖通讯录；跨会话、�
   index.clearPage()
   assert.equal(held.controller.signal.aborted, true)
   assert.throws(() => index.find(key))
+})
+
+test("当前页仅剩撤回消息时保留用户和应用头像，旧附件立即失效，离页收回头像", () => {
+  for (const senderType of ["user", "app"] as const) {
+    const index = mediaIndex(() => true)
+    const senderId = randomUUID(),
+      fileId = randomUUID()
+    const message = { id: "m", seq: 1, senderType, senderId, mine: false, author: "成员", time: "" }
+    const row = {
+      ...message,
+      localId: 1,
+      conversationId: "c",
+      conversation_id: "c",
+      sendStatus: "sent" as const,
+      attachmentRef: { type: "remote" as const, fileId },
+      parsedBody: { type: "file" as const, fileId, name: "文档", sizeBytes: 10 },
+    }
+    const view: ReadPage = {
+      before: false,
+      after: false,
+      gap: false,
+      messages: [{ ...message, kind: "summary", text: "[文件]" }],
+    }
+    index.page(view, [row], "me", "c")
+    const avatar = view.messages[0].senderAvatarKey!
+    const file = view.messages[0].media!.key
+    view.messages = [{ ...message, kind: "revoked", text: "消息已撤回" }]
+    index.page(view, [{ ...row, revokedAt: 0 }], "me", "c")
+    assert.equal(view.messages[0].senderAvatarKey, avatar)
+    assert.deepEqual(index.find(avatar).source, { type: "avatar", kind: senderType, id: senderId })
+    assert.equal(view.messages[0].media, undefined)
+    assert.throws(() => index.find(file))
+    index.clearPage()
+    assert.throws(() => index.find(avatar))
+  }
 })
 
 test("合并转发按父消息与层级签发媒体键，不泄露原始资源，撤回后独立预览同步失效", async () => {

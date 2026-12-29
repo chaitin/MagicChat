@@ -1,3 +1,6 @@
+export const builtinAssistantAppId = "00000000-0000-0000-0000-000000000001"
+export const builtinAssistantDefaultName = "茉莉"
+
 export type MentionTarget = {
   id: string
   type: "user" | "app" | "all"
@@ -19,6 +22,14 @@ export function encodeMentions(
     content = content.slice(0, mention.start) + token + content.slice(mention.end)
   }
   return content
+}
+
+// 和服务端一致：按去除首尾空白后、已展开提及的 Unicode 码点计数。
+export function messageLengthError(content: string) {
+  const count = Array.from(content.trim()).length
+  return count > 5000
+    ? `消息最多 5000 个字符（含 @ 提及标记），请删减 ${count - 5000} 个字符或分开发送`
+    : ""
 }
 
 export type MentionPart =

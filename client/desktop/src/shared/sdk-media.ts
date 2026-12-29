@@ -17,6 +17,8 @@ export type MediaItem = {
   transcript?: string
 }
 export type MediaSelection = {
+  /** 仅限已核对文件身份的图片，用于发送前解码和缩放。 */
+  imageSource?: ArrayBuffer
   canSaveOriginal?: boolean
   recording?: boolean
   token: string
@@ -40,6 +42,12 @@ export type VoiceTranscript = {
   text: string
 }
 export interface SdkMediaBridge {
+  previewAvatar(input: {
+    targetId: string
+    type: "user" | "app" | "group"
+    id: string
+    name: string
+  }): Promise<AuthResult<null>>
   acquire(input: MediaOpen): Promise<AuthResult<MediaLease>>
   release(input: ReadScope & { requestId: string }): Promise<AuthResult<null>>
   onProgress(fn: (event: MediaProgress) => void): () => void
@@ -74,6 +82,7 @@ export const MEDIA_SDK = {
   release: "desktop-sdk:media-release",
   progress: "desktop-sdk:media-progress",
   preview: "desktop-sdk:media-preview",
+  previewAvatar: "desktop-sdk:media-preview-avatar",
   copyImage: "desktop-sdk:media-copy-image",
   save: "desktop-sdk:media-save",
   saved: "desktop-sdk:media-saved",

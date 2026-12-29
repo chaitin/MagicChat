@@ -56,6 +56,7 @@ export type MediaPreviewRequest =
     }
 
 export type MediaPreviewPayload = {
+  viewOnly?: boolean
   saved?: boolean
   title: string
   category: Extract<MediaCategory, "image" | "video">

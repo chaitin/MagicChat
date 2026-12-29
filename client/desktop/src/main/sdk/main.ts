@@ -36,6 +36,7 @@ import { accountFailure } from "./owner"
 import { createWriteBarrier, isWrite } from "./ipc-writes"
 import { CHAT_TOOLS, type ToolInput } from "../../shared/sdk-tools"
 import { installMedia } from "./media-host"
+import { encodeRetryImage } from "../media-preview-image-decoder"
 import { desktopHost } from "./desktop-host"
 import { installPlatform } from "./platform"
 import { MainWindowSizeStore, MIN_MAIN_WINDOW_SIZE } from "../main-window-size"
@@ -279,7 +280,14 @@ async function start() {
     })
     handle(WRITE_CHANNELS.retry, async (raw) => {
       const input = raw as WriteInput<"retry">
-      return writer(input).retry(input)
+      return writer(input).retry(input, {
+        resources: controller.resources,
+        encode: encodeRetryImage,
+      })
+    })
+    handle(WRITE_CHANNELS.deleteFailed, async (raw) => {
+      const input = raw as WriteInput<"deleteFailed">
+      return writer(input).deleteFailed(input)
     })
     handle(WRITE_CHANNELS.read, async (raw) => {
       const input = raw as WriteInput<"read">
@@ -320,13 +328,14 @@ async function start() {
       return writer(input).rich(input)
     })
   }
-  const media = messaging
+  const media = office
     ? await installMedia(
         controller,
         () => main,
         page,
         isolatedTest,
         handle,
+        office.get,
         developmentUrl,
         systemServices,
       )
@@ -500,11 +509,7 @@ async function start() {
       }
     }
   })
-  win.on("focus", () => {
-    desktop?.focus()
-    if (messaging && !stopping && win.webContents.getURL() === pageURL)
-      win.webContents.send(WRITE_CHANNELS.foreground)
-  })
+  win.on("focus", () => desktop?.focus())
   win.on("blur", controller.stopTyping)
   win.on("hide", controller.stopTyping)
   if (messaging)

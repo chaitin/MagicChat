@@ -357,12 +357,12 @@ if (
       )
     })
     writer = {
-      onForeground: (callback) => subscribe(WRITE_CHANNELS.foreground, callback),
       edit: (input) => write(WRITE_CHANNELS.edit, input),
       quote: (input) => write(WRITE_CHANNELS.quote, input),
       submit: (input) => write(WRITE_CHANNELS.submit, input),
       resolve: (input) => write(WRITE_CHANNELS.resolve, input),
       retry: (input) => write(WRITE_CHANNELS.retry, input),
+      deleteFailed: (input) => write(WRITE_CHANNELS.deleteFailed, input),
       read: (input) => ipcRenderer.invoke(WRITE_CHANNELS.read, input),
       flush: (input) => write(WRITE_CHANNELS.flush, input),
       members: (input) => ipcRenderer.invoke(WRITE_CHANNELS.members, input),
@@ -414,6 +414,7 @@ if (
       acquire: (input) => ipcRenderer.invoke(MEDIA_SDK.acquire, input),
       release: (input) => ipcRenderer.invoke(MEDIA_SDK.release, input),
       preview: (input) => ipcRenderer.invoke(MEDIA_SDK.preview, input),
+      previewAvatar: (input) => ipcRenderer.invoke(MEDIA_SDK.previewAvatar, input),
       copyImage: (input) => ipcRenderer.invoke(MEDIA_SDK.copyImage, input),
       save: (input) => ipcRenderer.invoke(MEDIA_SDK.save, input),
       saved: (input) => ipcRenderer.invoke(MEDIA_SDK.saved, input),

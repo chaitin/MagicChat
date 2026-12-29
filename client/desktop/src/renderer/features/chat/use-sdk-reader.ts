@@ -8,6 +8,7 @@ import type {
   ReadResults,
   ReadRoom,
   ReadScope,
+  ReadUpdate,
 } from "../../../shared/sdk-chat"
 
 type Range =
@@ -31,6 +32,7 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
   const [error, setError] = useState("")
   const [reload, setReload] = useState(0)
   const [link, setLink] = useState("")
+  const [queueError, setQueueError] = useState<Extract<ReadUpdate, { type: "queueError" }>>()
   const [view, setView] = useState<View>()
   const [term, setTerm] = useState("")
   const [revision, setRevision] = useState(0)
@@ -49,6 +51,7 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
   useEffect(() => {
     const binding = { targetId, viewId: crypto.randomUUID() }
     scope.current = binding
+    setQueueError(undefined)
     const stop = bridge.onChanged((event) => {
       if (
         scope.current !== binding ||
@@ -78,6 +81,9 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
         case "connection":
           setLink(event.state)
           break
+        case "queueError":
+          setQueueError(event)
+          break
         case "invalidated":
           setView((previous) => {
             if (!previous || previous.query.conversationId !== event.conversationId) return previous
@@ -103,6 +109,16 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
             previous.target.requestId === event.requestId &&
             previous.target.conversationId === event.conversationId
               ? { ...previous, status: { ...previous.status, ...event.status } }
+              : previous,
+          )
+          break
+        case "outbox":
+          setView((previous) =>
+            previous?.page &&
+            previous.query.mode === "latest" &&
+            previous.query.requestId === event.requestId &&
+            previous.query.conversationId === event.conversationId
+              ? { ...previous, page: { ...previous.page, outbox: event.rows } }
               : previous,
           )
           break
@@ -224,6 +240,8 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
     rooms,
     error,
     link,
+    queueError,
+    queueResumed: () => setQueueError((current) => (current === queueError ? undefined : current)),
     view,
     select,
     move: bridge.move,

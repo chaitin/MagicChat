@@ -126,6 +126,96 @@ impl Client {
         self.emit("message.send_status_changed", pending.clone());
         Ok(pending)
     }
+    // 保留原上传副本供预览和另存。只有转换副本已写完、原行仍失败时，才原子地切换投递内容。
+    pub(crate) async fn retry_image(&self, a: &Value) -> Result {
+        let cid = id(a, "conversationId")?;
+        let local = seq(&a["localId"])?;
+        let key = id(a, "clientMessageId")?;
+        let generation = self.conversations.borrow().generation;
+        self.check_send_access(&cid, generation)?;
+        let sender = self.account.borrow().clone();
+        let filter = "local_id=? AND conversation_id=? AND sender_type='user' AND sender_id=?
+            AND client_message_id=? AND status=3 AND id IS NULL AND seq IS NULL AND revoked=0
+            AND json_extract(data,'$.attachment.field')='image'
+            AND json_extract(data,'$.attachment.key')=client_message_id
+            AND json_type(data,'$.attachment.prepared') IS NULL";
+        let params = json!([local, blob(&cid), blob(&sender), key]);
+        if self
+            .rows(
+                &format!("SELECT local_id FROM messages WHERE {filter}"),
+                params.clone(),
+            )
+            .await?
+            .is_empty()
+        {
+            return Err("not_failed".into());
+        }
+        let prepared = self.new_file_key().await?;
+        let size = self
+            .stage_file(&prepared, &text(a, "source")?, 5 * 1024 * 1024)
+            .await?;
+        let upload = json!({"key":prepared,"field":"image","contentType":"image/webp","name":"image.webp","sizeBytes":size});
+        let guard = self.writer().await;
+        let updated = async {
+            self.check_send_access(&cid, generation)?;
+            let mut args = vec![Value::String(upload.to_string())];
+            args.extend_from_slice(array(&params)?);
+            let sql = sql(
+                &format!(
+                    "UPDATE messages SET data=json_set(data,'$.attachment.prepared',json(?)),
+                status=1,next_retry=NULL,retries=0,error=NULL WHERE {filter} RETURNING {FIELDS}"
+                ),
+                Value::Array(args),
+            );
+            let result = self.db(vec![sql], true).await?;
+            record(&result[0][0]).map_err(|_| "not_failed".to_owned())
+        }
+        .await;
+        drop(guard);
+        let pending = match updated {
+            Ok(row) => row,
+            Err(error) => {
+                let _ = self.discard(&prepared, true).await;
+                return Err(error);
+            }
+        };
+        self.emit("message.send_status_changed", pending.clone());
+        self.wake_sender(cid, HIGH);
+        Ok(pending)
+    }
+    pub(crate) async fn delete_failed(&self, a: &Value) -> Result {
+        let cid = id(a, "conversationId")?;
+        let local = seq(&a["localId"])?;
+        let key = id(a, "clientMessageId")?;
+        let generation = self.conversations.borrow().generation;
+        let guard = self.writer().await;
+        self.check_send_access(&cid, generation)?;
+        let sender = self.account.borrow().clone();
+        // 与重试、同步和迟到的确认共用写锁，不能用过时的界面状态删除已送达消息。
+        let remove = sql(
+            "DELETE FROM messages WHERE local_id=? AND conversation_id=? AND sender_type='user'
+             AND sender_id=? AND client_message_id=? AND status=3 AND id IS NULL AND seq IS NULL
+             AND revoked=0 RETURNING json_extract(data,'$.attachment') AS upload",
+            json!([local, blob(&cid), blob(&sender), key]),
+        );
+        let result = self.db(vec![remove], true).await?;
+        let row = array(&result[0])?.first().ok_or("not_failed")?;
+        drop(guard);
+        self.emit("messages.changed", json!({"conversationId":cid}));
+        let upload = row["upload"]
+            .as_str()
+            .and_then(|v| serde_json::from_str::<Value>(v).ok())
+            .unwrap_or_default();
+        if upload["key"] == key {
+            self.invalidate_files();
+            self.discard_prepared_image(&upload).await;
+            if let Err(code) = self.discard(&key, true).await {
+                // 记录已删除，孤立的暂存文件可在下次启动时清理。
+                self.emit("attachment.error", json!({"code":code}));
+            }
+        }
+        Ok(Value::Null)
+    }
     pub(crate) fn resume_sends(&self) {
         let c = self.clone();
         self.spawn(async move {
@@ -192,23 +282,54 @@ impl Client {
         let Some(row) = rows.first() else {
             return Ok(false);
         };
+        let local = seq(&row["local_id"])?;
+        let message = record(row)?;
+        let (wake, confirmed) = oneshot::channel();
+        self.outbox.awaiting_ack.borrow_mut().insert(local, wake);
         let wait = row["next_retry"].as_i64().unwrap_or(0) - self.now.get();
         if wait > 0 {
-            self.io("delay", json!(wait.min(30000))).await?;
+            let delay = self.io("delay", json!(wait.min(30000)));
+            futures::pin_mut!(delay);
+            let result = futures::future::select(delay, confirmed).await;
+            self.outbox.awaiting_ack.borrow_mut().remove(&local);
+            if let futures::future::Either::Left((result, _)) = result {
+                result?;
+            }
             return Ok(true);
         }
-        let message = record(row)?;
-        let mut upload = message["attachment"].clone();
-        let result = self
-            .post_pending(cid, &message, &mut upload, p, generation)
-            .await;
+        let sender = self.clone();
+        let room = cid.to_owned();
+        let request = Box::pin(async move {
+            let result = sender
+                .post_pending(&room, &message, p, generation, local)
+                .await;
+            (message, result)
+        });
+        let (message, result) = match futures::future::select(confirmed, request).await {
+            futures::future::Either::Left((_, remaining)) => {
+                // 上传/HTTP 许可由原任务释放；迟到结果不再参与状态更新和附件清理。
+                self.spawn(async move {
+                    let _ = remaining.await;
+                });
+                return Ok(true);
+            }
+            futures::future::Either::Right((response, _)) => {
+                self.outbox.awaiting_ack.borrow_mut().remove(&local);
+                response
+            }
+        };
         if !self.ready.get() {
             return Ok(false);
         }
         let error = match result {
             Ok(response) => match self
                 .retry_storage(|| {
-                    self.confirm_delivery(cid, &message, response["message"].clone(), &upload)
+                    self.confirm_delivery(
+                        cid,
+                        &message,
+                        response["message"].clone(),
+                        &message["attachment"],
+                    )
                 })
                 .await
             {
@@ -239,9 +360,9 @@ impl Client {
         &self,
         cid: &str,
         message: &Value,
-        upload: &mut Value,
         p: usize,
         generation: u64,
+        local: i64,
     ) -> Result {
         let mut body =
             json!({"client_message_id":message["client_message_id"],"body":message["body"]});
@@ -249,7 +370,13 @@ impl Client {
             body["reply_to_message_id"] = reply.clone();
         }
 
-        if upload.is_object() {
+        let original = &message["attachment"];
+        if original.is_object() {
+            let mut upload = original.clone();
+            if let Some(prepared) = original.get("prepared") {
+                upload = prepared.clone();
+                upload["fields"] = original["fields"].clone();
+            }
             let suffix = match upload["field"].as_str() {
                 Some("file") => "files",
                 Some("image") => "images",
@@ -263,12 +390,12 @@ impl Client {
             }
             self.post_file(
                 &format!("/conversations/{cid}/messages/{suffix}"),
-                upload,
-                Some((cid, generation)),
+                &upload,
+                Some((cid, generation, local)),
             )
             .await
         } else {
-            self.http_request(json!({"method":"POST","path":format!("/conversations/{cid}/messages"),"body":body}),p,Some((cid,generation)))
+            self.http_request(json!({"method":"POST","path":format!("/conversations/{cid}/messages"),"body":body}),p,Some((cid,generation,local)))
                 .await
         }
     }

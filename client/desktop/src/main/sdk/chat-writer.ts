@@ -1,9 +1,16 @@
 import { randomUUID } from "node:crypto"
-import type { ActiveAccount } from "@magicchat/client-sdk/desktop"
+import type { ActiveAccount, desktopResources } from "@magicchat/client-sdk/desktop"
+import { chatBytes, needsChatImageConversion } from "../../../../shared/sticker-image-processing.ts"
+import { detectImageContentType } from "../message-files/selection-policy.ts"
+import { withUpload } from "./directory.ts"
 import { AuthFailure, isRecord } from "../../shared/auth.ts"
+import { participantName } from "../../shared/participant-name.ts"
 import { fromUser, isRevoked } from "../../../../shared/sdk-display.ts"
 import {
+  builtinAssistantAppId,
+  builtinAssistantDefaultName,
   encodeMentions,
+  messageLengthError,
   formatMentionText,
   parseMentionTemplate,
 } from "../../shared/message-mentions.ts"
@@ -17,6 +24,7 @@ import type {
   DraftProjection,
   OutgoingRow,
   MentionChoice,
+  MentionMember,
   WriteInput,
 } from "../../shared/sdk-compose.ts"
 
@@ -34,6 +42,8 @@ export type WriteSource = MediaSource & {
   messages: Pick<
     Client["messages"],
     | "retry"
+    | "retryImage"
+    | "deleteFailed"
     | "get"
     | "send"
     | "forward"
@@ -57,6 +67,76 @@ export type WriteSource = MediaSource & {
   contacts: Pick<Client["contacts"], "listGroupMembers" | "getUsers" | "getApps">
 }
 export type WriterAccess = { client: WriteSource; focused: () => boolean }
+type ImageRetry = {
+  resources: typeof desktopResources
+  encode: (bytes: Buffer, mime: string) => Promise<ArrayBuffer>
+}
+
+async function prepareRetryImage(
+  client: WriteSource,
+  localId: number,
+  signal: AbortSignal,
+  image: ImageRetry,
+) {
+  const handle = await client.attachments.acquire({ type: "pending", localId }, { signal })
+  try {
+    if (!handle.sizeBytes || handle.sizeBytes > chatBytes) throw invalid()
+    const { stream } = await image.resources.openStream(handle, { signal })
+    const chunks: Buffer[] = []
+    for await (const chunk of stream) chunks.push(chunk)
+    const bytes = Buffer.concat(chunks)
+    const mime = detectImageContentType(bytes)
+    if (!mime || bytes.length !== handle.sizeBytes) throw new Error("图片内容不完整")
+    if (!needsChatImageConversion(bytes)) return null
+    signal.throwIfAborted()
+    const output = await image.encode(bytes, mime)
+    const webp = new Uint8Array(output)
+    if (detectImageContentType(webp) !== "image/webp" || needsChatImageConversion(webp))
+      throw invalid()
+    return output
+  } catch {
+    throw new AuthFailure("invalid_image", "无法处理旧图片，请另存原件后重新选择")
+  } finally {
+    await handle.release().catch(() => {})
+  }
+}
+
+function failureReason(code: string | undefined, image: boolean) {
+  switch (code) {
+    case "invalid_request":
+      return image
+        ? "图片或说明不符合要求，请重新选择图片并检查引用"
+        : "消息内容或引用无效，请检查后重新发送"
+    case "request_too_large":
+    case "invalid_size":
+      return "消息或附件过大，请缩小后再发送"
+    case "unauthorized":
+      return "登录已过期，请重新登录"
+    case "direct_message_unavailable":
+    case "conversation_unavailable":
+    case "forbidden":
+      return "当前会话不可发送，请检查发言权限"
+    case "not_found":
+    case "message_unavailable":
+      return "会话或引用的消息已不可用"
+    case "attachment_unavailable":
+    case "size_mismatch":
+      return "附件不可用，请重新选择"
+    case "rate_limited":
+      return "发送过于频繁，请稍后重试"
+    case "network":
+    case "timeout":
+    case "offline":
+      return "网络异常，未确认送达，请先核对记录"
+    case "storage":
+      return "本地存储异常，请检查可用空间"
+    case "bad_receipt":
+    case "bad_response":
+      return "回执异常，未确认送达，请先核对记录"
+    default:
+      return "发送失败，请核对记录后重试"
+  }
+}
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const invalid = () => new AuthFailure("invalid_draft", "草稿或引用格式无效，请检查输入")
 const stale = () => new AuthFailure("draft_changed", "内容或会话已变化，请核对后再操作")
@@ -112,15 +192,17 @@ function storedContent(body: unknown): ChatDraft {
   return content(isRecord(body) && body.text === "" && Object.keys(body).length === 1 ? null : body)
 }
 
-// 每个句柄只服务当前窗口和查询。编辑权限跟随会话，已读和待发重试只属于最新页。
+// 每个句柄只服务当前窗口和查询。已读跟随会话，待发重试只属于最新页。
 export function createChatWriter(
-  { client, focused }: WriterAccess,
+  { client }: WriterAccess,
   userId: string,
   getRoom: () => ReadRoom | undefined,
   groupId: string | undefined,
   emit: (draft: DraftProjection) => void,
   rooms: () => ReadonlyMap<string, ReadRoom> = () => new Map(),
   onTopic?: TopicChange,
+  onOutbox?: (rows: OutgoingRow[]) => void,
+  memberAvatars?: (choices: MentionChoice[]) => MentionMember[],
 ) {
   const cid = getRoom()!.id
   let lifetime = new AbortController()
@@ -132,7 +214,19 @@ export function createChatWriter(
     snapshotId = "",
     reviewId = "",
     editSeq = 0
-  const retrying = new Set<number>()
+  const operating = new Set<number>()
+  const unpreparedImages = new Set<number>()
+  // 只衔接本地提交到 SDK 窗口回读之间的间隔，不持有重试权限。
+  let submitting: OutgoingRow | undefined
+  const queued = new Map<string, OutgoingRow>()
+  function outbox() {
+    if (!latestPage || !page) return undefined
+    return [...(page.outbox ?? []), ...queued.values(), ...(submitting ? [submitting] : [])]
+  }
+  function publishOutbox() {
+    const rows = outbox()
+    if (live() && rows) onOutbox?.(rows)
+  }
   let names = new Map<string, MentionChoice>()
   let memberRevision = 0,
     membersRevoked = false
@@ -246,6 +340,9 @@ export function createChatWriter(
         clientMessageId: item.clientMessageId,
         time: item.localCreatedAt,
         status: item.sendStatus,
+        ...(item.sendStatus === "failed"
+          ? { reason: failureReason(item.error, body?.type === "image") }
+          : {}),
         text:
           summary ??
           formatMentionText(
@@ -254,6 +351,11 @@ export function createChatWriter(
           ),
       },
     ]
+  }
+  function clearMembers() {
+    memberRevision++
+    names.clear()
+    memberAvatars?.([])
   }
   function invalidateMembers(event: Parameters<Parameters<Client["subscribe"]>[0]>[0]) {
     if (!groupId || !live()) return false
@@ -284,13 +386,21 @@ export function createChatWriter(
       default:
         return false
     }
-    memberRevision++
-    names.clear()
+    clearMembers()
     return true
   }
-  async function members(): Promise<MentionChoice[]> {
+  async function members(): Promise<MentionMember[]> {
     writable()
-    if (!groupId || membersRevoked) return []
+    if (membersRevoked) return []
+    if (!groupId) {
+      // 私聊、应用会话及其话题只允许提及内置助手。身份固定，名称跟随服务端。
+      const assistant = Array.from(rooms().values()).find((r) => r.kind === "app" && r.builtin)
+      const label =
+        participantName(builtinAssistantAppId, assistant?.title) ?? builtinAssistantDefaultName
+      const choice: MentionChoice = { id: builtinAssistantAppId, targetType: "app", label }
+      names = new Map([[choice.id, choice]])
+      return memberAvatars?.([choice]) ?? [choice]
+    }
     const revision = ++memberRevision
     let rows: Awaited<ReturnType<WriteSource["contacts"]["listGroupMembers"]>>
     try {
@@ -298,6 +408,7 @@ export function createChatWriter(
     } catch (error) {
       if (revision !== memberRevision) return []
       names.clear()
+      memberAvatars?.([])
       const code = (error as { code?: string }).code
       if (code === "not_joined" || code === "group_unavailable") return []
       if (code !== "offline") throw error
@@ -314,7 +425,70 @@ export function createChatWriter(
         next.set(member.id, { id: member.id, targetType: member.type, label })
     }
     names = next
-    return [...next.values()]
+    const choices = [...next.values()]
+    return memberAvatars?.(choices) ?? choices
+  }
+  async function changeFailed(input: WriteInput<"retry">, remove: boolean, image?: ImageRetry) {
+    if (!latestPage || input.conversationId !== cid) throw stale()
+    writable()
+    const row = page?.outbox?.find(
+      (m) =>
+        m.status === "failed" &&
+        m.localId === input.localId &&
+        m.clientMessageId === input.clientMessageId,
+    )
+    if (!row || operating.has(row.localId)) throw stale()
+    operating.add(row.localId)
+    try {
+      if (remove) {
+        if (!client.messages.deleteFailed)
+          throw new AuthFailure("unsupported", "请更新客户端后再删除失败消息")
+        await client.messages.deleteFailed({
+          conversationId: cid,
+          localId: row.localId,
+          clientMessageId: row.clientMessageId,
+        })
+      } else if (unpreparedImages.has(row.localId)) {
+        if (!image) throw stale()
+        const signal = lifetime.signal
+        const check = () => {
+          writable()
+          if (
+            signal.aborted ||
+            !latestPage ||
+            !page?.outbox?.some(
+              (item) =>
+                item.status === "failed" &&
+                item.localId === row.localId &&
+                item.clientMessageId === row.clientMessageId,
+            )
+          )
+            throw stale()
+        }
+        const bytes = await prepareRetryImage(client, row.localId, signal, image)
+        check()
+        if (bytes) {
+          const retry = client.messages.retryImage
+          if (!retry) throw new AuthFailure("unsupported", "请更新客户端后再重试图片")
+          await withUpload(bytes, (source) => {
+            check()
+            return retry({
+              conversationId: cid,
+              localId: row.localId,
+              clientMessageId: row.clientMessageId,
+              source,
+            })
+          })
+        } else await client.messages.retry(row.localId)
+      } else await client.messages.retry(row.localId)
+      if (page?.outbox?.includes(row)) {
+        page = { ...page, outbox: page.outbox.filter((item) => item !== row) }
+        if (remove) publishOutbox()
+      }
+      return null
+    } finally {
+      operating.delete(row.localId)
+    }
   }
   let reading: number | undefined
   return {
@@ -324,6 +498,7 @@ export function createChatWriter(
       return lifetime.signal
     },
     cancelSelections() {
+      clearMembers()
       lifetime.abort()
       lifetime = new AbortController()
     },
@@ -357,6 +532,8 @@ export function createChatWriter(
         snapshot?.submittingDraft
       )
         throw stale()
+      const lengthError = messageLengthError(input.caption ?? "")
+      if (lengthError) throw new AuthFailure("invalid_caption", lengthError)
       const reply = storedContent(snapshot!.body).replyTarget?.id
       if (reply) {
         const original = await client.messages.get(reply)
@@ -377,7 +554,7 @@ export function createChatWriter(
       if (mentioned.length) {
         await members()
         if (mentioned.some((part) => names.get(part.id)?.targetType !== part.targetType))
-          throw new AuthFailure("mention_unavailable", "无法确认被提及的群成员，请检查附件说明")
+          throw new AuthFailure("mention_unavailable", "无法确认被提及的对象，请检查附件说明")
       }
       if (writable() !== handle || snapshotId !== snapshotKey) throw stale()
       await handle.sendOther("media", async () => {
@@ -427,12 +604,33 @@ export function createChatWriter(
     label(id: string) {
       return names.get(id)?.label
     },
+    outbox,
+    onQueued(item: Message) {
+      if (
+        !live() ||
+        !latestPage ||
+        !submitting ||
+        item.sendStatus !== "pending" ||
+        !item.draftConsumed ||
+        snapshot?.submittingDraft?.kind !== "text"
+      )
+        return
+      const [row] = display(item)
+      if (!row) return
+      submitting = undefined
+      queued.set(row.clientMessageId, row)
+      // 窗口重读时再替换气泡，不为一次身份切换额外重绘整个消息列表。
+    },
     update(value: ReadPage, rows: Message[], latest = true) {
       if (!live()) return
       page = value
       latestPage = latest
+      unpreparedImages.clear()
       actions.update(rows)
-      if (!latest) return
+      if (!latest) {
+        queued.clear()
+        return
+      }
       const keys = new Set(
         rows
           .filter((m) => m.sendStatus === "sent")
@@ -441,9 +639,15 @@ export function createChatWriter(
       )
       const drafts = rows.flatMap(display).filter((row) => !keys.has(row.clientMessageId))
       value.outbox = [...new Map(drafts.map((row) => [row.clientMessageId, row])).values()]
-      for (const local of retrying)
-        if (!value.outbox.some((row) => row.localId === local && row.status === "failed"))
-          retrying.delete(local)
+      for (const row of rows) {
+        if (
+          row.sendStatus === "failed" &&
+          row.parsedBody?.type === "image" &&
+          !(isRecord(row.attachment) && isRecord(row.attachment.prepared))
+        )
+          unpreparedImages.add(row.localId)
+        if (row.clientMessageId) queued.delete(row.clientMessageId)
+      }
     },
     edit({ editSeq: seq, content: raw }: WriteInput<"edit">) {
       const handle = writable()
@@ -459,7 +663,7 @@ export function createChatWriter(
       for (const mention of next.mentions) {
         const known = names.get(mention.id)
         if (
-          !groupId ||
+          (!groupId && (mention.targetType !== "app" || mention.id !== builtinAssistantAppId)) ||
           !(
             (known?.targetType === mention.targetType && known.label === mention.label) ||
             previous.mentions.some(
@@ -489,46 +693,66 @@ export function createChatWriter(
         !input.snapshotId ||
         snapshotId !== input.snapshotId ||
         input.editSeq !== editSeq ||
+        submitting ||
         captured.submittingDraft ||
         captured.pendingReview
       )
         throw stale()
       const draft = storedContent(captured.body)
+      const message = encodeMentions(draft.text, draft.mentions).trim()
+      if (!message) throw invalid()
+      const lengthError = messageLengthError(message)
+      if (lengthError) throw new AuthFailure("invalid_draft", lengthError)
       const reply = draft.replyTarget?.id
-      if (reply) {
-        const target = await client.messages.get(reply)
-        if (
-          !target ||
-          target.sendStatus !== "sent" ||
-          target.id !== reply ||
-          target.conversationId !== cid ||
-          target.conversation_id !== cid ||
-          target.seq < (getRoom()?.floor ?? Infinity) ||
-          isRevoked(target)
-        )
-          throw new AuthFailure("message_unavailable", "引用的消息不可用，请取消引用后再发送")
+      const preview: OutgoingRow = {
+        clientMessageId: "submitting:" + randomUUID(),
+        localId: 0,
+        text: draft.text.trim(),
+        time: Date.now(),
+        status: "pending",
       }
-      // 旧草稿仍可编辑，但已离群的对象不能借其历史提及直接送出。
-      if (draft.mentions.length) {
-        await members()
-        if (draft.mentions.some((m) => names.get(m.id)?.targetType !== m.targetType))
-          throw new AuthFailure(
-            "mention_unavailable",
-            "无法确认被提及的群成员，请检查名单或移除提及后再发送",
+      submitting = preview
+      publishOutbox()
+      try {
+        if (reply) {
+          const target = await client.messages.get(reply)
+          if (
+            !target ||
+            target.sendStatus !== "sent" ||
+            target.id !== reply ||
+            target.conversationId !== cid ||
+            target.conversation_id !== cid ||
+            target.seq < (getRoom()?.floor ?? Infinity) ||
+            isRevoked(target)
           )
+            throw new AuthFailure("message_unavailable", "引用的消息不可用，请取消引用后再发送")
+        }
+        // 旧草稿仍可编辑，但已离群的对象不能借其历史提及直接送出。
+        if (draft.mentions.length) {
+          await members()
+          if (draft.mentions.some((m) => names.get(m.id)?.targetType !== m.targetType))
+            throw new AuthFailure(
+              "mention_unavailable",
+              "无法确认被提及的对象，请检查名单或移除提及后再发送",
+            )
+        }
+        if (writable() !== handle || snapshotId !== input.snapshotId || input.editSeq !== editSeq)
+          throw stale()
+        await handle.send(
+          captured,
+          (body) => {
+            const current = content(body)
+            if (encodeMentions(current.text, current.mentions).trim() !== message) throw stale()
+            return { type: current.markdown ? "markdown" : "text", content: message }
+          },
+          reply,
+        )
+      } finally {
+        if (submitting === preview) {
+          submitting = undefined
+          publishOutbox()
+        }
       }
-      if (writable() !== handle || snapshotId !== input.snapshotId || input.editSeq !== editSeq)
-        throw stale()
-      await handle.send(
-        captured,
-        (body) => {
-          const current = content(body)
-          const message = encodeMentions(current.text, current.mentions).trim()
-          if (!message || message.length > 100000) throw invalid()
-          return { type: current.markdown ? "markdown" : "text", content: message }
-        },
-        reply,
-      )
       return null
     },
     async resolve(input: WriteInput<"resolve">) {
@@ -547,49 +771,28 @@ export function createChatWriter(
       if (live() && editor) await editor.flush()
       return null
     },
-    async retry(input: WriteInput<"retry">) {
-      if (!latestPage) throw stale()
-      writable()
-      const row = page?.outbox?.find(
-        (m) =>
-          m.status === "failed" &&
-          m.localId === input.localId &&
-          m.clientMessageId === input.clientMessageId,
-      )
-      if (!row || retrying.has(row.localId)) throw stale()
-      retrying.add(row.localId)
-      try {
-        await client.messages.retry(row.localId)
-      } finally {
-        retrying.delete(row.localId)
-      }
-      // 即使确认事件还没有到达，也不能用同一份失败显示再次提交。
-      if (page?.outbox?.includes(row))
-        page = { ...page, outbox: page.outbox.filter((item) => item !== row) }
-      return null
-    },
+    retry: (input: WriteInput<"retry">, image?: ImageRetry) => changeFailed(input, false, image),
+    deleteFailed: (input: WriteInput<"deleteFailed">) => changeFailed(input, true),
     async read(input: WriteInput<"read">) {
-      const card = getRoom(),
-        last = page?.messages.at(-1)
+      // 历史页的末条不一定是会话末条；只接受当前账号 SDK 会话列表的最新确认序号。
+      const card = getRoom()
       if (
         !live() ||
-        !latestPage ||
+        input.conversationId !== cid ||
         !card?.canRead ||
-        !focused() ||
-        page?.gap ||
-        page?.after ||
-        !last ||
-        last.seq !== input.seq ||
-        last.seq !== card.lastSeq ||
-        last.seq <= card.lastRead ||
-        reading === last.seq
+        !Number.isSafeInteger(card.lastSeq) ||
+        card.lastSeq < Math.max(1, card.floor) ||
+        input.seq !== card.lastSeq ||
+        card.lastSeq <= card.lastRead ||
+        reading === card.lastSeq
       )
         return null
-      reading = last.seq
+      const seq = card.lastSeq
+      reading = seq
       try {
-        await client.conversations.markRead(cid, last.seq)
+        await client.conversations.markRead(cid, seq)
       } finally {
-        if (reading === last.seq) reading = undefined
+        if (reading === seq) reading = undefined
       }
       return null
     },
@@ -597,9 +800,11 @@ export function createChatWriter(
     invalidateMembers,
     close() {
       closed = true
+      submitting = undefined
+      queued.clear()
       lifetime.abort()
       stop?.()
-      names.clear()
+      clearMembers()
       void editor?.close().catch(() => console.warn("离开时草稿写入未完成"))
     },
   }

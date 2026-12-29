@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog"
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
+import { messageLengthError } from "../../../shared/message-mentions"
 import { MentionCandidateMenu } from "./components/mention-candidate-menu"
 import {
   createDraftMentionTemplate,
@@ -89,7 +90,6 @@ export function SendMediaMessageDialog({
     const trigger = getMentionTrigger(caption, cursor)
     if (!trigger) return
     const inserted = insertDraftMention(caption, captionMentions, candidate, trigger.start, cursor)
-    if (inserted.value.length > 5000) return
     onCaptionChange(inserted.value)
     setCaptionMentions(inserted.mentions)
     setMentionTrigger(null)
@@ -102,8 +102,10 @@ export function SendMediaMessageDialog({
     })
   }
 
+  const encoded = createDraftMentionTemplate(caption, captionMentions)
+  const lengthError = messageLengthError(encoded)
   function confirm() {
-    if (!sending && resourceUrl) onConfirm(createDraftMentionTemplate(caption, captionMentions))
+    if (!sending && resourceUrl && !lengthError) onConfirm(encoded)
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -207,7 +209,7 @@ export function SendMediaMessageDialog({
                     aria-controls={mentionMenuOpen ? menuId : undefined}
                     aria-autocomplete="list"
                     disabled={sending}
-                    maxLength={5000}
+                    maxLength={100000}
                     placeholder={`添加${label}说明`}
                     value={caption}
                     onChange={changeCaption}
@@ -220,6 +222,11 @@ export function SendMediaMessageDialog({
                     onBlur={() => setMentionTrigger(null)}
                     onKeyDown={handleKeyDown}
                   />
+                  {lengthError && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {lengthError}
+                    </p>
+                  )}
                 </div>
               </PopoverAnchor>
               <PopoverContent
@@ -252,7 +259,11 @@ export function SendMediaMessageDialog({
               取消
             </BeButton>
           </DialogClose>
-          <BeButton type="button" disabled={!resourceUrl || sending} onClick={confirm}>
+          <BeButton
+            type="button"
+            disabled={!resourceUrl || sending || !!lengthError}
+            onClick={confirm}
+          >
             {sending && <HugeiconsIcon icon={Loading03Icon} className="animate-spin" aria-hidden />}
             发送
           </BeButton>
