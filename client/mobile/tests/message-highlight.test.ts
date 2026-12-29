@@ -49,6 +49,42 @@ function message(role: string, type = "text") {
 }
 const props = { currentUserId: "me", server: { url: "https://example.test" }, resourceStates: new Map(), resolveMentionLabel: () => undefined }
 
+test("长按头像提及后，同次拖动或松手不收键盘，下次触摸仍收起且单击可看资料", () => {
+  const identity = (value: unknown) => value
+  const { MessageList } = load("message-list.tsx", {
+    View: "View", FlatList: "FlatList", MessageBubble: "MessageBubble", StyleSheet: { create: identity },
+    ChatAvatarViewport: { Provider: "Avatars" }, createContext: () => ({ Provider: "Images" }),
+    useRef: (current: unknown) => ({ current }), useState: (initial: unknown) => [initial],
+    useCallback: identity, useMemo: (build: () => unknown) => build(), useEffect() {}, useLayoutEffect() {},
+    useXGUITheme: () => ({ colors: {} }), useMessageHistoryPagination: () => ({}), createAvatarViewport() {},
+    measureMobilePerf: (_: string, run: () => unknown) => run(), createMessageListBuilder: () => identity,
+  })
+  const row = message("other")
+  const calls: string[] = []
+  const render = (mention?: (sender: { id: string }) => void) => find(MessageList({
+    ...props, messages: [row], optimisticMessages: [], onContentTouch: () => calls.push("收键盘"),
+    onAvatarLongPress: mention, onAvatarPress: () => calls.push("资料"),
+  }), "FlatList")!.props
+  const list = render(sender => calls.push("@" + sender.id))
+  const bubble = list.renderItem({ item: { type: "message", message: row } })
+  const avatar = find(bubbleRenderer()(bubble.props), "Pressable")!.props
+  list.onTouchStart()
+  avatar.onPressIn()
+  avatar.onLongPress()
+  assert.equal(list.keyboardDismissMode, "none", "拖动不能撤销长按后的聚焦")
+  assert.equal(list.keyboardShouldPersistTaps, "always", "列表接管手势后松手也不能失焦")
+  avatar.onPress()
+  assert.deepEqual(calls, ["收键盘", "@alice"])
+
+  list.onTouchStart()
+  avatar.onPressIn()
+  avatar.onPress()
+  assert.deepEqual(calls, ["收键盘", "@alice", "收键盘", "资料"])
+  const ordinary = render()
+  assert.equal(ordinary.keyboardDismissMode, "on-drag")
+  assert.equal(ordinary.keyboardShouldPersistTaps, "handled")
+})
+
 test("表情气泡无底色和内边距，待发和只读内容不开放长按写操作", () => {
   const render = bubbleRenderer()
   const row = { ...message("me"), body: { type: "sticker", stickerId: "builtin:0001" } }

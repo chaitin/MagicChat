@@ -501,8 +501,9 @@ export function MessageList({
         maxToRenderPerBatch={compactRenderWindow ? 6 : undefined}
         inverted
         ItemSeparatorComponent={MessageItemSeparator}
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
+        // 支持长按头像提及时，只在 onTouchStart 收键盘，避免同一次拖动或松手让输入框再次失焦。
+        keyboardDismissMode={onAvatarLongPress ? "none" : "on-drag"}
+        keyboardShouldPersistTaps={onAvatarLongPress ? "always" : "handled"}
         keyExtractor={messageItemKeyExtractor}
         ListHeaderComponent={pagingWindow?.more ? (
           <View style={{ alignItems: "center", paddingVertical: 12 }}>
