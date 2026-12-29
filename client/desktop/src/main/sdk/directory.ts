@@ -223,6 +223,9 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
       await client.contacts.refresh({ signal })
       check()
     }
+    return readDirectory(true)
+  }
+  async function readDirectory(mayRetry: boolean): Promise<DesktopContactDirectory> {
     const stamp = epoch
     const [people, groups, apps] = await Promise.all([
       client.contacts.listUsers({ sort: "name" }, { signal }),
@@ -230,7 +233,12 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
       client.contacts.listApps({ sort: "name" }, { signal }),
     ])
     check()
-    if (stamp !== epoch) throw forbidden()
+    if (stamp !== epoch) {
+      // 首次补齐未加入的公开群时，SDK 也会通知成员权限失效。丢弃整批旧结果，
+      // 只重读一次最新名单，不重复同步目录，也不放宽已撤销的权限。
+      if (mayRetry) return readDirectory(false)
+      throw new AuthFailure("stale_response", "通讯录已更新，请刷新后重试")
+    }
     visible = new Set([...people, ...groups, ...apps].map(key))
     prunePreviews()
     stopPresence(visible)

@@ -135,9 +135,13 @@ function searchFixture() {
     reads = 0,
     messages = 0
   let sync = async () => {}
+  let notify!: Parameters<typeof session.client.subscribe>[0]
   Object.assign(session.client, {
     state: { current: () => ({ online }) },
-    subscribe: () => () => {},
+    subscribe(fn: typeof notify) {
+      notify = fn
+      return () => {}
+    },
   })
   Object.assign(session.client.contacts, {
     async listUsers() {
@@ -173,6 +177,8 @@ function searchFixture() {
     },
   )
   return {
+    contacts: session.client.contacts,
+    revokeMembers: () => notify({ name: "members.revoked", data: { groupId: id } }),
     directory: (refresh: boolean | "if-missing" = "if-missing") => directory({ targetId, refresh }),
     search: (category: LocalSearchCategory, query = "搜索") =>
       search({ targetId, category, query }),
@@ -186,6 +192,38 @@ function searchFixture() {
     leave: () => controller.abort(),
   }
 }
+
+test("首次进入通讯录遇到未加入的公开群，自动重读名单且只同步一次", async () => {
+  const f = searchFixture()
+  let groups = 0
+  f.contacts.listGroups = async () => {
+    if (++groups === 1) f.revokeMembers()
+    return [{ type: "group", id, name: "公开群", visibility: "public", joined: false }]
+  }
+  const book = await f.directory(true)
+  assert.equal(book.groups[0].name, "公开群")
+  assert.equal(book.groups[0].joined, false)
+  assert.equal(groups, 2)
+  assert.deepEqual(f.counts(), { reads: 2, refreshes: 1, messages: 0 })
+})
+
+test("通讯录重读不恢复已移除的权限，连续变化时停止重试并丢弃过期结果", async () => {
+  const { directory, session } = fixture()
+  const ref = { id, type: "group" as const }
+  await directory.directory(false)
+  directory.assertVisible(ref)
+  let reads = 0
+  session.client.contacts.listGroups = async () => {
+    if (++reads === 2) return []
+    directory.invalidate(id)
+    return [{ ...ref, name: "旧群", visibility: "private", joined: true }]
+  }
+  assert.deepEqual((await directory.directory(false)).groups, [])
+  assert.throws(() => directory.assertVisible(ref), { code: "forbidden" })
+  await assert.rejects(directory.directory(false), { code: "stale_response" })
+  assert.equal(reads, 4)
+  assert.throws(() => directory.assertVisible(ref), { code: "forbidden" })
+})
 
 test("冷启动打开资料卡才补齐通讯录，与并发搜索共享请求，后续离线复用", async () => {
   const f = searchFixture()
