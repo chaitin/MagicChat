@@ -1,13 +1,13 @@
 import { useId, useState, type ReactNode } from "react"
 import {
   Bot,
-  Loader2Icon,
+  LoaderCircle,
   Mail,
   Phone,
   UserPen,
   UserRound,
   UsersRound,
-} from "lucide-react"
+} from "@/components/icons"
 import { toast } from "sonner"
 
 import { SendNamecardButton } from "@/components/send-namecard-button"
@@ -16,7 +16,8 @@ import {
   UserProfilePopoverLink,
   type UserProfile,
 } from "@/components/user-profile-popover"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -96,7 +97,9 @@ export function AppDetailPanel({
             data-testid="contact-detail-avatar"
           >
             {app.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={app.id}
+                ownerKind={"app"}
                 alt={app.name}
                 className="rounded-sm"
                 src={app.avatar}
@@ -132,7 +135,7 @@ export function AppDetailPanel({
           <ContactDetailRow
             icon={<UserRound className="size-4 text-muted-foreground" />}
             label="状态"
-            value={app.online ? "在线" : "离线"}
+            value={app.online == null ? "未知" : app.online ? "在线" : "离线"}
           />
         </div>
         <div className="grid gap-2">
@@ -143,7 +146,7 @@ export function AppDetailPanel({
             type="button"
           >
             {startingConversation && (
-              <Loader2Icon aria-hidden="true" className="animate-spin" />
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
             )}
             发消息
           </Button>
@@ -158,7 +161,7 @@ export function AppDetailPanel({
                 variant="secondary"
               >
                 {editingProfile ? (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
                 ) : null}
                 修改资料
               </Button>
@@ -170,7 +173,7 @@ export function AppDetailPanel({
                 variant="secondary"
               >
                 {viewingAccessInfo ? (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
                 ) : null}
                 开发指南
               </Button>
@@ -231,7 +234,7 @@ export function AppDetailPanel({
               variant="destructive"
             >
               {deleting && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               删除应用
             </AlertDialogAction>
@@ -261,7 +264,7 @@ export function GroupDetailPanel({
           <GroupAvatar
             avatar={group.avatar}
             className="size-20"
-            members={group.avatarMembers}
+            groupId={group.id}
             name={group.name}
           />
           <div className="max-w-full min-w-0">
@@ -292,7 +295,7 @@ export function GroupDetailPanel({
             type="button"
           >
             {startingConversation && (
-              <Loader2Icon aria-hidden="true" className="animate-spin" />
+              <LoaderCircle aria-hidden="true" className="animate-spin" />
             )}
             {group.joined ? "发消息" : "加入群聊"}
           </Button>
@@ -304,19 +307,13 @@ export function GroupDetailPanel({
 }
 
 export function ContactDetailPanel({
-  addFriendLabel,
-  addingFriend = false,
   canStartConversation,
   contact,
-  onAddFriend,
   onStartConversation,
   startingConversation,
 }: {
-  addFriendLabel?: string
-  addingFriend?: boolean
   canStartConversation: boolean
   contact: ContactUser
-  onAddFriend?: () => void
   onStartConversation: () => void
   startingConversation: boolean
 }) {
@@ -334,7 +331,8 @@ export function ContactDetailPanel({
             data-testid="contact-detail-avatar"
           >
             {contact.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={contact.id}
                 alt={displayName}
                 className="rounded-sm"
                 src={contact.avatar}
@@ -369,19 +367,7 @@ export function ContactDetailPanel({
           />
         </div>
         <div className="grid w-full gap-2">
-          {addFriendLabel ? (
-            <Button
-              className="w-full"
-              disabled={addingFriend || !onAddFriend}
-              onClick={onAddFriend}
-              type="button"
-            >
-              {addingFriend && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
-              )}
-              {addFriendLabel}
-            </Button>
-          ) : canStartConversation ? (
+          {canStartConversation ? (
             <Button
               className="w-full"
               disabled={startingConversation}
@@ -389,7 +375,7 @@ export function ContactDetailPanel({
               type="button"
             >
               {startingConversation && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               发消息
             </Button>

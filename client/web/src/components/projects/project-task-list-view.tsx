@@ -7,13 +7,13 @@ import {
   CircleDot,
   CircleX,
   Equal,
-} from "lucide-react"
+} from "@/components/icons"
 
 import { UpdateProjectTaskAssigneeDialog } from "@/components/projects/update-project-task-assignee-dialog"
 import { UpdateProjectTaskDateDialog } from "@/components/projects/update-project-task-date-dialog"
 import { UpdateProjectTaskPriorityDialog } from "@/components/projects/update-project-task-priority-dialog"
 import { UpdateProjectTaskStatusDialog } from "@/components/projects/update-project-task-status-dialog"
-import type { ProjectTask } from "@/components/projects/project-types"
+import type { ProjectTask } from "@/features/tasks/task-types"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import {

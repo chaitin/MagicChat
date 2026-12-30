@@ -23,7 +23,7 @@ type fakeSettings struct {
 }
 
 func (fakeSettings) Get(context.Context) (settingsapp.Settings, error) {
-	return settingsapp.Settings{AppName: "Dianbao", OrganizationName: "Org"}, nil
+	return settingsapp.Settings{AppName: "MagicChat", OrganizationName: "Org"}, nil
 }
 func (s fakeSettings) GetEmailLogin(context.Context) (settingsapp.EmailLoginSettings, error) {
 	return settingsapp.EmailLoginSettings{Enabled: s.emailLoginEnabled}, nil

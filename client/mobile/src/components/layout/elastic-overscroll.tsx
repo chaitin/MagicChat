@@ -7,7 +7,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native"
-import { Gesture, GestureDetector } from "react-native-gesture-handler"
+import { Gesture, GestureDetector, type GestureType } from "react-native-gesture-handler"
 import Animated, {
   cancelAnimation,
   Easing,
@@ -30,8 +30,12 @@ export type ElasticScrollBindings = {
 
 export function ElasticOverscroll({
   children,
+  disableTop = false,
+  waitForGesture,
 }: {
   children: (bindings: ElasticScrollBindings) => ReactElement
+  disableTop?: boolean
+  waitForGesture?: GestureType
 }) {
   const offsetY = useSharedValue(0)
   const viewportHeight = useSharedValue(0)
@@ -76,6 +80,11 @@ export function ElasticOverscroll({
         return
       }
       if (Math.abs(dragY) <= 4) return
+      // 顶部下拉交给原生刷新控件，避免刷新时列表再跟着手势位移。
+      if (disableTop && dragY > 0) {
+        stateManager.fail()
+        return
+      }
 
       if (
         canStartElasticOverscroll(dragY, {
@@ -106,6 +115,11 @@ export function ElasticOverscroll({
     })
     .simultaneousWithExternalGesture(nativeGesture)
   nativeGesture.simultaneousWithExternalGesture(panGesture)
+  // 只在命中子手势时等待；否则边界处几 dp 的抖动就会被识别为回弹拖动。
+  if (waitForGesture) {
+    panGesture.requireExternalGestureToFail(waitForGesture)
+    nativeGesture.requireExternalGestureToFail(waitForGesture)
+  }
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: translationY.get() }],
   }))

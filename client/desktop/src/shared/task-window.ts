@@ -9,8 +9,13 @@ export type TaskWindowContext = {
   view?: "project"
   projectName?: string
 }
-export type TaskWindowOpenInput = Omit<TaskWindowContext, "taskId"> & { taskId?: string }
-export type TaskWindowChange = Pick<TaskWindowContext, "targetId" | "projectId">
+export type TaskWindowOpenInput = Omit<TaskWindowContext, "taskId"> & {
+  taskId?: string
+  cardSource?: import("./sdk-compose").ChatTarget
+}
+export type TaskWindowChange = Pick<TaskWindowContext, "targetId" | "projectId"> & {
+  removed?: true
+}
 
 export const TASK_WINDOW_CHANNELS = {
   open: "desktop-next:v1:task-window-open",

@@ -1,9 +1,10 @@
+import PictureInPictureOnIcon from "@hugeicons/core-free-icons/dist/esm/PictureInPictureOnIcon";
 import { bindMeetingWindowDrag } from "../../../../shared/meeting-window-drag";
 import { useEffect, useRef, useState } from "react";
 import { useXGUITheme, XGUIButton } from "@/xgui";
 import { CompactIconButton } from "@/components/buttons/compact-icon-button";
 import { MeetingLoadingState } from "@/components/feedback/meeting-loading-state";
-import { PictureInPicture2 } from "lucide-react-native";
+import { PictureInPicture2 } from "@/components/icons/integration-icons";
 const Button = XGUIButton;
 
 export function MeetingWebFrame({
@@ -184,7 +185,7 @@ export function MeetingWebFrame({
       >
         {videoRoom && !floating && (
           <CompactIconButton
-            icon={PictureInPicture2}
+            icon={PictureInPictureOnIcon}
             accessibilityLabel="小窗播放"
             onPress={() => {
               setMinimized(false);

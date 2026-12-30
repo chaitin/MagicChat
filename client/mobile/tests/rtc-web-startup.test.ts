@@ -91,7 +91,7 @@ test("native call shortcuts hide groups and expose only voice calls in direct ch
     {
       exports,
       Context: {},
-      Phone: "Phone",
+      Phone: "Phone", PhoneData: "Phone", VideoData: "Video",
       emptySubscribe() {},
       emptySnapshot() {},
       useContext: () => runtime,
@@ -183,8 +183,11 @@ function browser(configured = true) {
         path?: string;
         params?: Record<string, string>;
       }) => {
-        assert.ok(path === "/" || path.startsWith("/meetings/") && path !== "/meetings/new",
-          "the launcher must use an SDK-supported meeting path");
+        assert.ok(
+          path === "/" ||
+            (path.startsWith("/meetings/") && path !== "/meetings/new"),
+          "the launcher must use an SDK-supported meeting path",
+        );
         const url = new URL(path, launch.url);
         if (params) url.search = new URLSearchParams(params).toString();
         return { url: url.href };
@@ -213,7 +216,10 @@ function browser(configured = true) {
       },
     },
     require(name: string) {
-      if (name === "./meeting-presence-source.web") return { MeetingPresenceSource: "MeetingPresenceSource" };
+      if (name.startsWith("@hugeicons/core-free-icons/"))
+        return { default: name };
+      if (name === "./meeting-presence-source.web")
+        return { MeetingPresenceSource: "MeetingPresenceSource" };
       if (name === "@/components/mi-sans-text") return { Text: "Text" };
       if (name === "@/providers/integration-provider")
         return { useIntegrations: () => sdk };
@@ -238,7 +244,10 @@ function browser(configured = true) {
           useMemo(fn: () => unknown, deps: unknown[]) {
             const index = memoCursor++;
             const previous = memos[index];
-            if (!previous || deps.some((value, i) => !Object.is(value, previous.deps[i])))
+            if (
+              !previous ||
+              deps.some((value, i) => !Object.is(value, previous.deps[i]))
+            )
               memos[index] = { deps, value: fn() };
             return memos[index].value;
           },
@@ -257,9 +266,10 @@ function browser(configured = true) {
             }
           },
         };
-      if (name === "@/providers/auth-provider")
+      if (name === "@/providers/integration-session")
         return {
-          useAuthenticatedSession: () => target,
+          useIntegrationGeneration: () => 1,
+          useIntegrationSession: () => target,
           useAuth: () => ({ generation: 1 }),
         };
       if (name === "@/data/protected-api-client")
@@ -280,8 +290,8 @@ function browser(configured = true) {
             },
           },
         };
-      if (name === "lucide-react-native")
-        return { Phone: "Phone", Video: "Video" };
+      if (name === "@/components/icons/integration-icons")
+        return { Phone: "Phone", PhoneData: "Phone", VideoData: "Video", Video: "Video" };
       if (name === "@/components/buttons/compact-icon-button")
         return { CompactIconButton: "Button" };
       if (name === "@/xgui") return { XGUIButton: "Button" };
@@ -298,8 +308,14 @@ function browser(configured = true) {
     const tree = exports.MobileRTCProvider({ children: "Chat" });
     assert.equal(tree.props.children[0], "Chat");
     context = tree.props.value;
-    frame = tree.props.children.find((node: any) => node?.type === "MeetingWebFrame") ?? false;
-    presenceFrame = tree.props.children.find((node: any) => node?.type === "MeetingPresenceSource") ?? null;
+    frame =
+      tree.props.children.find(
+        (node: any) => node?.type === "MeetingWebFrame",
+      ) ?? false;
+    presenceFrame =
+      tree.props.children.find(
+        (node: any) => node?.type === "MeetingPresenceSource",
+      ) ?? null;
     if (pendingEffect) {
       providerCleanup?.();
       const effect = pendingEffect;
@@ -345,8 +361,12 @@ function browser(configured = true) {
     get frame() {
       return frame;
     },
-    get presenceFrame() { return presenceFrame; },
-    get ongoing() { return context.ongoing; },
+    get presenceFrame() {
+      return presenceFrame;
+    },
+    get ongoing() {
+      return context.ongoing;
+    },
     async settle() {
       await new Promise<void>((resolve) => setImmediate(resolve));
       render();
@@ -366,12 +386,19 @@ test("mobile Web drops cached presence on disable and waits for a fresh report a
     await h.settle();
     await h.configure(true);
     const oldFrame = h.presenceFrame;
-    const meeting = { id: "11111111-1111-4111-8111-111111111111", media_mode: "audio" };
+    const meeting = {
+      id: "11111111-1111-4111-8111-111111111111",
+      media_mode: "audio",
+    };
     oldFrame.props.onChange(meeting);
     h.render();
     assert.equal(h.ongoing?.id, meeting.id);
     await h.configure(true);
-    assert.equal(h.ongoing?.id, meeting.id, "unchanged configuration preserves confirmed presence");
+    assert.equal(
+      h.ongoing?.id,
+      meeting.id,
+      "unchanged configuration preserves confirmed presence",
+    );
     await h.configure(false);
     assert.equal(h.presenceFrame, null);
     assert.equal(h.ongoing, null);
@@ -379,14 +406,20 @@ test("mobile Web drops cached presence on disable and waits for a fresh report a
     assert.equal(h.ongoing, null);
     oldFrame.props.onChange(meeting);
     h.render();
-    assert.equal(h.ongoing, null, "late reports from the removed source cannot repopulate the banner");
+    assert.equal(
+      h.ongoing,
+      null,
+      "late reports from the removed source cannot repopulate the banner",
+    );
     h.presenceFrame.props.onChange(meeting);
     h.render();
     assert.equal(h.ongoing?.id, meeting.id);
     h.presenceFrame.props.onChange(null);
     h.render();
     assert.equal(h.ongoing, null);
-  } finally { h.cleanup(); }
+  } finally {
+    h.cleanup();
+  }
 });
 
 test("mobile Web scopes presence to the current service and authenticated account", async () => {
@@ -395,12 +428,19 @@ test("mobile Web scopes presence to the current service and authenticated accoun
     await h.settle();
     await h.configure(true);
     const oldFrame = h.presenceFrame;
-    const meeting = { id: "11111111-1111-4111-8111-111111111111", media_mode: "video" };
+    const meeting = {
+      id: "11111111-1111-4111-8111-111111111111",
+      media_mode: "video",
+    };
     oldFrame.props.onChange(meeting);
     h.render();
     assert.equal(h.ongoing?.id, meeting.id);
     await h.configure(true, "https://new-meet.test");
-    assert.notEqual(h.presenceFrame.key, oldFrame.key, "service replacement remounts the presence frame");
+    assert.notEqual(
+      h.presenceFrame.key,
+      oldFrame.key,
+      "service replacement remounts the presence frame",
+    );
     assert.equal(h.ongoing, null);
     oldFrame.props.onChange(meeting);
     h.render();
@@ -410,7 +450,10 @@ test("mobile Web scopes presence to the current service and authenticated accoun
     h.render();
     h.exports.useRTCRecordAction(h.ongoing.id)();
     await h.settle();
-    assert.equal(h.frame.props.url, "https://new-meet.test/meetings/" + fresh.id);
+    assert.equal(
+      h.frame.props.url,
+      "https://new-meet.test/meetings/" + fresh.id,
+    );
     h.close();
     await h.configure(true);
     assert.equal(h.ongoing, null, "switching back also needs a fresh report");
@@ -420,7 +463,9 @@ test("mobile Web scopes presence to the current service and authenticated accoun
     h.target.userId = "bob";
     h.render();
     assert.equal(h.ongoing, null);
-  } finally { h.cleanup(); }
+  } finally {
+    h.cleanup();
+  }
 });
 
 test("mobile Web opens the configured meeting site and uses its browser login flow", async () => {
@@ -487,7 +532,9 @@ test("mobile Web launches audio and video creation through the supported root en
       assert.equal(h.frame.props.url, `https://meet.test/?media_mode=${mode}`);
       h.close();
     }
-  } finally { h.cleanup(); }
+  } finally {
+    h.cleanup();
+  }
 });
 
 test("mobile Web hides unconfigured modules and updates entries on focus", async () => {

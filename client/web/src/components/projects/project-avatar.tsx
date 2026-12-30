@@ -1,4 +1,4 @@
-import { BriefcaseBusiness } from "lucide-react"
+import { BriefcaseBusiness } from "@/components/icons"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import type { ClientUser } from "@/lib/client-data-api"

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { BotIcon, Briefcase01Icon, UserIcon, UserMultiple02Icon } from "@hugeicons/core-free-icons"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import { cn } from "@/lib/utils"
@@ -29,6 +29,7 @@ export function EntityAvatar({
   imageBackgroundClassName = "bg-xgui-background-1",
   cacheOnly = false,
   refresh = false,
+  renderImage,
 }: {
   targetId: string
   type: AvatarType
@@ -40,6 +41,7 @@ export function EntityAvatar({
   imageBackgroundClassName?: string
   cacheOnly?: boolean
   refresh?: boolean
+  renderImage?: (fallback: ReactNode) => ReactNode
 }) {
   const defaultFallbackType = type === "topic" ? "group" : type
   const [result, setResult] = useState<AvatarResult | null>(null)
@@ -47,8 +49,10 @@ export function EntityAvatar({
   const referenceKey = `${targetId}:${type}:${id}:${theme}:${cacheOnly}:${refresh}`
   const currentReference = useRef(referenceKey)
   currentReference.current = referenceKey
+  const external = !!renderImage
 
   useEffect(() => {
+    if (external) return
     let cancelled = false
     let generation = 0
     retryCount.current = 0
@@ -98,7 +102,7 @@ export function EntityAvatar({
       cancelled = true
       unsubscribe?.()
     }
-  }, [cacheOnly, defaultFallbackType, id, refresh, targetId, theme, type])
+  }, [cacheOnly, defaultFallbackType, external, id, refresh, targetId, theme, type])
 
   async function retryAfterRenderFailure() {
     const failedReference = referenceKey
@@ -123,30 +127,39 @@ export function EntityAvatar({
     }
   }
 
-  const fallbackType = result?.type ?? defaultFallbackType
-  const showsFallback = result?.status === "fallback"
+  const fallbackType = external ? defaultFallbackType : (result?.type ?? defaultFallbackType)
+  const showsFallback = !external && result?.status === "fallback"
   const iconSize = Math.max(8, Math.min(32, size * (26 / 44)))
+  const fallback = (
+    <HugeiconsIcon
+      icon={fallbackIcons[fallbackType]}
+      size={iconSize}
+      strokeWidth={2}
+      className="text-white!"
+      aria-hidden
+    />
+  )
   return (
     <span
       role="img"
       aria-label={label ?? `${fallbackType} 头像`}
       className={cn(
         "relative inline-flex shrink-0 items-center justify-center overflow-hidden rounded-sm text-white",
-        showsFallback ? fallbackStyles[fallbackType] : imageBackgroundClassName,
+        !external && (showsFallback ? fallbackStyles[fallbackType] : imageBackgroundClassName),
         className,
       )}
       style={{ width: size, height: size }}
     >
-      {showsFallback ? (
-        <HugeiconsIcon
-          icon={fallbackIcons[fallbackType]}
-          size={iconSize}
-          strokeWidth={2}
-          className="text-white!"
-          aria-hidden
-        />
-      ) : null}
-      {result?.status === "ready" && result.resourceUrl ? (
+      {renderImage
+        ? renderImage(
+            <span className={cn("grid size-full place-items-center", fallbackStyles[fallbackType])}>
+              {fallback}
+            </span>,
+          )
+        : showsFallback
+          ? fallback
+          : null}
+      {!external && result?.status === "ready" && result.resourceUrl ? (
         <img
           src={result.resourceUrl}
           alt=""

@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm"
 import ts from "typescript"
 
 type Element = { type: string; props: Record<string, any>; children: any[] }
-const code = readFileSync(new URL("../src/features/conversation/messages/markdown-message.tsx", import.meta.url), "utf8")
+const code = readFileSync(new URL("../src/features/conversation/messages/markdown-fallback.tsx", import.meta.url), "utf8")
 const ast = ts.createSourceFile("markdown-message.tsx", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 const declarations = ast.statements.filter((node) =>
   (ts.isFunctionDeclaration(node) && node.name?.text === "MarkdownCodeBlock") ||

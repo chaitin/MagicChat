@@ -2538,7 +2538,7 @@
         },
         "/api/client/auth/email-code/login": {
             "post": {
-                "description": "验证 8 位邮箱验证码。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
+                "description": "验证 8 位邮箱验证码。原生客户端发送 X-MagicChat-Native-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2556,7 +2556,7 @@
                         ],
                         "type": "string",
                         "description": "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）",
-                        "name": "X-Dianbao-Mobile-Session",
+                        "name": "X-MagicChat-Native-Session",
                         "in": "header"
                     },
                     {
@@ -2687,7 +2687,7 @@
         },
         "/api/client/auth/login": {
             "post": {
-                "description": "普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
+                "description": "普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-MagicChat-Native-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。",
                 "consumes": [
                     "application/json"
                 ],
@@ -2705,7 +2705,7 @@
                         ],
                         "type": "string",
                         "description": "原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）",
-                        "name": "X-Dianbao-Mobile-Session",
+                        "name": "X-MagicChat-Native-Session",
                         "in": "header"
                     },
                     {
@@ -4719,7 +4719,7 @@
                 }
             },
             "post": {
-                "description": "普通用户向自己参与的会话发送 text、markdown、link、card、chart，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。",
+                "description": "普通用户向自己参与的会话发送 text、markdown、link、card、chart、choice、sticker，或通过 entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。\n表情 body 为 {\"type\":\"sticker\",\"sticker_id\":\"builtin:0002\"}，也支持自定义表情 UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] 🥳」，回执、历史和实时事件一致。",
                 "consumes": [
                     "application/json"
                 ],
@@ -7022,309 +7022,6 @@
                 }
             }
         },
-        "/api/client/friend-requests": {
-            "get": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "列出好友申请",
-                "parameters": [
-                    {
-                        "enum": [
-                            "incoming",
-                            "outgoing"
-                        ],
-                        "type": "string",
-                        "description": "申请方向",
-                        "name": "direction",
-                        "in": "query",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.listFriendRequestsResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            },
-            "post": {
-                "description": "若对方已有一条反向待处理申请，则自动建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "发送好友申请",
-                "parameters": [
-                    {
-                        "description": "目标用户",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/client.createFriendRequestRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "409": {
-                        "description": "Conflict",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friend-requests/{request_id}": {
-            "delete": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "取消好友申请",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "申请 ID",
-                        "name": "request_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friend-requests/{request_id}/accept": {
-            "post": {
-                "description": "建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。",
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "接受好友申请",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "申请 ID",
-                        "name": "request_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friend-requests/{request_id}/reject": {
-            "post": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "拒绝好友申请",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "申请 ID",
-                        "name": "request_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.friendRequestResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/friends/{user_id}": {
-            "delete": {
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "删除好友",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "好友用户 ID",
-                        "name": "user_id",
-                        "in": "path",
-                        "required": true
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.deleteFriendResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "404": {
-                        "description": "Not Found",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
         "/api/client/info": {
             "get": {
                 "description": "返回客户端启动和登录页展示所需的公开信息，不需要登录。",
@@ -7646,6 +7343,247 @@
                     },
                     "503": {
                         "description": "Service Unavailable",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
+        "/api/client/me/stickers": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "builtin_items 为 36 个内置表情，依次展示脸部表情、手势和其他表情，编号与展示位置无关。items 为按添加时间倒序排列的个人收藏（最多 300 个）。\nurl 为原图，thumbnail_url 为最长边 128px 的静态封面。首帧近乎透明时选用更清晰的合成帧。小静图复用原图地址，尚未补齐的历史表情可能不含此字段。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "查询内置表情与我的收藏",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.List"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "application/json 提交 {\"sticker_id\":\"builtin:0002\"} 或自定义 UUID，重复收藏不改变顺序。\nmultipart/form-data 必填 file（静态或动态 WebP，最大 512 KiB，宽高各不超过 512px）和 name（1 至 32 个字符）。每次上传创建新资源，图片公开、长期保存，删除收藏不删除图片。\n动图按各帧实际编码宽度 × 高度求和，上限 33,554,432 像素（512 × 512 全画幅最多 128 帧）。超限返回 HTTP 413，错误码 sticker_animation_too_large。",
+                "consumes": [
+                    "application/json",
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "添加已有表情或上传新表情",
+                "parameters": [
+                    {
+                        "description": "仅 JSON：收藏已有表情",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/client.addStickerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "收藏已有表情",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.Sticker"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "201": {
+                        "description": "上传并收藏新表情",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.Sticker"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "413": {
+                        "description": "request_too_large：文件或请求过大；sticker_animation_too_large：动图累计像素超限",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                },
+                "x-multipart-fields": {
+                    "file": {
+                        "contentType": "image/webp",
+                        "maxAnimationPixels": 33554432,
+                        "maxBytes": 524288,
+                        "maxHeight": 512,
+                        "maxWidth": 512,
+                        "required": true,
+                        "type": "file"
+                    },
+                    "name": {
+                        "maxLength": 32,
+                        "required": true,
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "/api/client/me/stickers/{id}": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "幂等，只删除当前账号的收藏关系，不删除公开资源。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "取消个人表情收藏",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "内置表情 ID 或 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/client.successEnvelope"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
                         "schema": {
                             "$ref": "#/definitions/client.errorEnvelope"
                         }
@@ -9721,6 +9659,79 @@
                 }
             }
         },
+        "/api/client/stickers/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    },
+                    {
+                        "CookieAuth": []
+                    }
+                ],
+                "description": "登录后可按 ID 查询任意表情，返回永久公开的下载地址。\nthumbnail_url 为可选的静态 WebP 缩略图地址；内置表情返回站点相对路径。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "客户端表情"
+                ],
+                "summary": "查询表情详情",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "内置表情 ID（如 builtin:0002）或 UUID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/client.successEnvelope"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/sticker.Sticker"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/client.errorEnvelope"
+                        }
+                    }
+                }
+            }
+        },
         "/api/client/temporary-files": {
             "post": {
                 "security": [
@@ -9987,64 +9998,6 @@
                     },
                     "500": {
                         "description": "Internal Server Error",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    }
-                }
-            }
-        },
-        "/api/client/users/search": {
-            "post": {
-                "description": "使用完整邮箱、手机号或用户 ID 精确查找启用用户。",
-                "consumes": [
-                    "application/json"
-                ],
-                "produces": [
-                    "application/json"
-                ],
-                "tags": [
-                    "客户端好友"
-                ],
-                "summary": "精确查找用户",
-                "parameters": [
-                    {
-                        "description": "查找条件",
-                        "name": "request",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/client.searchContactUsersRequest"
-                        }
-                    }
-                ],
-                "responses": {
-                    "200": {
-                        "description": "OK",
-                        "schema": {
-                            "allOf": [
-                                {
-                                    "$ref": "#/definitions/client.successEnvelope"
-                                },
-                                {
-                                    "type": "object",
-                                    "properties": {
-                                        "data": {
-                                            "$ref": "#/definitions/client.searchContactUsersResponse"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    },
-                    "400": {
-                        "description": "Bad Request",
-                        "schema": {
-                            "$ref": "#/definitions/client.errorEnvelope"
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthorized",
                         "schema": {
                             "$ref": "#/definitions/client.errorEnvelope"
                         }
@@ -10330,8 +10283,7 @@
                 "contact_directory_mode": {
                     "type": "string",
                     "enum": [
-                        "organization",
-                        "friends"
+                        "organization"
                     ],
                     "example": "organization"
                 },
@@ -10640,14 +10592,6 @@
                     "type": "string",
                     "example": "即应"
                 },
-                "contact_directory_mode": {
-                    "type": "string",
-                    "enum": [
-                        "organization",
-                        "friends"
-                    ],
-                    "example": "organization"
-                },
                 "organization_name": {
                     "type": "string",
                     "example": "长亭科技"
@@ -10798,6 +10742,15 @@
                 },
                 "message": {
                     "$ref": "#/definitions/client.messageResponse"
+                }
+            }
+        },
+        "client.addStickerRequest": {
+            "type": "object",
+            "properties": {
+                "sticker_id": {
+                    "type": "string",
+                    "example": "builtin:0002"
                 }
             }
         },
@@ -11330,14 +11283,6 @@
                 }
             }
         },
-        "client.createFriendRequestRequest": {
-            "type": "object",
-            "properties": {
-                "user_id": {
-                    "type": "string"
-                }
-            }
-        },
         "client.createGroupConversationRequest": {
             "type": "object",
             "required": [
@@ -11559,14 +11504,6 @@
                     "type": "integer"
                 },
                 "document_id": {
-                    "type": "string"
-                }
-            }
-        },
-        "client.deleteFriendResponse": {
-            "type": "object",
-            "properties": {
-                "user_id": {
                     "type": "string"
                 }
             }
@@ -11793,32 +11730,6 @@
                 }
             }
         },
-        "client.friendRequestResponse": {
-            "type": "object",
-            "properties": {
-                "addressee_user_id": {
-                    "type": "string"
-                },
-                "created_at": {
-                    "type": "string"
-                },
-                "handled_at": {
-                    "type": "string"
-                },
-                "id": {
-                    "type": "string"
-                },
-                "requester_user_id": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "updated_at": {
-                    "type": "string"
-                }
-            }
-        },
         "client.groupConversationResponse": {
             "type": "object",
             "properties": {
@@ -12003,8 +11914,7 @@
                 "directory_mode": {
                     "type": "string",
                     "enum": [
-                        "organization",
-                        "friends"
+                        "organization"
                     ]
                 },
                 "groups": {
@@ -12082,17 +11992,6 @@
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/client.conversationListItemResponse"
-                    }
-                }
-            }
-        },
-        "client.listFriendRequestsResponse": {
-            "type": "object",
-            "properties": {
-                "requests": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/client.friendRequestResponse"
                     }
                 }
             }
@@ -12416,6 +12315,10 @@
                 "seq": {
                     "type": "integer",
                     "example": 13
+                },
+                "summary": {
+                    "type": "string",
+                    "example": "[表情] 🥳"
                 },
                 "topic": {
                     "$ref": "#/definitions/client.messageTopicResponse"
@@ -13052,25 +12955,6 @@
                 }
             }
         },
-        "client.searchContactUsersRequest": {
-            "type": "object",
-            "properties": {
-                "query": {
-                    "type": "string"
-                }
-            }
-        },
-        "client.searchContactUsersResponse": {
-            "type": "object",
-            "properties": {
-                "user_ids": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
         "client.searchMessagesResponse": {
             "type": "object",
             "properties": {
@@ -13651,6 +13535,40 @@
                 "success": {
                     "type": "boolean",
                     "example": false
+                }
+            }
+        },
+        "sticker.List": {
+            "type": "object",
+            "properties": {
+                "builtin_items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sticker.Sticker"
+                    }
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/sticker.Sticker"
+                    }
+                }
+            }
+        },
+        "sticker.Sticker": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "thumbnail_url": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
                 }
             }
         }

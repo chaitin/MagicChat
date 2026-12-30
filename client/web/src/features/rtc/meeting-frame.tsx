@@ -21,7 +21,7 @@ import {
   ExternalLinkIcon,
   PictureInPicture2Icon,
   PhoneIcon,
-} from "lucide-react"
+} from "@/components/icons"
 
 type Position = { x: number; y: number }
 type Size = { width: number; height: number }

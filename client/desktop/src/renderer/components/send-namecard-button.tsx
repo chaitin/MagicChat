@@ -27,7 +27,7 @@ export function SendNamecardButton({
         window.dispatchEvent(new CustomEvent(sendEvent, { detail: { targetId, target } }))
       }
     >
-      推荐给好友
+      分享名片
     </Button>
   )
 }
@@ -44,6 +44,7 @@ export function NamecardDialogHost({
   onOpenContact: (target: ContactLinkTarget) => void
 }) {
   const [target, setTarget] = useState<ContactLinkTarget | null>(null)
+  const [unknown, setUnknown] = useState(false)
   const requestIds = useRef(new Map<string, string>())
   useEffect(() => {
     const receive = (event: Event) => {
@@ -55,6 +56,7 @@ export function NamecardDialogHost({
         if (!next) return
         if (event.type === sendEvent) {
           requestIds.current.clear()
+          setUnknown(false)
           setTarget(next)
         } else onOpenContact(next)
       } catch {
@@ -76,12 +78,28 @@ export function NamecardDialogHost({
         theme={theme}
         conversations={conversations}
         purpose="namecard"
+        blocked={unknown}
         messageCount={1}
         onClose={() => setTarget(null)}
         onComplete={() => setTarget(null)}
         onForward={async (ids) => {
           const conversationId = ids[0]
           if (ids.length !== 1 || !conversationId) throw new Error("请选择一个会话")
+          if (window.desktop?.sdkOffice) {
+            if (unknown) throw Error("请先核对名片发送记录")
+            const reply = await window.desktop.sdkOffice
+              .shareContact({ targetId, conversationId, type: target.type, id: target.id })
+              .catch(() => null)
+            if (!reply || !reply.ok) {
+              if (!reply || reply.error.code === "unconfirmed") setUnknown(true)
+              throw Error(reply?.error.message ?? "未收到回执，请先核对消息")
+            }
+            return {
+              sentCount: 1,
+              failedCount: 0,
+              results: [{ conversationId, status: "sent", messages: [] }],
+            }
+          }
           let clientMessageId = requestIds.current.get(conversationId)
           if (!clientMessageId) {
             clientMessageId = crypto.randomUUID()

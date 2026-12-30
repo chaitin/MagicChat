@@ -62,7 +62,7 @@ func (s *Service) CreateIntegrationNotification(ctx context.Context, db *gorm.DB
 			}
 			if target.ID != actor.ID && s.directMessaging != nil {
 				if err := s.directMessaging.Require(tx, actor.ID, target.ID); err != nil {
-					if errors.Is(err, directmessagepolicy.ErrFriendshipRequired) || errors.Is(err, directmessagepolicy.ErrRecipientUnavailable) {
+					if errors.Is(err, directmessagepolicy.ErrRecipientUnavailable) {
 						return errDirectMessageUnavailable
 					}
 					return err

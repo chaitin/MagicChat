@@ -1,181 +1,103 @@
-// eslint-disable-next-line import/no-unresolved
-import IconBriefcase from "@tabler/icons-react-native/IconBriefcase"
-// eslint-disable-next-line import/no-unresolved
-import IconRobotFace from "@tabler/icons-react-native/IconRobotFace"
-// eslint-disable-next-line import/no-unresolved
-import IconUser from "@tabler/icons-react-native/IconUser"
-// eslint-disable-next-line import/no-unresolved
-import IconUsers from "@tabler/icons-react-native/IconUsers"
-import { useMemo, type ComponentType } from "react"
-import { PixelRatio, View } from "react-native"
-import { SvgXml } from "react-native-svg"
-
-import { CachedAvatarImage } from "@/components/avatar/cached-avatar-image"
-import { buildGroupAvatarSvg } from "@/components/avatar/group-avatar-svg"
-import {
-  CompositeImage,
-  GroupAvatarGenerator,
-  useGroupAvatarComposite,
-} from "@/components/avatar/group-avatar-composite"
+import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
+import Robot01Icon from "@hugeicons/core-free-icons/dist/esm/Robot01Icon"
+import UserIcon from "@hugeicons/core-free-icons/dist/esm/UserIcon"
+import UserMultipleIcon from "@hugeicons/core-free-icons/dist/esm/UserMultipleIcon"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import { useContext, type ReactElement } from "react"
+import { AvatarSource, ScopedAvatarImage } from "./avatar-source"
+import { View } from "react-native"
+import { ProjectCover } from "./avatar-layers"
 import {
   AVATAR_FALLBACK_ICON_STROKE_WIDTH,
+  AVATAR_IMAGE_BACKGROUND,
   getAvatarFallbackColor,
   getAvatarFallbackIconSize,
-  getGroupAvatarTileRects,
-  selectGroupAvatarMembers,
   type AppAvatarType,
-  type AvatarMember,
 } from "@/components/avatar/avatar-strategy"
 import type { ServerTarget } from "@/core/server-target"
 import { useXGUITheme } from "@/xgui"
 
-type AvatarIcon = ComponentType<{
-  color?: string
-  size?: number
-  strokeWidth?: number
-}>
-
 const AVATAR_TOKEN_SIZES = { "$3": 36, "$4": 44, "$7": 74 } as const
 
-const icons: Record<AppAvatarType, AvatarIcon> = {
-  app: IconRobotFace,
-  group: IconUsers,
-  project: IconBriefcase,
-  user: IconUser,
+const icons: Record<AppAvatarType, IconData> = {
+  app: Robot01Icon,
+  group: UserMultipleIcon,
+  project: Briefcase01Icon,
+  user: UserIcon,
 }
 
 export type AppAvatarProps = {
+  chatMessageId?: string
+  entityId?: string
   accessibilityLabel?: string
   avatar?: string | null
-  members?: AvatarMember[]
   rounded?: boolean
   server: ServerTarget
   size?: number | keyof typeof AVATAR_TOKEN_SIZES
-  square?: boolean
   type: AppAvatarType
 }
 
 export function AppAvatar({
+  chatMessageId,
+  entityId,
   accessibilityLabel,
   avatar,
-  members = [],
   rounded = false,
   server,
   size = "$4",
-  square = false,
   type,
 }: AppAvatarProps) {
-  const { colorScheme, colors } = useXGUITheme()
+  const { colors } = useXGUITheme()
+  const load = useContext(AvatarSource)
+  const chat = chatMessageId !== undefined
   const resolvedSize = typeof size === "number" ? size : AVATAR_TOKEN_SIZES[size]
-  const radius = square
-    ? 0
-    : rounded
-      ? resolvedSize / 2
-      : Math.max(4, resolvedSize * 0.12)
-  const entries = useMemo(
-    () => type === "group" ? selectGroupAvatarMembers(members) : [],
-    [members, type]
-  )
+  const radius = rounded ? resolvedSize / 2 : Math.max(4, resolvedSize * 0.12)
+  const glyph = icons[type]
 
+  function render(image?: ReactElement) {
+    return (
+      <View
+        accessible={Boolean(accessibilityLabel)}
+        accessibilityLabel={accessibilityLabel}
+        accessibilityRole={accessibilityLabel ? "image" : undefined}
+        style={{
+          alignItems: "center",
+          backgroundColor: chat ? colors.background0 : image ? AVATAR_IMAGE_BACKGROUND : colors[getAvatarFallbackColor(type)],
+          borderRadius: radius,
+          height: resolvedSize,
+          justifyContent: "center",
+          overflow: "hidden",
+          width: resolvedSize,
+        }}
+      >
+        {image ?? (!chat && (
+          <AppIcon
+            icon={glyph}
+            color={colors.textOnColor}
+            size={getAvatarFallbackIconSize(resolvedSize)}
+            strokeWidth={AVATAR_FALLBACK_ICON_STROKE_WIDTH}
+          />
+        ))}
+      </View>
+    )
+  }
+
+  if (!chat && !avatar?.trim()) return render()
+  const key = JSON.stringify([server.id, server.url, type, entityId, avatar, chatMessageId])
+  if (type === "project" && !entityId && avatar) {
+    return <ProjectCover key={key} avatar={avatar} server={server} render={render} />
+  }
+  if (!load || !entityId) return render()
   return (
-    <View
-      accessible={Boolean(accessibilityLabel)}
-      accessibilityLabel={accessibilityLabel}
-      accessibilityRole={accessibilityLabel ? "image" : undefined}
-      style={{
-        alignItems: "center",
-        backgroundColor: colors.background1,
-        borderRadius: radius,
-        height: resolvedSize,
-        justifyContent: "center",
-        overflow: "hidden",
-        width: resolvedSize,
-      }}
-    >
-      {entries.length && type === "group" && !avatar ? (
-        <CompositeGroupAvatar entries={entries} server={server} size={resolvedSize} theme={colorScheme} />
-      ) : (
-        <Fallback size={resolvedSize} type={type} />
-      )}
-      {avatar ? <CachedAvatarImage avatar={avatar} server={server} /> : null}
-    </View>
-  )
-}
-
-function CompositeGroupAvatar({ entries, server, size, theme }: { entries: AvatarMember[]; server: ServerTarget; size: number; theme: "light" | "dark" }) {
-  const { colors } = useXGUITheme()
-  const tokens = useMemo(
-    () => ({ background1: colors.background1, fallbackBackground: colors.indigo, textOnColor: colors.textOnColor }),
-    [colors.background1, colors.indigo, colors.textOnColor]
-  )
-  const composite = useGroupAvatarComposite({ entries, server, theme, tokens })
-  const backgroundXml = useMemo(
-    () => buildGroupAvatarSvg(entries.map((member) => ({ type: member.type === "app" ? "app" : "user" })), theme),
-    [entries, theme]
-  )
-  const background = <SvgXml height={size} width={size} xml={backgroundXml} />
-  return (
-    <>
-      {composite.generate && composite.generationSnapshot ? <GroupAvatarGenerator complete={composite.complete} entries={entries} fail={composite.fail} identity={composite.identity} key={composite.identity} server={server} size={size} snapshot={composite.generationSnapshot} theme={theme} tokens={tokens} /> : null}
-      {composite.resource ? (
-        <CompositeImage fallback={background} key={composite.resource.uri} onError={composite.invalidate} uri={composite.resource.uri} />
-      ) : background}
-      <MemberGrid entries={entries} server={server} size={size} />
-    </>
-  )
-}
-
-function Fallback({ size, type }: { size: number; type: AppAvatarType }) {
-  const { colors } = useXGUITheme()
-  const Icon = icons[type]
-  const backgroundColor = colors[getAvatarFallbackColor(type)]
-
-  return (
-    <View
-      style={{
-        alignItems: "center",
-        backgroundColor,
-        height: "100%",
-        justifyContent: "center",
-        width: "100%",
-      }}
-    >
-      <Icon
-        color={colors.textOnColor}
-        size={getAvatarFallbackIconSize(size)}
-        strokeWidth={AVATAR_FALLBACK_ICON_STROKE_WIDTH}
-      />
-    </View>
-  )
-}
-
-function MemberGrid({
-  entries,
-  server,
-  size,
-}: {
-  entries: AvatarMember[]
-  server: ServerTarget
-  size: number
-}) {
-  const tiles = getGroupAvatarTileRects(entries.length, size, PixelRatio.get())
-
-  return (
-    <View
-      style={{
-        height: size,
-        left: 0,
-        position: "absolute",
-        top: 0,
-        width: size,
-        zIndex: 1,
-      }}
-    >
-      {entries.map((member, index) => (
-        <View key={`${member.name}-${index}`} style={{ ...tiles[index], overflow: "hidden", position: "absolute" }}>
-          {member.avatar ? <CachedAvatarImage avatar={member.avatar} server={server} /> : null}
-        </View>
-      ))}
-    </View>
+    <ScopedAvatarImage
+      key={key}
+      load={load}
+      id={entityId}
+      kind={type === "project" ? "user" : type}
+      server={server}
+      chatMessageId={chatMessageId}
+      chatVersion={chat ? avatar?.trim() ?? "" : undefined}
+      render={render}
+    />
   )
 }

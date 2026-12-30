@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Loader2Icon, Search } from "lucide-react"
+import { LoaderCircle, Search } from "@/components/icons"
 import { toast } from "sonner"
 
 import type {
@@ -52,7 +52,10 @@ export function ForwardMessageDialog({
   onComplete: () => void
   onForward: (
     targetConversationIds: string[]
-  ) => Promise<ForwardConversationMessagesResult>
+  ) => Promise<Pick<ForwardConversationMessagesResult, "sentCount" | "failedCount"> & {
+    queued?: boolean
+    results: Pick<ForwardConversationMessagesResult["results"][number], "conversationId" | "status" | "error">[]
+  }>
   onOpenChange: (open: boolean) => void
   open: boolean
   purpose?: "forward" | "namecard"
@@ -147,7 +150,7 @@ export function ForwardMessageDialog({
       setSelectedConversationIds(new Set(failed.keys()))
 
       if (result.failedCount === 0) {
-        toast.success(`已${verb}到 ${result.sentCount} 个会话`)
+        toast.success(result.queued ? "名片已加入发送队列" : `已${verb}到 ${result.sentCount} 个会话`)
         onComplete()
         onOpenChange(false)
       } else if (result.sentCount > 0) {
@@ -278,7 +281,7 @@ export function ForwardMessageDialog({
                 type="submit"
               >
                 {submitting && (
-                  <Loader2Icon aria-hidden="true" className="animate-spin" />
+                  <LoaderCircle aria-hidden="true" className="animate-spin" />
                 )}
                 {verb}
                 {selectedConversationIds.size > 0

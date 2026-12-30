@@ -9,6 +9,30 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
 import * as desktop from '../dist/hosts/desktop.js'
+test('Cookie 注销成功后不再请求本人资料，失败时仍复核身份', async (t) => {
+  const userId = crypto.randomUUID(),
+    calls = []
+  const auth = network({ serverId: 'web', serverUrl: 'https://mobile.example.test', userId }, {}, () => {})
+  let success = false
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    const me = url.endsWith('/me')
+    calls.push(me ? '本人' : '注销')
+    if (me) return Response.json({ success: true, data: { user: { id: userId } } })
+    return success
+      ? Response.json({ success: true, data: {} })
+      : Response.json({ success: false, error: { code: 'conflict' } }, { status: 409 })
+  })
+  const request = () =>
+    auth.request(
+      { method: 'POST', path: '/me/deactivation', body: { code: '01234567' } },
+      new AbortController().signal,
+    )
+  assert.equal(JSON.parse(await request()).success, false)
+  success = true
+  assert.deepEqual(JSON.parse(await request()), { success: true, data: {} })
+  assert.deepEqual(calls, ['本人', '注销', '本人', '本人', '注销'])
+  await assert.rejects(request(), { message: 'unauthorized' })
+})
 test('刷新在途关闭账号会等待落盘，重开使用新凭据且注销撤销最新一对令牌', async (t) => {
   const opts = settings(t),
     started = Promise.withResolvers(),
@@ -109,6 +133,32 @@ test('修改本人资料后会话、联系人及加密账号摘要同步，非�
   assert.equal((await after.client.contacts.getUser(user.id)).avatar, avatar)
   await assert.rejects(after.client.account.updateProfile({ nickname: '失败' }), { code: 'offline' })
 })
+test('本人资料身份不符时，桌面管理器先收回实例再通知；重新登录仍能读取原草稿', async (t) => {
+  const { target, user, requests } = await fixture(t, ({ method, path }, { user }) => {
+    if (method === 'PATCH' && path === '/me') return { user: { ...user, id: uid() } }
+  })
+  const manager = desktop.createAccountManager(settings(t))
+  t.after(() => manager.close())
+  const login = () => manager.login({ ...target, email: user.email, password: '测试' })
+  const first = await login(),
+    cid = uid()
+  await first.client.drafts.save(cid, { text: '保留原草稿' })
+  const observed = []
+  first.client.subscribe((event) => {
+    if (event.name === 'auth.expired') observed.push(manager.current() === null)
+  })
+  await assert.rejects(first.client.account.updateProfile({ nickname: '核对' }), { code: 'account_mismatch' })
+  assert.deepEqual(observed, [true])
+  assert.equal(manager.current(), null)
+  assert.deepEqual(await manager.list(), [])
+  await assert.rejects(manager.switchTo(first.account.key), { code: 'account_not_found' })
+  await assert.rejects(first.client.account.getMe(), { code: 'unauthorized' })
+  const next = await login()
+  assert.notEqual(next.client, first.client)
+  assert.deepEqual(await next.client.drafts.get(cid), { text: '保留原草稿' })
+  assert.equal(requests.filter((row) => row.path === '/auth/native/revoke').length, 0)
+})
+
 test('主动注销期间已在途的后台状态请求不应被误判为登录失效', async (t) => {
   const started = Promise.withResolvers(),
     release = Promise.withResolvers(),
@@ -172,6 +222,45 @@ function settings(t) {
   }
   return { directory, safeStorage }
 }
+
+test('只读候选在联网前拒绝待发，普通模式离线重开仍保留同一任务', async t=>{
+  const opts=settings(t)
+  const {target,requests}=await fixture(t)
+  const manager=desktop.createAccountManager(opts)
+  t.after(()=>manager.close())
+  const {account,client}=await manager.login({...target,email:'test@example.test',password:'test'})
+  await client.setOnline(false)
+  const row=await client.messages.send({conversationId:uid(),body:{type:'text',content:'不能发送'}})
+  await manager.close()
+  const guarded=desktop.createAccountManager({...opts,requireEmptyQueue:true})
+  t.after(()=>guarded.close())
+  const before=requests.length
+  await assert.rejects(guarded.restore(account.key),{code:'pending_local_work'})
+  assert.equal(guarded.current(),null)
+  assert.equal(requests.length,before)
+  const restored=await manager.restore(account.key,{online:false})
+  assert.deepEqual((await restored.client.messages.pending()).map(m=>m.clientMessageId),[row.clientMessageId])
+})
+
+test('只读候选检查隐藏会话里的离线已读，拒绝上线且不清空水位', async t=>{
+  const opts=settings(t),id=uid()
+  const chat={ id, type:'group',hidden:true,history_visible_from_seq:1,last_message_seq:9,last_read_seq:2,last_event_seq:0 }
+  const {target,requests}=await fixture(t,({path})=>path==='/v2/sync/state'?{conversations:[chat]}:undefined)
+  const manager=desktop.createAccountManager(opts)
+  t.after(()=>manager.close())
+  const {account,client}=await manager.login({...target,email:'test@example.test',password:'test'})
+  await client.conversations.list({includeHidden:true})
+  await client.setOnline(false)
+  await client.conversations.markRead(id,8)
+  await manager.close()
+  const guarded=desktop.createAccountManager({...opts,requireEmptyQueue:true})
+  t.after(()=>guarded.close())
+  const before=requests.length
+  await assert.rejects(guarded.restore(account.key),{code:'pending_local_work'})
+  assert.equal(requests.length,before)
+  const restored=await manager.restore(account.key,{online:false})
+  assert.equal((await restored.client.conversations.get(id)).readPending,true)
+})
 
 test('多服务器同一用户独立恢复，切换关闭旧实例，离线注销只移除当前凭据', async (t) => {
   const opts = settings(t)
@@ -308,7 +397,7 @@ test('并发 401 合并刷新，刷新后的身份不符时不使用新身份进
   assert.deepEqual(calls, [null])
 })
 
-test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等待者不撤销其他请求', async (t) => {
+test('桌面宿主、推送偏好和 IM 同时遇到 401 只轮换一次，取消等待者不撤销其他请求', async (t) => {
   const gate = Promise.withResolvers(),
     refreshStarted = Promise.withResolvers(),
     release = Promise.withResolvers()
@@ -321,21 +410,24 @@ test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等�
       await release.promise
       return fresh
     }
-    if (['/v2/sync/state', '/projects', '/push/preferences'].includes(path)) {
+    if (['/v2/sync/state', '/example', '/push/preferences'].includes(path)) {
       if (headers.authorization === 'Bearer ' + old.token) {
         if (++arrived === 3) gate.resolve()
         await gate.promise
         return { statusCode: 401 }
       }
-      if (path === '/projects') return { projects: [{ name: '联合验证' }] }
+      if (path === '/example') return { name: '联合验证' }
       if (path === '/push/preferences') return { pause_when_desktop_active: true }
     }
   })
-  const manager = desktop.createAccountManager(settings(t))
+  const manager = desktop.createAccountManager({
+    ...settings(t),
+    applicationRoute: () => ({ method: 'GET', path: '/example' }),
+  })
   t.after(() => manager.close())
   const { client } = await manager.login({ ...target, email: user.email, password: '测试' })
   const controller = new AbortController()
-  const project = client.request({ method: 'GET', path: '/projects' })
+  const application = manager.requestApplicationJSON(client, 'load')
   const cancelled = client
     .request({ method: 'GET', path: '/push/preferences' }, { signal: controller.signal })
     .catch((e) => e.code)
@@ -344,9 +436,9 @@ test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等�
   controller.abort()
   release.resolve()
   assert.equal(await cancelled, 'cancelled')
-  assert.deepEqual(await project, { projects: [{ name: '联合验证' }] })
+  assert.deepEqual(JSON.parse(await application).data, { name: '联合验证' })
   assert.deepEqual((await sync).failed, [])
-  const business = requests.filter((r) => r.path === '/projects')
+  const business = requests.filter((r) => r.path === '/example')
   assert.deepEqual(
     business.map((r) => r.headers.authorization),
     ['Bearer ' + old.token, 'Bearer ' + fresh.token],
@@ -355,6 +447,152 @@ test('项目、推送偏好和 IM 同时遇到 401 只轮换一次，取消等�
   await manager.logout()
   assert.equal(requests.at(-1).body.refresh_token, fresh.refresh_token)
 })
+test('桌面通道默认关闭，只读管理器即便配置路由也无法开启', async (t) => {
+  const { target, user, requests } = await fixture(t)
+  for (const options of [
+    {},
+    { requireEmptyQueue: true, applicationRoute: () => ({ method: 'GET', path: '/example' }) },
+  ]) {
+    const manager = desktop.createAccountManager({ ...settings(t), ...options })
+    try {
+      const { client } = await manager.login({ ...target, email: user.email, password: '测试' })
+      assert.equal(client.requestApplicationJSON, undefined)
+      await assert.rejects(manager.requestApplicationJSON(client, 'load'), {
+        code: 'request_not_allowed',
+        outcome: 'not_started',
+      })
+    } finally {
+      await manager.close()
+    }
+  }
+  assert.equal(
+    requests.some((r) => r.path === '/example'),
+    false,
+  )
+})
+
+test('桌面宿主只发固定同源 JSON，拦截认证、消息、绝对地址和自定义头，失败写入不重放', async (t) => {
+  const { target, user, requests } = await fixture(t, ({ path }) => {
+    if (path === '/example') return { statusCode: 503 }
+  })
+  // 故意模拟错误的宿主映射，验证 Worker 的第二层限制。
+  const manager = desktop.createAccountManager({ ...settings(t), applicationRoute: (v) => v })
+  t.after(() => manager.close())
+  const { client } = await manager.login({ ...target, email: user.email, password: '测试' })
+  const send = (input) => manager.requestApplicationJSON(client, input)
+  const path = '/example'
+  const invalid = [
+    ...[
+      '/auth/logout',
+      '/auth/native/refresh',
+      '/me/deactivation',
+      '/me',
+      '/apps',
+      '/push/grants',
+      '/conversations/' + uid() + '/messages',
+      '/v2/sync/messages',
+      'https://example.test/x',
+      '//example.test',
+      '/a/../auth/logout',
+      '/a/%2e%2e',
+      '/a?x',
+      '/a#x',
+      '/a//b',
+    ].map((path) => ({ method: 'POST', path })),
+    { method: 'POST', path, headers: {} },
+    { method: 'POST', path, upload: {} },
+    { method: 'GET', path, body: {} },
+    { method: 'POST', path, query: [['key', 'value']] },
+    { method: 'GET', path, query: [['key', {}]] },
+    { method: 'HEAD', path },
+  ]
+  for (const input of invalid) await assert.rejects(send(input), { code: 'request_not_allowed' })
+  for (const v of [1n, new Map(), NaN, String.fromCharCode(0xd800)])
+    await assert.rejects(send({ method: 'POST', path, body: { v } }), {
+      code: 'invalid_arguments',
+      outcome: 'not_started',
+    })
+  assert.equal(
+    requests.some((r) => r.method === 'POST' && r.path !== '/auth/login'),
+    false,
+  )
+  await assert.rejects(send({ method: 'POST', path, body: { key: '一次提交' } }), {
+    code: 'network',
+    outcome: 'unknown',
+    retryable: false,
+  })
+  await client.setOnline(false)
+  await assert.rejects(send({ method: 'POST', path, body: {} }), { code: 'offline', outcome: 'not_started' })
+  await client.setOnline(true)
+  assert.deepEqual(await client.messages.pending(), [])
+  assert.equal(requests.filter((r) => r.path === path).length, 1)
+})
+
+test('桌面请求绑定具体引擎和联网周期，取消、切换、同账号重开不交付旧值；认证失效只通知一次', async (t) => {
+  const waits = Array.from({ length: 3 }, () => ({
+    arrived: Promise.withResolvers(),
+    release: Promise.withResolvers(),
+  }))
+  let calls = 0,
+    expired = false
+  const a = await fixture(t, async ({ path }) => {
+    if (path === '/auth/native/refresh') return { statusCode: 401 }
+    if (path !== '/example') return
+    if (expired) return { statusCode: 401 }
+    const item = waits[calls++]
+    if (item) {
+      item.arrived.resolve()
+      await item.release.promise
+    }
+    return { name: '甲' }
+  })
+  const b = await fixture(t, ({ path }) => (path === '/example' ? { name: '乙' } : undefined))
+  const manager = desktop.createAccountManager({
+    ...settings(t),
+    applicationRoute: () => ({ method: 'GET', path: '/example' }),
+  })
+  t.after(() => manager.close())
+  const login = ({ target, user }) => manager.login({ ...target, email: user.email, password: '测试' })
+  const first = await login(a)
+  const read = (active, signal) => manager.requestApplicationJSON(active.client, 'read', signal)
+  const cancel = new AbortController()
+  await assert.rejects(read(first, AbortSignal.abort()), { code: 'cancelled', outcome: 'not_started' })
+  let next
+  for (const [i, code] of ['cancelled', 'offline', 'closed'].entries()) {
+    const result = assert.rejects(read(first, i === 0 ? cancel.signal : undefined), { code })
+    await waits[i].arrived.promise
+    if (i === 0) cancel.abort()
+    if (i === 1) await first.client.setOnline(false)
+    if (i === 2) next = await login(b)
+    await result
+    waits[i].release.resolve()
+    if (i === 1) await first.client.setOnline(true)
+  }
+  assert.equal(JSON.parse(await read(next)).data.name, '乙')
+  const reopened = await manager.switchTo(first.account.key)
+  assert.notEqual(reopened.client, first.client)
+  for (const old of [first, next]) await assert.rejects(read(old), { code: 'closed', outcome: 'not_started' })
+  assert.equal(JSON.parse(await read(reopened)).data.name, '甲')
+  const notified = Promise.withResolvers()
+  let events = 0
+  reopened.client.subscribe((event) => {
+    if (event.name === 'auth.expired') {
+      events++
+      notified.resolve()
+    }
+  })
+  expired = true
+  await assert.rejects(read(reopened), (e) => ['unauthorized', 'closed'].includes(e.code))
+  await notified.promise
+  assert.equal(manager.current(), null)
+  await assert.rejects(read(reopened), { code: 'closed', outcome: 'not_started' })
+  assert.equal(events, 1)
+  assert.deepEqual(
+    (await manager.list()).map((v) => v.key),
+    [next.account.key],
+  )
+})
+
 test('关闭和退出立即停止接受请求，释放前台时不回传旧结果，重复退出只撤销一次', async (t) => {
   for (const operation of ['close', 'logout']) {
     const entered = Promise.withResolvers(),
@@ -367,7 +605,7 @@ test('关闭和退出立即停止接受请求，释放前台时不回传旧结�
         await drain.promise
         return { foreground: false }
       }
-      if (path === '/projects') {
+      if (path === '/push/preferences') {
         seen.resolve()
         await release.promise
         return { name: '旧账号' }
@@ -376,7 +614,7 @@ test('关闭和退出立即停止接受请求，释放前台时不回传旧结�
     const manager = desktop.createAccountManager(settings(t))
     t.after(() => manager.close())
     const { client: c } = await manager.login({ ...target, email: user.email, password: '测试' })
-    const result = c.request({ method: 'GET', path: '/projects' }).then(
+    const result = c.request({ method: 'GET', path: '/push/preferences' }).then(
       (v) => v,
       (e) => e.code,
     )
@@ -385,15 +623,24 @@ test('关闭和退出立即停止接受请求，释放前台时不回传旧结�
     await entered.promise
     const closing = c[operation](),
       again = c[operation]()
-    const late = c.request({ method: 'POST', path: '/projects', body: { name: '不应提交' } }).then(
-      (v) => v,
-      (e) => e.code,
-    )
+    const late = c
+      .request({ method: 'PUT', path: '/push/preferences', body: { pause_when_desktop_active: true } })
+      .then(
+        (v) => v,
+        (e) => e.code,
+      )
     release.resolve()
     drain.resolve()
     await Promise.all([closing, again])
     assert.deepEqual([await result, await late], ['closed', 'closed'])
-    assert.equal(requests.filter((r) => r.path === '/projects').length, 1)
+    assert.equal(manager.current(), null)
+    if (operation === 'close') {
+      const opened = await manager.restore(undefined, { online: false })
+      assert.notEqual(opened.client, c)
+      await c.close()
+      assert.equal(manager.current()?.client, opened.client)
+    } else assert.deepEqual(await manager.list(), [])
+    assert.equal(requests.filter((r) => r.path === '/push/preferences').length, 1)
     assert.equal(
       requests.filter((r) => r.path === '/auth/native/revoke').length,
       operation === 'logout' ? 1 : 0,
@@ -422,6 +669,7 @@ test('旧账号资料无法持久化时交接失败，恢复存储后可重试',
   assert.equal(manager.current()?.client, old.client)
   assert.deepEqual(await old.client.messages.pending(), [])
   opts.safeStorage.encryptString = encrypt
+  assert.equal((await manager.list())[0].key, old.account.key)
   assert.equal((await manager.switchTo(target.account.key)).account.key, target.account.key)
 })
 
@@ -487,7 +735,7 @@ test('跨服务器切换会拒绝旧查询，失效的凭据不能继续承接�
   const gate = Promise.withResolvers(),
     atServer = Promise.withResolvers()
   const first = await fixture(t, async ({ path }) => {
-    if (path === '/projects') {
+    if (path === '/push/status') {
       atServer.resolve()
       await gate.promise
       return { name: '甲' }
@@ -495,14 +743,14 @@ test('跨服务器切换会拒绝旧查询，失效的凭据不能继续承接�
   })
   let expired = false
   const next = await fixture(t, ({ path }) => {
-    if (path === '/projects') return expired ? { statusCode: 401 } : { name: '乙' }
+    if (path === '/push/status') return expired ? { statusCode: 401 } : { name: '乙' }
     if (path === '/auth/native/refresh') return { statusCode: 401 }
   })
   const manager = desktop.createAccountManager(settings(t))
   t.after(() => manager.close())
   const login = ({ target, user }) => manager.login({ ...target, email: user.email, password: '测试' })
   const old = await login(first)
-  const query = { method: 'GET', path: '/projects' }
+  const query = { method: 'GET', path: '/push/status' }
   const slow = old.client.request(query).catch((e) => e.code)
   await atServer.promise
   const active = await login(next)
@@ -621,10 +869,83 @@ test('服务发现、邮箱发送冷却和原生登录仅使用必要字段，�
     ['/info', '/auth/email-code/request', '/auth/email-code/login', '/me', '/auth/login', '/me'],
   )
   assert.deepEqual(requests[2].body, { email: user.email, code: '01234567' })
-  assert.equal(requests[2].headers['x-dianbao-mobile-session'], '2')
+  assert.equal(requests[2].headers['x-magicchat-native-session'], '2')
   assert.equal(requests[2].headers.origin, undefined)
   assert.equal(requests[3].headers.authorization, 'Bearer ' + session.token)
 })
+test('原生登录区分验证码拒绝、会话缺失、格式异常及身份复核失败，均不重放验证码', async (t) => {
+  for (const [loginStage, code] of [
+    ['request', 'unauthorized'],
+    ['missing_session', 'invalid_session'],
+    ['session', 'invalid_session'],
+    ['identity', 'unauthorized'],
+  ]) {
+    const { target, user, requests } = await fixture(t, ({ path }, { user }) => {
+      if (path === '/auth/email-code/login') {
+        if (loginStage === 'request') return { statusCode: 401, code: 'invalid_code' }
+        if (loginStage === 'missing_session') return { user }
+        if (loginStage === 'session') return { user, mobile_session: { token: 'test-private' } }
+      }
+      if (path === '/me') return { statusCode: 401 }
+    })
+    await assert.rejects(createAuth(target).login({ email: user.email, code: '01234567' }), (e) => {
+      assert.equal(e.loginStage, loginStage)
+      assert.equal(e.code, code)
+      assert.doesNotMatch(JSON.stringify(e), /test-private|01234567|sdk@example/)
+      return true
+    })
+    assert.deepEqual(
+      requests.map((r) => r.path),
+      loginStage === 'identity'
+        ? ['/auth/email-code/login', '/me', '/auth/native/revoke']
+        : ['/auth/email-code/login'],
+    )
+  }
+})
+test('原生本人复核使用固定路径且不缓存，兼容缓冲文本 BOM，失败时只撤销一次', async (t) => {
+  const server = { serverId: 'test', serverUrl: 'https://example.test/base' }
+  const id = uid(), email = 'fixture@example.test'
+  let variant = 'ok'
+  const paths = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    const path = new URL(url).pathname
+    paths.push(path)
+    let text
+    if (path.endsWith('/login')) {
+      const user = variant === 'login_id' ? {} : { id }
+      text = JSON.stringify({ success: true, data: { user, mobile_session: credential() } })
+    } else if (path.endsWith('/me')) {
+      assert.equal(url, server.serverUrl + '/api/client/me')
+      assert.equal(options.method, 'GET')
+      assert.equal(options.cache, undefined)
+      assert.match(options.headers['Cache-Control'], /no-store/)
+      assert.equal(options.headers.Authorization, 'Bearer access-one')
+      const user = { id: variant === 'me_id' ? 'private-invalid' : variant === 'mismatch' ? uid() : id }
+      text = '\uFEFF' + JSON.stringify({ success: true, data: variant === 'data' ? null : { user } })
+      if (variant === 'json') text = '<html>private-invalid</html>'
+      if (variant === 'size') text = 'x'.repeat(131073)
+    } else text = '{"success":true,"data":{}}'
+    return { status: 200, ok: true, text: async () => text }
+  })
+  const auth = createAuth(server)
+  for (variant of ['ok', 'login_id', 'me_id', 'data', 'json', 'size', 'mismatch']) {
+    paths.length = 0
+    const attempt = auth.login({ email, code: '01234567' })
+    if (variant === 'ok') assert.equal((await attempt).userId, id)
+    else {
+      await assert.rejects(attempt, (error) => {
+        assert.equal(error.loginStage, 'identity')
+        assert.equal(error.code, variant === 'mismatch' ? 'account_mismatch' : 'bad_response')
+        if (variant !== 'mismatch') assert.equal(error.responseIssue, variant)
+        assert.doesNotMatch(JSON.stringify(error), /private-invalid|access-one|01234567|fixture@example/)
+        return true
+      })
+    }
+    assert.equal(paths.filter((p) => p.endsWith('/login')).length, 1)
+    assert.equal(paths.filter((p) => p.endsWith('/revoke')).length, variant === 'ok' ? 0 : 1)
+  }
+})
+
 test('第三方登录限制提供方与回跳地址，交换失败撤销临时会话', async (t) => {
   let fail = false
   const { target, user, requests } = await fixture(t, ({ path }) =>

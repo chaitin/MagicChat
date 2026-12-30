@@ -1,1 +1,4 @@
-export { ContactDirectoryCategoryScreen as default } from "@/features/contacts/contact-directory-category-screen"
+import { SDKContacts } from "@/navigation/directory-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(({ session }) => <SDKContacts session={session} categoryPage />)

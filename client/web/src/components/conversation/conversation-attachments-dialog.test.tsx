@@ -3,28 +3,19 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ConversationAttachmentsDialog } from "@/components/conversation/conversation-attachments-dialog"
-import type {
-  ClientConversation,
-  ClientConversationAttachment,
-} from "@/lib/client-data-api"
+import type { ClientConversation } from "@/lib/client-data-api"
 
 const mocks = vi.hoisted(() => ({
-  listConversationAttachments: vi.fn(),
+  client: { messages: { listCloudAttachments: vi.fn() } },
 }))
 
-vi.mock("@/lib/client-data-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/client-data-api")>()
-  return {
-    ...actual,
-    listConversationAttachments: mocks.listConversationAttachments,
-  }
-})
+vi.mock("@/sdk/context", () => ({ useSdk: () => ({ client: mocks.client }) }))
 
 describe("ConversationAttachmentsDialog", () => {
   beforeEach(() => {
-    mocks.listConversationAttachments.mockReset()
-    mocks.listConversationAttachments.mockResolvedValue({
-      attachments: [createAttachment("message-1", "设计文档.pdf")],
+    mocks.client.messages.listCloudAttachments.mockReset()
+    mocks.client.messages.listCloudAttachments.mockResolvedValue({
+      items: [createAttachment("message-1", "设计文档.pdf")],
       nextCursor: null,
     })
   })
@@ -43,22 +34,23 @@ describe("ConversationAttachmentsDialog", () => {
 
     expect(await screen.findByText("设计文档.pdf")).toBeVisible()
     expect(screen.getByText("1 KB")).toBeVisible()
-    expect(mocks.listConversationAttachments).toHaveBeenCalledWith(
-      "conversation-1",
-      { cursor: undefined, limit: 50 }
-    )
+    expect(mocks.client.messages.listCloudAttachments).toHaveBeenCalledWith({
+      conversationId: "conversation-1",
+      cursor: undefined,
+      limit: 50,
+    })
   })
 
   it("appends the next attachment page", async () => {
     const user = userEvent.setup()
-    mocks.listConversationAttachments
+    mocks.client.messages.listCloudAttachments
       .mockReset()
       .mockResolvedValueOnce({
-        attachments: [createAttachment("message-2", "新文档.pdf")],
+        items: [createAttachment("message-2", "新文档.pdf")],
         nextCursor: "12",
       })
       .mockResolvedValueOnce({
-        attachments: [createAttachment("message-1", "旧文档.pdf")],
+        items: [createAttachment("message-1", "旧文档.pdf")],
         nextCursor: null,
       })
     render(
@@ -73,9 +65,8 @@ describe("ConversationAttachmentsDialog", () => {
 
     expect(await screen.findByText("旧文档.pdf")).toBeVisible()
     expect(screen.getByText("新文档.pdf")).toBeVisible()
-    expect(mocks.listConversationAttachments).toHaveBeenLastCalledWith(
-      "conversation-1",
-      { cursor: "12", limit: 50 }
+    expect(mocks.client.messages.listCloudAttachments).toHaveBeenLastCalledWith(
+      { conversationId: "conversation-1", cursor: "12", limit: 50 }
     )
   })
 
@@ -83,25 +74,25 @@ describe("ConversationAttachmentsDialog", () => {
     const user = userEvent.setup()
     let resolveLoadMore:
       | ((value: {
-          attachments: ClientConversationAttachment[]
+          items: ReturnType<typeof createAttachment>[]
           nextCursor: string | null
         }) => void)
       | undefined
     const pendingLoadMore = new Promise<{
-      attachments: ClientConversationAttachment[]
+      items: ReturnType<typeof createAttachment>[]
       nextCursor: string | null
     }>((resolve) => {
       resolveLoadMore = resolve
     })
-    mocks.listConversationAttachments
+    mocks.client.messages.listCloudAttachments
       .mockReset()
       .mockResolvedValueOnce({
-        attachments: [createAttachment("message-2", "第一页.pdf")],
+        items: [createAttachment("message-2", "第一页.pdf")],
         nextCursor: "12",
       })
       .mockReturnValueOnce(pendingLoadMore)
       .mockResolvedValueOnce({
-        attachments: [createAttachment("message-3", "重新打开.pdf")],
+        items: [createAttachment("message-3", "重新打开.pdf")],
         nextCursor: "8",
       })
     render(
@@ -114,7 +105,9 @@ describe("ConversationAttachmentsDialog", () => {
     await screen.findByText("第一页.pdf")
     await user.click(screen.getByRole("button", { name: "加载更多" }))
     await waitFor(() =>
-      expect(mocks.listConversationAttachments).toHaveBeenCalledTimes(2)
+      expect(mocks.client.messages.listCloudAttachments).toHaveBeenCalledTimes(
+        2
+      )
     )
     await user.keyboard("{Escape}")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
@@ -123,7 +116,7 @@ describe("ConversationAttachmentsDialog", () => {
     await screen.findByText("重新打开.pdf")
     expect(screen.getByRole("button", { name: "加载更多" })).toBeEnabled()
 
-    resolveLoadMore?.({ attachments: [], nextCursor: null })
+    resolveLoadMore?.({ items: [], nextCursor: null })
   })
 
   it("does not render for a topic conversation", () => {
@@ -139,14 +132,13 @@ describe("ConversationAttachmentsDialog", () => {
   })
 })
 
-function createAttachment(
-  messageId: string,
-  name: string
-): ClientConversationAttachment {
+function createAttachment(messageId: string, name: string) {
   return {
-    createdAt: "2026-08-19T10:00:00Z",
-    file: { fileId: `file-${messageId}`, name, sizeBytes: 1024, type: "file" },
-    messageId,
+    created_at: "2026-08-19T10:00:00Z",
+    file_id: `file-${messageId}`,
+    name,
+    size_bytes: 1024,
+    message_id: messageId,
     seq: 12,
   }
 }

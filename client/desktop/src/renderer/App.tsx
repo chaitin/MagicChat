@@ -23,7 +23,7 @@ export function App() {
     void window.desktop?.getAppSettings().then((result) => {
       if (!cancelled && result.ok) {
         setTheme(result.data.theme)
-        if (result.data.notifications.desktopEnabled) {
+        if (!window.desktop?.auth?.accounts && result.data.notifications.desktopEnabled) {
           void ensureNotificationPermission({ remindOnce: true })
         }
       }
@@ -82,7 +82,14 @@ export function App() {
     <AnimatedToastProvider>
       <UpdateProvider>
         <div className="flex h-dvh flex-col overflow-hidden">
-          <WindowTitleBar brandTitle="即应 Chat" organizationName={organizationName} />
+          <WindowTitleBar
+            brandTitle={
+              window.desktop?.auth?.accounts && !window.desktop.sdkPrimary
+                ? "即应 · SDK 候选版"
+                : "即应 Chat"
+            }
+            organizationName={organizationName}
+          />
           <div className="min-h-0 flex-1">
             <div className="app-shell">
               <LoginPage

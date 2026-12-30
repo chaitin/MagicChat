@@ -19,7 +19,7 @@ func TestPostgresSDKMergeUpgrade(t *testing.T) {
 	}
 	sqlBase, _ := base.DB()
 	defer sqlBase.Close()
-	for _, baseline := range []string{"empty", "main47", "branch49", "branch80"} {
+	for _, baseline := range []string{"empty", "main47", "main52", "branch49", "branch80"} {
 		t.Run(baseline, func(t *testing.T) {
 			schema := "sdk_merge_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 			if err := base.Exec("CREATE SCHEMA " + schema).Error; err != nil {
@@ -56,6 +56,30 @@ func TestPostgresSDKMergeUpgrade(t *testing.T) {
 					t.Fatal(err)
 				}
 				if err := db.Exec(`INSERT INTO conversation_events(conversation_id, seq, event_type, created_at) VALUES (?, 1, 'message.revoked', '2026-12-17')`, uuid.NewString()).Error; err != nil {
+					t.Fatal(err)
+				}
+			case "main52":
+				if err := runPostgresTestMigrationsTo(db, 46); err != nil {
+					t.Fatal(err)
+				}
+				dir := t.TempDir()
+				for from, to := range map[string]string{
+					"00081_add_conversation_events.sql": "00047_add_conversation_events.sql",
+					"00084_remove_friendships.sql":      "00048_remove_friendships.sql",
+					"00085_generated_group_avatar.sql":  "00049_generated_group_avatar.sql",
+					"00086_group_avatar_schedule.sql":   "00050_group_avatar_schedule.sql",
+					"00087_stickers.sql":                "00051_stickers.sql",
+					"00088_sticker_thumbnails.sql":      "00052_sticker_thumbnails.sql",
+				} {
+					raw, err := os.ReadFile(filepath.Join("../../migrations", from))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, to), raw, 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := RunGooseMigrations(db, "postgres", dir); err != nil {
 					t.Fatal(err)
 				}
 			case "branch49":

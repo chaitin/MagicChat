@@ -35,6 +35,25 @@ test("图片上传先确认当前项目权限，再通过file字段上传原始�
   ])
 })
 
+test("任务图片已上传但回执损坏时要求核对，不重复上传", async () => {
+  for (const data of [
+    {},
+    { file: { id: "", size_bytes: 8 } },
+    { file: { id: "file-1", size_bytes: 0 } },
+  ]) {
+    let calls = 0
+    const manager = managerFor({
+      get: async () => ({}),
+      postFile: async () => {
+        calls++
+        return data
+      },
+    })
+    await assert.rejects(manager.uploadImage(upload), { code: "unconfirmed" })
+    assert.equal(calls, 1)
+  }
+})
+
 test("非图片、伪造MIME、空字节、超限和磁盘路径不能通过任务图片入口", async () => {
   let called = false
   const manager = managerFor({

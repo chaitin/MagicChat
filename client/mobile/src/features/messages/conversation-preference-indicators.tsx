@@ -1,6 +1,6 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconBellOff from "@tabler/icons-react-native/IconBellOff"
+import NotificationOff01Icon from "@hugeicons/core-free-icons/dist/esm/NotificationOff01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { View } from "react-native"
 
 import type { ClientConversation } from "@/core/models"
@@ -17,11 +17,11 @@ export function ConversationPreferenceIndicators({
 
   return (
     <View style={{ alignItems: "center", flexShrink: 0 }}>
-      <IconBellOff
+      <AppIcon
+        icon={NotificationOff01Icon}
         accessibilityLabel="消息免打扰"
         color={colors.textPlaceholder}
-        size={14}
-        strokeWidth={1.5}
+        size={iconSizes.small}
       />
     </View>
   )

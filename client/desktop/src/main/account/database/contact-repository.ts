@@ -22,7 +22,6 @@ export class ContactRepository {
   }
 
   replace(input: {
-    mode: "organization" | "friends"
     users: StoredContactUser[]
     groups: StoredContactGroup[]
     apps: StoredContactApp[]
@@ -39,7 +38,6 @@ export class ContactRepository {
   }
 
   private write(input: {
-    mode?: "organization" | "friends"
     users: StoredContactUser[]
     groups: StoredContactGroup[]
     apps: StoredContactApp[]
@@ -75,16 +73,12 @@ export class ContactRepository {
       WHERE COALESCE(json_extract(contact_apps.payload_json, '$.entity_revision'), 0)
         <= COALESCE(json_extract(excluded.payload_json, '$.entity_revision'), 0)
     `)
-    const metadataStatement = this.database.prepare(`
-      INSERT INTO metadata(key, value) VALUES ('contact_directory_mode', ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value
-    `)
 
     this.transaction(() => {
       if (replace) {
         this.database.exec("DELETE FROM contact_users; DELETE FROM contact_groups; DELETE FROM contact_apps;")
+        this.database.exec("DELETE FROM metadata WHERE key = 'contact_directory_mode'")
       }
-      if (input.mode) metadataStatement.run(input.mode)
       for (const entity of removed) {
         const table = entity.type === "user" ? "contact_users" : entity.type === "group" ? "contact_groups" : "contact_apps"
         this.database.prepare(`DELETE FROM ${table} WHERE id = ?`).run(entity.id)
@@ -155,10 +149,6 @@ export class ContactRepository {
   }
 
   getDirectory(): DesktopContactDirectory {
-    const modeRow = this.database
-      .prepare("SELECT value FROM metadata WHERE key = 'contact_directory_mode'")
-      .get() as Record<string, unknown> | undefined
-    const mode = modeRow?.value === "friends" ? "friends" : "organization"
     const users = this.database
       .prepare(
         "SELECT id, name, nickname, avatar, email, phone, online, last_online_at FROM contact_users ORDER BY name",
@@ -175,7 +165,6 @@ export class ContactRepository {
       )
       .all() as Array<Record<string, unknown>>
     return {
-      mode,
       users: users.map((row) => ({
         id: String(row.id),
         name: String(row.name),

@@ -225,13 +225,14 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 | 方法与路径 | 职责 | 默认值与上限（建议初值） |
 |---|---|---|
 | `GET /api/client/v2/sync/contacts` | 当前账号可见的目录 ID | 按需获取完整快照 |
+| `GET /api/client/v2/sync/groups/:id/projects` | 当前成员可见的群关联项目 | 打开群详情或关联变更后按需读取，不加入会话状态页 |
 | `GET /api/client/v2/sync/state` | 轻量状态页或指定会话状态，可选附带每个会话的最后一条消息 | 纯状态默认 500、最多 1,000；附带消息默认 50、最多 100；指定 ID 最多 100 个 |
 | `POST /api/client/v2/sync/messages` | 消息正文、历史、增量及指定序号 | 每会话默认 20、最多 100；整批最多 30 个会话、500 条消息 |
 | `POST /api/client/v2/sync/locate` | 由会话和消息 ID 定位可见序号 | 单项，不返回正文 |
 | `POST /api/client/v2/sync/events` | 已提交的历史变更记录 | 每会话默认 200、最多 500；整批最多 30 个会话、1,000 条事件 |
 | `POST /api/client/v2/resolve/users` | 按 ID 查询启用用户的资料 | 每批 1～500 个用户 |
 | `POST /api/client/v2/resolve/groups` | 查询群资料及当前账号有权读取的紧凑成员名单 | 每批 1～30 个群 |
-| `POST /api/client/v2/resolve/apps` | 查询当前账号可见的应用资料 | 每批 1～100 个应用 |
+| `POST /api/client/v2/resolve/apps` | 按 ID 查询可用应用的基础资料，不要求个人使用授权 | 每批 1～100 个应用 |
 
 ### 5.1 通用规则
 
@@ -241,12 +242,15 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 - `sync/messages` 仅按条数分页；`sync/state`、`sync/events` 和三个 `resolve` 接口还限制响应字节数。达到整批预算时，会话任务只能推进至已返回数据的安全边界；尚未开始的会话任务标记 `deferred=true`，无结果游标。资料查询改用 `deferred` ID 数组（第 5.5 节）。不可拆分的单个对象超过硬上限时返回 `item_too_large`，不截断成员名单。
 - 查询端按会话批量预取访问关系。消息、事件及资料按当前权限过滤，不能只在 `state` 中鉴权。应用、公开群目录可见不等于可读取群名单或聊天记录。
 
+群项目查询不接受查询参数。服务端在同一只读事务内检查群成员身份并读取关联关系。非群会话、无权访问或不存在时返回 `404 conversation_unavailable`。成功返回 `data.projects` 数组，条目包含 `id`、`name`、`avatar` 和 `description`，没有关联时返回空数组。
+
 ### 5.1.1 通讯录：GET /api/client/v2/sync/contacts
 
 不接收筛选、账号或分页参数。只在完整成功后替换整个目录。响应的 `data` 示例：
 
 ```json
 {
+  "directory_mode": "organization",
   "user_ids": ["60000000-0000-4000-8000-000000000001"],
   "joined_group_ids": [],
   "public_group_ids": [],
@@ -255,8 +259,11 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 }
 ```
 
+- 2026-12-17：统一使用服务器级组织通讯录。`directory_mode` 固定返回 `organization`，仅用于兼容旧客户端。好友申请、关系管理及精确查找接口已移除。
 - 五个集合来自同一个可重复读事务，不需要目录版本表。用户沿用原有账号目录范围；群限活跃群，已加入和公开可重叠；应用遵循授权过滤，自己创建的可见应用是其子集。空集合返回 `[]`，不展开成员资料。
-- 目录只列启用用户，V2 按 ID 仍能读取停用用户资料，供历史消息解析。V1 的筛选和原有好友接口不变。
+- 目录只列启用用户，V2 按 ID 仍能读取停用用户资料，供历史消息解析。成员可直接私聊，仍遵守拉黑规则。群、项目和应用权限不变。
+
+**升级注意**：开放注册策略不变。升级前确认允许所有启用账号互相查看资料（含邮箱、手机号）并发起私聊。停止旧版服务，备份 `user_friend_requests`、`user_friendships` 和 `app_settings` 后再应用 `00048_remove_friendships.sql`。该迁移删除两张关系表及目录模式列，回滚只恢复空表和默认模式，旧数据须从备份恢复。
 - `system.ready` 不携带目录信息。SDK 仅显式刷新时请求 ID，并在本地原子替换。实体 revision 只用于更新对应资料。V2 应用权限变化提示带 `app_id`；明确失去群访问权时 `conversation.removed` 带 `access_revoked: true`，以便立即清理相关资料。
 
 ### 5.2 状态：GET /api/client/v2/sync/state
@@ -520,7 +527,7 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
 }
 ```
 
-`POST /api/client/v2/resolve/apps` 的请求只填应用 ID。返回的 `apps` 条目含 `id`、`version`、`type`、`name`、`avatar`、`description`、`creator_user_id`、`online`。应用不可用、创建者停用或当前账号失去访问授权时，即使版本未变也返回 `removed`。
+`POST /api/client/v2/resolve/apps` 允许已登录账号按已知应用 ID 查询基础资料，供群聊提及等场景使用。返回的 `apps` 条目含 `id`、`version`、`type`、`name`、`avatar`、`description`、`creator_user_id`、`online`。个人使用授权不影响资料查询；通讯录发现、私聊和管理操作仍各自鉴权。应用不存在、已停用或创建者停用时，即使版本未变也返回 `removed`。
 
 `POST /api/client/v2/resolve/groups` 示例：群资料或成员变更后，使用旧版本请求会得到完整的新快照。
 
@@ -633,7 +640,7 @@ flowchart LR
 | 列表翻页中途权限变化、群成员退出、新成员入群 | 续页按当前权限过滤，不暴露源消息不可见的事件、成员或历史正文；拒绝跨账号复用游标 |
 | 话题未参与、沉默、归档、首次发言或被移出父群 | 常规筛选、指定查询、发言和投递分别符合第 3 节；不重复返回父群名单 |
 | 同一群连续改名、修改角色，用户改头像 | 群资料与成员共用版本；用户头像独立变化；无权获取名单时不得走旧权限缓存 |
-| 分别调用 `resolve/users`、`resolve/groups`、`resolve/apps` | 500、30、100 项分别可查，各自超出 1 项返回 400；拒绝混合请求。撤销应用授权后旧版本不可复用，V1 两个查询入口仍可用 |
+| 分别调用 `resolve/users`、`resolve/groups`、`resolve/apps` | 500、30、100 项分别可查，各自超出 1 项返回 400；拒绝混合请求。撤销个人使用授权后仍可复用同版本应用资料，应用不可用时返回 `removed`，V1 两个查询入口仍可用 |
 | `state` 常规分页和指定查询分别省略参数、传 `false`、传 `true` | 默认及 `false` 不查正文且无 `last_message` 字段；`true` 与同一读视图下最新可见的真实消息一致，无可见消息返回 `null`。验证撤回与话题可见边界、批量查询次数和字节截断后的续页位置 |
 | `state` 分页查询超过 100 个会话 | 附带末条消息时默认返回 50 个，`limit=100` 可用、`limit=101` 返回 400；纯状态仍允许 `limit=101` |
 | 10,000 个会话、一个群下大量历史话题、批量大群查询 | 状态查询不加载全量成员；分页可结束；各接口遵守第 5.1 节的限制，延期可识别 |

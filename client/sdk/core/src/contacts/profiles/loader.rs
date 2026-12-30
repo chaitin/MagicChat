@@ -13,6 +13,7 @@ impl Client {
             refresh,
             full,
             basic,
+            presence_request,
         } = options;
         let key = (kind, id);
         let (schedule, rx) = {
@@ -44,7 +45,7 @@ impl Client {
             job.required = job.required.max(required);
             job.needs_members |= kind == "groups" && !basic;
             let (tx, rx) = oneshot::channel();
-            job.waiters.push(tx);
+            job.waiters.push((presence_request, tx));
             (!job.running && store.timers.insert((kind, p)), rx)
         };
         if schedule {
@@ -79,16 +80,37 @@ impl Client {
         // 条件请求发出后升级为 full 时，只补查未满足的 ID。
         let mut todo = group.to_vec();
         while !todo.is_empty() {
-            let epoch = self.profiles.borrow().validation_epoch;
+            // 只剩在线订阅的任务，在合批期间可能已退订或收到实时值。不能因此取消普通资料查询。
+            let epoch = {
+                let mut state = self.profiles.borrow_mut();
+                let active = self.active.borrow();
+                todo.retain(|&id| {
+                    let key = (kind, id);
+                    let known = state.presence.contains_key(&key);
+                    let job = state.jobs.get_mut(&key).unwrap();
+                    if job
+                        .waiters
+                        .iter()
+                        .any(|(req, _)| req.is_none_or(|r| !known && active.contains(&r)))
+                    {
+                        // 重连时只保留当前周期已收到的推送；派发后若再次断线，reset_presence 会重新阻断。
+                        job.newer_presence &= known;
+                        return true;
+                    }
+                    for (_, tx) in state.jobs.remove(&key).unwrap().waiters {
+                        let _ = tx.send(Ok(false));
+                    }
+                    false
+                });
+                state.validation_epoch
+            };
+            if todo.is_empty() {
+                break;
+            }
             let result = self.at(p).resolve_batch(kind, &todo, p, epoch).await;
             let mut state = self.profiles.borrow_mut();
             // 重连期间后来加入的等待者不能共享旧连接的确认结果。
             if epoch != state.validation_epoch && self.ready.get() && self.online.get() {
-                for uid in &todo {
-                    if let Some(job) = state.jobs.get_mut(&(kind, *uid)) {
-                        job.newer_presence = false;
-                    }
-                }
                 continue;
             }
             for id in std::mem::take(&mut todo) {
@@ -112,7 +134,7 @@ impl Client {
                     Ok(_) if job.superseded => Err("stale_profile".into()),
                     Ok(_) => Ok(true),
                 };
-                for waiter in job.waiters {
+                for (_, waiter) in job.waiters {
                     let _ = waiter.send(res.clone());
                 }
             }

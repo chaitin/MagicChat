@@ -124,6 +124,14 @@ export function ShortcutSettingsPage({ disabled }: { disabled: boolean }) {
           disabled={disabled || saving}
           onRecord={() => void beginRecording("screenshot")}
         />
+        <ShortcutItem
+          title="录屏"
+          description="选择区域或屏幕开始录制，再按一次停止并预览"
+          shortcut={settings.recordScreen}
+          recording={recording === "recordScreen"}
+          disabled={disabled || saving}
+          onRecord={() => void beginRecording("recordScreen")}
+        />
       </ItemGroup>
     </section>
   )
@@ -161,7 +169,9 @@ function ShortcutItem({
         >
           {recording
             ? "请按快捷键"
-            : formatKeyboardShortcut(shortcut, window.desktop?.windowControls.platform ?? "linux")}
+            : shortcut
+              ? formatKeyboardShortcut(shortcut, window.desktop?.windowControls.platform ?? "linux")
+              : "未设置"}
         </BeButton>
       </ItemActions>
     </Item>
@@ -172,7 +182,11 @@ function keyboardEventToAccelerator(event: KeyboardEvent): string | null {
   if (["Alt", "Shift", "Control", "Meta"].includes(event.key)) return null
   const modifiers = [
     event.ctrlKey ? "Control" : "",
-    event.metaKey ? "Command" : "",
+    event.metaKey
+      ? window.desktop?.windowControls.platform === "macos"
+        ? "Command"
+        : "Super"
+      : "",
     event.altKey ? "Alt" : "",
     event.shiftKey ? "Shift" : "",
   ].filter(Boolean)
@@ -190,7 +204,7 @@ function acceleratorKey(event: KeyboardEvent): string | null {
     ArrowDown: "Down",
     ArrowLeft: "Left",
     ArrowRight: "Right",
-    Space: "Space",
+    " ": "Space",
     Enter: "Enter",
     Tab: "Tab",
     Backspace: "Backspace",

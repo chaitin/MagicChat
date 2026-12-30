@@ -4,6 +4,14 @@
     "strict": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@magicchat/client-sdk": ["../sdk/typescript/index.ts"],
+      "@magicchat/client-sdk/mobile": ["../sdk/hosts/mobile.ts"],
+      "@magicchat/client-sdk/messages": [
+        "../sdk/typescript/messages/public.ts"
+      ],
+      "@magicchat/client-sdk/preferences": [
+        "../sdk/typescript/portable/preferences.ts"
+      ],
       "@/*": ["./src/*"],
       "@/assets/*": ["./assets/*"]
     }

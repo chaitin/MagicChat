@@ -21,8 +21,6 @@ export function messageSendErrorMessage(error: unknown): string {
     case "forbidden":
     case "http_403":
       return "当前没有发送权限，请确认会话状态后重试"
-    case "direct_friendship_required":
-      return "请先添加对方为好友后再发送消息"
     case "direct_message_unavailable":
       return "对方当前无法接收消息"
     case "not_found":

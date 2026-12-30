@@ -1,4 +1,4 @@
-import { MessagesSquare } from "lucide-react-native"
+import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
 import { Pressable, StyleSheet, View } from "react-native"
 
 import { Text } from "@/components/mi-sans-text"
@@ -38,6 +38,7 @@ export function TopicReplyPreview({
                   <View key={reply.id} style={styles.reply}>
                     <TopicReplyAvatar
                       avatar={reply.avatar}
+                      sender={reply.sender}
                       name={reply.author}
                       server={server}
                     />
@@ -58,7 +59,7 @@ export function TopicReplyPreview({
 
           <View style={styles.footer}>
             <View style={styles.link}>
-              <ThemedIcon color={colors.link} icon={MessagesSquare} size={16} />
+              <ThemedIcon color={colors.link} icon={MessageMultiple02Icon} />
               <Text style={[styles.footerText, { color: colors.link, fontWeight: "600" }]}>
                 查看话题
               </Text>
@@ -90,12 +91,14 @@ const styles = StyleSheet.create({
 
 function TopicReplyAvatar({
   avatar,
+  sender,
   name,
   server,
 }: {
   avatar: string
+  sender: { type: "user" | "app"; id: string }
   name: string
   server: ServerTarget
 }) {
-  return <AppAvatar accessibilityLabel={name} avatar={avatar} server={server} size={20} type="user" />
+  return <AppAvatar accessibilityLabel={name} avatar={avatar} entityId={sender.id} server={server} size={20} type={sender.type} />
 }

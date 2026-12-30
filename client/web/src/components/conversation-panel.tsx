@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Upload } from "lucide-react"
+import { Upload } from "@/components/icons"
 import { cn } from "@/lib/utils"
 import {
   type ClientConversation,
@@ -92,11 +92,12 @@ type ConversationPanelProps = {
     caption: string,
     captionType: ImageCaptionType
   ) => Promise<ClientMessage | null>
+  onSendSticker?: (id: string) => Promise<ClientMessage | null>
   onSendVoice: (voice: VoiceMessageRecording) => Promise<ClientMessage | null>
   onLoadBeforeMessages: () => void
   onOpenTopic?: (conversationId: string) => void
   onRichTextModeChange: (richTextMode: boolean) => void
-  onSendMessage: (content?: string) => Promise<boolean>
+  onSendMessage: (content?: string, preserveDraft?: boolean) => Promise<boolean>
   onStartMessageSelection?: (message: ConversationPanelMessage) => void
   onToggleMessageSelection?: (message: ConversationPanelMessage) => void
   replyTarget: ConversationPanelReplyTarget | null
@@ -140,6 +141,7 @@ export function ConversationPanel({
   onRespondToChoice,
   onSendFile,
   onSendImage,
+  onSendSticker,
   onSendVideo,
   onSendVoice,
   onLoadBeforeMessages,
@@ -404,6 +406,7 @@ export function ConversationPanel({
               onDraftChange={onDraftChange}
               onSendFile={onSendFile}
               onSendImage={onSendImage}
+              onSendSticker={onSendSticker}
               onSendVideo={onSendVideo}
               onSendVoice={onSendVoice}
               onSendMessage={onSendMessage}

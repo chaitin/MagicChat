@@ -15,11 +15,8 @@ describe("ClientProfileStore", () => {
 
     store.replace({
       contactApps: snapshot.contactApps.map((app) => ({ ...app })),
-      contactDirectoryMode: snapshot.contactDirectoryMode,
       contacts: snapshot.contacts.map((contact) => ({ ...contact })),
-      incomingFriendRequests: snapshot.incomingFriendRequests,
       me: { ...snapshot.me },
-      outgoingFriendRequests: snapshot.outgoingFriendRequests,
       usersById: snapshot.usersById,
     })
 
@@ -39,11 +36,8 @@ describe("ClientProfileStore", () => {
 
     store.replace({
       contactApps: [],
-      contactDirectoryMode: snapshot.contactDirectoryMode,
       contacts: [{ ...snapshot.contacts[0], online: true }],
-      incomingFriendRequests: [],
       me: snapshot.me,
-      outgoingFriendRequests: [],
       usersById: {},
     })
 
@@ -54,13 +48,13 @@ describe("ClientProfileStore", () => {
 
   it("indexes resolved users outside the contact list", () => {
     const snapshot = createSnapshot()
-    const nonFriend = createContact("user-3", "Carol")
+    const resolvedUser = createContact("user-3", "Carol")
     const store = new ClientProfileStore({
       ...snapshot,
-      usersById: { [nonFriend.id]: nonFriend },
+      usersById: { [resolvedUser.id]: resolvedUser },
     })
 
-    expect(store.getUser(nonFriend.id)).toBe(nonFriend)
+    expect(store.getUser(resolvedUser.id)).toBe(resolvedUser)
   })
 })
 
@@ -77,7 +71,6 @@ function createSnapshot() {
         type: "app" as const,
       },
     ],
-    contactDirectoryMode: "organization" as const,
     contacts: [
       {
         avatar: "",
@@ -91,7 +84,6 @@ function createSnapshot() {
         type: "user" as const,
       },
     ],
-    incomingFriendRequests: [],
     me: {
       avatar: "",
       createdAt: "2026-07-22T00:00:00Z",
@@ -103,7 +95,6 @@ function createSnapshot() {
       phone: "",
       status: "active" as const,
     },
-    outgoingFriendRequests: [],
     usersById: {},
   }
 }

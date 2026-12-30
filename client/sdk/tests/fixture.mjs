@@ -21,6 +21,10 @@ export async function fixture(t, handler) {
       const request = { path, method: req.method, params: url.searchParams, body, userId }
       if (path !== '/me') requests.push(request)
       const data = path === '/me' ? { user: { id: userId } } : await handler(request)
+      if (data?.rawHTTPResponse) {
+        res.end(JSON.stringify(data.rawHTTPResponse))
+        return
+      }
       if (data?.statusCode) {
         res.writeHead(data.statusCode)
         res.end(JSON.stringify({ success: false, error: { code: data.code } }))

@@ -1,9 +1,36 @@
+export const builtinAssistantAppId = "00000000-0000-0000-0000-000000000001"
+export const builtinAssistantDefaultName = "茉莉"
+
 export type MentionTarget = {
   id: string
   type: "user" | "app" | "all"
 }
 
 export type MentionLabelResolver = (target: MentionTarget) => string | undefined
+
+export function encodeMentions(
+  value: string,
+  mentions: import("./sdk-compose").ChatDraft["mentions"],
+) {
+  let content = value
+  for (const mention of [...mentions].sort((left, right) => right.start - left.start)) {
+    if (value.slice(mention.start, mention.end) !== "@" + mention.label) continue
+    const token =
+      mention.targetType === "all"
+        ? "{(@user/all)}"
+        : "{(@" + mention.targetType + "/" + mention.id + ")}"
+    content = content.slice(0, mention.start) + token + content.slice(mention.end)
+  }
+  return content
+}
+
+// 和服务端一致：按去除首尾空白后、已展开提及的 Unicode 码点计数。
+export function messageLengthError(content: string) {
+  const count = Array.from(content.trim()).length
+  return count > 5000
+    ? `消息最多 5000 个字符（含 @ 提及标记），请删减 ${count - 5000} 个字符或分开发送`
+    : ""
+}
 
 export type MentionPart =
   | { type: "text"; text: string }

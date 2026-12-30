@@ -23,7 +23,8 @@ import type {
   ProjectTaskImageReadURL,
   UpdateProjectTaskInput,
 } from "../../shared/account-data"
-import type { AuthenticatedClient } from "./authenticated-client"
+import type { ProjectClient } from "./project-manager"
+import { projectReceipt } from "./project-receipt.ts"
 import { detectAvatarContentType } from "./avatar-content-type.ts"
 import { hasTaskImageUpload, taskImageValidationError } from "../../shared/task-image.ts"
 import { markdownAttachmentSource } from "../../../../shared/markdown-attachment.ts"
@@ -31,10 +32,19 @@ import { markdownAttachmentSource } from "../../../../shared/markdown-attachment
 const statuses = new Set(["todo", "in_progress", "done", "canceled"])
 const reminderStates = new Set(["scheduled", "paused", "fired", "expired"])
 
+type TaskClient = ProjectClient & {
+  patch(endpoint: string, body: Record<string, unknown>): Promise<unknown>
+  delete(endpoint: string): Promise<unknown>
+  postFile(
+    endpoint: string,
+    fields: Record<string, string>,
+    file: { bytes: ArrayBuffer; name: string; fieldName: string; contentType: string },
+  ): Promise<unknown>
+}
 export class ProjectTaskManager {
-  private readonly client: AuthenticatedClient
+  private readonly client: TaskClient
 
-  constructor(client: AuthenticatedClient) {
+  constructor(client: TaskClient) {
     this.client = client
   }
 
@@ -87,20 +97,24 @@ export class ProjectTaskManager {
   async create(input: CreateProjectTaskInput): Promise<DesktopProjectTask> {
     const path = taskPath(input)
     const body = taskBody(input, true)
-    return parseTask(await this.client.post(path, body), input.projectId)
+    const data = await this.client.post(path, body)
+    return projectReceipt(() => parseTask(data, input.projectId))
   }
 
   async update(input: UpdateProjectTaskInput): Promise<DesktopProjectTask> {
     const path = taskItemPath(input)
     const body = taskBody(input, false)
     if (Object.keys(body).length === 0) invalidInput()
-    return parseTask(await this.client.patch(path, body), input.projectId, input.taskId)
+    const data = await this.client.patch(path, body)
+    return projectReceipt(() => parseTask(data, input.projectId, input.taskId))
   }
 
   async delete(input: ProjectTaskTargetInput): Promise<string> {
     const data = await this.client.delete(taskItemPath(input))
-    if (!isRecord(data) || data.task_id !== input.taskId) invalidResponse("删除任务")
-    return input.taskId
+    return projectReceipt(() => {
+      if (!isRecord(data) || data.task_id !== input.taskId) invalidResponse("删除任务")
+      return input.taskId
+    })
   }
 
   async listMembers(input: ListProjectMembersInput): Promise<ProjectPage<ProjectMember>> {
@@ -182,9 +196,13 @@ export class ProjectTaskManager {
     const path = taskItemPath(input)
     const content = checkedText(input.content, "评论", 10000).trim()
     if (!content || hasTaskImageUpload(content)) invalidInput()
-    return this.hydrateActivity(
-      parseActivity(await this.client.post(`${path}/comments`, { content }), input),
-    )
+    const data = await this.client.post(`${path}/comments`, { content })
+    const activity = projectReceipt(() => {
+      const row = parseActivity(data, input)
+      if (row.type !== "commented") invalidResponse("添加评论")
+      return row
+    })
+    return this.hydrateActivity(activity)
   }
 
   private async hydrateTaskUsers(task: DesktopProjectTask): Promise<DesktopProjectTask> {
@@ -257,17 +275,19 @@ export class ProjectTaskManager {
         contentType: input.contentType,
       },
     )
-    if (!isRecord(data) || !isRecord(data.file)) invalidResponse("上传图片")
-    const fileId = checkedId(data.file.id, "图片文件")
-    try {
-      markdownAttachmentSource(fileId)
-    } catch {
-      invalidResponse("上传图片")
-    }
-    if (!Number.isSafeInteger(data.file.size_bytes) || (data.file.size_bytes as number) <= 0) {
-      invalidResponse("上传图片")
-    }
-    return { fileId, sizeBytes: data.file.size_bytes as number }
+    return projectReceipt(() => {
+      if (!isRecord(data) || !isRecord(data.file)) invalidResponse("上传图片")
+      const fileId = checkedId(data.file.id, "图片文件")
+      try {
+        markdownAttachmentSource(fileId)
+      } catch {
+        invalidResponse("上传图片")
+      }
+      if (!Number.isSafeInteger(data.file.size_bytes) || (data.file.size_bytes as number) <= 0) {
+        invalidResponse("上传图片")
+      }
+      return { fileId, sizeBytes: data.file.size_bytes as number }
+    })
   }
 
   async readImage(input: ReadProjectTaskImageInput): Promise<ProjectTaskImageReadURL> {

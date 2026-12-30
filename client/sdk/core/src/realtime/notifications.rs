@@ -17,23 +17,6 @@ fn compact(raw: &str, limit: usize) -> String {
     out.chars().take(limit).collect::<String>().trim().into()
 }
 
-fn body_text(body: &Value) -> (&'static str, &str) {
-    let (label, field) = match body["type"].as_str() {
-        Some("text" | "markdown") => ("", "content"),
-        Some("choice") => ("[选择]", "content"),
-        Some("image") => ("[图片]", "caption"),
-        Some("video") => ("[视频]", "caption"),
-        Some("file") => ("[文件]", "name"),
-        Some("voice") => ("[语音]", "transcript"),
-        Some("link") => ("[链接]", "title"),
-        Some("card") => ("[卡片]", "title"),
-        Some("chart") => ("[图表]", "title"),
-        Some("forward_bundle") => return ("[聊天记录]", ""),
-        _ => return ("收到一条新消息", ""),
-    };
-    (label, body[field].as_str().unwrap_or_default())
-}
-
 impl Client {
     pub(crate) fn set_notifications_enabled(&self, a: &Value) -> Result {
         self.live
@@ -42,12 +25,18 @@ impl Client {
         Ok(Value::Null)
     }
     // 只读取已提交的资料，不能为通知补拉整个通讯录，也不把原始 ID 当作昵称。
-    fn summary(&self, body: &Value) -> (String, bool) {
-        let (prefix, mut rest) = body_text(body);
-        let mut out = prefix.to_owned();
-        if !prefix.is_empty() {
-            out.push(' ')
+    fn summary(&self, message: &Value) -> (String, bool) {
+        let body = &message["body"];
+        if body["type"] == "sticker" {
+            return (messages::format_message_summary(message), false);
         }
+        // 通知不展开合并转发，也不能将转发内的提及当成本次提醒。
+        if body["type"] == "forward_bundle" {
+            return ("[聊天记录]".into(), false);
+        }
+        let text = messages::summary_text(body);
+        let mut rest = text.as_str();
+        let mut out = String::new();
         let mut mentioned = false;
         while let Some(i) = rest.find('{') {
             if out.len() < 1024 {
@@ -55,49 +44,20 @@ impl Client {
             }
             let raw = &rest[i..];
             rest = &raw[1..];
-            let Some((tail, end)) = raw
-                .strip_prefix("{(@")
-                .map(|s| (s, ")}"))
-                .or_else(|| raw.strip_prefix("{{@").map(|s| (s, "}}")))
-            else {
+            let Some((ty, uid, tail)) = messages::mention_at(raw) else {
                 if out.len() < 1024 {
                     out.push('{')
                 }
                 continue;
             };
-            let Some(j) = tail
-                .as_bytes()
-                .windows(2)
-                .take(44)
-                .position(|b| b == end.as_bytes())
-            else {
-                if out.len() < 1024 {
-                    out.push('{')
-                }
-                continue;
-            };
-            let target = &tail[..j];
-            let (ty, uid) = target.split_once('/').unwrap_or(("user", target));
             let all = ty == "user" && uid == "all";
-            if !all && (!matches!(ty, "user" | "app") || uuid(uid).is_err()) {
-                if out.len() < 1024 {
-                    out.push('{')
-                }
-                continue;
-            }
-            rest = &tail[j + 2..];
+            rest = tail;
             mentioned |= all || (ty == "user" && uid.eq_ignore_ascii_case(&self.account.borrow()));
             if out.len() < 1024 {
                 let name = if all {
                     "所有人".into()
                 } else {
-                    self.notification_name(ty, uid).unwrap_or_else(|| {
-                        if ty == "user" {
-                            "用户".into()
-                        } else {
-                            "应用".into()
-                        }
-                    })
+                    self.profiles.borrow().mention_name(ty, uid)
                 };
                 out.push('@');
                 out.push_str(&name);
@@ -141,7 +101,9 @@ impl Client {
             return;
         }
         let label = self
-            .notification_name(ty, &uid)
+            .profiles
+            .borrow()
+            .cached_name(ty, &uid)
             .or_else(|| {
                 ["nickname", "name"].iter().find_map(|k| {
                     sender[*k]
@@ -151,7 +113,7 @@ impl Client {
                 })
             })
             .unwrap_or_else(|| "未知用户".into());
-        let (summary, mentioned) = self.summary(&row["body"]);
+        let (summary, mentioned) = self.summary(row);
         let profile = self.profiles.borrow().linked_profile(sender);
         self.emit(
             "notification.incoming",

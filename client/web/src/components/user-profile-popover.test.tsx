@@ -19,7 +19,7 @@ const me = {
   status: "active" as const,
 }
 
-const nonFriend = {
+const resolvedUser = {
   avatar: "",
   email: "carol@example.com",
   id: "user-3",
@@ -31,23 +31,11 @@ const nonFriend = {
   type: "user" as const,
 }
 
-describe("UserProfilePopover friendship actions", () => {
-  it("offers to add a resolved non-friend in friend mode", async () => {
-    const user = userEvent.setup()
-    const createFriendRequest = vi.fn(async () => undefined)
-
-    renderProfile({ createFriendRequest })
-
-    await user.click(screen.getByRole("button", { name: "Carol资料" }))
-    await user.click(screen.getByRole("button", { name: "加好友" }))
-
-    expect(createFriendRequest).toHaveBeenCalledWith(nonFriend.id)
-  })
-
-  it("offers messaging when the profile belongs to a friend", async () => {
+describe("UserProfilePopover direct messages", () => {
+  it("offers messaging for another member", async () => {
     const user = userEvent.setup()
 
-    renderProfile({ contacts: [nonFriend] })
+    renderProfile({ contacts: [resolvedUser] })
 
     await user.click(screen.getByRole("button", { name: "Carol资料" }))
 
@@ -57,12 +45,8 @@ describe("UserProfilePopover friendship actions", () => {
 
 function renderProfile(overrides: Partial<ClientProfileData> = {}) {
   const profileData: ClientProfileData = {
-    acceptFriendRequest: vi.fn(async () => undefined),
     contactApps: [],
-    contactDirectoryMode: "friends",
     contacts: [],
-    createFriendRequest: vi.fn(async () => undefined),
-    incomingFriendRequests: [],
     me,
     openAppConversation: vi.fn(async () => {
       throw new Error("not implemented")
@@ -70,15 +54,14 @@ function renderProfile(overrides: Partial<ClientProfileData> = {}) {
     openDirectConversation: vi.fn(async () => {
       throw new Error("not implemented")
     }),
-    outgoingFriendRequests: [],
-    usersById: { [nonFriend.id]: nonFriend },
+    usersById: { [resolvedUser.id]: resolvedUser },
     ...overrides,
   }
 
   return render(
     <MemoryRouter>
       <ClientProfileProvider {...profileData}>
-        <UserProfilePopover triggerAriaLabel="Carol资料" userId={nonFriend.id}>
+        <UserProfilePopover triggerAriaLabel="Carol资料" userId={resolvedUser.id}>
           <span>Carol</span>
         </UserProfilePopover>
       </ClientProfileProvider>

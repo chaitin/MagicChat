@@ -53,8 +53,8 @@ func (a SyncAPI) resolveUsers(c echo.Context, _ string, items []entitysync.Versi
 	})
 }
 
-func (a SyncAPI) resolveApps(c echo.Context, accountID string, items []entitysync.VersionedID) error {
-	apps, result, err := a.entities.ResolveApps(c.Request().Context(), accountID, items)
+func (a SyncAPI) resolveApps(c echo.Context, _ string, items []entitysync.VersionedID) error {
+	apps, result, err := a.entities.ResolveApps(c.Request().Context(), items)
 	if err != nil {
 		return syncFailure(c, err)
 	}

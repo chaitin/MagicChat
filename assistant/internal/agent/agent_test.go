@@ -135,7 +135,7 @@ func TestAgentBuildsSystemPromptAndUserContext(t *testing.T) {
 				ID: "project-personal", Name: "个人工作区",
 			},
 			ConversationProjects: []ProjectContextProject{
-				{ID: "project-group", Name: "Dianbao", Description: "当前群关联项目"},
+				{ID: "project-group", Name: "MagicChat", Description: "当前群关联项目"},
 			},
 		},
 	})

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LoaderCircle } from "lucide-react"
+import { LoaderCircle } from "@/components/icons"
 
 import { MentionCandidateMenu } from "@/components/conversation/mention-candidate-menu"
 import {

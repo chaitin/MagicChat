@@ -43,6 +43,8 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
     },
     clearTimeout: (id: number) => timers.delete(id),
     require(name: string) {
+      if (name.startsWith("@hugeicons/core-free-icons/"))
+        return { default: name };
       if (name === "react")
         return {
           useState(value: any) {
@@ -60,7 +62,9 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
             return (refs[ri++] ??= { current: value });
           },
           useCallback: (fn: any) => fn,
-          useLayoutEffect: (fn: () => unknown) => { pending.push(fn); },
+          useLayoutEffect: (fn: () => unknown) => {
+            pending.push(fn);
+          },
           useMemo: (fn: any) => fn(),
           useEffect(fn: any, deps: any[]) {
             const i = ei++,
@@ -106,7 +110,7 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
         };
       if (name === "react-native-safe-area-context")
         return { useSafeAreaInsets: () => insets };
-      if (name === "lucide-react-native")
+      if (name === "@/components/icons/integration-icons")
         return { Maximize2: "Maximize", Minimize2: "Minimize", Phone: "Phone" };
       if (name === "@/components/mi-sans-text") return { Text: "Text" };
       throw new Error(name);
@@ -138,7 +142,10 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
         children: child,
         backgroundColor: "white",
         onRestore: () => restored++,
-        onCompact: () => { mini = false; dock = true; },
+        onCompact: () => {
+          mini = false;
+          dock = true;
+        },
         onAccessibilityEscape() {},
       });
       pending.forEach((effect) => effect());
@@ -150,9 +157,7 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
       .find(
         (n) =>
           n.type === "Pressable" &&
-          ["返回通话", "显示小窗控制"].includes(
-            n.props?.accessibilityLabel,
-          ),
+          ["返回通话", "显示小窗控制"].includes(n.props?.accessibilityLabel),
       )
       .props.onPress();
     render();
@@ -178,13 +183,20 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
     false,
   );
   tap();
-  assert.equal(nodes(tree).some(n => n.props?.accessibilityLabel === "开启系统画中画"), false);
+  assert.equal(
+    nodes(tree).some((n) => n.props?.accessibilityLabel === "开启系统画中画"),
+    false,
+  );
   assert.equal(restored, 0);
   assert.ok(
     nodes(tree).find((n) => n.props?.accessibilityLabel === "返回完整会议"),
   );
   tap();
-  assert.equal(nodes(tree).some(n => n.props?.accessibilityLabel === "返回完整会议"), false, "a second tap hides the controls");
+  assert.equal(
+    nodes(tree).some((n) => n.props?.accessibilityLabel === "返回完整会议"),
+    false,
+    "a second tap hides the controls",
+  );
   assert.equal(restored, 0, "tapping the inline window never expands it");
   tap();
   for (const fn of timers.values()) fn();
@@ -225,9 +237,15 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
     .find((n) => n.props?.accessibilityLabel === "返回完整会议")
     .props.onPress();
   assert.equal(restored, 1);
-  nodes(tree).find((n) => n.props?.accessibilityLabel === "收起为通话条").props.onPress();
+  nodes(tree)
+    .find((n) => n.props?.accessibilityLabel === "收起为通话条")
+    .props.onPress();
   render();
-  assert.equal(tree.props.style.height, 48, "audio can shrink from PiP to the original compact dock");
+  assert.equal(
+    tree.props.style.height,
+    48,
+    "audio can shrink from PiP to the original compact dock",
+  );
   dock = false;
   mini = false;
   render();
@@ -235,22 +253,37 @@ test("native small video distinguishes tap from drag, hides controls, and stays 
   assert.equal(tree.props.style.flex, 1);
   hidden = true;
   render();
-  assert.ok(tree.props.style.left < -viewport.width, "preloaded meeting remains measured offscreen");
+  assert.ok(
+    tree.props.style.left < -viewport.width,
+    "preloaded meeting remains measured offscreen",
+  );
   assert.equal(tree.props.style.width, viewport.width);
   assert.equal(tree.props.pointerEvents, "none");
   assert.equal(tree.props.accessibilityElementsHidden, true);
   assert.equal(tree.props.importantForAccessibility, "no-hide-descendants");
-  assert.equal(tree.props.style.display, undefined, "Android WebView must keep loading while prewarmed");
+  assert.equal(
+    tree.props.style.display,
+    undefined,
+    "Android WebView must keep loading while prewarmed",
+  );
   hidden = false;
   systemPiP = true;
   render();
-  assert.equal(tree.props.style.paddingTop, 0, "system PiP has no safe-area strip");
+  assert.equal(
+    tree.props.style.paddingTop,
+    0,
+    "system PiP has no safe-area strip",
+  );
   assert.equal(tree.props.style.backgroundColor, "#202020");
   systemPiP = false;
   dock = true;
   render();
   assert.equal(tree.props.style.height, 48);
-  assert.equal(tree.props.children[0].props.style.display, undefined, "audio PiP source remains mounted while using the compact dock");
+  assert.equal(
+    tree.props.children[0].props.style.display,
+    undefined,
+    "audio PiP source remains mounted while using the compact dock",
+  );
   assert.equal(tree.props.children[0].props.style.width, viewport.width);
   assert.equal(tree.props.children[0].props.children, child);
   tap();

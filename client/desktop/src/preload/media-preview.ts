@@ -17,6 +17,7 @@ const PREVIEW_CHANNELS = {
   getTheme: "desktop-next:v1:media-preview-get-theme",
   themeChanged: "desktop-next:v1:media-preview-theme-changed",
   revealCurrent: "desktop-next:v1:media-preview-reveal-current",
+  saveCurrent: "desktop-next:v1:media-preview-save-current",
   copyImage: "desktop-next:v1:media-preview-copy-image",
 } as const
 
@@ -24,6 +25,9 @@ const platform: DesktopPlatform =
   process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux"
 
 const bridge: MediaPreviewBridge = {
+  ...(process.argv.includes("--sdk-media-preview")
+    ? { saveCurrent: () => ipcRenderer.invoke(PREVIEW_CHANNELS.saveCurrent) }
+    : {}),
   initialize: () => ipcRenderer.invoke(PREVIEW_CHANNELS.initialize),
   onChanged: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: MediaPreviewPayload) =>

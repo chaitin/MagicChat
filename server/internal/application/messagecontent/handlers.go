@@ -33,7 +33,10 @@ func (s *Service) handlers() map[string]bodyHandler {
 }
 
 func (s *Service) Prepare(ctx context.Context, accountID string, raw json.RawMessage) (json.RawMessage, error) {
-	if isEntityCard(raw) {
+	switch bodyType(raw) {
+	case TypeSticker:
+		return s.prepareSticker(ctx, raw)
+	case TypeEntityCard:
 		body, err := s.resolveEntityCard(ctx, accountID, raw)
 		if err != nil {
 			return nil, err
@@ -60,6 +63,9 @@ func (s *Service) Normalize(ctx context.Context, raw json.RawMessage) (json.RawM
 }
 
 func (s *Service) Finalize(ctx context.Context, raw json.RawMessage) (json.RawMessage, string, error) {
+	if bodyType(raw) == TypeSticker {
+		return finalizeSticker(raw)
+	}
 	handler, err := s.findHandler(raw)
 	if err != nil {
 		return nil, "", err
@@ -96,9 +102,12 @@ func (s *Service) findHandler(raw json.RawMessage) (bodyHandler, error) {
 	return handler, nil
 }
 
-func isEntityCard(raw json.RawMessage) bool {
+func bodyType(raw json.RawMessage) string {
 	var value envelope
-	return json.Unmarshal(raw, &value) == nil && strings.TrimSpace(value.Type) == TypeEntityCard
+	if json.Unmarshal(raw, &value) != nil {
+		return ""
+	}
+	return strings.TrimSpace(value.Type)
 }
 
 func (s *Service) resolveEntityCard(ctx context.Context, accountID string, raw json.RawMessage) (json.RawMessage, error) {

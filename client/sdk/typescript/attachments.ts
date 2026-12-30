@@ -1,4 +1,5 @@
 import type { Call, Subscribe, Options, JsonObject } from './common/types.js'
+import { holdResource, type ResourceHandle } from './resources/handle.js'
 
 export type AttachmentStatus =
   | 'not_downloaded'
@@ -19,7 +20,13 @@ export type LocalAttachment = AttachmentState & {
   localUri: string
   sizeBytes: number
 }
-export type HeldAttachment = LocalAttachment & { release(): Promise<void> }
+export type HeldAttachment = LocalAttachment & ResourceHandle
+export type PendingAttachmentRef = { type: 'pending'; localId: number }
+export type AttachmentRef = PendingAttachmentRef | { type: 'remote'; fileId: string }
+export type HeldPreview = ResourceHandle & {
+  localId: number
+  contentType: string
+}
 export interface UploadInput {
   /** 桌面/原生端传入本地文件路径或 URI；浏览器传入 File 或 Blob。 */
   source: string | Blob
@@ -47,26 +54,33 @@ export type TransferProgress = {
   totalBytes: number
 }
 
-export function attachmentAPI(call: Call, subscribe: Subscribe) {
-  const getStates = (ids: string[], o?: Options) =>
-    call<AttachmentState[]>('attachments.states', { ids }, o)
+export function attachmentAPI(call: Call, subscribe: Subscribe, lifetime: AbortSignal) {
+  const getStates = (ids: string[], o?: Options) => call<AttachmentState[]>('attachments.states', { ids }, o)
   const getState = async (fileId: string, o?: Options) => (await getStates([fileId], o))[0]
   const get = (fileId: string, o?: Options & { retain?: boolean }) =>
     call<LocalAttachment>('attachments.get', { fileId, retain: o?.retain }, o)
   let sequence = 0
-  async function acquire(fileId: string, o?: Options): Promise<HeldAttachment> {
+  function acquire(ref: PendingAttachmentRef, o?: Options): Promise<HeldPreview>
+  function acquire(ref: { type: 'remote'; fileId: string }, o?: Options): Promise<HeldAttachment>
+  function acquire(ref: AttachmentRef, o?: Options): Promise<HeldPreview | HeldAttachment>
+  function acquire(ref: string | { type: 'remote'; fileId: string }, o?: Options): Promise<HeldAttachment>
+  async function acquire(ref: string | AttachmentRef, o?: Options): Promise<HeldAttachment | HeldPreview> {
     const lease = ++sequence
-    const file = await call<LocalAttachment>('attachments.get', { fileId, retain: true, lease }, o)
-    let releasing: Promise<void> | undefined
-    return {
-      ...file,
-      release() {
-        return (releasing ??= call<void>('attachments.release', { fileId, lease }).catch((error) => {
-          releasing = undefined
-          throw error
-        }))
-      },
-    }
+    const pending = typeof ref !== 'string' && ref.type === 'pending'
+    const args =
+      typeof ref === 'string'
+        ? { fileId: ref, lease }
+        : ref.type === 'pending'
+          ? { localId: ref.localId, lease }
+          : { fileId: ref.fileId, lease }
+    const file = await call<LocalAttachment | Omit<HeldPreview, 'release'>>(
+      pending ? 'attachments.preview' : 'attachments.get',
+      { ...args, retain: true },
+      o,
+    )
+    return holdResource(file, lifetime, () =>
+      call<void>(pending ? 'attachments.releasePreview' : 'attachments.release', args),
+    )
   }
   function watch(
     fileId: string,
@@ -110,6 +124,7 @@ export function attachmentAPI(call: Call, subscribe: Subscribe) {
   return {
     getState,
     getStates,
+    playbackUrl: (fileId: string, o?: Options) => call<string>('attachments.playbackUrl', { fileId }, o),
     get,
     acquire,
     watch,

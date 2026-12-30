@@ -1,3 +1,4 @@
+import { XGUINativeModal as Modal } from "./xgui-native-modal";
 import {
   useCallback,
   useEffect,
@@ -6,7 +7,7 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
-} from "react"
+} from "react";
 import {
   Animated,
   Easing,
@@ -18,10 +19,10 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
-} from "react-native"
-import { Text } from "@/components/mi-sans-text"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { XGUIOverlay } from "@/xgui/components/xgui-overlay-host"
+} from "react-native";
+import { Text } from "@/components/mi-sans-text";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { XGUIOverlay } from "@/xgui/components/xgui-overlay-host";
 
 import {
   getXGUISheetDragTranslateY,
@@ -29,40 +30,40 @@ import {
   XGUI_SHEET_CLOSE_DURATION_MS,
   XGUI_SHEET_OPEN_DURATION_MS,
   XGUI_SHEET_SPRING_CONFIG,
-} from "@/xgui/components/xgui-sheet-motion"
-import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
-const ACTION_SHEET_OPEN_EASING = Easing.out(Easing.cubic)
-const ACTION_SHEET_CLOSE_EASING = Easing.out(Easing.quad)
-const ACTION_SHEET_DRAG_DISMISS_DISTANCE = 72
+} from "@/xgui/components/xgui-sheet-motion";
+import { useXGUITheme } from "@/xgui/theme/use-xgui-theme";
+const ACTION_SHEET_OPEN_EASING = Easing.out(Easing.cubic);
+const ACTION_SHEET_CLOSE_EASING = Easing.out(Easing.quad);
+const ACTION_SHEET_DRAG_DISMISS_DISTANCE = 72;
 
 export type XGUIActionSheetAction = {
-  accessibilityLabel?: string
-  closeOnPress?: boolean
-  destructive?: boolean
-  disabled?: boolean
-  deferUntilClosed?: boolean
-  label: string
-  onBeforePress?: () => void
-  onPress: () => void
-}
+  accessibilityLabel?: string;
+  closeOnPress?: boolean;
+  destructive?: boolean;
+  disabled?: boolean;
+  deferUntilClosed?: boolean;
+  label: string;
+  onBeforePress?: () => void;
+  onPress: () => void;
+};
 
 export type XGUIActionSheetProps = {
-  actions: readonly XGUIActionSheetAction[]
-  cancelDisabled?: boolean
-  cancelDestructive?: boolean
-  cancelLabel?: string
-  children?: ReactNode
-  description?: string
-  descriptionNumberOfLines?: number
-  maxContentHeight?: number
-  onAnimationComplete?: (open: boolean) => void
-  onOpenChange: (open: boolean) => void
-  open: boolean
-  title?: string
-  titleNumberOfLines?: number
-}
+  actions: readonly XGUIActionSheetAction[];
+  cancelDisabled?: boolean;
+  cancelDestructive?: boolean;
+  cancelLabel?: string;
+  children?: ReactNode;
+  description?: string;
+  descriptionNumberOfLines?: number;
+  maxContentHeight?: number;
+  onAnimationComplete?: (open: boolean) => void;
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  title?: string;
+  titleNumberOfLines?: number;
+};
 
-type AnimationPhase = "closed" | "closing" | "open" | "opening"
+type AnimationPhase = "closed" | "closing" | "open" | "opening";
 
 export function XGUIActionSheet({
   actions,
@@ -79,53 +80,53 @@ export function XGUIActionSheet({
   title,
   titleNumberOfLines,
 }: XGUIActionSheetProps) {
-  const insets = useSafeAreaInsets()
-  const { height: windowHeight } = useWindowDimensions()
-  const { colors } = useXGUITheme()
-  const [panelHeight, setPanelHeight] = useState(0)
-  const [backdropOpacity] = useState(() => new Animated.Value(0))
-  const [panelTranslateY] = useState(() => new Animated.Value(windowHeight))
-  const animationRef = useRef<Animated.CompositeAnimation | null>(null)
-  const animationPhaseRef = useRef<AnimationPhase>("closed")
-  const animationCompleteRef = useRef(onAnimationComplete)
-  const actionLockedRef = useRef(false)
-  const closeRequestedRef = useRef(false)
-  const pendingActionRef = useRef<(() => void) | null>(null)
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const { colors } = useXGUITheme();
+  const [panelHeight, setPanelHeight] = useState(0);
+  const [backdropOpacity] = useState(() => new Animated.Value(0));
+  const [panelTranslateY] = useState(() => new Animated.Value(windowHeight));
+  const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const animationPhaseRef = useRef<AnimationPhase>("closed");
+  const animationCompleteRef = useRef(onAnimationComplete);
+  const actionLockedRef = useRef(false);
+  const closeRequestedRef = useRef(false);
+  const pendingActionRef = useRef<(() => void) | null>(null);
   const keyboardVisible = useSyncExternalStore(
     subscribeToKeyboardVisibility,
     () => Keyboard.isVisible(),
-    () => false
-  )
-  const presentationOpen = open && !keyboardVisible
-  const [rendered, setRendered] = useState(presentationOpen)
-  const presentationOpenRef = useRef(presentationOpen)
+    () => false,
+  );
+  const presentationOpen = open && !keyboardVisible;
+  const [rendered, setRendered] = useState(presentationOpen);
+  const presentationOpenRef = useRef(presentationOpen);
 
-  if (presentationOpen && !rendered) setRendered(true)
-
-  useEffect(() => {
-    presentationOpenRef.current = presentationOpen
-  }, [presentationOpen])
+  if (presentationOpen && !rendered) setRendered(true);
 
   useEffect(() => {
-    animationCompleteRef.current = onAnimationComplete
-  }, [onAnimationComplete])
+    presentationOpenRef.current = presentationOpen;
+  }, [presentationOpen]);
 
   useEffect(() => {
-    if (open && keyboardVisible) Keyboard.dismiss()
-  }, [keyboardVisible, open])
+    animationCompleteRef.current = onAnimationComplete;
+  }, [onAnimationComplete]);
 
   useEffect(() => {
-    if (!open) return
-    actionLockedRef.current = false
-    closeRequestedRef.current = false
-    pendingActionRef.current = null
-  }, [open])
+    if (open && keyboardVisible) Keyboard.dismiss();
+  }, [keyboardVisible, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    actionLockedRef.current = false;
+    closeRequestedRef.current = false;
+    pendingActionRef.current = null;
+  }, [open]);
 
   const startCloseAnimation = useCallback(() => {
-    if (!rendered || animationPhaseRef.current === "closing") return
+    if (!rendered || animationPhaseRef.current === "closing") return;
 
-    animationPhaseRef.current = "closing"
-    animationRef.current?.stop()
+    animationPhaseRef.current = "closing";
+    animationRef.current?.stop();
     const animation = Animated.parallel([
       Animated.timing(backdropOpacity, {
         duration: XGUI_SHEET_CLOSE_DURATION_MS,
@@ -139,43 +140,37 @@ export function XGUIActionSheet({
         toValue: panelHeight || windowHeight,
         useNativeDriver: true,
       }),
-    ])
-    animationRef.current = animation
+    ]);
+    animationRef.current = animation;
     animation.start(({ finished }) => {
-      if (!finished || animationPhaseRef.current !== "closing") return
+      if (!finished || animationPhaseRef.current !== "closing") return;
 
-      animationPhaseRef.current = "closed"
-      setRendered(false)
-      animationCompleteRef.current?.(false)
+      animationPhaseRef.current = "closed";
+      setRendered(false);
+      animationCompleteRef.current?.(false);
       if (pendingActionRef.current) {
-        const pendingAction = pendingActionRef.current
-        pendingActionRef.current = null
-        actionLockedRef.current = false
-        requestAnimationFrame(pendingAction)
+        const pendingAction = pendingActionRef.current;
+        pendingActionRef.current = null;
+        actionLockedRef.current = false;
+        requestAnimationFrame(pendingAction);
       }
-    })
-  }, [
-    backdropOpacity,
-    panelHeight,
-    panelTranslateY,
-    rendered,
-    windowHeight,
-  ])
+    });
+  }, [backdropOpacity, panelHeight, panelTranslateY, rendered, windowHeight]);
 
   const requestClose = useCallback(() => {
-    if (cancelDisabled || closeRequestedRef.current) return
-    closeRequestedRef.current = true
-    startCloseAnimation()
-    onOpenChange(false)
-  }, [cancelDisabled, onOpenChange, startCloseAnimation])
+    if (cancelDisabled || closeRequestedRef.current) return;
+    closeRequestedRef.current = true;
+    startCloseAnimation();
+    onOpenChange(false);
+  }, [cancelDisabled, onOpenChange, startCloseAnimation]);
 
   const restorePanelPosition = useCallback(() => {
     Animated.spring(panelTranslateY, {
       ...XGUI_SHEET_SPRING_CONFIG,
       toValue: 0,
       useNativeDriver: true,
-    }).start()
-  }, [panelTranslateY])
+    }).start();
+  }, [panelTranslateY]);
 
   const panResponder = useMemo(
     () =>
@@ -186,22 +181,20 @@ export function XGUIActionSheet({
           Math.abs(gestureState.dy) > 4 &&
           Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
         onPanResponderGrant: () => {
-          panelTranslateY.stopAnimation()
+          panelTranslateY.stopAnimation();
         },
         onPanResponderMove: (_, gestureState) => {
-          panelTranslateY.setValue(
-            getXGUISheetDragTranslateY(gestureState.dy)
-          )
+          panelTranslateY.setValue(getXGUISheetDragTranslateY(gestureState.dy));
         },
         onPanResponderRelease: (_, gestureState) => {
           if (
             gestureState.dy >= ACTION_SHEET_DRAG_DISMISS_DISTANCE ||
             gestureState.vy >= 0.75
           ) {
-            onOpenChange(false)
-            return
+            onOpenChange(false);
+            return;
           }
-          restorePanelPosition()
+          restorePanelPosition();
         },
         onPanResponderTerminate: restorePanelPosition,
       }),
@@ -211,61 +204,64 @@ export function XGUIActionSheet({
       panelTranslateY,
       presentationOpen,
       restorePanelPosition,
-    ]
-  )
+    ],
+  );
 
   useEffect(() => {
     if (presentationOpen) {
-      if (!rendered || panelHeight <= 0) return
+      if (!rendered || panelHeight <= 0) return;
       if (
         animationPhaseRef.current === "open" ||
         animationPhaseRef.current === "opening"
       ) {
-        return
+        return;
       }
 
-      animationPhaseRef.current = "opening"
-      animationRef.current?.stop()
-      panelTranslateY.setValue(panelHeight)
-      backdropOpacity.setValue(0)
-      const animation = Animated.parallel([
-        Animated.timing(backdropOpacity, {
-          duration: XGUI_SHEET_OPEN_DURATION_MS,
-          easing: ACTION_SHEET_OPEN_EASING,
-          toValue: 1,
-          useNativeDriver: true,
-        }),
-        Animated.sequence([
-          Animated.timing(panelTranslateY, {
+      animationPhaseRef.current = "opening";
+      animationRef.current?.stop();
+      panelTranslateY.setValue(panelHeight);
+      backdropOpacity.setValue(0);
+      const animation = Animated.parallel(
+        [
+          Animated.timing(backdropOpacity, {
             duration: XGUI_SHEET_OPEN_DURATION_MS,
             easing: ACTION_SHEET_OPEN_EASING,
-            toValue: -8,
+            toValue: 1,
             useNativeDriver: true,
           }),
-          Animated.spring(panelTranslateY, {
-            damping: 25,
-            mass: 1,
-            stiffness: 550,
-            toValue: 0,
-            useNativeDriver: true,
-          }),
-        ]),
-      ], { stopTogether: false })
-      animationRef.current = animation
+          Animated.sequence([
+            Animated.timing(panelTranslateY, {
+              duration: XGUI_SHEET_OPEN_DURATION_MS,
+              easing: ACTION_SHEET_OPEN_EASING,
+              toValue: -8,
+              useNativeDriver: true,
+            }),
+            Animated.spring(panelTranslateY, {
+              damping: 25,
+              mass: 1,
+              stiffness: 550,
+              toValue: 0,
+              useNativeDriver: true,
+            }),
+          ]),
+        ],
+        { stopTogether: false },
+      );
+      animationRef.current = animation;
       animation.start(() => {
         if (
           animationPhaseRef.current !== "opening" ||
           !presentationOpenRef.current
         ) {
-          return
+          return;
         }
-        animationPhaseRef.current = "open"
-        animationCompleteRef.current?.(true)
-      })
-      return
+        animationPhaseRef.current = "open";
+        animationCompleteRef.current?.(true);
+      });
+      return;
     }
 
-    startCloseAnimation()
+    startCloseAnimation();
   }, [
     backdropOpacity,
     panelHeight,
@@ -273,28 +269,26 @@ export function XGUIActionSheet({
     presentationOpen,
     rendered,
     startCloseAnimation,
-  ])
+  ]);
 
   useEffect(
     () => () => {
-      animationRef.current?.stop()
+      animationRef.current?.stop();
     },
-    []
-  )
+    [],
+  );
 
   const handlePanelLayout = useCallback((event: LayoutChangeEvent) => {
-    const nextHeight = event.nativeEvent.layout.height
-    if (nextHeight > 0) setPanelHeight(nextHeight)
-  }, [])
+    const nextHeight = event.nativeEvent.layout.height;
+    if (nextHeight > 0) setPanelHeight(nextHeight);
+  }, []);
 
-  if (!rendered) return null
+  if (!rendered) return null;
 
   return (
-    <XGUIOverlay onRequestClose={open ? requestClose : undefined}>
+    <XGUIOverlay onRequestClose={requestClose}>
       <View pointerEvents="box-none" style={styles.portal}>
-        <Animated.View
-          style={[styles.backdrop, { opacity: backdropOpacity }]}
-        >
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
           <Pressable
             accessibilityLabel={cancelLabel}
             accessibilityRole="button"
@@ -323,10 +317,7 @@ export function XGUIActionSheet({
             ]}
           >
             <View
-              style={[
-                styles.dragHandle,
-                { backgroundColor: colors.separator },
-              ]}
+              style={[styles.dragHandle, { backgroundColor: colors.separator }]}
             />
           </View>
           <View style={{ backgroundColor: colors.background2 }}>
@@ -364,9 +355,7 @@ export function XGUIActionSheet({
                   ? {
                       maxHeight: Math.max(
                         0,
-                        maxContentHeight -
-                          (title || description ? 56 : 0) -
-                          20
+                        maxContentHeight - (title || description ? 56 : 0) - 20,
                       ),
                     }
                   : undefined
@@ -374,36 +363,30 @@ export function XGUIActionSheet({
             >
               {actions.map((action, index) => (
                 <Pressable
-                  accessibilityLabel={
-                    action.accessibilityLabel ?? action.label
-                  }
+                  accessibilityLabel={action.accessibilityLabel ?? action.label}
                   accessibilityRole="button"
                   accessibilityState={{ disabled: action.disabled }}
                   disabled={action.disabled}
                   key={`${action.label}-${index}`}
                   onPress={() => {
-                    if (
-                      actionLockedRef.current ||
-                      closeRequestedRef.current
-                    ) {
-                      return
+                    if (actionLockedRef.current || closeRequestedRef.current) {
+                      return;
                     }
-                    action.onBeforePress?.()
+                    action.onBeforePress?.();
                     if (action.closeOnPress === false) {
-                      action.onPress()
-                      return
+                      action.onPress();
+                      return;
                     }
-                    actionLockedRef.current = true
-                    closeRequestedRef.current = true
-                    const deferUntilClosed =
-                      action.deferUntilClosed === true
+                    actionLockedRef.current = true;
+                    closeRequestedRef.current = true;
+                    const deferUntilClosed = action.deferUntilClosed === true;
                     if (deferUntilClosed) {
-                      pendingActionRef.current = action.onPress
+                      pendingActionRef.current = action.onPress;
                     }
-                    startCloseAnimation()
-                    onOpenChange(false)
+                    startCloseAnimation();
+                    onOpenChange(false);
                     if (!deferUntilClosed) {
-                      setTimeout(action.onPress, 0)
+                      setTimeout(action.onPress, 0);
                     }
                   }}
                   style={({ pressed }) => [
@@ -490,16 +473,16 @@ export function XGUIActionSheet({
         ) : null}
       </View>
     </XGUIOverlay>
-  )
+  );
 }
 
 function subscribeToKeyboardVisibility(onChange: () => void) {
-  const showSubscription = Keyboard.addListener("keyboardDidShow", onChange)
-  const hideSubscription = Keyboard.addListener("keyboardDidHide", onChange)
+  const showSubscription = Keyboard.addListener("keyboardDidShow", onChange);
+  const hideSubscription = Keyboard.addListener("keyboardDidHide", onChange);
   return () => {
-    showSubscription.remove()
-    hideSubscription.remove()
-  }
+    showSubscription.remove();
+    hideSubscription.remove();
+  };
 }
 
 const styles = StyleSheet.create({
@@ -571,4 +554,4 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     textAlign: "center",
   },
-})
+});

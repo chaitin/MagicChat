@@ -47,6 +47,7 @@ export {
   type XGUIPopoverMenuProps,
 } from "@/xgui/components/xgui-popover-menu"
 export type { XGUIPopoverPlacement } from "@/xgui/components/xgui-popover-menu-model"
+export { XGUIPreviewBar, type XGUIPreviewBarProps } from "@/xgui/components/xgui-preview-bar"
 export {
   XGUIProgress,
   type XGUIProgressProps,

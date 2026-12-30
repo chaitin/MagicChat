@@ -44,6 +44,7 @@ export function ProjectCreateDialog({
   const [groupKeyword, setGroupKeyword] = useState("")
   const [selectedGroupIds, setSelectedGroupIds] = useState<Set<string>>(() => new Set())
   const [creating, setCreating] = useState(false)
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const indexedGroups = useMemo(
     () =>
       groups.map((group) => ({
@@ -59,7 +60,7 @@ export function ProjectCreateDialog({
         .map(({ group }) => group),
     [indexedGroups, groupKeyword],
   )
-  const canCreate = Boolean(name.trim()) && !loading && !creating
+  const canCreate = Boolean(name.trim()) && !loading && !creating && !unconfirmed
 
   useEffect(() => {
     mounted.current = true
@@ -95,7 +96,10 @@ export function ProjectCreateDialog({
         groupIds: [...selectedGroupIds],
       })
       if (!mounted.current) return
-      if (!result.ok) throw new Error(result.error.message)
+      if (!result.ok) {
+        if (result.error.code === "unconfirmed") setUnconfirmed(true)
+        throw new Error(result.error.message)
+      }
       showToast({ title: "项目已创建", status: "success" })
       onCreated(result.data)
     } catch (error) {

@@ -13,9 +13,9 @@ const resizedFiles = [
   "features/conversation/voice/message-voice-gesture-overlay.tsx",
   "features/entity-details/entity-detail-action.tsx",
   "features/entity-details/entity-detail-fields.tsx",
-  "features/me/me-screen.tsx",
-  "features/projects/office-screen.tsx",
-  "features/storage/storage-management-screen.tsx",
+  "features/me/settings-view.tsx",
+  "features/projects/office-view.tsx",
+  "features/storage/storage-management-view.tsx",
   "xgui/components/xgui-list.tsx",
   "xgui/components/xgui-popover-menu.tsx",
 ]
@@ -49,7 +49,7 @@ test("普通字号不再使用17或22，仅指定大标题保留18或20，表情
   }
   assert.deepEqual(larger, {
     "components/navigation/page-header.tsx": [18],
-    "features/entity-details/entity-detail-screen.tsx": [18],
+    "features/entity-details/entity-profile-view.tsx": [18],
     "features/qr-scanner/qr-scanner-screen.tsx": [18],
     "features/qr-scanner/qr-webview-screen.tsx": [18],
     "features/servers/server-management-screen.tsx": [20],
@@ -67,7 +67,7 @@ test("原18号文字改16，列表副标题为12，聊天正文保持15", () => 
 
 test("添加账号、添加服务器及其他默认按钮统一使用16号字", () => {
   for (const [path, label] of [
-    ["features/accounts/account-management-screen.tsx", "添加账号"],
+    ["features/accounts/account-management-view.tsx", "添加账号"],
     ["features/servers/server-management-screen.tsx", "添加服务器"],
   ]) {
     const file = ts.createSourceFile(path, readFileSync(join(root, path), "utf8"), ts.ScriptTarget.Latest, true)

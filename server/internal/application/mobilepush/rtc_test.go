@@ -55,7 +55,7 @@ func rtcPushFixture(t *testing.T) (*Service, store.RTCNotification, *fakeGateway
 	}
 
 	if db.Dialector.Name() != "postgres" {
-		if err := db.AutoMigrate(&store.RTCIntegrationTarget{}, &store.RTCIntegrationInvitation{}, &store.UserBlock{}, &store.UserFriendship{}, &store.RTCNotification{}, &store.RTCNotificationDelivery{}); err != nil {
+		if err := db.AutoMigrate(&store.RTCIntegrationTarget{}, &store.RTCIntegrationInvitation{}, &store.UserBlock{}, &store.RTCNotification{}, &store.RTCNotificationDelivery{}); err != nil {
 			t.Fatal(err)
 		}
 	}

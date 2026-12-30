@@ -1,6 +1,13 @@
-import { normalizeMeetingCard, type MeetingReference } from './meeting-reference.js'
-import { normalizeDocumentCardMetadata, type DocumentCardMetadata } from './document-card.js'
 import type { Call, Subscribe, Event, Options, JsonObject } from './common/types.js'
+import { projectMessage, type Message } from './messages/model.js'
+export {
+  readMessageBody,
+  type Message,
+  type MessageBody,
+  type PendingMessage,
+  type FailedMessage,
+  type ConfirmedMessage,
+} from './messages/model.js'
 import { watchQuery } from './common/subscription.js'
 import { withSource, type AttachmentKind, type AttachmentMessage } from './attachments.js'
 import type {
@@ -51,90 +58,11 @@ export type FileQuery = {
   cursor?: string | null
   limit?: number
 }
-export type MessageBody =
-  | { type: 'text' | 'markdown'; content: string }
-  | ({
-      type: 'card'
-      title: string
-      description: string
-      url: string
-      rtc?: MeetingReference
-    } & DocumentCardMetadata)
-  | {
-      type: AttachmentKind
-      fileId?: string
-      name?: string
-      sizeBytes?: number
-      durationMs?: number
-      caption?: string
-    }
-  | {
-      type: 'choice'
-      content: string
-      selection: 'single' | 'multiple'
-      options: { id: string; label: string }[]
-    }
-  | { type: 'system'; content?: string }
-  | { type: 'unknown'; raw: JsonObject }
-
-/** 只投影已知正文，不改变原始消息、扩展字段和云端 JSON。撤回消息没有正文。 */
-export function readMessageBody(body: JsonObject | undefined): MessageBody | undefined {
-  if (!body) return undefined
-  const meeting = normalizeMeetingCard(body)
-  if (meeting) return meeting
-  const { type, content, selection, options } = body
-  if ((type === 'text' || type === 'markdown') && typeof content === 'string')
-    return {
-      type,
-      content,
-    }
-  if (
-    type === 'card' &&
-    typeof body.title === 'string' &&
-    typeof body.url === 'string' &&
-    typeof body.description === 'string'
-  )
-    return {
-      type,
-      title: body.title,
-      description: body.description,
-      url: body.url,
-      ...normalizeDocumentCardMetadata(body),
-    }
-  if (type === 'system') return { type, content: typeof content === 'string' ? content : undefined }
-  if (
-    type === 'choice' &&
-    typeof content === 'string' &&
-    (selection === 'single' || selection === 'multiple') &&
-    Array.isArray(options) &&
-    options.every((v) => typeof v?.id === 'string' && typeof v.label === 'string')
-  )
-    return { type, content, selection, options }
-  if (type === 'image' || type === 'file' || type === 'voice' || type === 'video') {
-    const duration =
-      typeof body.duration_ms === 'string' ? Number(body.duration_ms) : body.duration_ms
-    return {
-      type,
-      fileId: typeof body.file_id === 'string' ? body.file_id : undefined,
-      name: typeof body.name === 'string' ? body.name : undefined,
-      sizeBytes: typeof body.size_bytes === 'number' ? body.size_bytes : undefined,
-      durationMs:
-        typeof duration === 'number' && Number.isSafeInteger(duration) ? duration : undefined,
-      caption: typeof body.caption === 'string' ? body.caption : undefined,
-    }
-  }
-  return { type: 'unknown', raw: body }
+function projectPage<T extends Page>(page: T): T {
+  return { ...page, messages: page.messages.map(projectMessage) }
 }
-export interface Message extends JsonObject {
-  localId: number
-  id?: string
-  seq?: number
-  body?: JsonObject
-  conversation_id: string
-  conversationId: string
-  clientMessageId?: string
-  client_message_id?: string
-  sendStatus: 'pending' | 'retrying' | 'sent' | 'failed'
+function projectResults(result: MessageResults): MessageResults {
+  return { ...result, items: result.items.map(projectMessage) }
 }
 export type Page = {
   messages: Message[]
@@ -161,6 +89,34 @@ function concerns(event: Event, conversationId: string) {
 }
 
 export function messagesAPI(call: Call, subscribe: Subscribe) {
+  // 既有宿主实现的 Client 仍然可赋值；新内核随包提供失败消息处理能力。
+  const local: {
+    /** 用同一图片转换得到的 WebP 重试，沿用原键、说明、引用及原件预览。 */
+    retryImage?: (
+      input: {
+        conversationId: string
+        localId: number
+        clientMessageId: string
+        source: string | Blob
+      },
+      o?: Options,
+    ) => Promise<Message>
+    /** 仅移除本机未确认的终态失败记录，不会撤回远端消息。 */
+    deleteFailed?: (
+      input: {
+        conversationId: string
+        localId: number
+        clientMessageId: string
+      },
+      o?: Options,
+    ) => Promise<null>
+  } = {
+    deleteFailed: (input, o) => call<null>('messages.deleteFailed', input, o),
+    retryImage: (input, o) =>
+      withSource(input, (args) => call<Message>('messages.retryImage', args, o)).then(
+        projectMessage,
+      ),
+  }
   function sendAttachment<K extends AttachmentKind>(
     kind: K,
     input: AttachmentMessage & (K extends 'voice' ? { durationMs: number } : unknown),
@@ -168,26 +124,50 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
   ) {
     return withSource(input, (args) =>
       call<Message>('messages.sendAttachment', { ...args, kind }, o),
-    )
+    ).then(projectMessage)
   }
   return {
     sendAttachment,
+    sendSticker: (
+      {
+        conversationId,
+        stickerId,
+        replyToMessageId,
+      }: {
+        conversationId: string
+        stickerId: string
+        replyToMessageId?: string
+      },
+      o?: Options,
+    ) =>
+      call<Message>(
+        'messages.send',
+        {
+          conversationId,
+          body: { type: 'sticker', sticker_id: stickerId },
+          replyToMessageId,
+        },
+        o,
+      ).then(projectMessage),
     sendFile: (input: AttachmentMessage, o?: Options) => sendAttachment('file', input, o),
     sendImage: (input: AttachmentMessage, o?: Options) => sendAttachment('image', input, o),
     sendVideo: (input: AttachmentMessage, o?: Options) => sendAttachment('video', input, o),
     sendVoice: (input: AttachmentMessage & { durationMs: number }, o?: Options) =>
       sendAttachment('voice', input, o),
-    get: (id: string, o?: Options) => call<Message | null>('messages.get', { id }, o),
-    search: (a: SearchQuery, o?: Options) => call<MessageResults>('messages.search', a, o),
+    get: (id: string, o?: Options) =>
+      call<Message | null>('messages.get', { id }, o).then((row) => row && projectMessage(row)),
+    search: (a: SearchQuery, o?: Options) =>
+      call<MessageResults>('messages.search', a, o).then(projectResults),
     /** 在线检索最近一年内的授权消息，服务端最多返回 10 条，不写入本地历史。 */
     searchCloud: (query: CloudSearchQuery, o?: Options) =>
       call<{ items: CloudSearchHit[] }>('messages.searchCloud', query, o),
     listAttachments: (a: FileQuery, o?: Options) =>
-      call<MessageResults>('messages.attachments', a, o),
+      call<MessageResults>('messages.attachments', a, o).then(projectResults),
     /** 按服务端游标列出会话文件记录，不自动下载文件。 */
     listCloudAttachments: (query: CloudAttachmentQuery, o?: Options) =>
       call<HistoryPage<CloudAttachment>>('messages.cloudAttachments', query, o),
-    pending: (o?: Options) => call<Message[]>('messages.pending', {}, o),
+    pending: (o?: Options) =>
+      call<Message[]>('messages.pending', {}, o).then((rows) => rows.map(projectMessage)),
     forward: (input: ForwardInput, o?: Options) =>
       call<ForwardResult>('messages.forward', input, o),
     listReactionUsers: (conversationId: string, messageId: string, text: string, o?: Options) =>
@@ -205,10 +185,16 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
         conversationId: string
         body: JsonObject
         replyToMessageId?: string
+        consumeDraft?: { revision: number }
       },
       o?: Options,
-    ) => call<Message>('messages.send', a, o),
-    retry: (localId: number, o?: Options) => call<Message>('messages.retry', { localId }, o),
+    ) =>
+      call<Message>(a.consumeDraft ? 'messages.sendWithDraft' : 'messages.send', a, o).then(
+        projectMessage,
+      ),
+    retry: (localId: number, o?: Options) =>
+      call<Message>('messages.retry', { localId }, o).then(projectMessage),
+    ...local,
     revoke: (conversationId: string, messageId: string, o?: Options) =>
       call<JsonObject>('messages.revoke', { conversationId, messageId }, o),
     react: (
@@ -239,9 +225,11 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
       const [conversationId, messageId, optionIds, o] = args
       return call<JsonObject>('vote', { conversationId, messageId, optionIds }, o)
     },
-    list: (a: MessageQuery, o?: Options) => call<Page>('messages.list', a, o),
+    /** localOnly 只读本地窗口，不触发补拉；watch 自行管理首次查询与后续重读。 */
+    list: (a: MessageQuery & { localOnly?: boolean }, o?: Options) =>
+      call<Page>('messages.list', a, o).then(projectPage),
     locate: (a: LocateQuery, o?: Options) =>
-      call<Page & { targetIndex: number }>('messages.locate', a, o),
+      call<Page & { targetIndex: number }>('messages.locate', a, o).then(projectPage),
     subscribe: (conversationId: string, fn: (e: Event) => void) =>
       subscribe((e) => {
         if (concerns(e, conversationId)) fn(e)
@@ -261,7 +249,7 @@ export function messagesAPI(call: Call, subscribe: Subscribe) {
             localOnly: !initial,
           })
           initial = false
-          return page
+          return projectPage(page)
         },
         (e) =>
           concerns(e, query.conversationId) ||

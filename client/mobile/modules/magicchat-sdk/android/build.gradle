@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'cloud.baizhi'
+version = '1.0.0'
+
+android {
+  namespace 'cloud.baizhi.sdk'
+  sourceSets.main.jniLibs.srcDirs = ['sdk/jni']
+  defaultConfig {
+    minSdk 26
+    versionCode 1
+    versionName '1.0.0'
+    consumerProguardFiles 'sdk/proguard.txt'
+  }
+}
+
+dependencies {
+  implementation files('sdk/classes.jar')
+  implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}

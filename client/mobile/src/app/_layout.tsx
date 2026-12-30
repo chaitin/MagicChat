@@ -1,14 +1,12 @@
-import { Stack, usePathname } from "expo-router"
+import { Stack, useGlobalSearchParams, usePathname, useRouter } from "expo-router"
 import { useFonts } from "expo-font"
 import * as SplashScreen from "expo-splash-screen"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { useAccountControls, useSessionScope } from "@/providers/sdk-workspace"
 
 import { initializeInputEmojiFallback } from "@/native/android-emoji-font-fallback"
 import { AppProviders } from "@/providers/app-providers"
-import { useAuth } from "@/providers/auth-provider"
-import { useServers } from "@/providers/server-provider"
-
-const MINIMUM_SPLASH_TIME_MS = 500
+import { MigrationPreflight } from "@/features/bootstrap/migration-preflight"
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
 
@@ -27,76 +25,63 @@ export default function RootLayout() {
     void initializeInputEmojiFallback().finally(() => {
       if (active) setInputFontsInitialized(true)
     })
-    return () => { active = false }
+    return () => {
+      active = false
+    }
   }, [fontError, fontsLoaded])
   const fontsReady = (fontsLoaded || Boolean(fontError)) && inputFontsInitialized
   return (
-    <AppProviders>
-      <NativeSplashController fontsReady={fontsReady} />
-      {fontsReady ? <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="init" />
-        <Stack.Screen name="login" />
-        <Stack.Screen name="account-management" />
-        <Stack.Screen name="server-management" />
-        <Stack.Screen name="server-editor" />
-        <Stack.Screen name="(app)" />
-        <Stack.Screen
-          name="image-preview"
-          options={{ animation: "fade", presentation: "fullScreenModal" }}
-        />
-        <Stack.Screen
-          name="video-preview"
-          options={{ animation: "fade", presentation: "fullScreenModal" }}
-        />
-      </Stack> : null}
+    <AppProviders preflight={<MigrationPreflight />}>
+      <RootRoutes fontsReady={fontsReady} />
     </AppProviders>
   )
 }
 
-function NativeSplashController({ fontsReady }: { fontsReady: boolean }) {
+function RootRoutes({ fontsReady }: { fontsReady: boolean }) {
+  const sdk = useSessionScope()
+  const busy = useAccountControls()?.busy
+  if (!sdk || !fontsReady) return null
+  return (
+    <>
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="login" options={{ gestureEnabled: !busy }} />
+        <Stack.Screen name="account-management" options={{ gestureEnabled: !busy }} />
+        <Stack.Screen name="server-management" />
+        <Stack.Screen name="server-editor" />
+        <Stack.Protected guard={!!sdk.session}>
+          <Stack.Screen name="(app)" />
+          <Stack.Screen
+            name="image-preview"
+            options={{ animation: "fade", presentation: "fullScreenModal" }}
+          />
+          <Stack.Screen
+            name="video-preview"
+            options={{ animation: "fade", presentation: "fullScreenModal" }}
+          />
+        </Stack.Protected>
+      </Stack>
+      <SDKStartup signedIn={!!sdk.session} generation={sdk.generation} />
+    </>
+  )
+}
+
+function SDKStartup({ signedIn, generation }: { signedIn: boolean; generation: number }) {
+  const router = useRouter()
   const pathname = usePathname()
-  const { isAuthenticated, isHydrated: isAuthHydrated } = useAuth()
-  const { isHydrated: areServersHydrated } = useServers()
-  const [minimumTimeElapsed, setMinimumTimeElapsed] = useState(false)
-
+  const { mode } = useGlobalSearchParams<{ mode?: string }>()
+  const handled = useRef(0)
   useEffect(() => {
-    const timeout = setTimeout(
-      () => setMinimumTimeElapsed(true),
-      MINIMUM_SPLASH_TIME_MS
-    )
-    return () => clearTimeout(timeout)
-  }, [])
-
+    if (generation === handled.current) return
+    handled.current = generation
+    // Expo 的外层容器只认识内部根节点，应用页面必须通过 Router 的路径切换。
+    // 首页和普通登录页已有声明式重定向；不要再次替换刚刚挂载的消息列表。
+    if (pathname === "/" || (signedIn && pathname === "/login" && mode !== "add-account")) return
+    if (router.canDismiss()) router.dismissAll()
+    router.replace(signedIn ? "/messages" : "/login")
+  }, [generation, mode, pathname, router, signedIn])
   useEffect(() => {
-    if (
-      !fontsReady ||
-      !isAuthHydrated ||
-      !areServersHydrated ||
-      !minimumTimeElapsed ||
-      pathname === "/" ||
-      pathname === "/init"
-    ) {
-      return
-    }
-
-    const routeIsReady = isAuthenticated
-      ? true
-      : pathname === "/login" ||
-        pathname === "/account-management" ||
-        pathname === "/server-editor" ||
-        pathname === "/server-management"
-    if (!routeIsReady) return
-
-    void SplashScreen.hideAsync().catch(() => undefined)
-  }, [
-    fontsReady,
-    areServersHydrated,
-    isAuthenticated,
-    isAuthHydrated,
-    minimumTimeElapsed,
-    pathname,
-  ])
-
+    if (pathname !== "/") void SplashScreen.hideAsync().catch(() => undefined)
+  }, [pathname])
   return null
 }

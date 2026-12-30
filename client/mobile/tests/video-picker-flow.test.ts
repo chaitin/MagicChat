@@ -29,7 +29,7 @@ test("相册入口使用 Expo 系统选择器混合选择照片和视频", async
 test("系统相册选择器不依赖自定义媒体库页面和读取权限", async () => {
   const [layout, profile, picker] = await Promise.all([
     source("src/app/(app)/_layout.tsx"),
-    source("src/features/me/profile-screen.tsx"),
+    source("src/features/me/profile-view.tsx"),
     source("src/features/conversation/composer/message-upload-picker.ts"),
   ])
 

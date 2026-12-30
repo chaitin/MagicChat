@@ -1,4 +1,5 @@
-import { Play } from "lucide-react-native"
+import PlayIcon from "@hugeicons/core-free-icons/dist/esm/PlayIcon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { useRef } from "react"
 import { Pressable, StyleSheet } from "react-native"
 
@@ -6,15 +7,16 @@ import { useXGUITheme } from "@/xgui"
 
 export function MessageVideo({ onLongPress, onPress, roundedBottom }: {
   onLongPress: () => void
-  onPress: () => void
+  onPress?: () => void
   roundedBottom: boolean
 }) {
   const { colors } = useXGUITheme()
   const didLongPressRef = useRef(false)
   return (
     <Pressable
-      accessibilityLabel="播放视频"
-      accessibilityRole="button"
+      accessibilityLabel={onPress ? "播放视频" : "待发视频"}
+      accessibilityRole={onPress ? "button" : "image"}
+      disabled={!onPress}
       onLongPress={() => {
         didLongPressRef.current = true
         onLongPress()
@@ -24,7 +26,7 @@ export function MessageVideo({ onLongPress, onPress, roundedBottom }: {
           didLongPressRef.current = false
           return
         }
-        onPress()
+        onPress?.()
       }}
       onPressIn={() => { didLongPressRef.current = false }}
       style={[
@@ -33,7 +35,7 @@ export function MessageVideo({ onLongPress, onPress, roundedBottom }: {
         { backgroundColor: colors.background4 },
       ]}
     >
-      <Play color={colors.background2} fill={colors.background2} size={28} />
+      <AppIcon icon={PlayIcon} color={colors.background2} fill={colors.background2} size={28} />
     </Pressable>
   )
 }

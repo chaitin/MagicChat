@@ -105,6 +105,7 @@ export function withMeetingMedia(
       )
     })
     return {
+      ...channel,
       post: (frame) => channel!.post(frame),
       bindMeetingMedia: media.bind,
       close: async () => {

@@ -1,0 +1,5 @@
+{
+  "platforms": ["android", "apple"],
+  "android": { "modules": ["cloud.baizhi.digitinput.DigitInputModule"] },
+  "apple": { "modules": ["DigitInputModule"] }
+}

@@ -4,11 +4,12 @@ import {
   createPinyinSearchText,
   normalizePinyinSearchQuery,
 } from "@/lib/pinyin-search"
-import { Search, UserPlus } from "lucide-react"
+import { Search, UserPlus } from "@/components/icons"
 import { toast } from "sonner"
 
 import { cn } from "@/lib/utils"
 import { useClientData } from "@/lib/client-data-context"
+import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
 import type {
   ClientConversation,
   ClientConversationMember,
@@ -16,7 +17,8 @@ import type {
   ContactApp,
   ContactUser,
 } from "@/lib/client-data-api"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -60,8 +62,13 @@ type AddGroupMemberCandidate = AddGroupUserCandidate | AddGroupAppCandidate
 export function AddGroupMembersDialog({
   conversation,
 }: AddGroupMembersDialogProps) {
-  const { addGroupConversationMembers, contactApps, contacts, me } =
-    useClientData()
+  const {
+    addGroupConversationMembers,
+    contactApps,
+    contacts,
+    me,
+    refreshContacts,
+  } = useClientData()
   const [keyword, setKeyword] = React.useState("")
   const [open, setOpen] = React.useState(false)
   const [tab, setTab] = React.useState<"users" | "apps">("users")
@@ -144,6 +151,7 @@ export function AddGroupMembersDialog({
     [appCandidates, canInviteApps, existingMemberKeys, selectedMemberKeys]
   )
   const newMemberCount = newMemberIds.length + newAppIds.length
+  const directoryFeedback = useDirectoryFeedback()
 
   function handleOpenChange(nextOpen: boolean) {
     if (submitting) {
@@ -151,6 +159,7 @@ export function AddGroupMembersDialog({
     }
 
     if (nextOpen) {
+      void Promise.resolve(refreshContacts()).catch(() => undefined)
       setKeyword("")
       setTab("users")
       setSelectedMemberKeys(new Set(existingMemberKeys))
@@ -270,10 +279,11 @@ export function AddGroupMembersDialog({
                 />
               </div>
             </div>
+            {directoryFeedback}
             <TabsContent className="min-w-0" value="users">
               <CandidateList
                 candidates={filteredUserCandidates}
-                emptyText="没有匹配的联系人"
+                emptyText={directoryFeedback ? "" : "没有匹配的联系人"}
                 existingMemberKeys={existingMemberKeys}
                 onToggle={toggleMember}
                 selectedMemberKeys={selectedMemberKeys}
@@ -283,7 +293,7 @@ export function AddGroupMembersDialog({
             <TabsContent className="min-w-0" value="apps">
               <CandidateList
                 candidates={filteredAppCandidates}
-                emptyText="没有匹配的应用"
+                emptyText={directoryFeedback ? "" : "没有匹配的应用"}
                 existingMemberKeys={existingMemberKeys}
                 onToggle={toggleMember}
                 selectedMemberKeys={selectedMemberKeys}
@@ -346,7 +356,7 @@ function CandidateList({
             />
           )
         })}
-        {candidates.length === 0 && (
+        {emptyText && candidates.length === 0 && (
           <div className="px-3 py-8 text-center text-sm text-muted-foreground">
             {emptyText}
           </div>
@@ -387,7 +397,9 @@ function AddGroupMemberItem({
             data-size="sm"
           >
             {candidate.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={candidate.id}
+                ownerKind={candidate.type}
                 alt={displayName}
                 className="rounded-sm"
                 src={candidate.avatar}

@@ -62,11 +62,8 @@ func TestMeetingTargetsPagesAreBoundedAndSeparated(t *testing.T) {
 	}
 }
 
-func TestMeetingTargetsRespectFriendsAndNicknamePolicy(t *testing.T) {
+func TestMeetingTargetsUseOrganizationDirectoryAndNicknamePolicy(t *testing.T) {
 	db := openContactTestDB(t)
-	if err := db.AutoMigrate(&store.UserFriendship{}); err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
 	me := insertContactTestUser(t, db, "me@test.invalid", "Me", store.UserStatusActive, now)
 	friend := insertContactTestUser(t, db, "friend@test.invalid", "Friend", store.UserStatusActive, now)
@@ -74,16 +71,9 @@ func TestMeetingTargetsRespectFriendsAndNicknamePolicy(t *testing.T) {
 	if err := db.Model(&store.User{}).Where("id = ?", friend.ID).Update("nickname", "Hidden Alias").Error; err != nil {
 		t.Fatal(err)
 	}
-	low, high := me.ID, friend.ID
-	if low > high {
-		low, high = high, low
-	}
-	if err := db.Create(&store.UserFriendship{UserIDLow: low, UserIDHigh: high}).Error; err != nil {
-		t.Fatal(err)
-	}
-	s := NewService(Dependencies{DB: db, Settings: fixedDirectorySettings{mode: DirectoryModeFriends}, NicknamePolicy: fixedNicknamePolicy(false)})
+	s := NewService(Dependencies{DB: db, NicknamePolicy: fixedNicknamePolicy(false)})
 	page, err := s.ListMeetingTargets(context.Background(), MeetingTargetQuery{AccountID: me.ID, Kind: "user"})
-	if err != nil || len(page.Items) != 1 || page.Items[0].ID != friend.ID || page.Items[0].Name != "Friend" {
+	if err != nil || len(page.Items) != 2 || page.Items[0].ID != friend.ID || page.Items[0].Name != "Friend" {
 		t.Fatalf("friend scope: %+v %v", page, err)
 	}
 	page, err = s.ListMeetingTargets(context.Background(), MeetingTargetQuery{AccountID: me.ID, Kind: "user", Keyword: "hidden"})

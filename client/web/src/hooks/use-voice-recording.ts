@@ -1,6 +1,7 @@
 import * as React from "react"
 
-import { ASRRealtimeClient } from "@/lib/asr-realtime-client"
+import type { SpeechStream } from "@sdk/web"
+import { useSdk } from "@/sdk/context"
 import { PCM16StreamEncoder } from "@/lib/pcm-audio"
 import {
   voiceMessageAudioBitsPerSecond,
@@ -26,9 +27,10 @@ const analyserFFTSize = 256
 const waveformUpdateIntervalMS = 50
 
 export function useVoiceRecording(options: UseVoiceRecordingOptions = {}) {
+  const speech = useSdk()?.client.speech
   const analyserRef = React.useRef<AnalyserNode | null>(null)
   const asrCaptureFinalizedRef = React.useRef(false)
-  const asrClientRef = React.useRef<ASRRealtimeClient | null>(null)
+  const asrClientRef = React.useRef<SpeechStream | null>(null)
   const asrCommitRequestedRef = React.useRef(false)
   const asrPendingRef = React.useRef(false)
   const asrReadyRef = React.useRef(false)
@@ -145,7 +147,7 @@ export function useVoiceRecording(options: UseVoiceRecordingOptions = {}) {
     }
   }, [])
 
-  function failASR(asrClient: ASRRealtimeClient, message: string) {
+  function failASR(asrClient: SpeechStream, message: string) {
     if (asrClientRef.current !== asrClient) return
     setTranscriptionError(message)
     asrClient.close()
@@ -363,12 +365,14 @@ export function useVoiceRecording(options: UseVoiceRecordingOptions = {}) {
         return
       }
 
-      const pcmCaptureReady = await preparePCMCapture(
-        audioContext,
-        source,
-        recorder,
-        requestVersion
-      )
+      const pcmCaptureReady =
+        speech &&
+        (await preparePCMCapture(
+          audioContext,
+          source,
+          recorder,
+          requestVersion
+        ))
       if (requestVersionRef.current !== requestVersion) {
         discardMediaRecorder()
         closeASR()
@@ -513,7 +517,8 @@ export function useVoiceRecording(options: UseVoiceRecordingOptions = {}) {
   }
 
   async function connectASR(requestVersion: number) {
-    const asrClient = new ASRRealtimeClient({
+    if (!speech) return
+    const asrClient = speech.create({
       onTranscript: (text) => {
         if (requestVersionRef.current === requestVersion) {
           onTranscriptRef.current?.(text)

@@ -1,6 +1,12 @@
+import type { ReactNode } from "react"
 import { pinyin } from "pinyin-pro"
 import type { DesktopConversation } from "../../../shared/account-data.ts"
 import { parseMentionTemplate, type MentionLabelResolver } from "../../lib/message-mentions.ts"
+import {
+  builtinAssistantAppId,
+  builtinAssistantDefaultName,
+  encodeMentions,
+} from "../../../shared/message-mentions.ts"
 
 export type DraftMention = {
   start: number
@@ -11,6 +17,7 @@ export type DraftMention = {
 }
 
 export type MentionCandidate = {
+  renderImage?: (fallback: ReactNode) => ReactNode
   id: string
   label: string
   description: string
@@ -18,7 +25,7 @@ export type MentionCandidate = {
   searchText: string
 }
 
-export const builtinAssistantAppId = "00000000-0000-0000-0000-000000000001"
+export { builtinAssistantAppId }
 
 export function createMentionCandidates(
   conversation: DesktopConversation | null,
@@ -35,7 +42,8 @@ export function createMentionCandidates(
   const candidates = group
     ? members
     : members.filter((member) => member.type === "app" && member.id === builtinAssistantAppId)
-  const fallbackAssistantName = resolveLabel?.({ id: builtinAssistantAppId, type: "app" })?.trim() || "茉莉"
+  const fallbackAssistantName =
+    resolveLabel?.({ id: builtinAssistantAppId, type: "app" })?.trim() || builtinAssistantDefaultName
   const seen = new Set<string>()
   return [
     ...(group
@@ -162,14 +170,7 @@ export function syncDraftMentions(mentions: DraftMention[], previousValue: strin
 }
 
 export function createDraftMentionTemplate(value: string, mentions: DraftMention[]) {
-  let content = value
-  for (const mention of [...mentions].sort((left, right) => right.start - left.start)) {
-    if (value.slice(mention.start, mention.end) !== `@${mention.label}`) continue
-    const token =
-      mention.targetType === "all" ? "{(@user/all)}" : `{(@${mention.targetType}/${mention.id})}`
-    content = content.slice(0, mention.start) + token + content.slice(mention.end)
-  }
-  return content
+  return encodeMentions(value,mentions)
 }
 
 export function createDraftFromMessage(content: string, resolveLabel: MentionLabelResolver) {
@@ -193,7 +194,7 @@ export function createDraftFromMessage(content: string, resolveLabel: MentionLab
   return { text, mentions }
 }
 
-function searchText(values: string[]) {
+export function searchText(values: string[]) {
   const tokens = new Set<string>()
   for (const value of values) {
     const normalized = normalize(value)

@@ -1,8 +1,8 @@
 import * as React from "react"
-import { FolderClosed, LoaderCircle } from "lucide-react"
+import { useSdk } from "@/sdk/context"
+import { FolderAttachment, LoaderCircle } from "@/components/icons"
 
 import {
-  listConversationAttachments,
   type ClientConversation,
   type ClientConversationAttachment,
 } from "@/lib/client-data-api"
@@ -35,13 +35,31 @@ export function ConversationAttachmentsDialog({
   const [error, setError] = React.useState("")
   const requestVersionRef = React.useRef(0)
 
+  const client = useSdk()?.client
   const requestAttachments = React.useCallback(
-    (cursor: string | undefined) =>
-      listConversationAttachments(conversation.id, {
+    async (cursor: string | undefined) => {
+      if (!client) throw new Error("请在聊天主窗口操作")
+      const page = await client.messages.listCloudAttachments({
+        conversationId: conversation.id,
         cursor,
         limit: attachmentPageLimit,
-      }),
-    [conversation.id]
+      })
+      return {
+        nextCursor: page.nextCursor,
+        attachments: page.items.map((row): ClientConversationAttachment => ({
+          createdAt: row.created_at,
+          messageId: row.message_id,
+          seq: row.seq,
+          file: {
+            type: "file",
+            fileId: row.file_id,
+            name: row.name,
+            sizeBytes: row.size_bytes,
+          },
+        })),
+      }
+    },
+    [client, conversation.id]
   )
 
   const loadAttachments = React.useCallback(
@@ -129,7 +147,7 @@ export function ConversationAttachmentsDialog({
           type="button"
           variant="ghost"
         >
-          <FolderClosed className="size-4" />
+          <FolderAttachment className="size-4" />
         </Button>
       </DialogTrigger>
       <DialogContent className="flex max-h-[80vh] min-w-0 flex-col overflow-hidden sm:max-w-2xl">
@@ -152,7 +170,7 @@ export function ConversationAttachmentsDialog({
             </AttachmentListStatus>
           ) : attachments.length === 0 ? (
             <AttachmentListStatus>
-              <FolderClosed className="size-8 opacity-50" />
+              <FolderAttachment className="size-8 opacity-50" />
               暂无历史附件
             </AttachmentListStatus>
           ) : (

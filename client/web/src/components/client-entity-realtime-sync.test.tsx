@@ -227,57 +227,46 @@ describe("实体实时同步", () => {
     expect(mocks.apply).not.toHaveBeenCalled()
   })
 
-  it("目录集合通知合并刷新，不受陌生用户过滤影响，并补追进行中的新增事件", async () => {
-    let finish!: () => void
-    mocks.refresh.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
+  it("不订阅目录集合通知", () => {
     render(<ClientEntityRealtimeSync />)
-    act(() => {
-      mocks.handlers.get("contact.directory.updated")?.({ scope: "users", revision: 1 })
-      mocks.handlers.get("contact.directory.updated")?.({ scope: "apps", revision: 1 })
-    })
-    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(1))
-    act(() => mocks.handlers.get("contact.directory.updated")?.({ scope: "users", revision: 1 }))
-    await act(async () => finish())
-    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2))
+    expect(mocks.handlers.has("contact.directory.updated")).toBe(false)
+    expect(mocks.refresh).not.toHaveBeenCalled()
     expect(mocks.resolve).not.toHaveBeenCalled()
   })
 
-  it("切账号后，旧目录恢复完成不能触发新账号实体对账", async () => {
+  it("切账号后，旧群对账结果不能应用到新账号", async () => {
     let finish!: () => void
-    mocks.refresh.mockResolvedValueOnce(undefined).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
-    mocks.resolve.mockResolvedValue({ versions: {}, removed: [] })
+    mocks.resolve.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(groupSnapshot()) }))
+      .mockResolvedValue({ versions: {}, removed: [] })
     mocks.data.contactGroups = [{ id: "old-group", joined: true }]
     mocks.realtime.ready = true
     const view = render(<ClientEntityRealtimeSync />)
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(1))
-    mocks.realtime.ready = false
-    view.rerender(<ClientEntityRealtimeSync />)
-    mocks.realtime.ready = true
-    view.rerender(<ClientEntityRealtimeSync />)
-    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2))
     mocks.data.me = { id: "other" }
     mocks.data.contactGroups = [{ id: "new-group", joined: true }]
     view.rerender(<ClientEntityRealtimeSync />)
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(2))
+    mocks.apply.mockClear()
     await act(async () => finish())
+    expect(mocks.apply).not.toHaveBeenCalled()
     expect(mocks.resolve).toHaveBeenCalledTimes(2)
     expect(mocks.resolve.mock.calls[1]?.[0]).toEqual([{ type: "group", id: "new-group" }])
   })
 
-  it("首次对账只刷新目录，不强制重拉已加载的全员资料和应用", async () => {
+  it("首次对账不刷新目录或全员资料和应用", async () => {
     mocks.data.usersById = Object.fromEntries(Array.from({ length: 1322 }, (_, i) => [`user-${i}`, { id: `user-${i}` }]))
     mocks.data.contactApps = [{ id: "app1" }]
     mocks.realtime.ready = true
     render(<ClientEntityRealtimeSync />)
     await act(async () => undefined)
-    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({ forceUsers: false })
+    expect(mocks.refresh).not.toHaveBeenCalled()
     expect(mocks.resolve).not.toHaveBeenCalled()
   })
 
   it("重连和回前台同时发生时合并对账，不重复刷新资料", async () => {
     let finish!: () => void
-    mocks.refresh.mockResolvedValueOnce(undefined).mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve }))
-    mocks.resolve.mockResolvedValue({ versions: {}, removed: [] })
+    mocks.resolve.mockResolvedValueOnce({ versions: {}, removed: [] })
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(groupSnapshot()) }))
     mocks.data.contactGroups = [{ id: "group", joined: true }]
     mocks.realtime.ready = true
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
@@ -287,25 +276,25 @@ describe("实体实时同步", () => {
     view.rerender(<ClientEntityRealtimeSync />)
     mocks.realtime.ready = true
     view.rerender(<ClientEntityRealtimeSync />)
-    await waitFor(() => expect(mocks.refresh).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(2))
     act(() => {
       document.dispatchEvent(new Event("visibilitychange"))
       document.dispatchEvent(new Event("visibilitychange"))
     })
     await act(async () => finish())
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(2))
-    expect(mocks.refresh).toHaveBeenCalledTimes(2)
+    expect(mocks.refresh).not.toHaveBeenCalled()
   })
 
-  it("目录返回的新群立即对账权限，不依赖React提交目录状态的时序", async () => {
+  it("只对账已知的已加入群，不对账公开群", async () => {
     mocks.realtime.ready = true
-    mocks.refresh.mockResolvedValue([{ id: "joined", joined: true }, { id: "public", joined: false }])
+    mocks.data.contactGroups = [{ id: "joined", joined: true }, { id: "public", joined: false }]
     mocks.resolve.mockResolvedValue({ versions: {}, removed: [] })
     render(<ClientEntityRealtimeSync />)
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledExactlyOnceWith([{ type: "group", id: "joined" }]))
   })
 
-  it("首次握手后台加载目录，重连只刷新一轮资料并对账群权限", async () => {
+  it("首次握手和重连仅对账已知群权限，不拉目录", async () => {
     mocks.data.contactApps = [{ id: "app1" }]
     mocks.data.usersById = Object.fromEntries(Array.from({ length: 1322 }, (_, i) => [`user-${i}`, { id: `user-${i}` }]))
     mocks.data.contactGroups = [{ id: "g1", joined: true }]
@@ -315,16 +304,14 @@ describe("实体实时同步", () => {
     mocks.realtime.ready = true
     view.rerender(<ClientEntityRealtimeSync />)
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalled())
-    expect(mocks.refresh).toHaveBeenCalledExactlyOnceWith({ forceUsers: false })
+    expect(mocks.refresh).not.toHaveBeenCalled()
     expect(mocks.resolve.mock.calls[0]?.[0]).toEqual([{ type: "group", id: "g1" }, { type: "group", id: "g2" }])
     mocks.realtime.ready = false
     view.rerender(<ClientEntityRealtimeSync />)
     mocks.realtime.ready = true
     view.rerender(<ClientEntityRealtimeSync />)
     await waitFor(() => expect(mocks.resolve).toHaveBeenCalledTimes(2))
-    expect(mocks.refresh).toHaveBeenCalledTimes(2)
-    expect(mocks.refresh).toHaveBeenCalledWith({ forceUsers: true })
-    expect(mocks.refresh.mock.invocationCallOrder[1]).toBeLessThan(mocks.resolve.mock.invocationCallOrder[1]!)
+    expect(mocks.refresh).not.toHaveBeenCalled()
     expect(mocks.resolve.mock.calls[1]?.[0]).toEqual([{ type: "group", id: "g1" }, { type: "group", id: "g2" }])
   })
 })

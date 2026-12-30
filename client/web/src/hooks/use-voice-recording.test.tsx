@@ -10,13 +10,8 @@ const asr = vi.hoisted(() => ({
   sendAudio: vi.fn(),
 }))
 
-vi.mock("@/lib/asr-realtime-client", () => ({
-  ASRRealtimeClient: class {
-    close = asr.close
-    commit = asr.commit
-    connect = asr.connect
-    sendAudio = asr.sendAudio
-  },
+vi.mock("@/sdk/context", () => ({
+  useSdk: () => ({ client: { speech: { create: () => asr } } }),
 }))
 
 describe("useVoiceRecording ASR fallback", () => {
@@ -30,6 +25,16 @@ describe("useVoiceRecording ASR fallback", () => {
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it("SDK 拒绝转写时仍在本地录音，不发起第二次连接", async () => {
+    asr.connect.mockRejectedValueOnce(new Error("语音识别连接已关闭"))
+    const { result } = renderHook(() => useVoiceRecording())
+    await act(async () => result.current.startRecording())
+    expect(result.current.status).toBe("recording")
+    expect(result.current.transcriptionError).toBe("语音识别连接已关闭")
+    expect(asr.connect).toHaveBeenCalledOnce()
+    expect(asr.close).toHaveBeenCalled()
+  })
 
   it("starts WebM recording without waiting for ASR ready", async () => {
     const { result } = renderHook(() => useVoiceRecording())

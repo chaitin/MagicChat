@@ -248,7 +248,6 @@ export class AccountDatabase {
   }
 
   replaceContacts(input: {
-    mode: "organization" | "friends"
     users: StoredContactUser[]
     groups: StoredContactGroup[]
     apps: StoredContactApp[]

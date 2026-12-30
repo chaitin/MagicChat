@@ -44,6 +44,8 @@ test("mobile browser keeps the same meeting page visible in small playback and v
       removeEventListener: (_name: string, fn: any) => listeners.delete(fn),
     },
     require(name: string) {
+      if (name.startsWith("@hugeicons/core-free-icons/"))
+        return { default: name };
       if (name === "react")
         return {
           useState(value: any) {
@@ -82,7 +84,7 @@ test("mobile browser keeps the same meeting page visible in small playback and v
         return { CompactIconButton: "IconButton" };
       if (name === "@/components/feedback/meeting-loading-state")
         return { MeetingLoadingState: "MeetingLoadingState" };
-      if (name === "lucide-react-native")
+      if (name === "@/components/icons/integration-icons")
         return { PictureInPicture2: "PictureInPicture2" };
       if (name === "@/xgui")
         return { useXGUITheme: () => ({ colors: {} }), XGUIButton: "Button" };

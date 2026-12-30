@@ -20,6 +20,7 @@ import { ElasticOverscroll } from "@/components/layout/elastic-overscroll"
 import type { ServerTarget } from "@/core/server-target"
 import { getContactDisplayName } from "@/domain/contacts/contact-display"
 import { ContactDirectoryAvatar } from "@/features/contacts/contact-directory-avatar"
+import { useLivePresence } from "./live-presence"
 import type {
   DirectoryItem,
   DirectorySection,
@@ -35,22 +36,30 @@ type DirectoryListRow = {
 
 export function ContactDirectoryList({
   emptyLabel,
+  emptyState,
   emptyMessageColor,
   errorMessage,
   footerNoun,
   listHeader,
   onItemPress,
+  onRefresh,
+  refreshing = false,
   sections,
   server,
+  showPresence = true,
 }: {
   emptyLabel: string
+  emptyState?: ReactElement
   emptyMessageColor?: ComponentProps<typeof ContentState>["messageColor"]
   errorMessage?: string
   footerNoun: string
   listHeader?: ReactElement
   onItemPress: (item: DirectoryItem) => void
+  onRefresh?: () => void
+  refreshing?: boolean
   sections: DirectorySection[]
   server: ServerTarget
+  showPresence?: boolean
 }) {
   const { colors } = useXGUITheme()
   const listHeaderHeightRef = useRef(0)
@@ -66,7 +75,7 @@ export function ContactDirectoryList({
   )
   return (
     <View style={styles.listContainer}>
-      <ElasticOverscroll>
+      <ElasticOverscroll disableTop={!!onRefresh}>
         {(elasticBindings) => <FlatList<DirectoryListRow>
         {...elasticBindings}
         alwaysBounceVertical
@@ -78,6 +87,8 @@ export function ContactDirectoryList({
             : styles.content
         }
         data={rows}
+        onRefresh={onRefresh}
+        refreshing={refreshing}
         getItemLayout={(_data, index) => ({
           index,
           length: styles.row.height,
@@ -86,12 +97,12 @@ export function ContactDirectoryList({
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
         keyExtractor={(row) => row.item.key}
-        ListEmptyComponent={
+        ListEmptyComponent={emptyState ?? (
           <ContentState
             message={`没有匹配的${emptyLabel}`}
             messageColor={emptyMessageColor}
           />
-        }
+        )}
         ListFooterComponent={
           rows.length > 0 ? (
             <XGUIListCountFooter count={rows.length} noun={footerNoun} />
@@ -116,6 +127,7 @@ export function ContactDirectoryList({
             last={false}
             onPress={() => onItemPress(row.item)}
             server={server}
+            showPresence={showPresence}
           />
         )}
         showsVerticalScrollIndicator={false}
@@ -133,13 +145,16 @@ function DirectoryListItem({
   last,
   onPress,
   server,
+  showPresence,
 }: {
   item: DirectoryItem
   last: boolean
   onPress: () => void
   server: ServerTarget
+  showPresence: boolean
 }) {
   const { colors } = useXGUITheme()
+  const liveOnline = useLivePresence(item.type, item.value.id)
   let avatar: ReactElement
   let accessibilityLabel: string
   let subtitle: string
@@ -149,12 +164,13 @@ function DirectoryListItem({
     const displayName = getContactDisplayName(item.value)
     accessibilityLabel = `查看联系人 ${displayName}`
     title = displayName
-    subtitle = item.value.email
+    subtitle = item.subtitle ?? (item.value.email || "-")
     avatar = (
       <ContactDirectoryAvatar
+        entityId={item.value.id}
         avatar={item.value.avatar}
         name={displayName}
-        online={item.value.online}
+        online={showPresence ? item.value.online : liveOnline}
         server={server}
         type="user"
       />
@@ -162,12 +178,13 @@ function DirectoryListItem({
   } else if (item.type === "app") {
     accessibilityLabel = `查看应用 ${item.value.name}`
     title = item.value.name
-    subtitle = item.value.description || "智能应用"
+    subtitle = item.subtitle ?? (item.value.description || "智能应用")
     avatar = (
       <ContactDirectoryAvatar
+        entityId={item.value.id}
         avatar={item.value.avatar}
         name={item.value.name}
-        online={item.value.online}
+        online={showPresence ? item.value.online : liveOnline}
         server={server}
         type="app"
       />
@@ -180,8 +197,8 @@ function DirectoryListItem({
     }`
     avatar = (
       <ContactDirectoryAvatar
+        entityId={item.value.id}
         avatar={item.value.avatar}
-        members={item.value.avatarMembers}
         name={item.value.name}
         server={server}
         type="group"

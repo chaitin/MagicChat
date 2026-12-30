@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ChevronsDown, ChevronsUp, Equal } from "lucide-react"
+import { ChevronsDown, ChevronsUp, Equal } from "@/components/icons"
 import { toast } from "sonner"
 
 import { ProjectMemberCombobox } from "@/components/projects/project-member-combobox"
@@ -7,7 +7,7 @@ import { ProjectTaskReminderField } from "@/components/projects/project-task-rem
 import type {
   ProjectTaskPriority,
   ProjectTaskReminderInput,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,

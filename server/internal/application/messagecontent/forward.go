@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	messageapp "app/internal/application/message"
+	"app/internal/application/sticker"
 	"app/internal/messageformat"
 	"app/internal/store"
 )
@@ -102,6 +103,15 @@ func (s *Service) sanitizeForwardBody(
 			return nil, "", messageapp.ForwardBodyMetrics{}, messageapp.ErrForwardUnsupportedMessage
 		}
 		return cloneRaw(raw), "[文件] " + strings.TrimSpace(body.Name), leaf, nil
+	case TypeSticker:
+		var body stickerBody
+		if json.Unmarshal(raw, &body) != nil || sticker.ValidateID(body.StickerID) != nil {
+			return nil, "", leaf, messageapp.ErrForwardUnsupportedMessage
+		}
+		// 原消息的名称快照只存在摘要中，转发不再逐条查询资源。
+		leaf.PreserveSummary = true
+		encoded, err := json.Marshal(body)
+		return encoded, "[表情]", leaf, err
 	case TypeImage:
 		var body imageBody
 		if json.Unmarshal(raw, &body) != nil || strings.TrimSpace(body.FileID) == "" {
@@ -175,6 +185,9 @@ func (s *Service) sanitizeForwardBundle(
 			return nil, "", messageapp.ForwardBodyMetrics{}, err
 		}
 		item.Body = body
+		if child.PreserveSummary && item.Summary != "" {
+			summary = item.Summary
+		}
 		item.Summary = truncateSummary(summary, maxForwardSummaryPreviewRunes)
 		items = append(items, item)
 		metrics.LeafCount += child.LeafCount

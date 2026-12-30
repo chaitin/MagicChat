@@ -1,24 +1,9 @@
-import { normalizeDocumentCardMetadata } from "../../../../shared/resource-card"
-import { normalizeMeetingCard } from "../../../../shared/meeting-reference"
-import { ClientDataRequestError, normalizeVisibility } from "./core"
-import { normalizeChartMessageBody } from "./chart-message-normalizer"
+import { ClientDataRequestError } from "./core"
+import { readConfirmedBody } from "@/sdk/message-body"
 import type {
   MessageDelegatedByResponse,
   MessageReplyToResponse,
   MessageTopicReplyResponse,
-  SystemEventUserRefResponse,
-  GroupMembersInvitedSystemEventBodyResponse,
-  GroupAvatarUpdatedSystemEventBodyResponse,
-  GroupVisibilityChangedSystemEventBodyResponse,
-  GroupMemberJoinedSystemEventBodyResponse,
-  GroupMemberLeftSystemEventBodyResponse,
-  GroupMemberRemovedSystemEventBodyResponse,
-  GroupMemberRoleUpdatedSystemEventBodyResponse,
-  GroupNameUpdatedSystemEventBodyResponse,
-  GroupAnnouncementUpdatedSystemEventBodyResponse,
-  MessageRevokedSystemEventBodyResponse,
-  TopicClosedSystemEventBodyResponse,
-  FriendshipCreatedSystemEventBodyResponse,
   MessageBodyResponse,
   MessageReactionUserResponse,
   MessageResponse,
@@ -27,24 +12,6 @@ import type {
   TemporaryFileReadURLResponse,
   ClientMessageDelegatedBy,
   ClientMessageReplyTo,
-  ClientImageMessageBody,
-  ClientVideoMessageBody,
-  ClientVoiceMessageBody,
-  ClientForwardBundleMessageBody,
-  ClientForwardableMessageBody,
-  ClientSystemEventUserRef,
-  ClientGroupMembersInvitedSystemEventBody,
-  ClientGroupAvatarUpdatedSystemEventBody,
-  ClientGroupVisibilityChangedSystemEventBody,
-  ClientGroupMemberJoinedSystemEventBody,
-  ClientGroupMemberLeftSystemEventBody,
-  ClientGroupMemberRemovedSystemEventBody,
-  ClientGroupMemberRoleUpdatedSystemEventBody,
-  ClientGroupNameUpdatedSystemEventBody,
-  ClientGroupAnnouncementUpdatedSystemEventBody,
-  ClientMessageRevokedSystemEventBody,
-  ClientTopicClosedSystemEventBody,
-  ClientFriendshipCreatedSystemEventBody,
   ClientMessageBody,
   ClientMessage,
   ClientMessageChoiceState,
@@ -56,8 +23,6 @@ import type {
 } from "./types"
 
 const temporaryFileReadURLCacheSafetyWindowMs = 5 * 60 * 1000
-const maxForwardBundleDepth = 5
-const maxForwardBundleLeafCount = 50
 
 export function normalizeMarkConversationReadResult(
   result: MarkConversationReadResponse | undefined
@@ -80,6 +45,13 @@ export function normalizeMarkConversationReadResult(
 export function normalizeMessage(
   message: MessageResponse | undefined
 ): ClientMessage {
+  return normalizeProjectedMessage(message)
+}
+
+export function normalizeProjectedMessage(
+  message: MessageResponse | undefined,
+  projectedBody?: ClientMessageBody
+): ClientMessage {
   const senderType = normalizeMessageSenderType(message?.sender?.type)
   const senderId = message?.sender?.id ?? ""
   const revokedAt = message?.revoked_at
@@ -98,7 +70,7 @@ export function normalizeMessage(
   const normalized: ClientMessage = {
     body: revokedAt
       ? normalizeRevokedMessageBody(message.editable_body)
-      : normalizeClientMessageBody(message.body),
+      : (projectedBody ?? normalizeClientMessageBody(message.body)),
     clientMessageId: message.client_message_id ?? "",
     conversationId: message.conversation_id,
     createdAt: message.created_at,
@@ -113,6 +85,12 @@ export function normalizeMessage(
   }
   if (message.virtual_type === "topic_source") {
     normalized.virtualType = "topic_source"
+  }
+  if (normalized.body.type === "sticker") {
+    normalized.summary =
+      typeof message.summary === "string" && message.summary.trim()
+        ? message.summary
+        : "[表情]"
   }
   if (normalized.body.type === "choice") {
     normalized.choice = normalizeMessageChoiceState(message.choice)
@@ -244,11 +222,7 @@ function normalizeMessageTopicReply(
 export function normalizeClientMessageBody(
   body: MessageBodyResponse | undefined
 ): ClientMessageBody {
-  try {
-    return normalizeMessageBody(body)
-  } catch {
-    return { type: "unsupported" }
-  }
+  return readConfirmedBody(body) ?? { type: "unsupported" }
 }
 
 function normalizeMessageDelegatedBy(
@@ -303,228 +277,6 @@ function normalizeMessageReplyTo(
   }
 }
 
-function normalizeMessageBody(
-  body: MessageBodyResponse | undefined,
-  forwardBundleDepth = 0
-): ClientMessageBody {
-  const meeting = normalizeMeetingCard(body)
-  if (meeting) return meeting
-  if (body?.type === "text" && typeof body.content === "string") {
-    return {
-      content: body.content,
-      type: "text",
-    }
-  }
-
-  if (body?.type === "markdown" && typeof body.content === "string") {
-    return {
-      content: body.content,
-      type: "markdown",
-    }
-  }
-
-  if (
-    body?.type === "choice" &&
-    (body.content_type === "text" || body.content_type === "markdown") &&
-    typeof body.content === "string" &&
-    body.content.trim() !== "" &&
-    (body.selection === "single" || body.selection === "multiple") &&
-    Array.isArray(body.options) &&
-    body.options.length >= 2 &&
-    body.options.every(
-      (option) =>
-        typeof option?.id === "string" &&
-        option.id !== "" &&
-        typeof option.label === "string" &&
-        option.label !== ""
-    )
-  ) {
-    return {
-      content: body.content,
-      contentType: body.content_type,
-      options: body.options.map((option) => ({
-        id: option.id!,
-        label: option.label!,
-      })),
-      selection: body.selection,
-      type: "choice",
-    }
-  }
-
-  if (
-    body?.type === "link" &&
-    typeof body.url === "string" &&
-    typeof body.title === "string"
-  ) {
-    return {
-      title: body.title,
-      type: "link",
-      url: body.url,
-    }
-  }
-
-  if (
-    body?.type === "card" &&
-    typeof body.title === "string" &&
-    typeof body.description === "string" &&
-    typeof body.url === "string"
-  ) {
-    return {
-      ...normalizeDocumentCardMetadata(body),
-      description: body.description,
-      title: body.title,
-      type: "card",
-      url: body.url,
-    }
-  }
-
-  if (body?.type === "chart") {
-    return normalizeChartMessageBody(body)
-  }
-
-  if (
-    body?.type === "file" &&
-    typeof body.file_id === "string" &&
-    typeof body.name === "string" &&
-    typeof body.size_bytes === "number" &&
-    body.size_bytes >= 0
-  ) {
-    return {
-      fileId: body.file_id,
-      name: body.name,
-      sizeBytes: body.size_bytes,
-      type: "file",
-    }
-  }
-
-  if (body?.type === "image" && typeof body.file_id === "string") {
-    const caption = typeof body.caption === "string" ? body.caption.trim() : ""
-    const normalizedImage: ClientImageMessageBody = {
-      fileId: body.file_id,
-      type: "image",
-    }
-
-    if (caption) {
-      normalizedImage.caption = caption
-      normalizedImage.captionType =
-        body.caption_type === "markdown" ? "markdown" : "text"
-    }
-
-    if (isPositiveFiniteNumber(body.width)) {
-      normalizedImage.width = body.width
-    }
-    if (isPositiveFiniteNumber(body.height)) {
-      normalizedImage.height = body.height
-    }
-
-    return normalizedImage
-  }
-
-  if (
-    body?.type === "video" &&
-    typeof body.file_id === "string" &&
-    typeof body.name === "string" &&
-    typeof body.size_bytes === "number" &&
-    body.size_bytes > 0 &&
-    (body.content_type === "video/mp4" || body.content_type === "video/webm")
-  ) {
-    const caption = typeof body.caption === "string" ? body.caption.trim() : ""
-    const normalizedVideo: ClientVideoMessageBody = {
-      contentType: body.content_type,
-      fileId: body.file_id,
-      name: body.name,
-      sizeBytes: body.size_bytes,
-      type: "video",
-    }
-    if (caption) {
-      normalizedVideo.caption = caption
-      normalizedVideo.captionType =
-        body.caption_type === "markdown" ? "markdown" : "text"
-    }
-    return normalizedVideo
-  }
-
-  if (
-    body?.type === "voice" &&
-    typeof body.file_id === "string" &&
-    typeof body.duration_ms === "number" &&
-    body.duration_ms > 0 &&
-    body.duration_ms <= 60_000 &&
-    typeof body.size_bytes === "number" &&
-    body.size_bytes > 0 &&
-    typeof body.content_type === "string" &&
-    (body.content_type === "audio/webm" || body.content_type === "audio/mp4")
-  ) {
-    const normalizedVoice: ClientVoiceMessageBody = {
-      contentType: body.content_type,
-      durationMS: body.duration_ms,
-      fileId: body.file_id,
-      sizeBytes: body.size_bytes,
-      transcript:
-        typeof body.transcript === "string" ? body.transcript.trim() : "",
-      type: "voice",
-    }
-
-    return normalizedVoice
-  }
-
-  if (
-    body?.type === "forward_bundle" &&
-    forwardBundleDepth < maxForwardBundleDepth &&
-    typeof body.item_count === "number" &&
-    body.item_count > 0 &&
-    body.item_count <= maxForwardBundleLeafCount &&
-    Array.isArray(body.items) &&
-    body.items.length === body.item_count
-  ) {
-    const normalizedBundle: ClientForwardBundleMessageBody = {
-      itemCount: body.item_count,
-      items: body.items.map((item) => {
-        if (
-          !item ||
-          !item.sender_name?.trim() ||
-          (item.sender_type !== "user" && item.sender_type !== "app") ||
-          !item.sent_at ||
-          typeof item.summary !== "string"
-        ) {
-          throw new ClientDataRequestError("消息响应格式不正确")
-        }
-
-        const normalizedBody = normalizeMessageBody(
-          item.body,
-          forwardBundleDepth + 1
-        )
-        if (!isForwardableMessageBody(normalizedBody)) {
-          throw new ClientDataRequestError("消息响应格式不正确")
-        }
-
-        return {
-          body: normalizedBody,
-          senderName: item.sender_name,
-          senderType: item.sender_type,
-          sentAt: item.sent_at,
-          summary: item.summary,
-        }
-      }),
-      type: "forward_bundle",
-    }
-
-    if (
-      countForwardBundleLeaves(normalizedBundle) > maxForwardBundleLeafCount
-    ) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return normalizedBundle
-  }
-
-  if (body?.type === "system_event") {
-    return normalizeSystemEventMessageBody(body)
-  }
-
-  throw new ClientDataRequestError("消息响应格式不正确")
-}
-
 export function normalizeMessageChoiceState(
   value: import("./types").MessageChoiceStateResponse | null | undefined
 ): ClientMessageChoiceState {
@@ -559,245 +311,6 @@ export function normalizeMessageChoiceState(
   }
 }
 
-function isForwardableMessageBody(
-  body: ClientMessageBody
-): body is ClientForwardableMessageBody {
-  return (
-    body.type === "text" ||
-    body.type === "markdown" ||
-    body.type === "link" ||
-    body.type === "card" ||
-    body.type === "chart" ||
-    body.type === "file" ||
-    body.type === "image" ||
-    body.type === "video" ||
-    body.type === "voice" ||
-    body.type === "forward_bundle"
-  )
-}
-
-function countForwardBundleLeaves(body: ClientForwardableMessageBody): number {
-  if (body.type !== "forward_bundle") {
-    return 1
-  }
-
-  return body.items.reduce(
-    (count, item) => count + countForwardBundleLeaves(item.body),
-    0
-  )
-}
-
-function isPositiveFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-}
-
-function normalizeSystemEventMessageBody(
-  body:
-    | GroupMembersInvitedSystemEventBodyResponse
-    | GroupAvatarUpdatedSystemEventBodyResponse
-    | GroupVisibilityChangedSystemEventBodyResponse
-    | GroupMemberJoinedSystemEventBodyResponse
-    | GroupMemberLeftSystemEventBodyResponse
-    | GroupMemberRemovedSystemEventBodyResponse
-    | GroupMemberRoleUpdatedSystemEventBodyResponse
-    | GroupNameUpdatedSystemEventBodyResponse
-    | GroupAnnouncementUpdatedSystemEventBodyResponse
-    | MessageRevokedSystemEventBodyResponse
-    | TopicClosedSystemEventBodyResponse
-    | FriendshipCreatedSystemEventBodyResponse
-):
-  | ClientGroupMembersInvitedSystemEventBody
-  | ClientGroupAvatarUpdatedSystemEventBody
-  | ClientGroupVisibilityChangedSystemEventBody
-  | ClientGroupMemberJoinedSystemEventBody
-  | ClientGroupMemberLeftSystemEventBody
-  | ClientGroupMemberRemovedSystemEventBody
-  | ClientGroupMemberRoleUpdatedSystemEventBody
-  | ClientGroupNameUpdatedSystemEventBody
-  | ClientGroupAnnouncementUpdatedSystemEventBody
-  | ClientMessageRevokedSystemEventBody
-  | ClientTopicClosedSystemEventBody
-  | ClientFriendshipCreatedSystemEventBody {
-  if (body.event === "friendship_created") {
-    return {
-      event: "friendship_created",
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "topic_closed") {
-    if (!("actor" in body) || !isSystemEventUserRefResponse(body.actor)) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "topic_closed",
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "message_revoked") {
-    if (!("actor" in body) || !isSystemEventUserRefResponse(body.actor)) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "message_revoked",
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "group_avatar_updated") {
-    if (!("actor" in body) || !isSystemEventUserRefResponse(body.actor)) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "group_avatar_updated",
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "group_visibility_changed") {
-    if (!("actor" in body) || !isSystemEventUserRefResponse(body.actor)) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "group_visibility_changed",
-      type: "system_event",
-      visibility: normalizeVisibility(body.visibility),
-    }
-  }
-
-  if (body.event === "group_member_joined") {
-    if (!("actor" in body) || !isSystemEventUserRefResponse(body.actor)) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "group_member_joined",
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "group_member_left") {
-    if (!("actor" in body) || !isSystemEventUserRefResponse(body.actor)) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "group_member_left",
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "group_member_removed") {
-    if (
-      !("actor" in body) ||
-      !isSystemEventUserRefResponse(body.actor) ||
-      !("target" in body) ||
-      !isSystemEventUserRefResponse(body.target)
-    ) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "group_member_removed",
-      target: normalizeSystemEventUserRef(body.target),
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "group_member_role_updated") {
-    if (
-      !isSystemEventUserRefResponse(body.actor) ||
-      !isSystemEventUserRefResponse(body.target) ||
-      (body.role !== "admin" && body.role !== "member")
-    ) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "group_member_role_updated",
-      role: body.role,
-      target: normalizeSystemEventUserRef(body.target),
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "group_name_updated") {
-    if (
-      !("actor" in body) ||
-      !isSystemEventUserRefResponse(body.actor) ||
-      typeof body.name !== "string"
-    ) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      event: "group_name_updated",
-      name: body.name,
-      type: "system_event",
-    }
-  }
-
-  if (body.event === "group_announcement_updated") {
-    if (
-      !("actor" in body) ||
-      !isSystemEventUserRefResponse(body.actor) ||
-      typeof body.announcement !== "string"
-    ) {
-      throw new ClientDataRequestError("消息响应格式不正确")
-    }
-
-    return {
-      actor: normalizeSystemEventUserRef(body.actor),
-      announcement: body.announcement,
-      event: "group_announcement_updated",
-      type: "system_event",
-    }
-  }
-
-  if (
-    body.event !== "group_members_invited" ||
-    !("inviter" in body) ||
-    !isSystemEventUserRefResponse(body.inviter) ||
-    !("invitees" in body) ||
-    !Array.isArray(body.invitees)
-  ) {
-    throw new ClientDataRequestError("消息响应格式不正确")
-  }
-
-  return {
-    event: "group_members_invited",
-    invitees: body.invitees.map(normalizeSystemEventUserRef),
-    inviter: normalizeSystemEventUserRef(body.inviter),
-    type: "system_event",
-  }
-}
-
-function normalizeSystemEventUserRef(
-  userRef: SystemEventUserRefResponse
-): ClientSystemEventUserRef {
-  if (!isSystemEventUserRefResponse(userRef)) {
-    throw new ClientDataRequestError("消息响应格式不正确")
-  }
-
-  return {
-    displayName: userRef.display_name,
-    id: userRef.id,
-  }
-}
-
 export function normalizeTemporaryFileReadURL(
   item: TemporaryFileReadURLResponse
 ): TemporaryFileReadURL {
@@ -822,12 +335,6 @@ export function isTemporaryFileReadURLFresh(
     Number.isFinite(expiresAt) &&
     expiresAt - temporaryFileReadURLCacheSafetyWindowMs > now
   )
-}
-
-function isSystemEventUserRefResponse(
-  userRef: SystemEventUserRefResponse | undefined
-): userRef is Required<SystemEventUserRefResponse> {
-  return Boolean(userRef?.id && userRef.display_name)
 }
 
 function normalizeMessageSenderType(type: string | undefined) {

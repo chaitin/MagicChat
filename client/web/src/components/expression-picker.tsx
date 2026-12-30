@@ -1,3 +1,4 @@
+import { preferences } from "@/sdk/preferences"
 import * as React from "react"
 
 import { Button } from "@/components/ui/button"
@@ -232,7 +233,7 @@ function readExpressionUsage(): StoredExpressionUsage[] {
   }
 
   try {
-    const rawUsage = window.localStorage.getItem(expressionUsageStorageKey)
+    const rawUsage = preferences.sync.getItem(expressionUsageStorageKey)
     if (!rawUsage) {
       return []
     }
@@ -249,7 +250,7 @@ function writeExpressionUsage(usage: StoredExpressionUsage[]) {
   }
 
   try {
-    window.localStorage.setItem(
+    preferences.sync.setItem(
       expressionUsageStorageKey,
       JSON.stringify(usage)
     )

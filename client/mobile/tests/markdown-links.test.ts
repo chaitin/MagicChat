@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
 import test from "node:test"
 import vm from "node:vm"
 import React from "react"
@@ -43,9 +44,10 @@ function fixture() {
     "@/xgui": { useXGUITheme: () => ({ colors: { textPrimary: "black", textSecondary: "gray", link: "blue", orange: "orange" } }) },
   }
   const mentions = load("message-mention-text", overrides)
-  const markdown = load("markdown-message", {
+  const markdown = load("markdown-fallback", {
     ...overrides,
-    "lucide-react-native": { Check: host },
+    "@/components/icons/app-icon": { AppIcon: host },
+    "@hugeicons/core-free-icons/dist/esm/CheckIcon": CheckIcon,
     "expo-router": { useRouter: () => ({ push() {} }) },
     "@/features/conversation/messages/message-mention-text": mentions,
     "@/navigation/image-preview": { buildUrlImagePreviewHref: () => "" },
@@ -53,7 +55,7 @@ function fixture() {
   const props = { currentUserId: "me", onMentionPress: (target: unknown) => targets.push(target), resolveMentionLabel: () => "Alice" }
   return {
     texts, urls, targets,
-    render: (content: string, plain = false) => renderToStaticMarkup(React.createElement(plain ? mentions.MessageMentionText : markdown.MarkdownMessage, { ...props, content, serverUrl: "https://server.invalid" })),
+    render: (content: string, plain = false) => renderToStaticMarkup(React.createElement(plain ? mentions.MessageMentionText : markdown.MarkdownFallback, { ...props, content, serverUrl: "https://server.invalid" })),
     clickable: () => texts.filter((text) => typeof text.onPress === "function"),
   }
 }

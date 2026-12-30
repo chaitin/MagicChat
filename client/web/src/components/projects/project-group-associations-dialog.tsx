@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Loader2, Plus, Search, Unlink } from "lucide-react"
+import { LoaderCircle, Plus, Search, Unlink } from "@/components/icons"
 import { toast } from "sonner"
 
 import { GroupAvatar } from "@/components/group-avatar"
@@ -104,10 +104,6 @@ export function ProjectGroupAssociationsDialog({
     () => new Set(linkedGroups.map((group) => group.id)),
     [linkedGroups]
   )
-  const conversationsById = React.useMemo(
-    () => new Map(groups.map((group) => [group.id, group])),
-    [groups]
-  )
   const candidates = React.useMemo(() => {
     const normalizedKeyword = keyword.trim().toLocaleLowerCase()
     return groups
@@ -151,7 +147,9 @@ export function ProjectGroupAssociationsDialog({
       setLinkedGroups((current) => [toProjectGroup(selectedGroup), ...current])
       setAddOpen(false)
       toast.success("群组已授权")
-      await onRelationsChanged()
+      await onRelationsChanged().catch(() =>
+        toast.error("群组已授权，请刷新核对项目")
+      )
     } catch (error) {
       toast.error(getErrorMessage(error, "授权群组失败"))
     } finally {
@@ -172,7 +170,9 @@ export function ProjectGroupAssociationsDialog({
       )
       setUnlinkTarget(null)
       toast.success("已取消群组授权")
-      await onRelationsChanged()
+      await onRelationsChanged().catch(() =>
+        toast.error("已取消群组授权，请刷新核对项目")
+      )
     } catch (error) {
       toast.error(getErrorMessage(error, "取消群组授权失败"))
     } finally {
@@ -207,7 +207,7 @@ export function ProjectGroupAssociationsDialog({
           <div className="grid gap-1 p-2">
             {loading && (
               <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
-                <Loader2 className="size-4 animate-spin" />
+                <LoaderCircle className="size-4 animate-spin" />
                 正在加载
               </div>
             )}
@@ -224,8 +224,6 @@ export function ProjectGroupAssociationsDialog({
             {!loading &&
               !loadError &&
               linkedGroups.map((group) => {
-                const conversation = conversationsById.get(group.id)
-
                 return (
                   <Item
                     className="px-2 py-1.5 hover:bg-muted"
@@ -235,7 +233,7 @@ export function ProjectGroupAssociationsDialog({
                     <ItemMedia>
                       <GroupAvatar
                         avatar={group.avatar}
-                        members={conversation?.members}
+                        groupId={group.id}
                         name={group.name}
                       />
                     </ItemMedia>
@@ -321,7 +319,7 @@ export function ProjectGroupAssociationsDialog({
                             <ItemMedia>
                               <GroupAvatar
                                 avatar={group.avatar}
-                                members={group.members}
+                                groupId={group.id}
                                 name={group.name}
                               />
                             </ItemMedia>
@@ -362,7 +360,7 @@ export function ProjectGroupAssociationsDialog({
                 onClick={() => void handleAdd()}
                 type="button"
               >
-                {adding && <Loader2 className="animate-spin" />}
+                {adding && <LoaderCircle className="animate-spin" />}
                 确定
               </Button>
             </DialogFooter>
@@ -394,7 +392,7 @@ export function ProjectGroupAssociationsDialog({
                 }}
                 variant="destructive"
               >
-                {unlinking && <Loader2 className="animate-spin" />}
+                {unlinking && <LoaderCircle className="animate-spin" />}
                 取消授权
               </AlertDialogAction>
             </AlertDialogFooter>

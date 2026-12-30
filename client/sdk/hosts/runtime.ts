@@ -68,14 +68,16 @@ export async function runEngine(
         return transfers.execute(args)
       case 'init': {
         const version = platform.db.rows('PRAGMA user_version', [])[0].user_version
-        if (typeof version === 'number' && version >= 0 && version < 5) {
+        if (typeof version === 'number' && version >= 0 && version < 7 && args.version === 7) {
           platform.db.exec('BEGIN IMMEDIATE')
           try {
             if (version === 0) platform.db.exec(args.schema)
             if (version < 2) platform.db.exec(args.attachments)
             if (version < 3) platform.db.exec(args.contacts)
             if (version < 4) platform.db.exec(args.p0)
-            platform.db.exec(args.avatars)
+            if (version < 5) platform.db.exec(args.avatars)
+            if (version < 6) platform.db.exec(args.stickers)
+            platform.db.exec(args.stickerVariants)
             platform.db.exec('COMMIT')
           } catch (err) {
             platform.db.exec('ROLLBACK')
@@ -143,7 +145,8 @@ export async function runEngine(
       bytes = enc.encode(JSON.stringify({ ...frame, now: Date.now() }))
     } catch {
       // 自定义宿主也可以直接投递命令。编码错误发生在进入 WASM 之前，实例仍然可用。
-      if (frame.t === 'call') send({ t: 'reply', id: frame.id, error: 'invalid_arguments' })
+      if (frame.t === 'call')
+        send({ t: 'reply', id: frame.id, error: 'invalid_arguments', execution: 'not_started' })
       else {
         send({ t: 'fatal', error: 'core_failure' })
         close()

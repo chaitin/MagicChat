@@ -8,6 +8,8 @@ use std::rc::Rc;
 pub(crate) struct Client {
     shared: Rc<State>,
     pub(crate) priority: usize,
+    // 只跟踪本命令的执行证据，不能让并发命令或后台任务修改它。
+    pub(crate) execution: Cell<runtime::Execution>,
 }
 impl Deref for Client {
     type Target = State;
@@ -22,8 +24,10 @@ pub(crate) struct State {
     pub(crate) pending: RefCell<HashMap<u64, oneshot::Sender<Result>>>,
     pub(crate) next_id: Cell<u64>,
     pub(crate) now: Cell<i64>,
+    pub(crate) last_draft_revision: Cell<i64>,
     pub(crate) account: RefCell<String>,
     pub(crate) ready: Cell<bool>,
+    pub(crate) migration: Cell<bool>,
     pub(crate) online: Cell<bool>,
     pub(crate) active: RefCell<HashSet<u64>>,
     pub(crate) queue: RefCell<scheduler::Queue>,
@@ -34,6 +38,7 @@ pub(crate) struct State {
     pub(crate) profile_edits: Mutex<()>,
     pub(crate) app_edits: Mutex<()>,
     pub(crate) avatars: contacts::Avatars,
+    pub(crate) stickers: stickers::Stickers,
     pub(crate) directory: contacts::DirectorySync,
     pub(crate) files: attachments::Attachments,
     pub(crate) conversations: RefCell<conversations::Conversations>,
@@ -52,6 +57,7 @@ impl Client {
                 profile_edits: Mutex::new(()),
                 app_edits: Mutex::new(()),
                 avatars: Default::default(),
+                stickers: Default::default(),
                 directory: Default::default(),
                 files: Default::default(),
                 conversations: RefCell::default(),
@@ -66,8 +72,10 @@ impl Client {
                 pending: RefCell::default(),
                 next_id: Cell::new(0),
                 now: Cell::new(0),
+                last_draft_revision: Cell::new(0),
                 account: RefCell::default(),
                 ready: Cell::new(false),
+                migration: Cell::new(false),
                 online: Cell::new(false),
                 active: RefCell::default(),
                 queue: RefCell::default(),
@@ -75,18 +83,23 @@ impl Client {
                 db_io: Default::default(),
             }),
             priority: NORMAL,
+            execution: Cell::default(),
         }
     }
     pub(crate) fn at(&self, p: usize) -> Self {
         Self {
             shared: self.shared.clone(),
             priority: p,
+            execution: Cell::default(),
         }
     }
     pub(crate) async fn writer(&self) -> scheduler::Permit<'_> {
         self.db_lock.acquire(self.priority).await
     }
     pub(crate) fn spawn(&self, f: impl std::future::Future<Output = ()> + 'static) {
+        // 委托给另一个任务后，当前命令看不到它实际发出的 I/O（例如输入状态的 WS 帧）。
+        // 此后即使等待超时也不能声称尚未执行。新命令由 at() 建立独立的证据。
+        self.execution.set(runtime::Execution::Uncertain);
         self.spawner.spawn_local(f).expect("内核运行中");
     }
     pub(crate) fn emit(&self, name: &str, data: Value) {
@@ -95,21 +108,33 @@ impl Client {
             .push(json!({"t":"event","name":name,"data":data}));
     }
 
-    pub(crate) async fn start(&self, a: &Value) -> Result {
+    pub(crate) async fn start(&self, a: &Value, migration: bool) -> Result {
         if !self.account.borrow().is_empty() {
             return Err("already_started".into());
         }
         *self.account.borrow_mut() = id(a, "userId")?;
         *self.integrations.target.borrow_mut() = a.clone();
         self.integrations.foreground.set(true);
+        self.migration.set(migration);
+        if migration && a["online"] == true {
+            self.account_profile("account.verify", &Value::Null, HIGH)
+                .await?;
+        }
         self.init_db().await?;
         self.restore().await?;
         self.configure_files(&a["attachments"]);
         self.restore_profiles().await?;
         self.restore_directory().await?;
-        self.restore_avatars().await?;
+        if !migration {
+            self.restore_avatars().await?;
+        }
         self.ready.set(true);
-        self.set_online(a["online"] != false);
+        if migration {
+            // 只允许显式校准，不能进入恢复待发、已读和实时连接的联网周期。
+            self.online.set(a["online"] == true);
+        } else {
+            self.set_online(a["online"] != false);
+        }
         Ok(json!({"userId":*self.account.borrow()}))
     }
     pub(crate) async fn logout(&self) -> Result {

@@ -4,13 +4,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MessageAttachment } from "./message-attachment"
 
-const mocks = vi.hoisted(() => ({ readURLs: vi.fn(), error: vi.fn() }))
-vi.mock("@/lib/client-data-api", async (importOriginal) => ({ ...(await importOriginal()), readTemporaryFileURLs: mocks.readURLs }))
+const mocks = vi.hoisted(() => ({ acquire: vi.fn(), error: vi.fn() }))
+vi.mock("@/sdk/context", () => {
+  const client = { attachments: { acquire: mocks.acquire } }
+  return { useSdk: () => ({ client }) }
+})
 vi.mock("sonner", () => ({ toast: { error: mocks.error } }))
 const file = { fileId: "file-1", name: "项目说明.pdf", sizeBytes: 1024, type: "file" as const }
 
 beforeEach(() => {
-  mocks.readURLs.mockReset()
+  mocks.acquire.mockReset()
   mocks.error.mockReset()
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {})
 })
@@ -29,19 +32,19 @@ describe("MessageAttachment", () => {
   })
 
   it("uses the browser download and only spins while resolving the read URL", async () => {
-    let resolve!: (value: { fileId: string; url: string }[]) => void
-    mocks.readURLs.mockReturnValue(new Promise((done) => { resolve = done }))
+    let resolve!: (value: { localUri: string; release: () => void }) => void
+    mocks.acquire.mockReturnValue(new Promise((done) => { resolve = done }))
     const user = userEvent.setup()
     render(<MessageAttachment file={file} />)
     fireEvent.click(screen.getByText(file.name))
-    expect(mocks.readURLs).not.toHaveBeenCalled()
+    expect(mocks.acquire).not.toHaveBeenCalled()
     await user.click(screen.getByRole("button", { name: `下载 ${file.name}` }))
     const loading = screen.getByRole("button", { name: `正在准备下载 ${file.name}` })
     expect(loading).toBeDisabled()
     expect(loading).toHaveAttribute("aria-busy", "true")
     expect(loading.querySelector("svg")).toHaveClass("animate-spin")
     expect(screen.getByText("准备下载")).toBeInTheDocument()
-    await act(async () => resolve([{ fileId: file.fileId, url: "https://assets.example.test/file" }]))
+    await act(async () => resolve({ localUri: "https://assets.example.test/file", release: vi.fn() }))
     await waitFor(() => expect(screen.getByRole("button", { name: `下载 ${file.name}` })).toBeEnabled())
     const anchor = vi.mocked(HTMLAnchorElement.prototype.click).mock.instances[0]
     expect(anchor).toHaveAttribute("download", file.name)
@@ -49,11 +52,11 @@ describe("MessageAttachment", () => {
     expect(anchor).toHaveAttribute("target", "_blank")
     expect(screen.getByText("1 KB")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /打开/ })).not.toBeInTheDocument()
-    expect(mocks.readURLs).toHaveBeenCalledExactlyOnceWith([file.fileId])
+    expect(mocks.acquire).toHaveBeenCalledExactlyOnceWith(file.fileId)
   })
 
   it("allows retry after failure without displaying a fake cached state", async () => {
-    mocks.readURLs.mockRejectedValue(new Error("offline"))
+    mocks.acquire.mockRejectedValue(new Error("offline"))
     const user = userEvent.setup()
     render(<MessageAttachment file={file} />)
     await user.click(screen.getByRole("button", { name: `下载 ${file.name}` }))

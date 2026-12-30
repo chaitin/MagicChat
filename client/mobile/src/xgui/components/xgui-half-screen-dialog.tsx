@@ -1,4 +1,7 @@
-import { X } from "lucide-react-native"
+import { XGUINativeModal as Modal } from "./xgui-native-modal";
+import Cancel01Icon from "@hugeicons/core-free-icons/dist/esm/Cancel01Icon";
+import { AppIcon } from "@/components/icons/app-icon";
+import { iconSizes } from "@/components/icons/icon-metrics";
 import {
   useCallback,
   useEffect,
@@ -6,7 +9,7 @@ import {
   useRef,
   useState,
   type ReactNode,
-} from "react"
+} from "react";
 import {
   Animated,
   Easing,
@@ -18,10 +21,10 @@ import {
   View,
   type StyleProp,
   type ViewStyle,
-} from "react-native"
-import { Text } from "@/components/mi-sans-text"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { XGUIOverlay } from "@/xgui/components/xgui-overlay-host"
+} from "react-native";
+import { Text } from "@/components/mi-sans-text";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { XGUIOverlay } from "@/xgui/components/xgui-overlay-host";
 
 import {
   getXGUISheetDragTranslateY,
@@ -29,31 +32,31 @@ import {
   XGUI_SHEET_CLOSE_DURATION_MS,
   XGUI_SHEET_OPEN_DURATION_MS,
   XGUI_SHEET_SPRING_CONFIG,
-} from "@/xgui/components/xgui-sheet-motion"
-import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
+} from "@/xgui/components/xgui-sheet-motion";
+import { useXGUITheme } from "@/xgui/theme/use-xgui-theme";
 
-const HALF_SCREEN_HEIGHT_RATIO = 0.75
-const HALF_SCREEN_OPEN_EASING = Easing.out(Easing.cubic)
-const HALF_SCREEN_CLOSE_EASING = Easing.out(Easing.quad)
-const HALF_SCREEN_DRAG_DISMISS_DISTANCE = 96
-const HALF_SCREEN_DRAG_REGION_HEIGHT = 84
+const HALF_SCREEN_HEIGHT_RATIO = 0.75;
+const HALF_SCREEN_OPEN_EASING = Easing.out(Easing.cubic);
+const HALF_SCREEN_CLOSE_EASING = Easing.out(Easing.quad);
+const HALF_SCREEN_DRAG_DISMISS_DISTANCE = 96;
+const HALF_SCREEN_DRAG_REGION_HEIGHT = 84;
 
-type AnimationPhase = "closed" | "closing" | "open" | "opening"
+type AnimationPhase = "closed" | "closing" | "open" | "opening";
 
 export type XGUIHalfScreenDialogProps = {
-  children: ReactNode
-  closeButtonPosition?: "left" | "right"
-  contentStyle?: StyleProp<ViewStyle>
-  dismissible?: boolean
-  footer?: ReactNode
-  headerAction?: ReactNode
-  headerLeading?: ReactNode
-  onAnimationComplete?: (open: boolean) => void
-  onOpenChange: (open: boolean) => void
-  waitForKeyboardToHide?: boolean
-  open: boolean
-  title: string
-}
+  children: ReactNode;
+  closeButtonPosition?: "left" | "right";
+  contentStyle?: StyleProp<ViewStyle>;
+  dismissible?: boolean;
+  footer?: ReactNode;
+  headerAction?: ReactNode;
+  headerLeading?: ReactNode;
+  onAnimationComplete?: (open: boolean) => void;
+  onOpenChange: (open: boolean) => void;
+  waitForKeyboardToHide?: boolean;
+  open: boolean;
+  title: string;
+};
 
 export function XGUIHalfScreenDialog({
   children,
@@ -69,64 +72,62 @@ export function XGUIHalfScreenDialog({
   title,
   waitForKeyboardToHide = true,
 }: XGUIHalfScreenDialogProps) {
-  const { colors } = useXGUITheme()
-  const insets = useSafeAreaInsets()
-  const { height: windowHeight } = useWindowDimensions()
-  const panelHeight = Math.round(windowHeight * HALF_SCREEN_HEIGHT_RATIO)
+  const { colors } = useXGUITheme();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const panelHeight = Math.round(windowHeight * HALF_SCREEN_HEIGHT_RATIO);
   const [presentation, setPresentation] = useState(() => ({
-    keyboardReady:
-      !open || !waitForKeyboardToHide || !Keyboard.isVisible(),
+    keyboardReady: !open || !waitForKeyboardToHide || !Keyboard.isVisible(),
     open,
-  }))
+  }));
   const presentationOpen =
     open &&
     presentation.open === open &&
-    (!waitForKeyboardToHide || presentation.keyboardReady)
-  const [rendered, setRendered] = useState(presentationOpen)
-  const [backdropOpacity] = useState(() => new Animated.Value(0))
-  const [panelTranslateY] = useState(() => new Animated.Value(panelHeight))
-  const animationRef = useRef<Animated.CompositeAnimation | null>(null)
-  const animationPhaseRef = useRef<AnimationPhase>("closed")
-  const animationCompleteRef = useRef(onAnimationComplete)
-  const closeRequestedRef = useRef(false)
+    (!waitForKeyboardToHide || presentation.keyboardReady);
+  const [rendered, setRendered] = useState(presentationOpen);
+  const [backdropOpacity] = useState(() => new Animated.Value(0));
+  const [panelTranslateY] = useState(() => new Animated.Value(panelHeight));
+  const animationRef = useRef<Animated.CompositeAnimation | null>(null);
+  const animationPhaseRef = useRef<AnimationPhase>("closed");
+  const animationCompleteRef = useRef(onAnimationComplete);
+  const closeRequestedRef = useRef(false);
 
   if (presentation.open !== open) {
     setPresentation({
-      keyboardReady:
-        !open || !waitForKeyboardToHide || !Keyboard.isVisible(),
+      keyboardReady: !open || !waitForKeyboardToHide || !Keyboard.isVisible(),
       open,
-    })
+    });
   }
-  if (presentationOpen && !rendered) setRendered(true)
+  if (presentationOpen && !rendered) setRendered(true);
 
   useEffect(() => {
-    animationCompleteRef.current = onAnimationComplete
-  }, [onAnimationComplete])
+    animationCompleteRef.current = onAnimationComplete;
+  }, [onAnimationComplete]);
 
   useEffect(() => {
     if (!open) {
-      Keyboard.dismiss()
-      return
+      Keyboard.dismiss();
+      return;
     }
-    if (!waitForKeyboardToHide || presentation.keyboardReady) return
+    if (!waitForKeyboardToHide || presentation.keyboardReady) return;
     const hideSubscription = Keyboard.addListener("keyboardDidHide", () => {
       setPresentation((current) =>
-        current.open ? { ...current, keyboardReady: true } : current
-      )
-    })
-    Keyboard.dismiss()
-    return () => hideSubscription.remove()
-  }, [open, presentation.keyboardReady, waitForKeyboardToHide])
+        current.open ? { ...current, keyboardReady: true } : current,
+      );
+    });
+    Keyboard.dismiss();
+    return () => hideSubscription.remove();
+  }, [open, presentation.keyboardReady, waitForKeyboardToHide]);
 
   useEffect(() => {
-    if (open) closeRequestedRef.current = false
-  }, [open])
+    if (open) closeRequestedRef.current = false;
+  }, [open]);
 
   const startCloseAnimation = useCallback(() => {
-    if (!rendered || animationPhaseRef.current === "closing") return
+    if (!rendered || animationPhaseRef.current === "closing") return;
 
-    animationPhaseRef.current = "closing"
-    animationRef.current?.stop()
+    animationPhaseRef.current = "closing";
+    animationRef.current?.stop();
     const animation = Animated.parallel([
       Animated.timing(backdropOpacity, {
         duration: XGUI_SHEET_CLOSE_DURATION_MS,
@@ -140,30 +141,30 @@ export function XGUIHalfScreenDialog({
         toValue: panelHeight,
         useNativeDriver: true,
       }),
-    ])
-    animationRef.current = animation
+    ]);
+    animationRef.current = animation;
     animation.start(({ finished }) => {
-      if (!finished || animationPhaseRef.current !== "closing") return
-      animationPhaseRef.current = "closed"
-      setRendered(false)
-      animationCompleteRef.current?.(false)
-    })
-  }, [backdropOpacity, panelHeight, panelTranslateY, rendered])
+      if (!finished || animationPhaseRef.current !== "closing") return;
+      animationPhaseRef.current = "closed";
+      setRendered(false);
+      animationCompleteRef.current?.(false);
+    });
+  }, [backdropOpacity, panelHeight, panelTranslateY, rendered]);
 
   const requestClose = useCallback(() => {
-    if (!dismissible || closeRequestedRef.current) return
-    closeRequestedRef.current = true
-    startCloseAnimation()
-    onOpenChange(false)
-  }, [dismissible, onOpenChange, startCloseAnimation])
+    if (!dismissible || closeRequestedRef.current) return;
+    closeRequestedRef.current = true;
+    startCloseAnimation();
+    onOpenChange(false);
+  }, [dismissible, onOpenChange, startCloseAnimation]);
 
   const restorePanelPosition = useCallback(() => {
     Animated.spring(panelTranslateY, {
       ...XGUI_SHEET_SPRING_CONFIG,
       toValue: 0,
       useNativeDriver: true,
-    }).start()
-  }, [panelTranslateY])
+    }).start();
+  }, [panelTranslateY]);
 
   const panResponder = useMemo(
     () =>
@@ -176,22 +177,20 @@ export function XGUIHalfScreenDialog({
           Math.abs(gestureState.dy) > 4 &&
           Math.abs(gestureState.dy) > Math.abs(gestureState.dx),
         onPanResponderGrant: () => {
-          panelTranslateY.stopAnimation()
+          panelTranslateY.stopAnimation();
         },
         onPanResponderMove: (_, gestureState) => {
-          panelTranslateY.setValue(
-            getXGUISheetDragTranslateY(gestureState.dy)
-          )
+          panelTranslateY.setValue(getXGUISheetDragTranslateY(gestureState.dy));
         },
         onPanResponderRelease: (_, gestureState) => {
           if (
             gestureState.dy >= HALF_SCREEN_DRAG_DISMISS_DISTANCE ||
             gestureState.vy >= 0.75
           ) {
-            onOpenChange(false)
-            return
+            onOpenChange(false);
+            return;
           }
-          restorePanelPosition()
+          restorePanelPosition();
         },
         onPanResponderTerminate: restorePanelPosition,
       }),
@@ -203,58 +202,61 @@ export function XGUIHalfScreenDialog({
       presentationOpen,
       restorePanelPosition,
       windowHeight,
-    ]
-  )
+    ],
+  );
 
   useEffect(() => {
     if (presentationOpen) {
-      if (!rendered) return
+      if (!rendered) return;
       if (
         animationPhaseRef.current === "open" ||
         animationPhaseRef.current === "opening"
       ) {
-        return
+        return;
       }
 
-      animationPhaseRef.current = "opening"
-      animationRef.current?.stop()
-      panelTranslateY.setValue(panelHeight)
-      backdropOpacity.setValue(0)
-      const animation = Animated.parallel([
-        Animated.timing(backdropOpacity, {
-          duration: XGUI_SHEET_OPEN_DURATION_MS,
-          easing: HALF_SCREEN_OPEN_EASING,
-          toValue: 1,
-          useNativeDriver: true,
-        }),
-        Animated.sequence([
-          Animated.timing(panelTranslateY, {
+      animationPhaseRef.current = "opening";
+      animationRef.current?.stop();
+      panelTranslateY.setValue(panelHeight);
+      backdropOpacity.setValue(0);
+      const animation = Animated.parallel(
+        [
+          Animated.timing(backdropOpacity, {
             duration: XGUI_SHEET_OPEN_DURATION_MS,
             easing: HALF_SCREEN_OPEN_EASING,
-            toValue: -8,
+            toValue: 1,
             useNativeDriver: true,
           }),
-          Animated.spring(panelTranslateY, {
-            damping: 25,
-            mass: 1,
-            stiffness: 550,
-            toValue: 0,
-            useNativeDriver: true,
-          }),
-        ]),
-      ], { stopTogether: false })
-      animationRef.current = animation
+          Animated.sequence([
+            Animated.timing(panelTranslateY, {
+              duration: XGUI_SHEET_OPEN_DURATION_MS,
+              easing: HALF_SCREEN_OPEN_EASING,
+              toValue: -8,
+              useNativeDriver: true,
+            }),
+            Animated.spring(panelTranslateY, {
+              damping: 25,
+              mass: 1,
+              stiffness: 550,
+              toValue: 0,
+              useNativeDriver: true,
+            }),
+          ]),
+        ],
+        { stopTogether: false },
+      );
+      animationRef.current = animation;
       animation.start(() => {
         if (animationPhaseRef.current !== "opening" || !open) {
-          return
+          return;
         }
-        animationPhaseRef.current = "open"
-        animationCompleteRef.current?.(true)
-      })
-      return
+        animationPhaseRef.current = "open";
+        animationCompleteRef.current?.(true);
+      });
+      return;
     }
 
-    startCloseAnimation()
+    startCloseAnimation();
   }, [
     backdropOpacity,
     open,
@@ -263,23 +265,21 @@ export function XGUIHalfScreenDialog({
     presentationOpen,
     rendered,
     startCloseAnimation,
-  ])
+  ]);
 
   useEffect(
     () => () => {
-      animationRef.current?.stop()
+      animationRef.current?.stop();
     },
-    []
-  )
+    [],
+  );
 
-  if (!rendered) return null
+  if (!rendered) return null;
 
   return (
-    <XGUIOverlay onRequestClose={open ? requestClose : undefined}>
+    <XGUIOverlay onRequestClose={requestClose}>
       <View pointerEvents="box-none" style={styles.portal}>
-        <Animated.View
-          style={[styles.backdrop, { opacity: backdropOpacity }]}
-        >
+        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
           <Pressable
             accessibilityLabel={`关闭${title}`}
             accessibilityRole="button"
@@ -303,10 +303,7 @@ export function XGUIHalfScreenDialog({
         >
           <View style={styles.dragHandleArea}>
             <View
-              style={[
-                styles.dragHandle,
-                { backgroundColor: colors.separator },
-              ]}
+              style={[styles.dragHandle, { backgroundColor: colors.separator }]}
             />
           </View>
           <View
@@ -343,7 +340,11 @@ export function XGUIHalfScreenDialog({
                     pressed ? { opacity: 0.5 } : null,
                   ]}
                 >
-                  <X color={colors.textPrimary} size={24} strokeWidth={1.8} />
+                  <AppIcon
+                    icon={Cancel01Icon}
+                    color={colors.textPrimary}
+                    size={iconSizes.navigation}
+                  />
                 </Pressable>
               )}
               {headerAction ? (
@@ -366,7 +367,7 @@ export function XGUIHalfScreenDialog({
         ) : null}
       </View>
     </XGUIOverlay>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
@@ -462,4 +463,4 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     textAlign: "center",
   },
-})
+});

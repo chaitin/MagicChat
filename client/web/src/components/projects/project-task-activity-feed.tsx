@@ -1,11 +1,11 @@
 import * as React from "react"
-import { MessageSquare, RefreshCw } from "lucide-react"
+import { MessageSquare, RefreshCw } from "@/components/icons"
 import { toast } from "sonner"
 
 import type {
   ProjectTaskActivity,
   ProjectTaskActivityChange,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { MessageMarkdown } from "@/components/message-markdown"
 import { Button } from "@/components/ui/button"
 import {

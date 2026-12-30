@@ -38,14 +38,6 @@ func NewService(deps Dependencies) *Service {
 	return &Service{db: deps.DB, now: now, notifications: deps.Notifications, documentDefaults: deps.DocumentDefaults, meetingDefaults: deps.MeetingDefaults}
 }
 
-func (s *Service) ContactDirectoryMode(ctx context.Context) (string, error) {
-	value, err := s.getOrCreate(ctx)
-	if err != nil {
-		return "", internalError(err)
-	}
-	return newSettings(value).ContactDirectoryMode, nil
-}
-
 func (s *Service) UserNicknameEditingAllowed(ctx context.Context) (bool, error) {
 	value, err := s.getOrCreate(ctx)
 	if err != nil {
@@ -88,19 +80,11 @@ func (s *Service) Update(ctx context.Context, cmd UpdateCommand) (Settings, erro
 	if err != nil {
 		return Settings{}, internalError(err)
 	}
-	contactDirectoryMode := strings.TrimSpace(cmd.ContactDirectoryMode)
-	if contactDirectoryMode == "" {
-		contactDirectoryMode = newSettings(stored).ContactDirectoryMode
-	}
-	if contactDirectoryMode != ContactDirectoryModeOrganization && contactDirectoryMode != ContactDirectoryModeFriends {
-		return Settings{}, newError(CodeInvalidRequest, "通讯录模式不支持", nil)
-	}
 	updatedAt := s.now().UTC()
 	updates := map[string]any{
-		"app_name":               appName,
-		"organization_name":      organizationName,
-		"contact_directory_mode": contactDirectoryMode,
-		"updated_at":             updatedAt,
+		"app_name":          appName,
+		"organization_name": organizationName,
+		"updated_at":        updatedAt,
 	}
 	if cmd.AllowUserNicknameEditing != nil {
 		updates["allow_user_nickname_editing"] = *cmd.AllowUserNicknameEditing
@@ -113,9 +97,6 @@ func (s *Service) Update(ctx context.Context, cmd UpdateCommand) (Settings, erro
 	updated, err := s.getOrCreate(ctx)
 	if err != nil {
 		return Settings{}, internalError(err)
-	}
-	if s.notifications != nil && newSettings(stored).ContactDirectoryMode != contactDirectoryMode {
-		s.notifications.PublishContactDirectoryModeUpdated(ctx, contactDirectoryMode)
 	}
 	if s.notifications != nil && stored.AllowUserNicknameEditing != updated.AllowUserNicknameEditing {
 		s.notifications.PublishUserNicknamePolicyUpdated(ctx, updated.AllowUserNicknameEditing, updatedAt)
@@ -253,7 +234,6 @@ func (s *Service) getOrCreate(ctx context.Context) (store.AppSettings, error) {
 		ID:                   store.AppSettingsID,
 		AppName:              store.DefaultAppName,
 		OrganizationName:     store.DefaultOrganizationName,
-		ContactDirectoryMode: store.ContactDirectoryModeOrganization,
 		PasswordLoginEnabled: true,
 		SMTPPort:             465,
 		SMTPSecurity:         SMTPSecurityTLS,
@@ -270,11 +250,7 @@ func (s *Service) getOrCreate(ctx context.Context) (store.AppSettings, error) {
 }
 
 func newSettings(value store.AppSettings) Settings {
-	mode := value.ContactDirectoryMode
-	if mode == "" {
-		mode = ContactDirectoryModeOrganization
-	}
-	return Settings{AppName: value.AppName, OrganizationName: value.OrganizationName, ContactDirectoryMode: mode, AllowUserNicknameEditing: value.AllowUserNicknameEditing}
+	return Settings{AppName: value.AppName, OrganizationName: value.OrganizationName, AllowUserNicknameEditing: value.AllowUserNicknameEditing}
 }
 
 func newEmailLoginSettings(value store.AppSettings) EmailLoginSettings {

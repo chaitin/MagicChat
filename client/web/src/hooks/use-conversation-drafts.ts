@@ -1,131 +1,172 @@
 import * as React from "react"
-
+import { toast } from "sonner"
+import type { DraftEditor, DraftSubmission } from "@sdk"
+import { useSdk } from "@/sdk/context"
+import { sdkError } from "@/sdk/errors"
 import {
   emptyConversationDraft,
+  conversationDraftMaxAgeMs,
+  normalizeConversationDraft,
   isConversationDraftEmpty,
-  readConversationDrafts,
-  writeConversationDrafts,
   type ConversationDraftContent,
   type ConversationDrafts,
 } from "@/lib/conversation-drafts"
 
-const conversationDraftPersistDelayMs = 1000
-
 type ConversationDraftUpdater = (
   draft: ConversationDraftContent
 ) => ConversationDraftContent
+function report(error: unknown) {
+  const code = (error as { code?: string })?.code
+  if (code !== "closed" && code !== "unauthorized" && code !== "cancelled")
+    toast.error(sdkError(error), { id: "draft-write" })
+}
 
-export function useConversationDrafts(userId: string) {
-  const [drafts, setDrafts] = React.useState<ConversationDrafts>(() =>
-    readConversationDrafts(userId)
+export function useConversationDrafts() {
+  const store = useSdk()?.client.drafts
+  const [drafts, setDrafts] = React.useState<ConversationDrafts>({})
+  const [reviews, setReviews] = React.useState<
+    Record<string, DraftSubmission | undefined>
+  >({})
+  const editors = React.useRef(
+    new Map<
+      string,
+      { editor: DraftEditor; readers: number; stop: () => void }
+    >()
   )
-  const draftsRef = React.useRef(drafts)
-  const dirtyRef = React.useRef(false)
-  const persistTimerRef = React.useRef<number | null>(null)
-
-  const flushDrafts = React.useCallback(() => {
-    if (persistTimerRef.current !== null) {
-      window.clearTimeout(persistTimerRef.current)
-      persistTimerRef.current = null
-    }
-
-    if (!dirtyRef.current) {
-      return
-    }
-
-    if (writeConversationDrafts(userId, draftsRef.current)) {
-      dirtyRef.current = false
-    }
-  }, [userId])
-
-  const scheduleDraftPersist = React.useCallback(() => {
-    dirtyRef.current = true
-
-    if (persistTimerRef.current !== null) {
-      window.clearTimeout(persistTimerRef.current)
-    }
-
-    persistTimerRef.current = window.setTimeout(() => {
-      persistTimerRef.current = null
-      flushDrafts()
-    }, conversationDraftPersistDelayMs)
-  }, [flushDrafts])
-
-  const updateConversationDraft = React.useCallback(
-    (conversationId: string, update: ConversationDraftUpdater) => {
-      if (!conversationId) {
-        return
-      }
-
-      const currentDraft =
-        draftsRef.current[conversationId] ?? emptyConversationDraft
-      const updatedContent = update({
-        mentions: currentDraft.mentions,
-        replyTarget: currentDraft.replyTarget,
-        text: currentDraft.text,
-      })
-      const nextDrafts = { ...draftsRef.current }
-
-      if (isConversationDraftEmpty(updatedContent)) {
-        if (!(conversationId in nextDrafts)) {
-          return
-        }
-
-        delete nextDrafts[conversationId]
-      } else {
-        nextDrafts[conversationId] = {
-          ...updatedContent,
-          updatedAt: Date.now(),
-        }
-      }
-
-      draftsRef.current = nextDrafts
-      setDrafts(nextDrafts)
-      scheduleDraftPersist()
-    },
-    [scheduleDraftPersist]
-  )
-
-  const clearConversationDraft = React.useCallback(
-    (conversationId: string) => {
-      if (!conversationId || !(conversationId in draftsRef.current)) {
-        return
-      }
-
-      const nextDrafts = { ...draftsRef.current }
-      delete nextDrafts[conversationId]
-      draftsRef.current = nextDrafts
-      setDrafts(nextDrafts)
-      scheduleDraftPersist()
-    },
-    [scheduleDraftPersist]
-  )
-
+  const changed = React.useRef<Set<string> | null>(null)
+  const project = React.useCallback((id: string, body: unknown) => {
+    changed.current?.add(id)
+    const draft = normalizeConversationDraft(body)
+    setDrafts((previous) => {
+      if (!draft && !previous[id]) return previous
+      const next = { ...previous }
+      if (draft) next[id] = draft
+      else delete next[id]
+      return next
+    })
+  }, [])
   React.useEffect(() => {
-    function handlePageHide() {
-      flushDrafts()
-    }
-
-    function handleVisibilityChange() {
-      if (document.visibilityState === "hidden") {
-        flushDrafts()
-      }
-    }
-
-    window.addEventListener("pagehide", handlePageHide)
-    document.addEventListener("visibilitychange", handleVisibilityChange)
-
+    if (!store) return
+    const edits = new Set<string>()
+    changed.current = edits
+    void store
+      .restore(normalizeConversationDraft, conversationDraftMaxAgeMs)
+      .then(
+        (rows) => {
+          if (changed.current !== edits) return
+          changed.current = null
+          setDrafts((previous) => {
+            const next = { ...previous }
+            for (const [id, draft] of Object.entries(rows))
+              if (!edits.has(id)) next[id] = draft
+            return next
+          })
+        },
+        (error) => {
+          if (changed.current === edits) report(error)
+        }
+      )
     return () => {
-      window.removeEventListener("pagehide", handlePageHide)
-      document.removeEventListener("visibilitychange", handleVisibilityChange)
-      flushDrafts()
+      changed.current = null
     }
-  }, [flushDrafts])
+  }, [store])
 
+  const connect = React.useCallback(
+    (id: string) => {
+      if (!store || !id) return
+      const active = editors.current
+      const existing = active.get(id)
+      if (existing) {
+        existing.readers++
+        return existing.stop
+      }
+      const editor = store.bind(id)
+      let last: unknown = undefined
+      let lastError: string | undefined
+      const stop = editor.watch((state) => {
+        if (state.error && state.error !== lastError)
+          report({ code: state.error })
+        lastError = state.error
+        if (state.loading && !state.dirty) return
+        if (last !== state.body) {
+          last = state.body
+          project(id, last)
+        }
+        setReviews((current) =>
+          current[id] === state.pendingReview
+            ? current
+            : { ...current, [id]: state.pendingReview }
+        )
+      })
+      void editor.ready.catch(report)
+      function release() {
+        const entry = active.get(id)
+        if (!entry || entry.editor !== editor || --entry.readers) return
+        active.delete(id)
+        stop()
+        void editor.close().catch(report)
+      }
+      active.set(id, { editor, readers: 1, stop: release })
+      return release
+    },
+    [store, project]
+  )
+  const editorFor = React.useCallback(
+    (id: string) => editors.current.get(id)?.editor,
+    []
+  )
+  const flushDrafts = React.useCallback(() => {
+    void store?.flushAll().catch(report)
+  }, [store])
+  const updateConversationDraft = React.useCallback(
+    (id: string, update: ConversationDraftUpdater) => {
+      if (!id) return
+      const updatedAt = Date.now()
+      const next = (before?: ConversationDraftContent | null) => {
+        const content = update(before ?? emptyConversationDraft)
+        return isConversationDraftEmpty(content)
+          ? null
+          : { ...content, updatedAt }
+      }
+      if (!store) {
+        setDrafts((previous) => {
+          const value = next(previous[id])
+          const result = { ...previous }
+          if (value) result[id] = value
+          else delete result[id]
+          return result
+        })
+        return
+      }
+      const editor = editors.current.get(id)?.editor
+      try {
+        if (editor)
+          editor.update(next(normalizeConversationDraft(editor.current().body)))
+      } catch (error) {
+        report(error)
+      }
+    },
+    [store]
+  )
+  const clearConversationDraft = React.useCallback(
+    (id: string) => {
+      const release = editors.current.has(id) ? undefined : connect(id)
+      try {
+        updateConversationDraft(id, () => emptyConversationDraft)
+      } finally {
+        release?.()
+      }
+    },
+    [connect, updateConversationDraft]
+  )
   return {
-    clearConversationDraft,
+    connect,
+    editorFor,
     drafts,
+    reviews,
+    clearConversationDraft,
     flushDrafts,
     updateConversationDraft,
   }
 }
+export type DraftController = ReturnType<typeof useConversationDrafts>

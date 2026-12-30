@@ -1,12 +1,12 @@
 import * as React from "react"
-import { Bell, CalendarClock, Repeat2, X } from "lucide-react"
+import { Bell, CalendarClock, Repeat, X } from "@/components/icons"
 
 import {
   PROJECT_TASK_REMINDER_TIMEZONE,
   type ProjectTaskReminderInput,
   type ProjectTaskReminderState,
   type ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -117,7 +117,7 @@ export function ProjectTaskReminderField({
               type="button"
               variant="outline"
             >
-              <Repeat2 />
+              <Repeat />
               重复
             </Button>
           </div>

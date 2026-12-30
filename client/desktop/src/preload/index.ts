@@ -1,8 +1,19 @@
 import { RTC_SYSTEM_CHANNELS, type DesktopRTCAction } from "../shared/rtc-system"
 import { contextBridge, ipcRenderer, webUtils } from "electron"
+import { READ_CHANNELS, type ReadBridge } from "../shared/sdk-chat"
+import { CHAT_TOOLS, type ChatTools } from "../shared/sdk-tools"
+import { OFFICE, type OfficeBridge } from "../shared/sdk-office"
+import { WRITE_CHANNELS, type WriteBridge } from "../shared/sdk-compose"
+import { MEDIA_SDK, type SdkMediaBridge } from "../shared/sdk-media"
 import { ACCOUNT_DATA_CHANNELS, type AccountDataChangedEvent } from "../shared/account-data"
-import { DESKTOP_CHANNELS, type DesktopBridge, type UpdateProgress } from "../shared/desktop"
-import { AUTH_CHANNELS } from "../shared/auth"
+import {
+  DESKTOP_CHANNELS,
+  SDK_DESKTOP_STATUS,
+  type DesktopBridge,
+  type ScreenCaptureState,
+  type UpdateProgress,
+} from "../shared/desktop"
+import { AUTH_CHANNELS, SDK_ACCOUNT_CHANNELS, type AccountBridge } from "../shared/auth"
 import { MEDIA_CHANNELS, type MediaDownloadProgress } from "../shared/media"
 import {
   TASK_WINDOW_CHANNELS,
@@ -55,6 +66,11 @@ const bridge: DesktopBridge = {
   copyText: (text) => ipcRenderer.invoke(DESKTOP_CHANNELS.copyText, text),
   editComposer: (action) => ipcRenderer.invoke(DESKTOP_CHANNELS.editComposer, action),
   captureScreenshot: () => ipcRenderer.invoke(DESKTOP_CHANNELS.captureScreenshot),
+  recordScreen: ({ targetId, conversationId }) =>
+    ipcRenderer.invoke(DESKTOP_CHANNELS.recordScreen, { targetId, conversationId }),
+  stopScreenRecording: (token) => ipcRenderer.invoke(DESKTOP_CHANNELS.stopScreenRecording, token),
+  onScreenCaptureChanged: (callback) =>
+    subscribe<ScreenCaptureState>(DESKTOP_CHANNELS.screenCaptureChanged, callback),
   checkForUpdates: () => ipcRenderer.invoke(DESKTOP_CHANNELS.checkForUpdates),
   downloadUpdate: () => ipcRenderer.invoke(DESKTOP_CHANNELS.downloadUpdate),
   installUpdate: () => ipcRenderer.invoke(DESKTOP_CHANNELS.installUpdate),
@@ -218,19 +234,6 @@ const bridge: DesktopBridge = {
     getContacts: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.getContacts, targetId),
     refreshContacts: (targetId) =>
       ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.refreshContacts, targetId),
-    searchContactUsers: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.searchContactUsers, input),
-    listFriendRequests: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.listFriendRequests, input),
-    createFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.createFriendRequest, input),
-    acceptFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.acceptFriendRequest, input),
-    rejectFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.rejectFriendRequest, input),
-    cancelFriendRequest: (input) =>
-      ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.cancelFriendRequest, input),
-    deleteFriend: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.deleteFriend, input),
     openContactConversation: (input) =>
       ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.openContactConversation, input),
     createClientApp: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.createClientApp, input),
@@ -305,5 +308,233 @@ const taskWindowBridge: TaskWindowBridge = {
   },
 }
 
-contextBridge.exposeInMainWorld("desktop", bridge)
-contextBridge.exposeInMainWorld("taskWindow", taskWindowBridge)
+declare const __SDK_ACCOUNTS__: boolean
+if (
+  typeof __SDK_ACCOUNTS__ !== "undefined" &&
+  __SDK_ACCOUNTS__ &&
+  process.argv.includes("--sdk-task-window")
+) {
+  contextBridge.exposeInMainWorld("taskWindow", taskWindowBridge)
+  if (process.argv.includes("--sdk-project-panel"))
+    contextBridge.exposeInMainWorld("desktop", {
+      taskWindows: bridge.taskWindows,
+      accountData: {
+        listProjectTasks: bridge.accountData.listProjectTasks,
+        listProjectTaskAssignees: bridge.accountData.listProjectTaskAssignees,
+        resolveUserNames: bridge.accountData.resolveUserNames,
+        updateProjectTask: bridge.accountData.updateProjectTask,
+        getAvatar: bridge.accountData.getAvatar,
+        onChanged: bridge.accountData.onChanged,
+      },
+    })
+} else if (typeof __SDK_ACCOUNTS__ !== "undefined" && __SDK_ACCOUNTS__) {
+  const accounts: AccountBridge = {
+    list: () => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.list),
+    switchTo: (input) => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.switchTo, input),
+    onEnded: (callback) => subscribe(SDK_ACCOUNT_CHANNELS.ended, callback),
+  }
+  const reader: ReadBridge = {
+    start: (scope) => ipcRenderer.invoke(READ_CHANNELS.start, scope),
+    stop: (scope) => ipcRenderer.invoke(READ_CHANNELS.stop, scope),
+    select: (query) => ipcRenderer.invoke(READ_CHANNELS.select, query),
+    move: (input) => ipcRenderer.invoke(READ_CHANNELS.move, input),
+    deselect: (input) => ipcRenderer.invoke(READ_CHANNELS.deselect, input),
+    search: (query) => ipcRenderer.invoke(READ_CHANNELS.search, query),
+    onChanged: (callback) => subscribe(READ_CHANNELS.changed, callback),
+  }
+  let writer: WriteBridge | undefined
+  let sdkMedia: SdkMediaBridge | undefined
+  let sdkOffice: OfficeBridge | undefined
+  let chatTools: ChatTools | undefined
+  if (process.argv.includes("--sdk-compose-enabled")) {
+    let frozen = false
+    const pending = new Set<Promise<boolean>>()
+    function write(channel: string, input: unknown) {
+      if (frozen)
+        return Promise.resolve({
+          ok: false as const,
+          error: { code: "closed", message: "正在关闭窗口" },
+        })
+      const result = ipcRenderer.invoke(channel, input)
+      // 业务提交由 Main 统一等待；本次握手只需确认关闭前已发出的草稿编辑。
+      if (channel !== WRITE_CHANNELS.edit && channel !== WRITE_CHANNELS.flush) return result
+      const record = result.then(
+        (value) => value.ok === true,
+        () => false,
+      )
+      pending.add(record)
+      void record.then(() => pending.delete(record))
+      return result
+    }
+    ipcRenderer.on(WRITE_CHANNELS.draining, (_event, nonce) => {
+      frozen = true
+      void Promise.all([...pending]).then((results) =>
+        ipcRenderer.send(WRITE_CHANNELS.drained, nonce, results.every(Boolean)),
+      )
+    })
+    writer = {
+      edit: (input) => write(WRITE_CHANNELS.edit, input),
+      quote: (input) => write(WRITE_CHANNELS.quote, input),
+      submit: (input) => write(WRITE_CHANNELS.submit, input),
+      resolve: (input) => write(WRITE_CHANNELS.resolve, input),
+      retry: (input) => write(WRITE_CHANNELS.retry, input),
+      deleteFailed: (input) => write(WRITE_CHANNELS.deleteFailed, input),
+      read: (input) => ipcRenderer.invoke(WRITE_CHANNELS.read, input),
+      flush: (input) => write(WRITE_CHANNELS.flush, input),
+      members: (input) => ipcRenderer.invoke(WRITE_CHANNELS.members, input),
+      revoke: (input) => write(WRITE_CHANNELS.revoke, input),
+      reedit: (input) => write(WRITE_CHANNELS.reedit, input),
+      react: (input) => write(WRITE_CHANNELS.react, input),
+      vote: (input) => write(WRITE_CHANNELS.vote, input),
+      forward: (input) => write(WRITE_CHANNELS.forward, input),
+      topic: (input) => write(WRITE_CHANNELS.topic, input),
+      cards: (input) => ipcRenderer.invoke(WRITE_CHANNELS.cards, input),
+      rich: (input) => write(WRITE_CHANNELS.rich, input),
+    }
+    chatTools = {
+      manage: (input) => write(CHAT_TOOLS.manage, input),
+      hidden: (input) => ipcRenderer.invoke(CHAT_TOOLS.hidden, input),
+      history: (input) => ipcRenderer.invoke(CHAT_TOOLS.history, input),
+      localTopics: (input) => ipcRenderer.invoke(CHAT_TOOLS.localTopics, input),
+      localAttachments: (input) => ipcRenderer.invoke(CHAT_TOOLS.localAttachments, input),
+      selectTopic: (input) => ipcRenderer.invoke(CHAT_TOOLS.selectTopic, input),
+      typing: (input) => ipcRenderer.invoke(CHAT_TOOLS.typing, input),
+      reactionUsers: (input) => ipcRenderer.invoke(CHAT_TOOLS.reactionUsers, input),
+      stickerList: (input) => ipcRenderer.invoke(CHAT_TOOLS.stickerList, input),
+      stickerImage: (input) => ipcRenderer.invoke(CHAT_TOOLS.stickerImage, input),
+      stickerEdit: (input) => write(CHAT_TOOLS.stickerEdit, input),
+      sendSticker: (input) => write(CHAT_TOOLS.sendSticker, input),
+      usage: (input) => ipcRenderer.invoke(CHAT_TOOLS.usage, input),
+      retryConnection: (input) => ipcRenderer.invoke(CHAT_TOOLS.retryConnection, input),
+    }
+    sdkOffice = {
+      shareContact: (input) => write(OFFICE.shareContact, input),
+      projectCover: (input) => ipcRenderer.invoke(OFFICE.projectCover, input),
+      cancelCover: (input) => ipcRenderer.invoke(OFFICE.cancelCover, input),
+      setPresence: (input) => ipcRenderer.invoke(OFFICE.setPresence, input),
+      onPresence: (fn) => subscribe(OFFICE.presence, fn),
+      directory: (input) => ipcRenderer.invoke(OFFICE.directory, input),
+      open: (input) => write(OFFICE.open, input),
+      group: (input) => ipcRenderer.invoke(OFFICE.group, input),
+      createGroup: (input) => write(OFFICE.createGroup, input),
+      editGroup: (input) => write(OFFICE.editGroup, input),
+      owned: (input) => ipcRenderer.invoke(OFFICE.owned, input),
+      editApp: (input) => write(OFFICE.editApp, input),
+      secret: (input) => write(OFFICE.secret, input),
+      avatar: (input) => write(OFFICE.avatar, input),
+      linked: (input) => ipcRenderer.invoke(OFFICE.linked, input),
+      bind: (input) => write(OFFICE.bind, input),
+      onChanged: (fn) => subscribe(OFFICE.changed, fn),
+    }
+    sdkMedia = {
+      acquire: (input) => ipcRenderer.invoke(MEDIA_SDK.acquire, input),
+      release: (input) => ipcRenderer.invoke(MEDIA_SDK.release, input),
+      preview: (input) => ipcRenderer.invoke(MEDIA_SDK.preview, input),
+      previewAvatar: (input) => ipcRenderer.invoke(MEDIA_SDK.previewAvatar, input),
+      copyImage: (input) => ipcRenderer.invoke(MEDIA_SDK.copyImage, input),
+      save: (input) => ipcRenderer.invoke(MEDIA_SDK.save, input),
+      saved: (input) => ipcRenderer.invoke(MEDIA_SDK.saved, input),
+      reveal: (input) => ipcRenderer.invoke(MEDIA_SDK.reveal, input),
+      onSaved: createSubscriptionMultiplexer<string[]>((dispatch) =>
+        subscribe(MEDIA_SDK.savedChanged, dispatch),
+      ),
+      clear: (input) => ipcRenderer.invoke(MEDIA_SDK.clear, input),
+      choose: (input) => ipcRenderer.invoke(MEDIA_SDK.choose, input),
+      importBytes: (input) => ipcRenderer.invoke(MEDIA_SDK.importBytes, input),
+      discard: (input) => ipcRenderer.invoke(MEDIA_SDK.discard, input),
+      saveOriginal: (input) => ipcRenderer.invoke(MEDIA_SDK.saveOriginal, input),
+      send: (input) => write(MEDIA_SDK.send, input),
+      capabilities: () => ipcRenderer.invoke(MEDIA_SDK.capabilities),
+      capture: (input) => ipcRenderer.invoke(MEDIA_SDK.capture, input),
+      record: (input) => ipcRenderer.invoke(MEDIA_SDK.record, input),
+      stop: (input) => ipcRenderer.invoke(MEDIA_SDK.stop, input),
+      microphone: (input) =>
+        navigator.userActivation.isActive
+          ? ipcRenderer.invoke(MEDIA_SDK.microphone, input)
+          : Promise.resolve({ ok: true, data: null }),
+      voiceStream: (input) => ipcRenderer.invoke(MEDIA_SDK.voiceStream, input),
+      onTranscript: (fn) => subscribe(MEDIA_SDK.transcript, fn),
+      onCapture: (fn) => subscribe(MEDIA_SDK.captureState, fn),
+      onRecordShortcut: (fn) => subscribe(MEDIA_SDK.recordShortcut, fn),
+      onInterrupt: (fn) => subscribe(MEDIA_SDK.interrupt, fn),
+      onProgress: (fn) => subscribe(MEDIA_SDK.progress, fn),
+    }
+  }
+  // 正式版和只读候选都不能通过这个入口启用收发。
+  contextBridge.exposeInMainWorld("desktop", {
+    sdkPrimary: process.argv.includes("--sdk-primary"),
+    ...(process.argv.includes("--sdk-desktop-services")
+      ? {
+          getSystemInfo: bridge.getSystemInfo,
+          getStorageInfo: bridge.getStorageInfo,
+          openStorageDirectory: bridge.openStorageDirectory,
+          calculateStorageUsage: bridge.calculateStorageUsage,
+          setShortcutSettings: bridge.setShortcutSettings,
+          setShortcutRecording: bridge.setShortcutRecording,
+          openNotificationSettings: bridge.openNotificationSettings,
+          openExternalLink: bridge.openExternalLink,
+          openWebLink: bridge.openWebLink,
+          copyText: bridge.copyText,
+          editComposer: bridge.editComposer,
+          checkForUpdates: bridge.checkForUpdates,
+          downloadUpdate: bridge.downloadUpdate,
+          installUpdate: bridge.installUpdate,
+          restartToInstallUpdate: bridge.restartToInstallUpdate,
+        }
+      : {}),
+    ...(writer ? { writer } : {}),
+    ...(chatTools ? { chatTools } : {}),
+    ...(sdkMedia ? { sdkMedia } : {}),
+    ...(sdkOffice ? { sdkOffice, taskWindows: bridge.taskWindows } : {}),
+    reader,
+    auth: { ...bridge.auth, accounts },
+    accountData: {
+      ...(sdkOffice
+        ? {
+            listProjects: bridge.accountData.listProjects,
+            getContacts: (targetId: string) => sdkOffice!.directory({ targetId, refresh: false }),
+            refreshContacts: (targetId: string) =>
+              sdkOffice!.directory({ targetId, refresh: true }),
+            searchLocal: bridge.accountData.searchLocal,
+            createProject: bridge.accountData.createProject,
+            listProjectTasks: bridge.accountData.listProjectTasks,
+            listProjectTaskAssignees: bridge.accountData.listProjectTaskAssignees,
+            resolveUserNames: bridge.accountData.resolveUserNames,
+            updateProjectTask: bridge.accountData.updateProjectTask,
+          }
+        : {}),
+      ...(sdkOffice
+        ? {
+            getProfile: bridge.accountData.getProfile,
+            updateProfile: bridge.accountData.updateProfile,
+            uploadProfileAvatar: bridge.accountData.uploadProfileAvatar,
+            getAvatar: bridge.accountData.getAvatar,
+            invalidateAvatar: bridge.accountData.invalidateAvatar,
+            onChanged: bridge.accountData.onChanged,
+          }
+        : {}),
+      initialize: bridge.accountData.initialize,
+      leaveRealtime: bridge.accountData.leaveRealtime,
+    },
+    windowControls: bridge.windowControls,
+    openHomepage: bridge.openHomepage,
+    getAppSettings: bridge.getAppSettings,
+    ...(sdkOffice
+      ? {
+          sdkDesktop: { status: () => ipcRenderer.invoke(SDK_DESKTOP_STATUS) },
+          setNotificationSettings: bridge.setNotificationSettings,
+        }
+      : {}),
+    setTheme: bridge.setTheme,
+    setContentZoom: bridge.setContentZoom,
+    onOpenSettings: bridge.onOpenSettings,
+    onRequestQuit: bridge.onRequestQuit,
+    onRequestSignOut: bridge.onRequestSignOut,
+    onOpenMessageNotification: bridge.onOpenMessageNotification,
+    onPlayMessageSound: bridge.onPlayMessageSound,
+    onUpdateProgress: bridge.onUpdateProgress,
+  })
+} else {
+  contextBridge.exposeInMainWorld("desktop", bridge)
+  contextBridge.exposeInMainWorld("taskWindow", taskWindowBridge)
+}

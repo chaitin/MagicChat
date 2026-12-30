@@ -4,6 +4,7 @@ import type { DesktopMessage, DesktopMessageReplyTarget, MessageSendFailure } fr
 import { AuthFailure, isRecord } from "../../shared/auth"
 import { normalizeSingleLinkMessageURL } from "../../shared/message-link"
 import { createLocalFileResponse } from "../local-file-response"
+import { matchesFile, removeTemporaryMedia } from "../message-files/file-identity"
 import { AccountDatabase } from "./account-database"
 import { AuthenticatedClient } from "./authenticated-client"
 import { parseMessage } from "./conversation-parser"
@@ -19,7 +20,10 @@ export class OutgoingMessageService {
     private readonly client: AuthenticatedClient,
     private readonly currentUserId: string,
     private readonly currentUserName: string,
-    private readonly onMessagesChanged: (conversationId: string, failure?: MessageSendFailure) => void,
+    private readonly onMessagesChanged: (
+      conversationId: string,
+      failure?: MessageSendFailure,
+    ) => void,
   ) {}
 
   sendTextMessage(
@@ -154,6 +158,7 @@ export class OutgoingMessageService {
     conversationId: string,
     video: {
       path: string
+      localFileIdentity?: string
       name: string
       sizeBytes: number
       contentType: "video/mp4" | "video/webm"
@@ -200,15 +205,20 @@ export class OutgoingMessageService {
     return this.database.listMessages(conversationId, this.currentUserId)
   }
 
-  readOutgoingMedia(clientMessageId: string, range?: string) {
-    const media = this.database.getOutgoingMedia(clientMessageId)
-    if (!media) throw new AuthFailure("media_not_found", "待发送媒体不存在")
+  async readOutgoingMedia(clientMessageId: string, range?: string) {
+    const media = await this.getOutgoingMedia(clientMessageId)
     return createLocalFileResponse(media.filePath, media.sizeBytes, media.contentType, range)
   }
 
-  getOutgoingMedia(clientMessageId: string) {
+  async getOutgoingMedia(clientMessageId: string) {
     const media = this.database.getOutgoingMedia(clientMessageId)
-    if (!media) throw new AuthFailure("media_not_found", "待发送媒体不存在")
+    if (
+      !media ||
+      (media.localFileIdentity !== undefined &&
+        !(await matchesFile(media.filePath, media.localFileIdentity)))
+    ) {
+      throw new AuthFailure("media_not_found", "待发送媒体不存在或已变化")
+    }
     return media
   }
 
@@ -245,6 +255,7 @@ export class OutgoingMessageService {
           name: message.name,
           sizeBytes: message.sizeBytes,
           contentType: message.contentType,
+          localFileIdentity: message.localFileIdentity,
         },
         message.caption,
         message.temporary,
@@ -341,7 +352,13 @@ export class OutgoingMessageService {
     category: "image" | "video",
     conversationId: string,
     clientMessageId: string,
-    file: { path: string; name: string; sizeBytes: number; contentType: string },
+    file: {
+      path: string
+      name: string
+      sizeBytes: number
+      contentType: string
+      localFileIdentity?: string
+    },
     caption: string,
     temporary: boolean,
     replyToMessageId?: string,
@@ -373,7 +390,8 @@ export class OutgoingMessageService {
         this.onMessagesChanged(conversationId)
         if (temporary) {
           const cleanup = setTimeout(
-            () => void rm(file.path, { force: true }).catch(() => undefined),
+            () =>
+              void removeTemporaryMedia(file.path, file.localFileIdentity).catch(() => undefined),
             60_000,
           )
           cleanup.unref()

@@ -77,13 +77,6 @@ export const ACCOUNT_DATA_CHANNELS = {
   conversationPresenceChanged: "desktop-next:v1:conversation-presence-changed",
   getContacts: "desktop-next:v1:contacts-get",
   refreshContacts: "desktop-next:v1:contacts-refresh",
-  searchContactUsers: "desktop-next:v1:contacts-users-search",
-  listFriendRequests: "desktop-next:v1:contacts-friend-requests-list",
-  createFriendRequest: "desktop-next:v1:contacts-friend-request-create",
-  acceptFriendRequest: "desktop-next:v1:contacts-friend-request-accept",
-  rejectFriendRequest: "desktop-next:v1:contacts-friend-request-reject",
-  cancelFriendRequest: "desktop-next:v1:contacts-friend-request-cancel",
-  deleteFriend: "desktop-next:v1:contacts-friend-delete",
   openContactConversation: "desktop-next:v1:contacts-conversation-open",
   createClientApp: "desktop-next:v1:contacts-app-create",
   getClientApp: "desktop-next:v1:contacts-app-get",
@@ -204,7 +197,7 @@ export type DesktopConversationTopic = {
   sourceMessageId?: string
   parentConversationType?: string
   participating: boolean
-  sourceSender: {
+  sourceSender?: {
     id: string
     name: string
     type: "user" | "app"
@@ -217,7 +210,12 @@ export type CreateProjectInput = {
   groupIds: string[]
 }
 
-export type DesktopProjectSummary = { id: string; name: string; description: string }
+export type DesktopProjectSummary = {
+  id: string
+  name: string
+  description: string
+  coverKey?: string
+}
 export type DesktopProjectList = {
   personalProject: DesktopProjectSummary | null
   projects: DesktopProjectSummary[]
@@ -339,10 +337,8 @@ export type DesktopLocalAttachment = {
 }
 
 export type DesktopMessageBody =
-  | {
-      type: "text" | "markdown"
-      content: string
-    }
+  | { type: "text" | "markdown"; content: string }
+  | { type: "sticker"; stickerId: string }
   | {
       type: "choice"
       content: string
@@ -351,7 +347,13 @@ export type DesktopMessageBody =
       options: Array<{ id: string; label: string }>
     }
   | { type: "link"; title: string; url: string }
-  | ({ type: "card"; rtc?: import("../../../shared/meeting-reference").MeetingReference; title: string; description: string; url: string } & import("../../../shared/resource-card").DocumentCardMetadata)
+  | ({
+      type: "card"
+      rtc?: import("../../../shared/meeting-reference").MeetingReference
+      title: string
+      description: string
+      url: string
+    } & import("../../../shared/resource-card").DocumentCardMetadata)
   | { type: "chart"; chartType: string; title: string; description: string; data: unknown }
   | { type: "file"; fileId: string; name: string; sizeBytes: number }
   | {
@@ -470,7 +472,7 @@ export type DesktopContactUser = {
   avatarId: string
   email: string
   phone: string
-  online: boolean
+  online: boolean | null
   lastOnlineAt?: string | null
 }
 
@@ -490,25 +492,14 @@ export type DesktopContactApp = {
   avatarType: "app"
   avatarId: string
   description: string
-  online: boolean
+  online: boolean | null
   creatorUserId?: string | null
 }
 
 export type DesktopContactDirectory = {
-  mode: "organization" | "friends"
   users: DesktopContactUser[]
   groups: DesktopContactGroup[]
   apps: DesktopContactApp[]
-}
-
-export type DesktopFriendRequest = {
-  id: string
-  requesterUserId: string
-  addresseeUserId: string
-  status: "pending" | "accepted" | "rejected" | "canceled"
-  createdAt: string
-  updatedAt: string
-  handledAt: string | null
 }
 
 export type ClientAppVisibility = "creator" | "public" | "restricted"
@@ -534,11 +525,6 @@ export type DesktopClientAppCredentials = {
 export type ContactTargetInput = {
   targetId: string
   id: string
-}
-
-export type FriendRequestListInput = {
-  targetId: string
-  direction: "incoming" | "outgoing"
 }
 
 export type OpenContactConversationInput = ContactTargetInput & {
@@ -649,6 +635,7 @@ export type LocalSearchSection<T> = {
 }
 
 export type LocalSearchResponse = {
+  directoryError?: string
   contacts: LocalSearchSection<LocalSearchContactResult>
   apps: LocalSearchSection<LocalSearchAppResult>
   groups: LocalSearchSection<LocalSearchGroupResult>
@@ -929,16 +916,6 @@ export interface AccountDataBridge {
   resolveUserNames(input: ResolveUserNamesInput): Promise<AuthResult<DesktopMessageReactionUser[]>>
   getContacts(targetId: string): Promise<AuthResult<DesktopContactDirectory>>
   refreshContacts(targetId: string): Promise<AuthResult<DesktopContactDirectory>>
-  searchContactUsers(input: {
-    targetId: string
-    query: string
-  }): Promise<AuthResult<DesktopContactUser[]>>
-  listFriendRequests(input: FriendRequestListInput): Promise<AuthResult<DesktopFriendRequest[]>>
-  createFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  acceptFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  rejectFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  cancelFriendRequest(input: ContactTargetInput): Promise<AuthResult<DesktopFriendRequest>>
-  deleteFriend(input: ContactTargetInput): Promise<AuthResult<null>>
   openContactConversation(
     input: OpenContactConversationInput,
   ): Promise<AuthResult<DesktopConversation>>

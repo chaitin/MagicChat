@@ -28,8 +28,8 @@ test("最近使用只保留前十个有效表情、去重并将新选择置顶",
 
 test("手机面板最近使用和全部表情共用点击回调，保留连续插入", async () => {
   const accessory = await readFile(new URL("src/features/conversation/composer/composer-accessory-panel.tsx", mobileRoot), "utf8")
-  assert.match(accessory, /AsyncStorage\.getItem\(recentStorageKey\)/)
-  assert.match(accessory, /AsyncStorage\.setItem\(recentStorageKey/)
+  assert.match(accessory, /preferenceStrings\.getItem\(recentStorageKey\)/)
+  assert.match(accessory, /preferenceStrings\.setItem\(recentStorageKey/)
   assert.match(accessory, /label="最近使用" onSelect=\{selectEmoji\} values=\{recent\}/)
   assert.match(accessory, /label="所有表情"\s+onSelect=\{selectEmoji\}/)
   assert.match(accessory, /onPress=\{\(\) => onSelect\(value\)\}/)

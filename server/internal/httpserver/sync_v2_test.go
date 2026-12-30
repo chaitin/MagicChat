@@ -32,9 +32,17 @@ func TestSyncV2MessageLocationAndGroupCard(t *testing.T) {
 	if resp.StatusCode != 404 {
 		t.Fatal(data)
 	}
+	// 模拟升级前创建、没有排期的旧群。
+	if err := db.Exec("UPDATE conversations SET avatar_next_generate_at=NULL WHERE id=?", g.ID).Error; err != nil {
+		t.Fatal(err)
+	}
 	resp, data = postJSON(t, s, "/api/client/v2/resolve/groups?include_members=false", map[string]any{"items": []any{map[string]any{"id": g.ID}}}, cookie)
 	if resp.StatusCode != 200 {
 		t.Fatal(data)
+	}
+	var scheduled store.Conversation
+	if err := db.First(&scheduled, "id=?", g.ID).Error; err != nil || scheduled.AvatarNextGenerateAt == nil {
+		t.Fatal("旧群未按需排期", err)
 	}
 	card := data["data"].(map[string]any)["groups"].([]any)[0].(map[string]any)
 	if card["members"] != nil || card["member_count"] != float64(1) || card["basic"] != true {
@@ -377,11 +385,14 @@ func TestResolveV2UserAndAppVersions(t *testing.T) {
 	if err := db.Delete(&grant).Error; err != nil {
 		t.Fatal(err)
 	}
-	if data := resolve("apps", appItem); data["removed"].([]any)[0] != app.ID || len(data["unchanged"].([]any)) != 0 {
-		t.Fatal(data)
+	if data := resolve("apps", appItem); len(data["removed"].([]any)) != 0 || len(data["unchanged"].([]any)) != 1 || data["unchanged"].([]any)[0] != app.ID {
+		t.Fatalf("撤销使用授权不应使已有的应用资料失效：%v", data)
 	}
 	if err := db.Model(&store.User{}).Where("id=?", peer.ID).Update("status", store.UserStatusDisabled).Error; err != nil {
 		t.Fatal(err)
+	}
+	if data := resolve("apps", appItem); len(data["removed"].([]any)) != 1 || data["removed"].([]any)[0] != app.ID || len(data["unchanged"].([]any)) != 0 {
+		t.Fatalf("创建者停用后不能复用应用资料：%v", data)
 	}
 	if data := resolve("users", userItem); len(data["removed"].([]any)) != 0 || len(data["users"].([]any)) != 1 || data["users"].([]any)[0].(map[string]any)["id"] != peer.ID {
 		t.Fatal(data)

@@ -1,6 +1,13 @@
 import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
-import { Bell, BellOff, LoaderCircle, Pin, PinOff, Trash2 } from "lucide-react"
+import {
+  LoaderCircle,
+  NotificationOff,
+  NotificationOn,
+  Pin,
+  PinOff,
+  Trash,
+} from "@/components/icons"
 
 import { cn } from "@/lib/utils"
 
@@ -85,9 +92,9 @@ export function ConversationListItemMenu({
                 className="size-4 animate-spin"
               />
             ) : muted ? (
-              <Bell aria-hidden="true" className="size-4" />
+              <NotificationOn aria-hidden="true" className="size-4" />
             ) : (
-              <BellOff aria-hidden="true" className="size-4" />
+              <NotificationOff aria-hidden="true" className="size-4" />
             )}
             <span>{muted ? "取消免打扰" : "消息免打扰"}</span>
           </ContextMenuPrimitive.Item>
@@ -107,7 +114,7 @@ export function ConversationListItemMenu({
                 className="size-4 animate-spin"
               />
             ) : (
-              <Trash2 aria-hidden="true" className="size-4" />
+              <Trash aria-hidden="true" className="size-4" />
             )}
             <span>删除对话</span>
           </ContextMenuPrimitive.Item>

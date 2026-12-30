@@ -95,6 +95,17 @@ test("新旧任务卡片使用任务图标和单行说明布局", () => {
   }
 })
 
+test("任务提醒未提供状态或优先级时仍显示提醒时间", () => {
+  const description = "提醒时间：2026 年 12 月 29 日 15:04"
+  const root = exports.CardBody({
+    targetId: "account",
+    title: "任务提醒 - 发布",
+    description,
+    url: "/projects/" + id + "?taskId=" + id,
+  })
+  assert.ok(nodes(root).some((n) => n.props?.children?.[0] === description))
+})
+
 test("历史任务卡片缺少优先级时只显示状态，不显示分隔图标", () => {
   const root = exports.CardBody({
     targetId: "account",

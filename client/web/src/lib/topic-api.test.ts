@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
 
 import {
-  createConversationTopic,
   formatClientMessageBodySummary,
-  getConversationTopic,
   listClientConversations,
-  listConversationTopics,
   normalizeMessageCreatedEventPayload,
 } from "@/lib/client-data-api"
+import {
+  createConversationTopic,
+  getConversationTopic,
+  listConversationTopics,
+} from "@/test/legacy-chat-queries"
 
 describe("topic client API", () => {
   it("normalizes topic conversations in the conversation list", async () => {

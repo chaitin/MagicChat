@@ -80,6 +80,19 @@ impl Machine {
                     out.push(packet);
                     continue;
                 }
+                // 动图不交给平台单帧解码器。只有静态图才由现有后台文件队列尝试压缩。
+                if local_file && packet["args"]["action"] == "avatarThumbnail" {
+                    if self
+                        .files
+                        .as_deref()
+                        .is_some_and(|dir| files::static_avatar(dir, &packet["args"]))
+                    {
+                        out.push(packet);
+                    } else {
+                        inputs.push_back(json!({"t":"done","id":packet["id"],"value":null}));
+                    }
+                    continue;
+                }
                 let result = if local_file {
                     files::execute(self.files.as_deref().ok_or("folder")?, &packet["args"])
                 } else {
@@ -99,7 +112,7 @@ impl Machine {
             let version: i64 = self
                 .db
                 .query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            if (0..5).contains(&version) {
+            if (0..7).contains(&version) && args["version"] == 7 {
                 let tx = self.db.transaction()?;
                 if version == 0 {
                     tx.execute_batch(args["schema"].as_str().ok_or("schema")?)?;
@@ -113,10 +126,20 @@ impl Machine {
                 if version < 4 {
                     tx.execute_batch(args["p0"].as_str().ok_or("p0")?)?;
                 }
-                tx.execute_batch(args["avatars"].as_str().ok_or("avatars")?)?;
+                if version < 5 {
+                    tx.execute_batch(args["avatars"].as_str().ok_or("avatars")?)?;
+                }
+                if version < 6 {
+                    tx.execute_batch(args["stickers"].as_str().ok_or("stickers")?)?;
+                }
+                tx.execute_batch(args["stickerVariants"].as_str().ok_or("stickerVariants")?)?;
                 tx.commit()?;
             } else if args["version"] != version {
                 return Err("schema_version".into());
+            }
+            // 校准实例不运行 sweep，首次恢复附件也必须有独立的落盘目录。
+            if let Some(folder) = &self.files {
+                std::fs::create_dir_all(folder)?;
             }
             return Ok(json!({"files":self.files.is_some(),"device":std::env::consts::OS}));
         }
@@ -191,6 +214,9 @@ fn bind(v: &Value) -> Result<Column> {
 }
 
 #[cfg(test)]
+mod migration_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
@@ -209,6 +235,11 @@ mod tests {
                 json!({"t":"call","id":1,"op":"start","args":{"userId":key,"online":false}}),
             )?;
             assert!(out.iter().any(|v| v["value"]["userId"] == key));
+            let catalog = core.pump(json!({"t":"call","id":6,"op":"stickers.list","args":{}}))?;
+            assert_eq!(
+                catalog[0]["value"],
+                json!({"initialized":false,"builtinItems":[],"items":[]})
+            );
             if round == 0 {
                 core.pump(json!({"t":"call","id":2,"op":"drafts.save","args":{"conversationId":key,"body":{"content":"草稿"}}}))?;
                 let ops=core.pump(json!({"t":"call","id":3,"op":"messages.send","args":{"conversationId":key,"body":{"type":"text","content":"测试"}}}))?;

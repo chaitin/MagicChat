@@ -1,9 +1,20 @@
 import * as Clipboard from "expo-clipboard";
 import * as Crypto from "expo-crypto";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Pressable, View } from "react-native";
 import { WebView } from "react-native-webview";
-import type { RTCController, RTCSession, RTCTransport } from "@/domain/rtc/rtc";
+import type {
+  RTCController,
+  RTCSession,
+  RTCTransport,
+} from "@/adapters/sdk/meetings";
 import { createMeetingPageBridge } from "@/infrastructure/rtc/page-bridge";
 import type { MobileRTCMedia } from "./rtc-media";
 import { RTCMediaView } from "./rtc-media-view";
@@ -68,15 +79,23 @@ function NativeMeetingPage({
   const [documentGeneration, setDocumentGeneration] = useState(0);
   const [controlsHeight, setControlsHeight] = useState(176);
   const [menuOpen, setMenuOpen] = useState(false);
-  const presentation = useRef({ settings, launchMode, revision: launchRevision });
+  const presentation = useRef({
+    settings,
+    launchMode,
+    revision: launchRevision,
+  });
   useLayoutEffect(() => {
     presentation.current = { settings, launchMode, revision: launchRevision };
   }, [settings, launchMode, launchRevision]);
   const publishPresentation = useCallback(() => {
-    view.current?.injectJavaScript(`window.dispatchEvent(new MessageEvent("message",{data:${JSON.stringify(JSON.stringify({ v: 1, channel, kind: "presentation", ...presentation.current }))}}));true;`);
+    view.current?.injectJavaScript(
+      `window.dispatchEvent(new MessageEvent("message",{data:${JSON.stringify(JSON.stringify({ v: 1, channel, kind: "presentation", ...presentation.current }))}}));true;`,
+    );
   }, [channel]);
   const dismissMenus = () => {
-    view.current?.injectJavaScript(`window.dispatchEvent(new Event("magicmeet:dismiss-menus"));true;`);
+    view.current?.injectJavaScript(
+      `window.dispatchEvent(new Event("magicmeet:dismiss-menus"));true;`,
+    );
     setMenuOpen(false);
   };
   const bridge = useRef<ReturnType<typeof createMeetingPageBridge> | null>(
@@ -98,7 +117,10 @@ function NativeMeetingPage({
       speaker: (value) => media.speaker(value),
       resumeAudio: () => media.resumeAudio(),
       supportsScreenShare: () => media.supportsScreenShare(),
-      onMenuOpen: (open) => { setMenuOpen(open); onMenuOpenChange?.(open); },
+      onMenuOpen: (open) => {
+        setMenuOpen(open);
+        onMenuOpenChange?.(open);
+      },
       onControlsHeight: setControlsHeight,
       onReady: () => {
         publishPresentation();
@@ -111,7 +133,15 @@ function NativeMeetingPage({
       connected.close();
       if (bridge.current === connected) bridge.current = null;
     };
-  }, [origin, channel, controller, request, media, publishPresentation, onMenuOpenChange]);
+  }, [
+    origin,
+    channel,
+    controller,
+    request,
+    media,
+    publishPresentation,
+    onMenuOpenChange,
+  ]);
   useEffect(() => {
     if (ready) return;
     const timer = setTimeout(
@@ -132,9 +162,28 @@ function NativeMeetingPage({
   const videoStage = !settings && owns && !!session;
   const hideWebView = mini || (fullScreen && videoStage);
   return (
-    <View style={{ flex: 1, backgroundColor: videoStage && session?.media_mode === "video" ? "#202020" : colors.background0 }}>
+    <View
+      style={{
+        flex: 1,
+        backgroundColor:
+          videoStage && session?.media_mode === "video"
+            ? "#202020"
+            : colors.background0,
+      }}
+    >
       {videoStage && (
-        <View accessibilityLabel={session?.media_mode === "audio" ? "会议成员区域" : "会议视频区域"} style={{ flex: 1, minHeight: 0, backgroundColor: session?.media_mode === "audio" ? "#f5f5f5" : "#202020", zIndex: 1 }}>
+        <View
+          accessibilityLabel={
+            session?.media_mode === "audio" ? "会议成员区域" : "会议视频区域"
+          }
+          style={{
+            flex: 1,
+            minHeight: 0,
+            backgroundColor:
+              session?.media_mode === "audio" ? "#f5f5f5" : "#202020",
+            zIndex: 1,
+          }}
+        >
           <RTCMediaView
             media={media}
             session={session}
@@ -147,7 +196,13 @@ function NativeMeetingPage({
             onToggleControls={onToggleControls}
             pictureInPictureScope={pictureInPictureScope}
           />
-          {menuOpen && <Pressable accessibilityLabel="关闭会议菜单" onPress={dismissMenus} style={{ position: "absolute", inset: 0, zIndex: 5 }} />}
+          {menuOpen && (
+            <Pressable
+              accessibilityLabel="关闭会议菜单"
+              onPress={dismissMenus}
+              style={{ position: "absolute", inset: 0, zIndex: 5 }}
+            />
+          )}
         </View>
       )}
       {error && !mini && (
@@ -174,11 +229,20 @@ function NativeMeetingPage({
           )}
         </View>
       )}
-      {videoStage && !mini && !fullScreen && <View pointerEvents="none" style={{ height: controlsHeight, maxHeight: "45%", flex: 0 }} />}
+      {videoStage && !mini && !fullScreen && (
+        <View
+          pointerEvents="none"
+          style={{ height: controlsHeight, maxHeight: "45%", flex: 0 }}
+        />
+      )}
       <View
-        style={hideWebView ? { height: 0, flex: 0, overflow: "hidden" }
-          : videoStage ? { position: "absolute", inset: 0, zIndex: menuOpen ? 3 : 0 }
-          : { flex: 1, backgroundColor: colors.background0 }}
+        style={
+          hideWebView
+            ? { height: 0, flex: 0, overflow: "hidden" }
+            : videoStage
+              ? { position: "absolute", inset: 0, zIndex: menuOpen ? 3 : 0 }
+              : { flex: 1, backgroundColor: colors.background0 }
+        }
       >
         <WebView
           ref={view}
@@ -220,7 +284,10 @@ function NativeMeetingPage({
             setError("");
             setDocumentGeneration((value) => value + 1);
           }}
-          onLoadEnd={() => { bridge.current?.publish(); publishPresentation(); }}
+          onLoadEnd={() => {
+            bridge.current?.publish();
+            publishPresentation();
+          }}
           onError={(event) =>
             setError(event.nativeEvent.description || "会议页面加载失败")
           }
@@ -236,7 +303,12 @@ function NativeMeetingPage({
           style={
             mini
               ? { height: 0, flex: 0, opacity: 0 }
-              : { flex: 1, backgroundColor: videoStage ? "transparent" : colors.background0 }
+              : {
+                  flex: 1,
+                  backgroundColor: videoStage
+                    ? "transparent"
+                    : colors.background0,
+                }
           }
           containerStyle={
             hideWebView ? { height: 0, flex: 0, overflow: "hidden" } : undefined

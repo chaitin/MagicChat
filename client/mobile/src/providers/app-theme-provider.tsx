@@ -1,4 +1,4 @@
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import { preferenceStrings } from "@/adapters/sdk/preferences"
 import { DarkTheme, DefaultTheme, ThemeProvider } from "expo-router"
 import { NavigationBar } from "expo-navigation-bar"
 import { StatusBar } from "expo-status-bar"
@@ -62,7 +62,7 @@ export function AppThemeProvider({
   useEffect(() => {
     let cancelled = false
     const revision = preferenceRevision.current
-    AsyncStorage.getItem(THEME_PREFERENCE_STORAGE_KEY)
+    preferenceStrings.getItem(THEME_PREFERENCE_STORAGE_KEY)
       .then((value) => {
         if (!cancelled && preferenceRevision.current === revision) {
           setPreferenceState(parseThemePreference(value))
@@ -82,7 +82,7 @@ export function AppThemeProvider({
     preferenceRevision.current += 1
     setPreferenceState(value)
     pendingWrite.current = pendingWrite.current
-      .then(() => AsyncStorage.setItem(THEME_PREFERENCE_STORAGE_KEY, value))
+      .then(() => preferenceStrings.setItem(THEME_PREFERENCE_STORAGE_KEY, value))
       .catch(() => undefined)
   }, [])
   const contextValue = { preference, resolvedScheme, setPreference }

@@ -1,4 +1,4 @@
-import type { IntegrationClient } from "../../../../sdk/typescript/integrations";
+import type { IntegrationClient } from "@/adapters/sdk/contracts";
 import {
   documentSessionRecoveryCommand,
   documentSessionRecoveryScript,
@@ -98,8 +98,10 @@ export class MobileDocumentSessionRecovery {
       !this.sender(from, data.page)
     )
       return true;
-    if (data.state === "ready" || data.state === "recovered") this.options.onSession?.(true);
-    if (data.state === "expired" || data.state === "stopped") this.options.onSession?.(false);
+    if (data.state === "ready" || data.state === "recovered")
+      this.options.onSession?.(true);
+    if (data.state === "expired" || data.state === "stopped")
+      this.options.onSession?.(false);
     if (data.state === "stopped") {
       this.close();
       return true;

@@ -1,1 +1,4 @@
-export { CreateGroupConversationScreen as default } from "@/features/conversation-details/create-group-conversation-screen"
+import { SDKCreateGroup } from "@/navigation/directory-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(SDKCreateGroup)

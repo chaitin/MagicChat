@@ -1,13 +1,13 @@
 import * as React from "react"
 import {
   ChevronDown,
-  FileCode2,
+  FileCode,
   FileText,
   Folder,
   FolderOpen,
-  Loader2,
+  LoaderCircle,
   Plus,
-} from "lucide-react"
+} from "@/components/icons"
 import { Link, useNavigate } from "react-router"
 import { toast } from "sonner"
 
@@ -21,7 +21,8 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { useClientData } from "@/lib/client-data-context"
+import { useProjects } from "@/features/projects/project-context"
+import { useCurrentUser } from "@/features/profile/current-user"
 import {
   createClientDocument,
   getClientDocumentPath,
@@ -53,12 +54,12 @@ export function DocumentWorkspaceSidebar({
   const navigate = useNavigate()
   const {
     loadMoreProjects,
-    me,
     personalProject,
     projects,
     projectsLoadingMore,
     projectsNextCursor,
-  } = useClientData()
+  } = useProjects()
+  const me = useCurrentUser()
   const [selectedProjectId, setSelectedProjectId] = React.useState(projectId)
   const [creating, setCreating] = React.useState(false)
   const [documents, setDocuments] = React.useState<SidebarDocumentNode[]>([])
@@ -234,7 +235,7 @@ export function DocumentWorkspaceSidebar({
               type="button"
               variant="outline"
             >
-              {creating ? <Loader2 className="animate-spin" /> : <Plus />}
+              {creating ? <LoaderCircle className="animate-spin" /> : <Plus />}
               新建文档
             </Button>
           </DropdownMenuTrigger>
@@ -258,7 +259,7 @@ export function DocumentWorkspaceSidebar({
               </DropdownMenuItem>
             ))}
             <DropdownMenuItem onSelect={() => void createDocument("markdown")}>
-              <FileCode2 />
+              <FileCode />
               Markdown 文档
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -271,7 +272,7 @@ export function DocumentWorkspaceSidebar({
       >
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" />
+            <LoaderCircle className="size-4 animate-spin" />
             正在加载
           </div>
         ) : documents.length === 0 ? (
@@ -367,7 +368,7 @@ function DocumentTree({
             to={getClientDocumentPath(node.id, node.documentType)}
           >
             {node.documentType === "markdown" ? (
-              <FileCode2 className="size-4 shrink-0 text-(--weui-link)" />
+              <FileCode className="size-4 shrink-0 text-(--weui-link)" />
             ) : (
               <FileText className="size-4 shrink-0 text-(--weui-link)" />
             )}

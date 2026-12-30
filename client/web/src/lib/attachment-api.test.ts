@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { listConversationAttachments } from "@/lib/client-data-api"
+import { listConversationAttachments } from "@/test/legacy-chat-queries"
 
 describe("attachment client API", () => {
   it("lists and normalizes paginated conversation attachments", async () => {

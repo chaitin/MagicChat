@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router"
-import { Upload, Loader2 } from "lucide-react"
+import { Upload, Loader2 } from "@/components/icons"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import {

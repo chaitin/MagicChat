@@ -59,8 +59,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "dianbao-mobile"
-version = "0.20.0"
+name = "magicchat-mobile"
+version = "0.24.0"
 dependencies = [
  "jni",
  "rusqlite",

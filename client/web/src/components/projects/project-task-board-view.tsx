@@ -17,7 +17,7 @@ import { toast } from "sonner"
 import type {
   ProjectTask,
   ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import {
   ProjectTaskAssigneeAvatar,
   ProjectTaskPriorityIcon,
@@ -26,7 +26,7 @@ import {
 import {
   projectTaskPriorityLabels,
   projectTaskStatusDetails,
-} from "@/components/projects/project-task-view-utils"
+} from "@/features/tasks/task-view-utils"
 import { UpdateProjectTaskDateDialog } from "@/components/projects/update-project-task-date-dialog"
 import { UpdateProjectTaskPriorityDialog } from "@/components/projects/update-project-task-priority-dialog"
 import { Badge } from "@/components/ui/badge"

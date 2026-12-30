@@ -43,7 +43,7 @@ impl Client {
                 let raw = self
                     .io("http", json!({"method":"GET","path":"/me"}))
                     .await?;
-                runtime::response_data(raw)?
+                self.response_data(raw)?
             }
             "account.me" => self.http("GET", "/me", Value::Null, p).await?,
             "account.update" => self.http("PATCH", "/me", changes(a)?, p).await?,

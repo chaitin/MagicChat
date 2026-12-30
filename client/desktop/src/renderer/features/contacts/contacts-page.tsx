@@ -33,6 +33,8 @@ import type {
   LocalSearchResult,
 } from "../../../shared/account-data"
 import { ClientAppDialog } from "./client-app-dialog"
+import { OfficeDialog, useDirectoryPresence } from "./sdk-directory"
+import type { MemberRef } from "../../../shared/sdk-office"
 import {
   CONTACT_ITEM_HEIGHT,
   CONTACT_ROW_HEIGHT,
@@ -43,6 +45,7 @@ type Tab = "user" | "app" | "group"
 type Selection = { type: Tab; id: string }
 
 export function ContactsPage({
+  refreshKey = 0,
   targetId,
   serverUrl,
   userId,
@@ -72,7 +75,10 @@ export function ContactsPage({
   onSearchResultCloseAutoFocus: () => void
   mentionLabelResolver: MentionLabelResolver
   requestedSelection?: Selection | null
+  refreshKey?: number
 }) {
+  const api = window.desktop?.sdkOffice
+  const [managing, setManaging] = useState<{ id: string; kind: "group" | "owned" }>()
   const { showToast } = useAnimatedToast()
   const [directory, setDirectory] = useState<DesktopContactDirectory | null>(null)
   const activeTargetRef = useRef(targetId)
@@ -82,6 +88,8 @@ export function ContactsPage({
   const viewportRef = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
   const [selection, setSelection] = useState<Selection | null>(null)
+  const openedCard = useRef<Selection | null>(null)
+  const sdkDirectory = api ? directory : null
   const [busyKey, setBusyKey] = useState("")
   const [appDialog, setAppDialog] = useState<"edit" | "credentials" | null>(null)
   const [credentials, setCredentials] = useState<DesktopClientAppCredentials | null>(null)
@@ -96,6 +104,15 @@ export function ContactsPage({
   }, [detailProfile])
   useEffect(() => {
     if (!requestedSelection || loading || !window.desktop) return
+    // 正式入口只展示主进程已授权的目录项，不调用旧版 resolveContact 或自动创建会话。
+    if (api) {
+      if (openedCard.current === requestedSelection) return
+      openedCard.current = requestedSelection
+      if (sdkDirectory && entityFor(sdkDirectory, requestedSelection))
+        setSelection(requestedSelection)
+      else showToast({ status: "error", title: "该名片当前不可用" })
+      return
+    }
     let active = true
     setSelection(null)
     void window.desktop.accountData
@@ -116,7 +133,7 @@ export function ContactsPage({
     return () => {
       active = false
     }
-  }, [requestedSelection, targetId, showToast, loading])
+  }, [requestedSelection, targetId, showToast, loading, api, sdkDirectory])
 
   async function load(refresh = false, background = false) {
     if (!window.desktop) return
@@ -143,6 +160,7 @@ export function ContactsPage({
     let disposed = false
     let reading = false
     let dirty = false
+    let initial = !!api
     const read = async () => {
       if (reading) {
         dirty = true
@@ -152,7 +170,10 @@ export function ContactsPage({
       do {
         dirty = false
         try {
-          const result = await window.desktop!.accountData.getContacts(targetId)
+          const result = await (initial
+            ? window.desktop!.accountData.refreshContacts(targetId)
+            : window.desktop!.accountData.getContacts(targetId))
+          initial = false
           if (!disposed && !dirty && activeTargetRef.current === targetId) {
             if (result.ok) {
               setDirectory(result.data)
@@ -179,11 +200,15 @@ export function ContactsPage({
     const unsubscribe = window.desktop.accountData.onChanged((event) => {
       if (event.targetId === targetId && event.domains.includes("contacts")) void read()
     })
+    const unsubscribeOffice = api?.onChanged((event) => {
+      if (event.targetId === targetId && !reading) void read()
+    })
     return () => {
       disposed = true
+      unsubscribeOffice?.()
       unsubscribe()
     }
-  }, [showToast, targetId])
+  }, [showToast, targetId, api, refreshKey])
 
   const sections = useMemo(() => {
     if (!directory) return []
@@ -199,7 +224,7 @@ export function ContactsPage({
     return [
       {
         key: "users",
-        label: directory.mode === "friends" ? "我的好友" : organizationName,
+        label: organizationName,
         type: "user" as const,
         entries: users,
       },
@@ -272,19 +297,54 @@ export function ContactsPage({
     viewport.height,
   )
 
+  const visible: MemberRef[] = []
+  if (selection && selection.type !== "group")
+    visible.push({ type: selection.type, id: selection.id })
+  for (const section of sections) {
+    if (section.type === "group" || !expandedSections.has(section.key)) continue
+    const range = visibleRanges.get(section.key)
+    if (range)
+      for (const entry of section.entries.slice(range.start, range.end))
+        visible.push({ type: section.type, id: entry.id })
+  }
+  const states = useDirectoryPresence(targetId, visible, directory)
+  function withPresence<T extends DesktopContactUser | DesktopContactGroup | DesktopContactApp>(
+    entry: T,
+  ): T {
+    return api && entry.avatarType !== "group"
+      ? { ...entry, online: states.get(entry.avatarType + ":" + entry.id) ?? null }
+      : entry
+  }
   const active = selection
     ? (directory && entityFor(directory, selection)) ||
       detailEntityFor(detailProfile, targetId, selection)
     : null
-  const activeIsFriend = Boolean(
-    active?.avatarType === "user" && directory?.users.some((item) => item.id === active.id),
-  )
   const isOwnedApp =
     selection?.type === "app" &&
     (active as DesktopContactApp | null)?.creatorUserId?.toLowerCase() === userId.toLowerCase()
 
   async function openConversation(type: Tab, id: string, joined?: boolean) {
     setBusyKey(`${type}:${id}`)
+    if (api) {
+      try {
+        if (type === "group" && !joined) {
+          const result = await api.editGroup({ targetId, id, action: "join" })
+          if (!result.ok) throw Error(result.error.message)
+          if (result.data.syncPending) {
+            showToast({ status: "success", title: "入群已受理，正在同步" })
+            return
+          }
+        }
+        const result = await api.open({ targetId, type, id })
+        if (!result.ok) throw Error(result.error.message)
+        onOpenConversation(result.data.id)
+      } catch (e) {
+        showToast({ status: "error", title: e instanceof Error ? e.message : "无法打开会话" })
+      } finally {
+        setBusyKey("")
+      }
+      return
+    }
     const result = await window.desktop!.accountData.openContactConversation({
       targetId,
       type,
@@ -297,6 +357,10 @@ export function ContactsPage({
   }
 
   async function openOwnedApp(app: DesktopContactApp, mode: "edit" | "credentials") {
+    if (api) {
+      setManaging({ kind: "owned", id: app.id })
+      return
+    }
     setBusyKey(`app:${app.id}`)
     const result = await window.desktop!.accountData.getClientApp({ targetId, id: app.id })
     setBusyKey("")
@@ -377,7 +441,8 @@ export function ContactsPage({
                         >
                           {section.entries
                             .slice(range?.start ?? 0, range?.end ?? 0)
-                            .map((entry, offset) => {
+                            .map((original, offset) => {
+                              const entry = withPresence(original)
                               const selected =
                                 selection?.type === section.type && selection.id === entry.id
                               return (
@@ -412,7 +477,7 @@ export function ContactsPage({
                                         theme={resolvedTheme}
                                         label={entry.name}
                                       />
-                                      {"online" in entry && (
+                                      {"online" in entry && entry.online != null && (
                                         <AvatarBadge
                                           className={cn(
                                             "size-2.5!",
@@ -449,7 +514,7 @@ export function ContactsPage({
         {active ? (
           <ContactDetails
             key={`${targetId}:${selection!.type}:${active.id}:${avatarRevision}`}
-            entity={active}
+            entity={withPresence(active)}
             targetId={targetId}
             userId={userId}
             theme={resolvedTheme}
@@ -461,51 +526,6 @@ export function ContactsPage({
                 selection!.type === "group" ? (active as DesktopContactGroup).joined : undefined,
               )
             }
-            onDeleteFriend={
-              selection!.type === "user" &&
-              directory?.mode === "friends" &&
-              activeIsFriend &&
-              active.id !== userId
-                ? async () => {
-                    if (!confirm(`确认删除好友“${active.name}”？`)) return
-                    const result = await window.desktop!.accountData.deleteFriend({
-                      targetId,
-                      id: active.id,
-                    })
-                    if (!result.ok) {
-                      showToast({ title: result.error.message, status: "error" })
-                      return
-                    }
-                    setSelection(null)
-                    void load(true)
-                  }
-                : undefined
-            }
-            onAddFriend={
-              selection!.type === "user" &&
-              directory?.mode === "friends" &&
-              !activeIsFriend &&
-              active.id !== userId
-                ? async () => {
-                    setBusyKey(`user:${active.id}`)
-                    try {
-                      const result = await window.desktop!.accountData.createFriendRequest({
-                        targetId,
-                        id: active.id,
-                      })
-                      if (!result.ok) throw new Error(result.error.message)
-                      showToast({ title: "已发送好友申请", status: "success" })
-                    } catch (error) {
-                      showToast({
-                        title: error instanceof Error ? error.message : "发送好友申请失败",
-                        status: "error",
-                      })
-                    } finally {
-                      setBusyKey("")
-                    }
-                  }
-                : undefined
-            }
             onManageApp={
               isOwnedApp
                 ? (mode) => void openOwnedApp(active as DesktopContactApp, mode)
@@ -514,10 +534,12 @@ export function ContactsPage({
             onDeleteApp={
               isOwnedApp
                 ? async () => {
-                    const result = await window.desktop!.accountData.deleteClientApp({
-                      targetId,
-                      id: active.id,
-                    })
+                    const result = api
+                      ? await api.editApp({ targetId, id: active.id, action: "delete" })
+                      : await window.desktop!.accountData.deleteClientApp({
+                          targetId,
+                          id: active.id,
+                        })
                     if (!result.ok) {
                       showToast({ title: result.error.message, status: "error" })
                       return false
@@ -539,6 +561,21 @@ export function ContactsPage({
         )}
       </div>
 
+      {managing && api && (
+        <OfficeDialog
+          api={api}
+          targetId={targetId}
+          me={userId}
+          theme={resolvedTheme}
+          go={onOpenConversation}
+          kind={managing.kind}
+          id={managing.id}
+          close={() => {
+            setManaging(undefined)
+            void load(true)
+          }}
+        />
+      )}
       {appDialog && (
         <ClientAppDialog
           key={`${targetId}:${appDialog}:${credentials?.app.id ?? ""}`}
@@ -570,8 +607,6 @@ function ContactDetails({
   onMessage,
   onManageApp,
   onDeleteApp,
-  onDeleteFriend,
-  onAddFriend,
 }: {
   entity: DesktopContactUser | DesktopContactApp | DesktopContactGroup
   targetId: string
@@ -581,8 +616,6 @@ function ContactDetails({
   onMessage: () => void
   onManageApp?: (mode: "edit" | "credentials") => void
   onDeleteApp?: () => Promise<boolean>
-  onDeleteFriend?: () => void
-  onAddFriend?: () => void
 }) {
   const { showToast } = useAnimatedToast()
   const deleteConfirmationId = useId()
@@ -623,7 +656,7 @@ function ContactDetails({
             <Detail label="昵称" value={(entity as DesktopContactUser).nickname || "未设置"} />
             <Detail label="邮箱" value={(entity as DesktopContactUser).email || "未设置"} />
             <Detail label="电话" value={(entity as DesktopContactUser).phone || "未设置"} />
-            <Detail label="状态" value={(entity as DesktopContactUser).online ? "在线" : "离线"} />
+            <Detail label="状态" value={presenceLabel((entity as DesktopContactUser).online)} />
           </>
         ) : isGroup ? (
           <>
@@ -640,7 +673,7 @@ function ContactDetails({
         ) : (
           <>
             <Detail label="描述" value={(entity as DesktopContactApp).description || "未设置"} />
-            <Detail label="状态" value={(entity as DesktopContactApp).online ? "在线" : "离线"} />
+            <Detail label="状态" value={presenceLabel((entity as DesktopContactApp).online)} />
           </>
         )}
       </div>
@@ -649,26 +682,19 @@ function ContactDetails({
           <BeButton
             className="w-full bg-xgui-brand text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"
             disabled={busy}
-            onClick={onAddFriend ?? onMessage}
+            onClick={onMessage}
           >
             {busy
               ? "处理中…"
-              : onAddFriend
-                ? "加好友"
-                : isGroup && !(entity as DesktopContactGroup).joined
-                  ? "加入群聊"
-                  : "发消息"}
+              : isGroup && !(entity as DesktopContactGroup).joined
+                ? "加入群聊"
+                : "发消息"}
           </BeButton>
         )}
         <SendNamecardButton
           targetId={targetId}
           target={{ type: entity.avatarType, id: entity.id }}
         />
-        {onDeleteFriend && (
-          <BeButton variant="destructive" onClick={onDeleteFriend}>
-            删除好友
-          </BeButton>
-        )}
         {onManageApp && (
           <>
             <BeButton variant="secondary" onClick={() => onManageApp("edit")}>
@@ -742,10 +768,13 @@ function Detail({ label, value }: { label: string; value: string }) {
   )
 }
 
+function presenceLabel(online: boolean | null) {
+  return online == null ? "未知" : online ? "在线" : "离线"
+}
 function entrySummary(entry: DesktopContactUser | DesktopContactApp | DesktopContactGroup) {
   if (entry.avatarType === "user")
-    return entry.nickname || entry.email || (entry.online ? "在线" : "离线")
-  if (entry.avatarType === "app") return entry.description || (entry.online ? "在线" : "离线")
+    return entry.nickname || entry.email || presenceLabel(entry.online)
+  if (entry.avatarType === "app") return entry.description || presenceLabel(entry.online)
   return `${entry.memberCount} 人 · ${entry.joined ? "已加入" : "公开群组"}`
 }
 

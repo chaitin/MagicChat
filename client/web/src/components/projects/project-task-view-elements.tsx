@@ -6,13 +6,13 @@ import {
   CircleDot,
   CircleX,
   Equal,
-} from "lucide-react"
+} from "@/components/icons"
 
 import type {
   ProjectTask,
   ProjectTaskPriority,
   ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn } from "@/lib/utils"
 

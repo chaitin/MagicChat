@@ -26,7 +26,7 @@ impl Client {
         let profiles = self.profiles.borrow();
         let mut cards = ids.into_iter().map(|cid| {
             let v = &store.data[&cid];
-            let mut out = read_view(v);
+            let mut out = read_view(v, &profiles);
             out["createdAt"] = json!(instant(&v["created_at"]));
             out["isBuiltinAssistant"] = json!(v["is_builtin_assistant"] == true);
             out["parentId"] = v["parent_conversation_id"].clone();

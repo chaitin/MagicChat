@@ -8,7 +8,6 @@ const (
 	CodeRateLimited              ErrorCode = "rate_limited"
 	CodeInvalidRequest           ErrorCode = "invalid_request"
 	CodeForbidden                ErrorCode = "forbidden"
-	CodeDirectFriendshipRequired ErrorCode = "direct_friendship_required"
 	CodeDirectMessageUnavailable ErrorCode = "direct_message_unavailable"
 	CodeNotFound                 ErrorCode = "not_found"
 	CodeConflict                 ErrorCode = "conflict"
@@ -84,7 +83,6 @@ var (
 	errConversationAccessDenied  = errors.New("conversation access denied")
 	errConversationNotSendable   = errors.New("conversation not sendable")
 	errAppDirectAccessDenied     = errors.New("app direct access denied")
-	errDirectFriendshipRequired  = errors.New("direct friendship required")
 	errDirectMessageUnavailable  = errors.New("direct message unavailable")
 	errReplyToMessageInvalid     = errors.New("reply_to_message_id invalid")
 	ErrForwardUnsupportedMessage = errors.New("forward unsupported message")

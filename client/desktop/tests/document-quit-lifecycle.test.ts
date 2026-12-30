@@ -12,16 +12,18 @@ function fixture() {
     ts.ScriptTarget.Latest,
     true,
   )
-  let quit = "",
+  let beforeQuit = "",
+    quit = "",
     close = ""
   const registrations: string[] = []
   function visit(node: ts.Node) {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "beforeQuit") beforeQuit = node.getText(source)
     if (ts.isFunctionDeclaration(node) && node.name?.text === "quitApp") quit = node.getText(source)
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
       const receiver = node.expression.expression.getText(source)
       const event = node.arguments[0]
       if (event && ts.isStringLiteral(event)) {
-        if (receiver === "app" && event.text === "before-quit")
+        if (receiver === "app" && event.text === "before-quit" && node.expression.name.text !== "off")
           registrations.push(node.getText(source))
         if (receiver === "window" && event.text === "close") close = node.getText(source)
       }
@@ -71,6 +73,11 @@ function fixture() {
     clearUnreadAttention: cleanup,
     shortcuts: { close: cleanup },
     screenshot: { close: cleanup },
+    screenshotProvider: { close: cleanup },
+    stopDesktopWatch() {},
+    stopSnapKitWatch: undefined,
+    onChatDocumentGone: undefined,
+    selectedMessageFiles: { discardRecordings() {} },
     mediaPreview: { close: cleanup },
     auth: { close: cleanup },
     saveNormalSize() {},
@@ -81,7 +88,7 @@ function fixture() {
     },
   }
   const code = ts.transpileModule(
-    `let isQuitting=false; ${quit}; ${close}; ${registrations.join(";\n")}; exports.quitApp=quitApp;`,
+    `let isQuitting=false, waitingForCleanup=false; ${beforeQuit}; ${quit}; ${close}; ${registrations.join(";\n")}; exports.quitApp=quitApp;`,
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
   ).outputText
   runInNewContext(code, runtime)

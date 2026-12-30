@@ -2,7 +2,12 @@ import { withMeetingMedia } from './meeting-media.js'
 import { integrationNetwork, integrationError } from './integration-network.js'
 import type { IntegrationTransport } from './integrations.js'
 import type { Host, Channel } from '../typescript/index.js'
+export { createPreferences } from '../typescript/portable/preferences.js'
 import type { WorkerOutput } from './common/frames.js'
+import { manage, publicAccount, type Account } from './common/accounts.js'
+import { AuthError, serverTarget, userID, type Server } from './auth/index.js'
+import type { AttachmentOptions } from '../typescript/index.js'
+export type { Account, ActiveAccount, SignIn } from './common/accounts.js'
 export { login, createNativeAuth as createAuth, AuthError } from './auth/index.js'
 export type {
   Session,
@@ -38,10 +43,143 @@ export interface NativeEngine {
   post(frame: string): void
   close(): void | Promise<void>
 }
+
+/** 对应原生 AccountStore 和 Engine；仅首次登录传递会话，恢复与轮换均不回传凭据。 */
+export interface NativeAccountBridge {
+  pkce?: () => Promise<{ verifier: string; challenge: string }>
+  speechFactory?(target: Target): (() => import('../typescript/index.js').SpeechSocket) | undefined
+  accountKey(target: Target): Promise<string>
+  listAccounts(): Promise<string>
+  loadAccount(key: string): Promise<string | null>
+  saveAccount(key: string, metadata: string): Promise<void>
+  removeAccount(key: string, forgetSession: boolean): Promise<void>
+  logoutSaved?(key: string, lastUsedAt: number): Promise<boolean>
+  openEngine(
+    target: Target,
+    sessionJSON: string | null,
+    emit: (frame: string) => void,
+  ): NativeEngine
+}
+export type AccountOptions = {
+  bridge: NativeAccountBridge
+  attachments?: AttachmentOptions
+}
+
+export function createAccountManager({ bridge, attachments }: AccountOptions) {
+  function check(server: Server) {
+    const target = serverTarget(server)
+    if (!target.serverUrl.startsWith('https://') || /[\r\n]/.test(target.serverId))
+      throw new AuthError('invalid_server')
+  }
+  async function keyOf(input: Target) {
+    check(input)
+    const target = { ...serverTarget(input), userId: userID(input.userId) }
+    const key = await bridge.accountKey(target)
+    if (!/^[0-9a-f]{64}$/.test(key)) throw new AuthError('invalid_account')
+    return key
+  }
+  async function validate(row: Account, key: string) {
+    if (
+      !row?.user ||
+      row.key !== key ||
+      row.user.id !== row.userId ||
+      !Number.isSafeInteger(row.lastUsedAt) ||
+      (await keyOf(row)) !== key
+    )
+      throw new AuthError('account_mismatch')
+    const account = publicAccount(row)
+    if (Object.values(account.user).some((value) => typeof value !== 'string'))
+      throw new AuthError('account_mismatch')
+    return account
+  }
+  async function list() {
+    let rows: Account[]
+    try {
+      rows = JSON.parse(await bridge.listAccounts())
+    } catch {
+      throw new AuthError('storage')
+    }
+    if (!Array.isArray(rows)) throw new AuthError('storage')
+    const accounts: Account[] = []
+    const seen = new Set<string>()
+    for (const row of rows) {
+      if (!row || seen.has(row.key)) continue
+      try {
+        accounts.push(await validate(row, row.key))
+        seen.add(row.key)
+      } catch (error) {
+        if (!(error instanceof AuthError)) throw error
+      }
+    }
+    return accounts.sort((a, b) => b.lastUsedAt - a.lastUsedAt || a.key.localeCompare(b.key))
+  }
+  // 冷启动已知授权账号键时直接读取该条，不能因其他账号损坏或列表缺项而选错人。
+  async function getSavedAccount(key: string): Promise<Account | null> {
+    if (!/^[0-9a-f]{64}$/.test(key)) throw new AuthError('invalid_account')
+    let row: Account | null
+    try {
+      const raw = await bridge.loadAccount(key)
+      row = raw === null ? null : JSON.parse(raw)
+    } catch {
+      throw new AuthError('storage')
+    }
+    return row === null ? null : validate(row, key)
+  }
+  const manager = manage<Account>(
+    {
+      nativeVault: true,
+      check,
+      list,
+      async create(result) {
+        return publicAccount({
+          ...result,
+          key: await keyOf(result),
+          lastUsedAt: Date.now(),
+        })
+      },
+      async load(key) {
+        const row = await getSavedAccount(key)
+        if (!row) throw new AuthError('account_not_found')
+        return row
+      },
+      save: (account) => bridge.saveAccount(account.key, JSON.stringify(publicAccount(account))),
+      remove: (key) => bridge.removeAccount(key, false),
+      forget: (key) => bridge.removeAccount(key, true),
+      logoutSaved:
+        bridge.logoutSaved &&
+        (async ({ key, lastUsedAt }) => {
+          try {
+            const revoked = await bridge.logoutSaved!(key, lastUsedAt)
+            if (typeof revoked !== 'boolean' || (await getSavedAccount(key)))
+              throw new AuthError('storage')
+            return revoked
+          } catch {
+            throw new AuthError('local_logout_unconfirmed')
+          }
+        }),
+      host: (_, initial) => async (target, receive) => {
+        const channel = await nativeMobileHost(
+          (account, emit) =>
+            bridge.openEngine(account, initial ? JSON.stringify(initial) : null, emit),
+          (operation, signal) =>
+            operation.action === 'pkce' && bridge.pkce
+              ? bridge.pkce()
+              : integrationNetwork(operation, signal),
+        )(target, receive)
+        const open = bridge.speechFactory?.(target)
+        return open ? { ...channel, speech: { open } } : channel
+      },
+    },
+    attachments,
+  )
+  return { ...manager, getSavedAccount }
+}
 export function nativeMobileHost(
   open: (target: Target, emit: (frame: string) => void) => NativeEngine,
   integration: IntegrationTransport = integrationNetwork,
-): Host { return withMeetingMedia(nativeTransport(open, integration)) }
+): Host {
+  return withMeetingMedia(nativeTransport(open, integration))
+}
 function nativeTransport(
   open: (target: Target, emit: (frame: string) => void) => NativeEngine,
   integration: IntegrationTransport,
@@ -57,10 +195,21 @@ function nativeTransport(
       const close = () =>
         (closing ??= (async () => {
           stopped = true
-          integrationAbort.abort()
-          await engine.close()
-          // 新引擎异步收尾。原生账号锁和最后一次凭据轮换都完成后才允许重开。
-          await released
+          // 关闭调用完成与原生锁释放回执缺一不可。超时拒绝交接，不伪造解锁成功。
+          let timer: ReturnType<typeof setTimeout> | undefined
+          try {
+            await Promise.race([
+              Promise.all([engine.close(), released]),
+              new Promise<never>((_, fail) => {
+                timer = setTimeout(() => fail(new Error('sdk_close_unconfirmed')), 35000)
+              }),
+            ])
+          } catch {
+            // 原生关闭调用本身失败也无法确认已释放。不能把平台异常原文带回调用方。
+            throw new Error('sdk_close_unconfirmed')
+          } finally {
+            clearTimeout(timer)
+          }
         })())
       engine = open(target, (raw) =>
         queueMicrotask(() => {
@@ -77,7 +226,10 @@ function nativeTransport(
           } catch {
             frame = { t: 'fatal', error: 'bad_native_frame' }
           }
-          if (frame.t === 'io' && frame.op === 'meeting_media') { receive(frame as Frame); return }
+          if (frame.t === 'io' && frame.op === 'meeting_media') {
+            receive(frame as Frame)
+            return
+          }
           if (frame.t === 'io') {
             if (stopped) return
             void integration(frame.args, integrationAbort.signal).then(
@@ -99,6 +251,11 @@ function nativeTransport(
           }
           if (frame.t === 'closed') {
             acknowledged?.()
+            if (!stopped) {
+              stopped = true
+              receive({ t: 'fatal', error: 'native_failure' })
+              reject(new Error('native_failure'))
+            }
             return
           }
           if (stopped) return
@@ -114,7 +271,7 @@ function nativeTransport(
           } else if (frame.t === 'fatal') {
             receive(frame)
             reject(new Error(frame.error ?? 'native_failure'))
-            void close()
+            void close().catch(() => {})
           } else receive(frame)
         }),
       )

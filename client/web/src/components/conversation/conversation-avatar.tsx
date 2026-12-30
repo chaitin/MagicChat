@@ -1,15 +1,13 @@
-import { Bot } from "lucide-react"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
+import { Bot } from "@/components/icons"
+import { useSdk } from "@/sdk/context"
 
 import { GroupAvatar } from "@/components/group-avatar"
-import {
-  Avatar,
-  AvatarBadge,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar"
+import { Avatar, AvatarBadge, AvatarFallback } from "@/components/ui/avatar"
 import type { ClientConversation } from "@/lib/client-data-api"
 import {
   getConversationAvatarName,
+  getConversationAvatarOwner,
   getConversationAvatarType,
 } from "@/lib/conversation-avatar-presentation"
 import { cn } from "@/lib/utils"
@@ -47,7 +45,9 @@ export function ConversationAvatar({
               )}
             >
               {sourceSender.avatar && (
-                <AvatarImage
+                <ProfileAvatarImage
+                  ownerId={sourceSender.id}
+                  ownerKind={sourceSender.type}
                   alt={sourceSender.name}
                   className="rounded-full"
                   src={sourceSender.avatar}
@@ -94,12 +94,16 @@ function BaseConversationAvatar({
   conversation: ClientConversation
   online?: boolean
 }) {
+  const sdk = useSdk()
+  const ownerId = conversation.avatar
+    ? getConversationAvatarOwner(conversation, sdk?.identity.user.id)
+    : undefined
   if (avatarType === "group") {
     return (
       <GroupAvatar
+        groupId={ownerId}
         avatar={conversation.avatar}
         className={className}
-        members={conversation.members}
         name={avatarName}
       />
     )
@@ -108,8 +112,10 @@ function BaseConversationAvatar({
   return (
     <Avatar className={cn("rounded-sm bg-muted after:rounded-sm", className)}>
       {conversation.avatar && (
-        <AvatarImage
+        <ProfileAvatarImage
           alt={avatarName}
+          ownerKind={avatarType === "app" ? "app" : "user"}
+          ownerId={ownerId}
           className="rounded-sm"
           src={conversation.avatar}
         />

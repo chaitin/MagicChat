@@ -1,4 +1,7 @@
-import { ClientDataRequestError } from "@/lib/client-data-api"
+import {
+  ClientDataRequestError,
+  type ClientConversationProject,
+} from "@/lib/client-data-api"
 
 type ProjectDataFetch = (
   input: RequestInfo | URL,
@@ -414,6 +417,53 @@ export async function listClientProjectMembers(
   }
 }
 
+// 群关联是项目业务，不依赖聊天 Worker 的生命周期或本地会话快照。
+export async function listGroupConversationProjects(
+  conversationId: string,
+  signal?: AbortSignal,
+  fetcher: ProjectDataFetch = fetch
+): Promise<ClientConversationProject[]> {
+  const response = await fetcher(
+    `/api/client/v2/sync/groups/${encodeURIComponent(conversationId)}/projects`,
+    {
+      credentials: "include",
+      method: "GET",
+      signal,
+      cache: "no-store",
+      redirect: "error",
+    }
+  )
+  const payload = await readJson<
+    | ProjectDataErrorEnvelope
+    | ProjectDataSuccessEnvelope<{ projects?: unknown }>
+  >(response)
+  if (!response.ok || payload?.success === false) {
+    throw createProjectRequestError(payload, response, "读取群关联项目失败")
+  }
+  const rows = payload && "data" in payload ? payload.data?.projects : undefined
+  if (!Array.isArray(rows))
+    throw new ClientDataRequestError("群关联项目响应格式不正确")
+  return rows.map((row) => {
+    if (
+      !row ||
+      typeof row.id !== "string" ||
+      !row.id ||
+      typeof row.name !== "string" ||
+      !row.name ||
+      typeof row.avatar !== "string" ||
+      typeof row.description !== "string"
+    ) {
+      throw new ClientDataRequestError("群关联项目响应格式不正确")
+    }
+    return {
+      id: row.id,
+      name: row.name,
+      avatar: row.avatar,
+      description: row.description,
+    }
+  })
+}
+
 export async function bindGroupConversationProject(
   conversationId: string,
   projectId: string,
@@ -449,20 +499,12 @@ async function mutateGroupConversationProject(
   fallbackMessage: string,
   fetcher: ProjectDataFetch
 ) {
-  const response = await fetcher(
+  return writeProjectRelation(
     `/api/client/conversations/${encodeURIComponent(conversationId)}/projects/${encodeURIComponent(projectId)}`,
-    {
-      credentials: "include",
-      method,
-    }
+    method,
+    fallbackMessage,
+    fetcher
   )
-  const payload = await readJson<
-    ProjectDataErrorEnvelope | ProjectDataSuccessEnvelope<Record<string, never>>
-  >(response)
-
-  if (!response.ok || payload?.success === false) {
-    throw createProjectRequestError(payload, response, fallbackMessage)
-  }
 }
 
 async function mutateClientProject(
@@ -504,16 +546,54 @@ async function mutateClientProjectGroup(
   fallbackMessage: string,
   fetcher: ProjectDataFetch
 ) {
-  const response = await fetcher(
+  return writeProjectRelation(
     `/api/client/projects/${encodeURIComponent(projectId)}/groups/${encodeURIComponent(groupId)}`,
-    { credentials: "include", method }
+    method,
+    fallbackMessage,
+    fetcher
   )
-  const payload = await readJson<
-    ProjectDataErrorEnvelope | ProjectDataSuccessEnvelope<Record<string, never>>
-  >(response)
+}
 
-  if (!response.ok || payload?.success === false) {
+// 两个方向都返回 {success:true,data:{}}。写入可能已经生效，损坏或缺失的回执不能视为成功，也不重发。
+async function writeProjectRelation(
+  path: string,
+  method: "DELETE" | "PUT",
+  fallbackMessage: string,
+  fetcher: ProjectDataFetch
+) {
+  const unconfirmed = (status?: number) =>
+    new ClientDataRequestError(
+      "关联操作结果尚未确认，请先刷新核对，不要重复提交",
+      { code: "unconfirmed", status }
+    )
+  let response: Response
+  try {
+    response = await fetcher(path, {
+      credentials: "include",
+      method,
+      redirect: "error",
+    })
+  } catch {
+    throw unconfirmed()
+  }
+  const payload = await readJson<
+    ProjectDataErrorEnvelope | ProjectDataSuccessEnvelope<unknown>
+  >(response).catch(() => undefined)
+  if (
+    payload?.success === false ||
+    (response.status >= 400 && response.status < 500)
+  ) {
     throw createProjectRequestError(payload, response, fallbackMessage)
+  }
+  if (
+    !response.ok ||
+    payload?.success !== true ||
+    !("data" in payload) ||
+    !payload.data ||
+    typeof payload.data !== "object" ||
+    Array.isArray(payload.data)
+  ) {
+    throw unconfirmed(response.status)
   }
 }
 

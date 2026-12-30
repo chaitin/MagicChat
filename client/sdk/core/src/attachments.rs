@@ -2,6 +2,8 @@ use super::*;
 use store::sql;
 mod download;
 mod lifecycle;
+mod pending;
+mod storage;
 mod upload;
 type URLWaiter = (String, oneshot::Sender<Result>);
 
@@ -16,8 +18,9 @@ pub(crate) struct Attachments {
     jobs: RefCell<HashMap<String, download::Download>>,
     urls: RefCell<Vec<URLWaiter>>,
     downloads: RefCell<scheduler::Queue>,
-    uploads: RefCell<scheduler::Queue>,
+    pub(crate) uploads: RefCell<scheduler::Queue>,
     retained: RefCell<HashMap<String, Holds>>,
+    previews: Mutex<HashMap<i64, pending::Preview>>,
     budget: Cell<i64>,
     trimming: Cell<bool>,
     last_touch: RefCell<HashMap<String, i64>>,
@@ -71,6 +74,12 @@ impl Client {
     pub(crate) async fn attachments(&self, op: &str, a: &Value) -> Result {
         match op {
             "attachments.upload" => self.upload(a).await,
+            "attachments.preview" => self.pending_preview(a, false).await,
+            "attachments.releasePreview" => self.pending_preview(a, true).await,
+            "attachments.playbackUrl" => {
+                let address = self.resolve_url(&id(a, "fileId")?).await?;
+                Ok(json!(text(&address, "url")?))
+            }
             "attachments.get" => {
                 let key = id(a, "fileId")?;
                 let value = self.get_file(key.clone()).await?;
@@ -134,21 +143,7 @@ impl Client {
                 Ok(json!(removed > 0))
             }
             "attachments.clear" => {
-                let _guard = self.files.index.lock().await;
-                let rows = self
-                    .rows(
-                        "SELECT file_id FROM attachments ORDER BY last_accessed_at",
-                        json!([]),
-                    )
-                    .await?;
-                let mut count = 0;
-                for chunk in rows.chunks(200) {
-                    let ids = chunk
-                        .iter()
-                        .map(|row| id(row, "file_id"))
-                        .collect::<Result<Vec<_>>>()?;
-                    count += self.evict(&ids).await?;
-                }
+                let (count, _) = self.clear_cached_attachments().await?;
                 Ok(json!({"removed":count}))
             }
             _ => Err("unknown_method".into()),

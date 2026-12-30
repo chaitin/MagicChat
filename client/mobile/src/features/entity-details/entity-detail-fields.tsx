@@ -1,6 +1,7 @@
+import * as Clipboard from "expo-clipboard"
 import { formatContactPhone } from "@/domain/contacts/contact-display"
 import type { EntityProfile } from "@/domain/entities/entity-profile"
-import { XGUIList, XGUIListItem } from "@/xgui"
+import { XGUIList, XGUIListItem, useXGUIToast } from "@/xgui"
 
 type ProfileField = {
   label: string
@@ -8,20 +9,37 @@ type ProfileField = {
 }
 
 export function EntityDetailFields({ profile }: { profile: EntityProfile }) {
+  const toast = useXGUIToast()
   const fields = buildProfileFields(profile)
+
+  async function copyValue(value: string) {
+    const copied = await Clipboard.setStringAsync(value).catch(() => false)
+    toast.show({
+      message: copied ? "已复制" : "复制失败",
+      type: copied ? "text" : "error",
+      modal: false,
+      duration: 1_000,
+    })
+  }
 
   return (
     <XGUIList>
-      {fields.map((field, index) => (
-        <XGUIListItem
-          key={field.label}
-          minHeight={60}
-          separator={index > 0}
-          title={field.label}
-          titleFontSize={16}
-          value={field.value.trim() || "未设置"}
-        />
-      ))}
+      {fields.map((field, index) => {
+        const value = field.value.trim()
+        const canCopy = profile.type === "user" && value.length > 0
+        return (
+          <XGUIListItem
+            key={field.label}
+            accessibilityLabel={canCopy ? `复制${field.label}` : undefined}
+            minHeight={60}
+            onPress={canCopy ? () => void copyValue(value) : undefined}
+            separator={index > 0}
+            title={field.label}
+            titleFontSize={16}
+            value={value || "未设置"}
+          />
+        )
+      })}
     </XGUIList>
   )
 }
@@ -42,11 +60,6 @@ function buildProfileFields(profile: EntityProfile): ProfileField[] {
       ...(profile.developerName
         ? [{ label: "开发者", value: profile.developerName }]
         : []),
-      {
-        label: "状态",
-        value:
-          profile.online === null ? "未知" : profile.online ? "在线" : "离线",
-      },
     ]
   }
 

@@ -1,5 +1,6 @@
-// eslint-disable-next-line import/no-unresolved
-import IconCircleXFilled from "@tabler/icons-react-native/IconCircleXFilled"
+import CancelCircleIcon from "@hugeicons/core-free-icons/dist/esm/CancelCircleIcon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import type { ForwardedRef, ReactNode } from "react"
 import { forwardRef, useRef } from "react"
 import {
@@ -101,9 +102,10 @@ export const XGUIInput = forwardRef<NativeTextInput, XGUIInputProps>(
             style={styles.clearButton}
           >
             {({ pressed }) => (
-              <IconCircleXFilled
+              <AppIcon
+                icon={CancelCircleIcon}
                 color={pressed ? colors.textSecondary : colors.textPlaceholder}
-                size={18}
+                size={iconSizes.small}
               />
             )}
           </Pressable>

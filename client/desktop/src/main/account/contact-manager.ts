@@ -3,7 +3,6 @@ import type {
   DesktopContactApp,
   DesktopContactGroup,
   DesktopContactUser,
-  DesktopFriendRequest,
 } from "../../shared/account-data"
 import { AuthFailure, isRecord } from "../../shared/auth"
 import {
@@ -20,7 +19,6 @@ import type { AvatarDescriptor, AvatarMemberDescriptor } from "./avatar-types"
 import { entityKey, readEntitySnapshot, type EntityReference, type EntityWireSnapshot } from "../../../../shared/entity-sync.ts"
 
 type ContactSnapshot = {
-  mode: "organization" | "friends"
   userIds: string[]
   groups: StoredContactGroup[]
   apps: StoredContactApp[]
@@ -64,7 +62,6 @@ export class ContactManager {
         ? { ...row, payload: { ...row.payload, entity_revision: previous.entity_revision } } : row
     })
     this.database.replaceContacts({
-      mode: snapshot.mode,
       users: retainRevision("user", users),
       groups: retainRevision("group", snapshot.groups),
       apps: retainRevision("app", snapshot.apps),
@@ -84,12 +81,7 @@ export class ContactManager {
     }
     if (
       name === "user.profile.updated" ||
-      name === "user.nickname.policy.updated" ||
-      name === "friend.request.created" ||
-      name === "friend.request.updated" ||
-      name === "friendship.created" ||
-      name === "friendship.deleted" ||
-      name === "contact.directory.mode.updated"
+      name === "user.nickname.policy.updated"
     ) {
       await this.refresh()
       return true
@@ -122,61 +114,6 @@ export class ContactManager {
   async refreshAndGetDirectory() {
     await this.refresh()
     return this.getDirectory()
-  }
-
-  async searchUsers(query: string): Promise<DesktopContactUser[]> {
-    const normalized = query.trim()
-    if (!normalized || normalized.length > 256) {
-      throw new AuthFailure("invalid_query", "请输入有效的搜索关键词")
-    }
-    const data = await this.client.post("/api/client/users/search", { query: normalized })
-    if (!isRecord(data) || !Array.isArray(data.user_ids)) {
-      throw new AuthFailure("invalid_response", "用户查找响应格式不正确")
-    }
-    const ids = data.user_ids.map((id) => requiredString(id, 128, "search.user_ids"))
-    return this.resolveUsers(Array.from(new Set(ids)))
-  }
-
-  async listFriendRequests(direction: "incoming" | "outgoing") {
-    const data = await this.client.get(
-      `/api/client/friend-requests?direction=${encodeURIComponent(direction)}`,
-    )
-    if (!isRecord(data) || !Array.isArray(data.requests)) {
-      throw new AuthFailure("invalid_response", "好友申请响应格式不正确")
-    }
-    return data.requests.map(parseFriendRequest)
-  }
-
-  createFriendRequest(userId: string) {
-    return this.mutateFriendRequest("/api/client/friend-requests", "POST", {
-      user_id: validId(userId),
-    })
-  }
-
-  acceptFriendRequest(requestId: string) {
-    return this.mutateFriendRequest(
-      `/api/client/friend-requests/${encodeURIComponent(validId(requestId))}/accept`,
-      "POST",
-    )
-  }
-
-  rejectFriendRequest(requestId: string) {
-    return this.mutateFriendRequest(
-      `/api/client/friend-requests/${encodeURIComponent(validId(requestId))}/reject`,
-      "POST",
-    )
-  }
-
-  cancelFriendRequest(requestId: string) {
-    return this.mutateFriendRequest(
-      `/api/client/friend-requests/${encodeURIComponent(validId(requestId))}`,
-      "DELETE",
-    )
-  }
-
-  async deleteFriend(userId: string) {
-    await this.client.delete(`/api/client/friends/${encodeURIComponent(validId(userId))}`)
-    await this.refresh()
   }
 
   getAvatarDescriptor(
@@ -215,7 +152,7 @@ export class ContactManager {
     const stored = entity.type === "user" ? parseUser(raw) : entity.type === "app" ? parseApp(raw) : parseGroup(raw)
     const descriptor = avatarDescriptor(entity.type, entity.id, raw)
     if (descriptor) this.refreshedAvatars.set(entityKey(entity), descriptor)
-    // A profile lookup is not directory discovery or a friendship mutation.
+    // 资料查询不改变通讯录成员。
     const { payload: _payload, ...profile } = stored
     return profile
   }
@@ -259,21 +196,10 @@ export class ContactManager {
     })
   }
 
-  private async mutateFriendRequest(
-    path: string,
-    method: "DELETE" | "POST",
-    body?: Record<string, unknown>,
-  ): Promise<DesktopFriendRequest> {
-    const data =
-      method === "POST" ? await this.client.post(path, body ?? {}) : await this.client.delete(path)
-    return parseFriendRequest(data)
-  }
-
   private async fetchDirectory(): Promise<ContactSnapshot> {
     const data = await this.client.get("/api/client/contacts")
     if (
       !isRecord(data) ||
-      (data.directory_mode !== "organization" && data.directory_mode !== "friends") ||
       !Array.isArray(data.user_ids) ||
       !Array.isArray(data.groups) ||
       !Array.isArray(data.apps)
@@ -284,7 +210,6 @@ export class ContactManager {
       new Set(data.user_ids.map((id) => requiredString(id, 128, "contacts.user_ids"))),
     )
     return {
-      mode: data.directory_mode,
       userIds,
       groups: data.groups.map(parseGroup),
       apps: data.apps.map(parseApp),
@@ -356,41 +281,6 @@ function parseApp(value: unknown): StoredContactApp {
       value.creator_user_id === null ? null : optionalString(value.creator_user_id, 128) || null,
     payload: value,
   }
-}
-
-function parseFriendRequest(value: unknown): DesktopFriendRequest {
-  if (!isRecord(value)) throw new AuthFailure("invalid_response", "好友申请响应格式不正确")
-  const status = value.status
-  if (
-    status !== "pending" &&
-    status !== "accepted" &&
-    status !== "rejected" &&
-    status !== "canceled"
-  ) {
-    throw new AuthFailure("invalid_response", "好友申请状态不正确")
-  }
-  return {
-    id: requiredString(value.id, 128, "friend_request.id"),
-    requesterUserId: requiredString(
-      value.requester_user_id,
-      128,
-      "friend_request.requester_user_id",
-    ),
-    addresseeUserId: requiredString(
-      value.addressee_user_id,
-      128,
-      "friend_request.addressee_user_id",
-    ),
-    status,
-    createdAt: requiredString(value.created_at, 64, "friend_request.created_at"),
-    updatedAt: requiredString(value.updated_at, 64, "friend_request.updated_at"),
-    handledAt: value.handled_at === null ? null : optionalString(value.handled_at, 64) || null,
-  }
-}
-
-function validId(value: string) {
-  if (!value || value.length > 128) throw new AuthFailure("invalid_id", "请求标识不正确")
-  return value
 }
 
 function avatarDescriptor(

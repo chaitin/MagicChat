@@ -18,6 +18,7 @@ const (
 	TypeEntityCard    = "entity_card"
 	TypeFile          = "file"
 	TypeImage         = "image"
+	TypeSticker       = "sticker"
 	TypeVideo         = "video"
 	TypeVoice         = "voice"
 	TypeForwardBundle = "forward_bundle"
@@ -26,17 +27,19 @@ const (
 type LinkTitleFetcher func(context.Context, string) (string, error)
 
 type Dependencies struct {
+	StickerName    func(context.Context, string) (string, error)
 	EntityCards    entitycardapp.Resolver
 	FetchLinkTitle LinkTitleFetcher
 }
 
 type Service struct {
+	stickerName    func(context.Context, string) (string, error)
 	entityCards    entitycardapp.Resolver
 	fetchLinkTitle LinkTitleFetcher
 }
 
 func NewService(deps Dependencies) *Service {
-	return &Service{entityCards: deps.EntityCards, fetchLinkTitle: deps.FetchLinkTitle}
+	return &Service{entityCards: deps.EntityCards, fetchLinkTitle: deps.FetchLinkTitle, stickerName: deps.StickerName}
 }
 
 type envelope struct {

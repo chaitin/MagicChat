@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { ProjectTask } from "@/components/projects/project-types"
+import type { ProjectTask } from "@/features/tasks/task-types"
 import { TaskWorkspacePage } from "@/pages/tasks/task-workspace-page"
 
 const mocks = vi.hoisted(() => ({

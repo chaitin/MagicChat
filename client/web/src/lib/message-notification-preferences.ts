@@ -1,3 +1,4 @@
+import { preferences } from "@/sdk/preferences"
 const browserMessageNotificationStorageKey =
   "client-web:browser-message-notification-enabled"
 const messageNotificationSoundStorageKey =
@@ -12,7 +13,7 @@ export function isBrowserMessageNotificationEnabled() {
 
   try {
     return (
-      window.localStorage.getItem(browserMessageNotificationStorageKey) !==
+      preferences.sync.getItem(browserMessageNotificationStorageKey) !==
       "false"
     )
   } catch {
@@ -27,7 +28,7 @@ export function setBrowserMessageNotificationEnabled(enabled: boolean) {
   }
 
   try {
-    window.localStorage.setItem(
+    preferences.sync.setItem(
       browserMessageNotificationStorageKey,
       String(enabled)
     )
@@ -42,7 +43,7 @@ export function isMessageNotificationSoundEnabled() {
   }
 
   try {
-    const stored = window.localStorage.getItem(
+    const stored = preferences.sync.getItem(
       messageNotificationSoundStorageKey
     )
     return stored !== "false"
@@ -58,7 +59,7 @@ export function setMessageNotificationSoundEnabled(enabled: boolean) {
   }
 
   try {
-    window.localStorage.setItem(
+    preferences.sync.setItem(
       messageNotificationSoundStorageKey,
       String(enabled)
     )

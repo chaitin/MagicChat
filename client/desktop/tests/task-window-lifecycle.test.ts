@@ -181,6 +181,32 @@ function fixture(
   return { manager, windows, timers, notices, initialize, expire, main, messages, mainChanges }
 }
 
+test("任务失效只关该详情，项目撤权关闭该项目的详情、创建窗和面板，不影响其他项目或账号", async (t) => {
+  const f = fixture(t)
+  for (const request of [
+    input,
+    { ...input, taskId: "other" },
+    { ...input, taskId: undefined },
+    { ...input, taskId: undefined, view: "project" },
+    { ...input, projectId: "another" },
+    { ...input, targetId: "other" },
+  ]) {
+    const opened = f.manager.open(request)
+    f.initialize()
+    await opened
+  }
+  f.manager.closeTask(input)
+  assert.deepEqual(
+    f.windows.map((w) => w.destroyed),
+    [true, false, false, false, false, false],
+  )
+  f.manager.closeProject(input)
+  assert.deepEqual(
+    f.windows.map((w) => w.destroyed),
+    [true, true, true, true, false, false],
+  )
+})
+
 test("项目窗口立即显示并复用，主窗口切换项目不改变已有窗口上下文", async (t) => {
   const f = fixture(t)
   const requested = {

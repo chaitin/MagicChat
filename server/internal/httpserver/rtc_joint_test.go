@@ -809,13 +809,6 @@ func TestRTCJointServices(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		low, high := alice.ID, bob.ID
-		if low > high {
-			low, high = high, low
-		}
-		if err := chatDB.Create(&store.UserFriendship{UserIDLow: low, UserIDHigh: high, CreatedAt: now}).Error; err != nil {
-			t.Fatal(err)
-		}
 
 		f := &rtcMediaFixture{db: chatDB, remoteDB: meetDB, caFile: filepath.Join(dir, "ca.pem"), server: chat, meetingURL: meetOrigin, livekitURL: strings.Replace(meetOrigin, "https:", "wss:", 1), ctx: ctx, users: []store.User{alice, bob}, conversation: direct}
 		f.cookies = []*http.Cookie{loginRTCTestUser(t, chat, alice.Email), loginRTCTestUser(t, chat, bob.Email)}

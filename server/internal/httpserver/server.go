@@ -28,6 +28,7 @@ import (
 	"app/internal/application/entitysync"
 	externalauthapp "app/internal/application/externalauth"
 	fileapp "app/internal/application/file"
+	"app/internal/application/groupavatar"
 	"app/internal/application/identityprovider"
 	messageapp "app/internal/application/message"
 	messagecontentapp "app/internal/application/messagecontent"
@@ -38,6 +39,7 @@ import (
 	"app/internal/application/rtcintegration"
 	searchapp "app/internal/application/search"
 	settingsapp "app/internal/application/settings"
+	"app/internal/application/sticker"
 	taskapp "app/internal/application/task"
 	userblockapp "app/internal/application/userblock"
 	"app/internal/application/usermanagement"
@@ -154,9 +156,13 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	}
 	realtimeOptions.RecordUserPong = server.recordUserPong
 	server.realtime = realtime.NewConnectionPool(realtimeOptions)
+	storage := filestorage.New(cfg.Storage)
+	if blobs, ok := storage.(groupavatar.Storage); ok && workerContext != nil {
+		go groupavatar.New(db, blobs).Run(workerContext)
+	}
 	server.files = fileapp.NewService(fileapp.Dependencies{
 		DB:                       db,
-		Storage:                  filestorage.New(cfg.Storage),
+		Storage:                  storage,
 		TemporaryExpireDays:      cfg.Storage.Lifecycle.TemporaryExpireDays,
 		LargeTemporaryExpireDays: cfg.Storage.Lifecycle.LargeTemporaryExpireDays,
 	})
@@ -227,7 +233,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.entityCards = entitycardapp.NewService(entitycardapp.Dependencies{
 		DB: db, Projects: server.projects,
 	})
-	directMessaging := directmessagepolicy.New(server.settings)
+	directMessaging := directmessagepolicy.New()
 	server.conversations = conversationapp.NewService(conversationapp.Dependencies{
 		AppEvents:       server,
 		DB:              db,
@@ -266,13 +272,18 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.clientExternalAuth = clientapi.NewExternalAuthAPI(server.externalAuth, cfg.Server.ClientOrigin())
 	server.contacts = contactapp.NewService(contactapp.Dependencies{
 		DB: db, Apps: cfg.Apps, UserPresence: server.realtime, AppPresence: server.appConnections,
-		Settings: server.settings, NicknamePolicy: server.settings, Notifications: server, FriendshipMessages: server,
+		NicknamePolicy: server.settings,
 	})
 	server.clientContacts = clientapi.NewContactAPI(server.contacts)
 	server.entitySync = entitysync.NewService(entitysync.Dependencies{
 		DB: db, UserPresence: server.realtime, AppPresence: server.appConnections,
 	})
+	stickers := sticker.NewService(db, server.files, storage)
+	if workerContext != nil && storage != nil {
+		go stickers.BackfillThumbnails(workerContext)
+	}
 	server.messageContents = messagecontentapp.NewService(messagecontentapp.Dependencies{
+		StickerName: stickers.Name,
 		EntityCards: server.entityCards,
 		FetchLinkTitle: func(ctx context.Context, linkURL string) (string, error) {
 			return fetchLinkPreviewTitle(ctx, linkURL)
@@ -329,7 +340,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 			opened, err := service.CreateDirect(ctx, conversationapp.CreateDirectCommand{Actor: conversationapp.Actor{ID: actor}, UserID: target})
 			if err != nil {
 				switch conversationapp.ErrorCodeOf(err) {
-				case conversationapp.CodeInvalidRequest, conversationapp.CodeForbidden, conversationapp.CodeDirectMessageUnavailable, conversationapp.CodeDirectFriendshipRequired:
+				case conversationapp.CodeInvalidRequest, conversationapp.CodeForbidden, conversationapp.CodeDirectMessageUnavailable:
 					return "", &messageapp.Error{Code: messageapp.CodeForbidden, Message: "目标用户不可用", Cause: err}
 				}
 			}
@@ -391,6 +402,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	clientDeactivation.RegisterRoutes(client)
 	server.clientApps.RegisterRoutes(client)
 	server.clientFiles.RegisterRoutes(client)
+	clientapi.NewStickerAPI(stickers).RegisterRoutes(client)
 	server.clientProjects.RegisterRoutes(client)
 	clientapi.RegisterStandaloneDocuments(client, server.settings, cfg.Server.ClientOrigin(), oidcManager)
 	server.clientDocuments.RegisterRoutes(client)

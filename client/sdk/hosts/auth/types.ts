@@ -19,6 +19,7 @@ export type AuthUser = {
 }
 export type Provider = { key: string; name: string }
 export type AppInfo = {
+  authenticated?: boolean
   appName: string
   organizationName: string
   passwordLoginEnabled: boolean
@@ -37,12 +38,18 @@ export type NativeAuthorize = (
 ) => Promise<{ callbackUrl: string; token: string }>
 export type WebAuthorize = (request: AuthWindow) => Promise<{ callbackUrl: string }>
 export class AuthError extends TransportError {
-  readonly code: string
-  readonly retryAfterSeconds?: number
-  constructor(code: string, retryAfterSeconds?: number) {
+  /** 仅标识原生登录失败的步骤，不附带请求参数、响应或凭据。 */
+  loginStage?: 'request' | 'missing_session' | 'session' | 'identity'
+  /** 仅固定的校验分支，不记录响应正文或用户标识。 */
+  responseIssue?: 'json' | 'data' | 'size' | 'login_id' | 'me_id'
+
+  constructor(
+    public readonly code: string,
+    public readonly retryAfterSeconds?: number,
+  ) {
     super(code)
     this.code = code
     this.retryAfterSeconds = retryAfterSeconds
   }
 }
-export const capability = { 'X-Dianbao-Mobile-Session': '2' }
+export const capability = { 'X-MagicChat-Native-Session': '2' }

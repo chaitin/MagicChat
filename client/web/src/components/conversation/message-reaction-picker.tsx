@@ -1,4 +1,4 @@
-import { SmilePlus } from "lucide-react"
+import { SmilePlus } from "@/components/icons"
 
 import { ExpressionPickerPopover } from "@/components/expression-picker-popover"
 import { messageHoverActionButtonClassName } from "@/components/conversation/message-hover-action-button"

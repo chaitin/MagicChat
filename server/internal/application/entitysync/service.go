@@ -3,7 +3,6 @@ package entitysync
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 
 	contactapp "app/internal/application/contact"
@@ -157,7 +156,7 @@ func (s *Service) Acknowledge(ctx context.Context, change store.ClientEntityChan
 
 func (s *Service) Recipients(ctx context.Context, change store.ClientEntityChange, onlineIDs []string) ([]string, error) {
 	if change.Type == store.ClientDirectoryUsers {
-		return s.userDirectoryRecipients(ctx, change.EntityID, onlineIDs)
+		return onlineIDs, nil
 	}
 	if change.Type == store.ClientDirectoryApps && change.RecipientID != "" {
 		return []string{change.RecipientID}, nil
@@ -203,29 +202,4 @@ func (s *Service) Recipients(ctx context.Context, change store.ClientEntityChang
 		}
 	}
 	return recipients, nil
-}
-
-func (s *Service) userDirectoryRecipients(ctx context.Context, userID string, onlineIDs []string) ([]string, error) {
-	db := s.db.WithContext(ctx)
-	var settings store.AppSettings
-	err := db.Select("contact_directory_mode").Take(&settings, "id = ?", store.AppSettingsID).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
-	if settings.ContactDirectoryMode != store.ContactDirectoryModeFriends {
-		return onlineIDs, nil
-	}
-	var friendships []store.UserFriendship
-	if err := db.Where("user_id_low = ? OR user_id_high = ?", userID, userID).Find(&friendships).Error; err != nil {
-		return nil, err
-	}
-	users := []string{userID}
-	for _, friendship := range friendships {
-		if friendship.UserIDLow == userID {
-			users = append(users, friendship.UserIDHigh)
-		} else {
-			users = append(users, friendship.UserIDLow)
-		}
-	}
-	return users, nil
 }

@@ -1,6 +1,6 @@
-import { ChevronRight } from "lucide-react"
+import { ChevronRight } from "@/components/icons"
 
-import type { ProjectTask } from "@/components/projects/project-types"
+import type { ProjectTask } from "@/features/tasks/task-types"
 import {
   ProjectTaskAssigneeAvatar,
   ProjectTaskStatusIcon,
@@ -13,7 +13,7 @@ import {
   getProjectTaskBlockClassName,
   getProjectTaskBlockHoverClassName,
   getProjectTaskDateRange,
-} from "@/components/projects/project-task-view-utils"
+} from "@/features/tasks/task-view-utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {

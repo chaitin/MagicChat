@@ -25,12 +25,18 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { ServerSelectPage } from "./server-select-page"
+import { SdkAccountPicker } from "./sdk-account-picker"
+import { SdkReadPage } from "../chat/sdk-read-page"
 import { SigningInPage } from "./signing-in-page"
 import { ChatPage } from "../chat/chat-page"
 import { useConnection } from "./use-connection"
 import type { ThemePreference } from "../../../shared/desktop"
 import type { AccountDataSyncEvent } from "../../../shared/account-data"
 import { isAuthenticationFailure } from "../../../shared/auth"
+
+// 两种 Electron 构建共用 SDK 工作区；无 Electron 的样式预览仍使用浏览器示例页。
+declare const __SDK_RENDERER__: boolean
+const sdkOnly = typeof __SDK_RENDERER__ !== "undefined" && __SDK_RENDERER__
 
 export function LoginPage({
   theme,
@@ -44,6 +50,7 @@ export function LoginPage({
   onOrganizationNameChange: (name: string) => void
 }) {
   const { showToast } = useAnimatedToast()
+  const accounts = window.desktop?.auth?.accounts
   const {
     catalog,
     connection,
@@ -110,13 +117,13 @@ export function LoginPage({
         return false
       }
       accept({ ...connection, user: null })
-      setScreen("login")
+      setScreen(accounts ? "servers" : "login")
       return true
     } catch {
       showToast({ status: "error", title: "退出登录失败", description: "请稍后重试" })
       return false
     }
-  }, [accept, connection, showToast])
+  }, [accept, accounts, connection, showToast])
 
   const leaveRecovery = useCallback(async () => {
     if (!connection || !window.desktop) return
@@ -127,11 +134,22 @@ export function LoginPage({
     }
     accept({ ...connection, user: null })
     setRecovery(null)
-    setScreen("login")
-  }, [connection, accept, showToast])
+    setScreen(accounts ? "servers" : "login")
+  }, [connection, accounts, accept, showToast])
+
+  useEffect(
+    () =>
+      accounts?.onEnded((event) => {
+        if (!connection || event.targetId !== connection.targetId) return
+        accept({ ...connection, user: null })
+        setScreen("servers")
+        showToast({ status: "error", title: event.message })
+      }),
+    [accounts, connection, accept, showToast],
+  )
 
   useEffect(() => {
-    if (screen !== "chat" || !connection?.targetId || !window.desktop) return
+    if (sdkOnly || accounts || screen !== "chat" || !connection?.targetId || !window.desktop) return
     const targetId = connection.targetId
     const bridge = window.desktop.accountData
     let cancelled = false
@@ -161,12 +179,15 @@ export function LoginPage({
       window.removeEventListener("online", retry)
       window.removeEventListener("focus", retry)
     }
-  }, [screen, connection, accept, showToast, leaveRecovery])
+  }, [accounts, screen, connection, accept, showToast, leaveRecovery])
 
   useEffect(() => window.desktop?.onOpenSettings(() => setSettingsOpen(true)), [])
   useEffect(() => window.desktop?.onRequestQuit(() => setQuitOpen(true)), [])
   useEffect(
-    () => window.desktop?.onOpenMessageNotification((event) => setNotificationTarget(event)),
+    () =>
+      window.desktop?.sdkDesktop
+        ? undefined
+        : window.desktop?.onOpenMessageNotification((event) => setNotificationTarget(event)),
     [],
   )
 
@@ -253,83 +274,132 @@ export function LoginPage({
     )
   }
 
-  if (screen === "chat") {
+  if (screen === "chat" && accounts && connection) {
+    const reader = window.desktop?.reader
+    if (!reader) return <p role="alert">聊天服务不可用，请检查桌面 SDK 发行物。</p>
+    return (
+      <>
+        <SdkReadPage
+          key={connection.targetId}
+          bridge={reader}
+          connection={connection}
+          rail={{
+            catalog,
+            theme,
+            resolvedTheme,
+            onThemeChange,
+            onCatalogChange: acceptCatalog,
+            onUserUpdated: acceptUser,
+            onSignOut: handleSignOut,
+            onRequestQuit: () => setQuitOpen(true),
+          }}
+        >
+          <SdkAccountPicker
+            key={connection.targetId}
+            bridge={accounts}
+            current={connection}
+            onSelected={(next) => {
+              accept(next)
+              setScreen("signing-in")
+            }}
+          />
+          <div className="flex justify-between gap-2">
+            <BeButton variant="outline" onClick={() => void leaveRecovery()}>
+              添加账号
+            </BeButton>
+            <BeButton variant="secondary" onClick={() => void handleSignOut()}>
+              退出登录
+            </BeButton>
+          </div>
+        </SdkReadPage>
+        {traySettingsDialog}
+        {quitConfirmDialog}
+      </>
+    )
+  }
+  if (sdkOnly && screen === "chat") return <p role="alert">SDK 登录状态不可用，请重新打开应用。</p>
+  if (!sdkOnly && screen === "chat") {
     return (
       <>
         <DesktopRTC targetId={connection?.targetId ?? ""} userId={connection?.user?.id ?? ""}>
-        <div
-          inert={Boolean(recovery)}
-          aria-hidden={recovery ? true : undefined}
-          className="contents"
-        >
-          <ChatPage
-            documentsEnabled={connection?.info.documentsEnabled === true}
-            targetId={connection?.targetId ?? ""}
-            serverUrl={connection?.server.url ?? ""}
-            userId={connection?.user?.id ?? ""}
-            userName={connection?.user?.nickname?.trim() || connection?.user?.name || "我"}
-            onUserUpdated={acceptUser}
-            userEmail={connection?.user?.email ?? ""}
-            organizationName={connection?.info.organizationName ?? "通讯录"}
-            resolvedTheme={resolvedTheme}
-            theme={theme}
-            catalog={catalog}
-            isPreview={isPreview}
-            onThemeChange={onThemeChange}
-            onSignOut={handleSignOut}
-            onRequestQuit={() => setQuitOpen(true)}
-            onCatalogChange={acceptCatalog}
-            onRefresh={() => {
-              setRefreshingAll(true)
-              setScreen("signing-in")
-            }}
-            notificationTarget={
-              notificationTarget?.targetId === connection?.targetId ? notificationTarget : null
-            }
-            onNotificationHandled={() => setNotificationTarget(null)}
-          />
-        </div>
-        {recovery && (
-          <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="恢复连接">
-            <AuthBackground theme={resolvedTheme} supportsWebGL={supportsWebGL}>
-              <SigningInPage
-                loadingOnly
-                label={
-                  recovery.state === "failed"
-                    ? "连接失败"
-                    : recovery.phase === "synchronizing"
-                      ? "正在同步聊天数据"
-                      : "正在重新连接"
-                }
-              >
-                {recovery.phase === "waiting" && (
-                  <p className="text-sm text-muted-foreground">
-                    第 {recovery.attempt} 次重连，稍后自动重试
-                  </p>
-                )}
-                {recovery.error && (
-                  <p className="text-sm text-muted-foreground">{recovery.error.message}</p>
-                )}
-                <div className="flex gap-3">
-                  {recovery.state !== "failed" && (
-                    <BeButton
-                      variant="secondary"
-                      onClick={() =>
-                        void window.desktop?.accountData.retryRealtime(connection!.targetId)
-                      }
-                    >
-                      立即重试
-                    </BeButton>
-                  )}
-                  <BeButton variant="secondary" onClick={() => void leaveRecovery()}>
-                    返回登录
-                  </BeButton>
-                </div>
-              </SigningInPage>
-            </AuthBackground>
+          <div
+            inert={Boolean(recovery)}
+            aria-hidden={recovery ? true : undefined}
+            className="contents"
+          >
+            <ChatPage
+              documentsEnabled={connection?.info.documentsEnabled === true}
+              targetId={connection?.targetId ?? ""}
+              serverUrl={connection?.server.url ?? ""}
+              userId={connection?.user?.id ?? ""}
+              userName={connection?.user?.nickname?.trim() || connection?.user?.name || "我"}
+              onUserUpdated={acceptUser}
+              userEmail={connection?.user?.email ?? ""}
+              organizationName={connection?.info.organizationName ?? "通讯录"}
+              resolvedTheme={resolvedTheme}
+              theme={theme}
+              catalog={catalog}
+              isPreview={isPreview}
+              onThemeChange={onThemeChange}
+              onSignOut={handleSignOut}
+              onRequestQuit={() => setQuitOpen(true)}
+              onCatalogChange={acceptCatalog}
+              onRefresh={() => {
+                setRefreshingAll(true)
+                setScreen("signing-in")
+              }}
+              notificationTarget={
+                notificationTarget?.targetId === connection?.targetId ? notificationTarget : null
+              }
+              onNotificationHandled={() => setNotificationTarget(null)}
+            />
           </div>
-        )}
-        {traySettingsDialog}
+          {recovery && (
+            <div
+              className="fixed inset-0 z-50"
+              role="dialog"
+              aria-modal="true"
+              aria-label="恢复连接"
+            >
+              <AuthBackground theme={resolvedTheme} supportsWebGL={supportsWebGL}>
+                <SigningInPage
+                  loadingOnly
+                  label={
+                    recovery.state === "failed"
+                      ? "连接失败"
+                      : recovery.phase === "synchronizing"
+                        ? "正在同步聊天数据"
+                        : "正在重新连接"
+                  }
+                >
+                  {recovery.phase === "waiting" && (
+                    <p className="text-sm text-muted-foreground">
+                      第 {recovery.attempt} 次重连，稍后自动重试
+                    </p>
+                  )}
+                  {recovery.error && (
+                    <p className="text-sm text-muted-foreground">{recovery.error.message}</p>
+                  )}
+                  <div className="flex gap-3">
+                    {recovery.state !== "failed" && (
+                      <BeButton
+                        variant="secondary"
+                        onClick={() =>
+                          void window.desktop?.accountData.retryRealtime(connection!.targetId)
+                        }
+                      >
+                        立即重试
+                      </BeButton>
+                    )}
+                    <BeButton variant="secondary" onClick={() => void leaveRecovery()}>
+                      返回登录
+                    </BeButton>
+                  </div>
+                </SigningInPage>
+              </AuthBackground>
+            </div>
+          )}
+          {traySettingsDialog}
         </DesktopRTC>
         {quitConfirmDialog}
         <AlertDialog open={sessionNoticeOpen} onOpenChange={setSessionNoticeOpen}>
@@ -355,6 +425,17 @@ export function LoginPage({
       <>
         <AuthBackground theme={resolvedTheme} supportsWebGL={supportsWebGL}>
           <ServerSelectPage
+            savedAccounts={
+              accounts && (
+                <SdkAccountPicker
+                  bridge={accounts}
+                  onSelected={(next) => {
+                    accept(next)
+                    setScreen("signing-in")
+                  }}
+                />
+              )
+            }
             catalog={catalog}
             loading={loading}
             isPreview={isPreview}
@@ -431,12 +512,12 @@ export function LoginPage({
                     connection={connection}
                     isPreview={isPreview}
                     onBusyChange={setBusy}
-                    onSignedIn={({ user, savedLogin, sessionPersistence }) => {
-                      setSessionNoticeOpen(sessionPersistence === "session-only")
+                    onSignedIn={({ user, savedLogin, targetId }) => {
                       accept({
                         ...connection,
+                        targetId: targetId ?? connection.targetId,
                         user,
-                        savedLogin: savedLogin ?? connection.savedLogin,
+                        savedLogin: accounts ? undefined : (savedLogin ?? connection.savedLogin),
                       })
                       setScreen("signing-in")
                     }}

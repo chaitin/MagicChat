@@ -9,13 +9,13 @@ import {
   getConversationAppDisplayName,
 } from "@/lib/conversation-app-profile"
 import {
-  formatClientMessageBodySummary,
   type ClientConversation,
   type ClientMessage,
   type ClientUser,
   type ContactApp,
   type ContactUser,
 } from "@/lib/client-data-api"
+import { getMessageSummary } from "@/lib/client-data-state"
 import {
   formatMentionTemplateText,
   type MentionLabelResolver,
@@ -51,6 +51,7 @@ export function toConversationPanelMessage(
       appsById
     ),
     body: message.body,
+    summary: message.summary,
     choice: message.choice,
     canRevoke:
       message.virtualType !== "topic_source" &&
@@ -58,6 +59,7 @@ export function toConversationPanelMessage(
     createdAt: message.createdAt,
     delegatedByName: message.delegatedBy?.name ?? "",
     deliveryStatus: message.deliveryStatus,
+    pendingImageId: message.pendingImageId,
     id: message.id,
     mentionTarget: getMessageMentionTarget(message, mentionLabelResolver),
     reactionVersion: message.reactionVersion ?? 0,
@@ -104,6 +106,7 @@ function getMessageTopic(
     archived: message.topic.archived,
     conversationId: message.topic.conversationId,
     recentReplies: message.topic.recentReplies.map((reply) => ({
+      sender: reply.sender.type === "system" ? undefined : { id: reply.sender.id, type: reply.sender.type },
       author: getTopicReplyAuthor(
         reply.sender,
         conversation,
@@ -177,11 +180,12 @@ function getTopicReplyAvatar(
 }
 
 export function formatConversationMessageSummary(
-  body: ClientMessage["body"],
+  message: Pick<ClientMessage, "body" | "summary">,
   mentionLabelResolver: MentionLabelResolver
 ) {
+  if (message.body.type === "sticker") return getMessageSummary(message)
   return formatMentionTemplateText(
-    formatClientMessageBodySummary(body),
+    getMessageSummary(message),
     mentionLabelResolver
   )
 }
@@ -319,7 +323,7 @@ function getMessageReplyTarget(
       appsById
     ),
     summary: formatConversationMessageSummary(
-      replyMessage.body,
+      replyMessage,
       mentionLabelResolver
     ),
   }

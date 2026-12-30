@@ -96,6 +96,11 @@ func TestMigrationDirectoryContainsExpectedMigrations(t *testing.T) {
 		"00081_add_conversation_events.sql",
 		"00082_document_migration_fence.sql",
 		"00083_rtc_notification_call_kind.sql",
+		"00084_remove_friendships.sql",
+		"00085_generated_group_avatar.sql",
+		"00086_group_avatar_schedule.sql",
+		"00087_stickers.sql",
+		"00088_sticker_thumbnails.sql",
 	}
 	if len(matches) != len(want) {
 		t.Fatalf("migration file count = %d, want %d: %v", len(matches), len(want), matches)

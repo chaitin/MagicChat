@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from "react"
-import { Camera, Loader2Icon, X } from "lucide-react"
+import { Camera, LoaderCircle, X } from "@/components/icons"
 
 import { AvatarPickerDialog } from "@/components/avatar-picker-dialog"
 import type { CroppedAvatar } from "@/components/custom-avatar-picker"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -135,7 +136,9 @@ function ProfileSettingsDialogContent({
           >
             <Avatar className="size-17 rounded-sm bg-muted after:rounded-sm">
               {previewAvatar && (
-                <AvatarImage
+                <ProfileAvatarImage
+                  ownerId={user.id}
+                  localPreview={previewAvatar.startsWith("data:")}
                   alt={displayName}
                   className="rounded-sm"
                   src={previewAvatar}
@@ -171,7 +174,7 @@ function ProfileSettingsDialogContent({
                   type="button"
                 >
                   {nicknameSaving && (
-                    <Loader2Icon aria-hidden="true" className="animate-spin" />
+                    <LoaderCircle aria-hidden="true" className="animate-spin" />
                   )}
                   提交
                 </Button>

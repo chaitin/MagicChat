@@ -8,7 +8,7 @@ import {
   Workflow,
   Video,
   Phone,
-} from "lucide-react"
+} from "@/components/icons"
 import type { ResourceCardPresentation } from "../../../shared/resource-card"
 
 const icons = {

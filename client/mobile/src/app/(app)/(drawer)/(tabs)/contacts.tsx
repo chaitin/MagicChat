@@ -1,1 +1,4 @@
-export { ContactsScreen as default } from "@/features/contacts/contacts-screen"
+import { SDKContacts } from "@/navigation/directory-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(SDKContacts)

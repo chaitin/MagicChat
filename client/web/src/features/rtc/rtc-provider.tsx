@@ -1,10 +1,17 @@
-import { PhoneIcon, VideoIcon } from "lucide-react"
+import { PhoneIcon, VideoIcon } from "@/components/icons"
 import { integrationErrorMessage } from "../../../../shared/integration-error"
 import {
   MeetingLaunchContext as Context,
   useOpenMeeting as useOpen,
 } from "./rtc-launch-context"
-import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react"
 import { MeetingNotificationSettings } from "./meeting-notification-settings"
 import type { IntegrationClient } from "../../../../sdk/typescript/integrations"
 import { MeetingFrame } from "./meeting-frame"
@@ -15,7 +22,10 @@ import {
   DropdownMenuSubContent,
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
-import { MeetingPresenceSource, type MeetingPresence } from "./meeting-presence-source"
+import {
+  MeetingPresenceSource,
+  type MeetingPresence,
+} from "./meeting-presence-source"
 import { MeetingPresenceBanner } from "./meeting-presence-banner"
 import { ClientDataContext } from "@/lib/client-data-context"
 
@@ -49,8 +59,12 @@ export function RTCProvider({
   } | null>(null)
   const pageSequence = useRef(0)
   const account = useContext(ClientDataContext)?.me.id
-  const [presence, setPresence] = useState<{ scope: PresenceScope; meeting: MeetingPresence | null } | null>(null)
-  const launch = configuration && configuration.sdk === sdk ? configuration.launch : null
+  const [presence, setPresence] = useState<{
+    scope: PresenceScope
+    meeting: MeetingPresence | null
+  } | null>(null)
+  const launch =
+    configuration && configuration.sdk === sdk ? configuration.launch : null
   // A new service/account or a disable/re-enable cycle requires fresh presence.
   const presenceScope = useMemo(
     () => ({ sdk, account, url: launch?.url, enabled: launch?.enabled }),
@@ -92,8 +106,12 @@ export function RTCProvider({
           ? {
               ...launch,
               sdk: sdk ?? undefined,
-              ongoing: !launch.enabled || (page?.sdk === sdk && page.active)
-                ? null : presence?.scope === presenceScope ? presence.meeting : null,
+              ongoing:
+                !launch.enabled || (page?.sdk === sdk && page.active)
+                  ? null
+                  : presence?.scope === presenceScope
+                    ? presence.meeting
+                    : null,
               reportError: setError,
               open: (path, params) => {
                 if (!sdk) return
@@ -122,8 +140,14 @@ export function RTCProvider({
       }
     >
       {children}
-      {account && launch?.enabled && <MeetingPresenceSource key={JSON.stringify([account, launch.url])} origin={launch.url} account={account}
-        onChange={(meeting) => setPresence({ scope: presenceScope, meeting })} />}
+      {account && launch?.enabled && (
+        <MeetingPresenceSource
+          key={JSON.stringify([account, launch.url])}
+          origin={launch.url}
+          account={account}
+          onChange={(meeting) => setPresence({ scope: presenceScope, meeting })}
+        />
+      )}
       {page?.sdk === sdk && (
         <MeetingFrame
           key={page.id}
@@ -183,7 +207,12 @@ export function RTCProvider({
 export function RTCActiveMeetingBanner() {
   const launch = useContext(Context)
   const { open } = useOpen()
-  return <MeetingPresenceBanner meeting={launch?.ongoing ?? null} onOpen={(id) => open("/meetings/" + encodeURIComponent(id))} />
+  return (
+    <MeetingPresenceBanner
+      meeting={launch?.ongoing ?? null}
+      onOpen={(id) => open("/meetings/" + encodeURIComponent(id))}
+    />
+  )
 }
 export function RTCButtons({
   conversationId,

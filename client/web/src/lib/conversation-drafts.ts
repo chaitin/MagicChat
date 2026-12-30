@@ -2,10 +2,6 @@ import type { MentionTargetType } from "@/lib/message-mentions"
 
 export const conversationDraftMaxAgeMs = 7 * 24 * 60 * 60 * 1000
 
-const conversationDraftStorageVersion = 1
-const conversationDraftStorageKeyPrefix =
-  "dianbao:client:conversation-drafts:v1:"
-
 export type ConversationDraftMention = {
   end: number
   id: string
@@ -32,11 +28,6 @@ export type ConversationDraft = ConversationDraftContent & {
 
 export type ConversationDrafts = Record<string, ConversationDraft>
 
-type StoredConversationDrafts = {
-  drafts: ConversationDrafts
-  version: typeof conversationDraftStorageVersion
-}
-
 export const emptyConversationDraft: ConversationDraftContent = {
   mentions: [],
   replyTarget: null,
@@ -51,105 +42,7 @@ export function isConversationDraftEmpty(draft: ConversationDraftContent) {
   )
 }
 
-export function readConversationDrafts(
-  userId: string,
-  now = Date.now()
-): ConversationDrafts {
-  if (typeof window === "undefined" || !userId) {
-    return {}
-  }
-
-  const storageKey = getConversationDraftStorageKey(userId)
-
-  try {
-    const rawDrafts = window.localStorage.getItem(storageKey)
-    if (!rawDrafts) {
-      return {}
-    }
-
-    const parsed = JSON.parse(rawDrafts) as unknown
-    if (!isStoredConversationDrafts(parsed)) {
-      window.localStorage.removeItem(storageKey)
-      return {}
-    }
-
-    const drafts = Object.fromEntries(
-      Object.entries(parsed.drafts).flatMap(([conversationId, value]) => {
-        const draft = normalizeConversationDraft(value)
-        if (
-          !conversationId ||
-          !draft ||
-          now - draft.updatedAt > conversationDraftMaxAgeMs
-        ) {
-          return []
-        }
-
-        return [[conversationId, draft]]
-      })
-    )
-    const normalized: StoredConversationDrafts = {
-      drafts,
-      version: conversationDraftStorageVersion,
-    }
-
-    if (JSON.stringify(normalized) !== rawDrafts) {
-      writeConversationDrafts(userId, drafts)
-    }
-
-    return drafts
-  } catch {
-    try {
-      window.localStorage.removeItem(storageKey)
-    } catch {
-      // Invalid storage must not prevent the chat page from loading.
-    }
-
-    return {}
-  }
-}
-
-export function writeConversationDrafts(
-  userId: string,
-  drafts: ConversationDrafts
-) {
-  if (typeof window === "undefined" || !userId) {
-    return false
-  }
-
-  try {
-    const storageKey = getConversationDraftStorageKey(userId)
-
-    if (Object.keys(drafts).length === 0) {
-      window.localStorage.removeItem(storageKey)
-      return true
-    }
-
-    const storedDrafts: StoredConversationDrafts = {
-      drafts,
-      version: conversationDraftStorageVersion,
-    }
-    window.localStorage.setItem(storageKey, JSON.stringify(storedDrafts))
-    return true
-  } catch {
-    return false
-  }
-}
-
-function getConversationDraftStorageKey(userId: string) {
-  return `${conversationDraftStorageKeyPrefix}${encodeURIComponent(userId)}`
-}
-
-function isStoredConversationDrafts(
-  value: unknown
-): value is { drafts: Record<string, unknown>; version: number } {
-  return (
-    isRecord(value) &&
-    value.version === conversationDraftStorageVersion &&
-    isRecord(value.drafts)
-  )
-}
-
-function normalizeConversationDraft(value: unknown): ConversationDraft | null {
+export function normalizeConversationDraft(value: unknown): ConversationDraft | null {
   if (!isRecord(value)) {
     return null
   }

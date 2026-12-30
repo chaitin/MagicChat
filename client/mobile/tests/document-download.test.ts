@@ -28,6 +28,7 @@ function fixture(
       cleaned = true;
     }
   }
+  let latestFile: File;
   class File {
     uri: string;
     constructor(_directory: unknown, name: string) {
@@ -36,6 +37,11 @@ function fixture(
         "filename exceeds filesystem component limit",
       );
       this.uri = "file:///cache/" + name;
+      latestFile = this;
+    }
+    create() {}
+    write(_data: string, _options: unknown) {
+      downloads[downloads.length - 1].file = this;
     }
     static async downloadFileAsync(url: string, file: File, options: unknown) {
       downloads.push({ url, file, options });
@@ -44,6 +50,29 @@ function fixture(
     }
   }
   const modules: Record<string, unknown> = {
+    "@/adapters/sdk/document-session": {
+      documentSession: (target: { url: string }) => ({
+        isCurrent: () => current,
+        read: async (id: string) => {
+          requestTargets.push(target);
+          requests.push("/api/client/documents/" + id);
+          return metadata;
+        },
+        download: async (id: string, original: boolean) => {
+          downloads.push({
+            url:
+              target.url +
+              "/api/client/documents/" +
+              id +
+              (original ? "/original" : "/download"),
+            file: latestFile!,
+            options: { headers: {} },
+          });
+          if (switchDuringDownload) current = false;
+          return "UEsDBA==";
+        },
+      }),
+    },
     "expo-file-system": { Directory, File, Paths: { cache: "cache" } },
     "expo-sharing": {
       isAvailableAsync: async () => {
@@ -151,10 +180,7 @@ for (const [format, extension, mime] of [
       f.downloads[0].file.uri,
       `file:///cache/会议说明.${extension}`,
     );
-    assert.equal(
-      f.downloads[0].options.headers.Authorization,
-      "Bearer native-token",
-    );
+    assert.equal(f.downloads[0].options.headers.Authorization, undefined);
     assert.equal(f.shares[0][1].mimeType, mime);
     assert.equal(f.requests[0], `/api/client/documents/${id}`);
     assert.equal(f.cleaned, true);
@@ -224,10 +250,7 @@ test("API downloads keep metadata and authentication when editor shares the appl
     `${target.url}/api/client/documents/${id}/download`,
     target.url,
   );
-  assert.equal(
-    f.downloads[0].options.headers.Authorization,
-    "Bearer native-token",
-  );
+  assert.equal(f.downloads[0].options.headers.Authorization, undefined);
   assert.ok(f.shares[0][0].endsWith(".docx"));
 });
 test("provider cache downloads receive no native credential and retain output format", async () => {
@@ -259,12 +282,9 @@ for (const hostname of ["localhost", "127.0.0.1"]) {
           `http://${hostname}:18084`,
         );
         assert.equal(f.downloads.length, 1);
-        assert.equal(f.downloads[0].url, localTarget.url + path);
+        assert.equal(f.downloads[0].url, localTarget.url + path.split("?")[0]);
         assert.equal(new URL(f.downloads[0].url).origin, localTarget.url);
-        assert.equal(
-          f.downloads[0].options.headers.Authorization,
-          "Bearer native-token",
-        );
+        assert.equal(f.downloads[0].options.headers.Authorization, undefined);
         assert.deepEqual(f.requestTargets, [localTarget]);
         assert.equal(f.requests[0], `/api/client/documents/${id}`);
         assert.equal(f.shares.length, 1);

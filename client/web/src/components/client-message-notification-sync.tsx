@@ -8,7 +8,6 @@ import {
 } from "@/lib/browser-notifications"
 import { createConversationMentionLabelResolver } from "@/lib/conversation-mention-labels"
 import {
-  formatClientMessageBodySummary,
   type ClientConversation,
   type ClientMessage,
   type ClientMessageSender,
@@ -18,6 +17,7 @@ import {
   normalizeMessageCreatedEventPayload,
   normalizeMessageCreatedEventNotificationMuted,
 } from "@/lib/client-data-api"
+import { getMessageSummary } from "@/lib/client-data-state"
 import { getConversationAppDisplayName } from "@/lib/conversation-app-profile"
 import { useClientData } from "@/lib/client-data-context"
 import { formatMentionTemplateText } from "@/lib/message-mentions"
@@ -28,6 +28,7 @@ import {
 import { isBrowserMessageNotificationEnabled } from "@/lib/message-notification-preferences"
 import { shouldSuppressMessageNotification } from "@/lib/message-notification-policy"
 import { useRealtime } from "@/lib/realtime-context"
+import { useSdk } from "@/sdk/context"
 
 const enableNotificationToastId = "enable-browser-message-notifications"
 const enableNotificationToastText =
@@ -36,6 +37,7 @@ const enableNotificationToastText =
 export function ClientMessageNotificationSync() {
   const location = useLocation()
   const navigate = useNavigate()
+  const sdk = useSdk()
   const { subscribeRealtimeEvent } = useRealtime()
   const { contactApps, contacts, conversations, foregroundConversationId, me } =
     useClientData()
@@ -50,12 +52,58 @@ export function ClientMessageNotificationSync() {
     [location.pathname]
   )
   const visibleConversationId = foregroundConversationId || activeConversationId
+  // 系统通知可能比当前登录会话存活得更久。
+  const activeAccount = React.useRef<string | null>(null)
+  React.useLayoutEffect(() => {
+    activeAccount.current = me.id
+    return () => {
+      activeAccount.current = null
+    }
+  }, [me.id])
 
   React.useEffect(() => {
     prepareMessageNotificationSound()
   }, [])
 
   React.useEffect(() => {
+    function notify(conversationId: string, tag: string, body: string) {
+      playMessageNotificationSound()
+      if (
+        document.visibilityState === "visible" &&
+        (!sdk || document.hasFocus()) &&
+        conversationId === visibleConversationId
+      )
+        return
+      if (!isBrowserMessageNotificationEnabled()) return
+      if (
+        getBrowserNotificationPermission() !== "granted" ||
+        !showBrowserMessageNotification({
+          body,
+          tag,
+          title: "收到新消息",
+          onClick: () => {
+            if (activeAccount.current !== me.id) return
+            window.focus()
+            navigate(`/chat/${encodeURIComponent(conversationId)}`)
+          },
+        })
+      ) {
+        toast.info(enableNotificationToastText, {
+          id: enableNotificationToastId,
+        })
+      }
+    }
+    if (sdk) {
+      return sdk.client.notifications.subscribe((event) => {
+        if (event.userId !== sdk.identity.user.id) return
+        const summary = event.summary.trim() || "收到一条新消息"
+        notify(
+          event.conversationId,
+          event.messageId,
+          event.sender ? event.sender + ": " + summary : summary
+        )
+      })
+    }
     return subscribeRealtimeEvent("message.created", (payload) => {
       try {
         const message = normalizeMessageCreatedEventPayload(payload)
@@ -74,17 +122,6 @@ export function ClientMessageNotificationSync() {
         ) {
           return
         }
-        playMessageNotificationSound()
-        if (
-          document.visibilityState === "visible" &&
-          message.conversationId === visibleConversationId
-        ) {
-          return
-        }
-        if (!isBrowserMessageNotificationEnabled()) {
-          return
-        }
-
         const senderName = getMessageNotificationSenderName({
           appsById: contactAppsById,
           contacts,
@@ -100,27 +137,7 @@ export function ClientMessageNotificationSync() {
           message,
         })}`
 
-        if (getBrowserNotificationPermission() !== "granted") {
-          toast.info(enableNotificationToastText, {
-            id: enableNotificationToastId,
-          })
-          return
-        }
-
-        const notified = showBrowserMessageNotification({
-          body,
-          tag: message.id,
-          title: "收到新消息",
-          onClick: () => {
-            window.focus()
-            navigate(`/chat/${encodeURIComponent(message.conversationId)}`)
-          },
-        })
-        if (!notified) {
-          toast.info(enableNotificationToastText, {
-            id: enableNotificationToastId,
-          })
-        }
+        notify(message.conversationId, message.id, body)
       } catch {
         // Ignore malformed realtime events. The websocket remains usable.
       }
@@ -131,6 +148,7 @@ export function ClientMessageNotificationSync() {
     conversations,
     me,
     navigate,
+    sdk,
     subscribeRealtimeEvent,
     visibleConversationId,
   ])
@@ -204,7 +222,7 @@ function getMessageNotificationSummary({
     currentUser: me,
   })
   const summary = formatMentionTemplateText(
-    formatClientMessageBodySummary(message.body),
+    getMessageSummary(message),
     mentionLabelResolver
   )
     .trim()

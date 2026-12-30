@@ -140,6 +140,7 @@ function screenFixture(
     WebView: "WebView",
     AppHeader: "AppHeader",
     RefreshCw: "RefreshCw",
+    RefreshCwData: "RefreshCw",
     ContentState: "ContentState",
     React: {
       createElement: (

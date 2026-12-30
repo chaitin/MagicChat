@@ -1,9 +1,7 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import type { AuthenticatedTarget } from "@/core/server-target";
-import { getAccountAuthRuntime } from "@/data/auth/account-runtime-registry";
-import { createAccountId } from "@/data/auth/account-store";
-import { createProtectedApiClient } from "@/data/protected-api-client";
+import { documentSession } from "@/adapters/sdk/document-session";
 import {
   documentDownloadFile,
   type DownloadDocumentMetadata,
@@ -47,11 +45,7 @@ export async function downloadWorkspaceFile(
 ) {
   if (!isWorkspaceDownload(raw, target.url, editorOrigin))
     throw new Error("文件下载地址无效");
-  const boundary = getAccountAuthRuntime().optionsFor(
-    target,
-    createAccountId(target.url, target.userId),
-  );
-  const snapshot = await boundary.auth!();
+  const boundary = documentSession(target);
   const url = new URL(raw);
   const document =
     /^\/api\/client\/documents\/([0-9a-f-]+)\/(download|original)$/.exec(
@@ -64,12 +58,7 @@ export async function downloadWorkspaceFile(
     : url.href;
   let output;
   if (document) {
-    const metadata = await createProtectedApiClient(
-      target,
-    ).request<DownloadDocumentMetadata>(
-      `/api/client/documents/${document[1]}`,
-      { method: "GET", errorMessage: "加载下载文档信息失败" },
-    );
+    const metadata = await boundary.read<DownloadDocumentMetadata>(document[1]);
     if (!metadata) throw new Error("下载文档信息缺失");
     output = documentDownloadFile(
       metadata.title,
@@ -84,7 +73,7 @@ export async function downloadWorkspaceFile(
     if (!suffix) throw new Error("下载地址缺少文档格式");
     output = documentDownloadFile("document", suffix);
   }
-  if (!boundary.isCurrent(snapshot)) throw new Error("账号已切换，已停止导出");
+  if (!boundary.isCurrent()) throw new Error("账号已切换，已停止导出");
   const directory = new Directory(
     Paths.cache,
     "document-exports",
@@ -93,15 +82,18 @@ export async function downloadWorkspaceFile(
   directory.create({ intermediates: true, idempotent: true });
   const file = new File(directory, output.name);
   try {
-    await File.downloadFileAsync(downloadURL, file, {
-      headers: document ? { Authorization: `Bearer ${snapshot.token}` } : {},
-    });
-    if (!boundary.isCurrent(snapshot))
-      throw new Error("账号已切换，已停止导出");
+    if (document) {
+      const data = await boundary.download(
+        document[1],
+        document[2] === "original",
+      );
+      file.create();
+      file.write(data, { encoding: "base64" });
+    } else await File.downloadFileAsync(downloadURL, file, { headers: {} });
+    if (!boundary.isCurrent()) throw new Error("账号已切换，已停止导出");
     if (!(await Sharing.isAvailableAsync()))
       throw new Error("当前设备无法打开分享面板");
-    if (!boundary.isCurrent(snapshot))
-      throw new Error("账号已切换，已停止导出");
+    if (!boundary.isCurrent()) throw new Error("账号已切换，已停止导出");
     await Sharing.shareAsync(file.uri, {
       mimeType: output.mimeType,
       UTI: output.UTI,

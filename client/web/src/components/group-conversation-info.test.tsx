@@ -17,6 +17,10 @@ import {
   type ClientDataContextValue,
 } from "@/lib/client-data-context"
 
+vi.mock("@/features/projects/project-context", () => ({
+  useProjects: () => ({ projects: [], refreshProjects: vi.fn() }),
+}))
+
 describe("GroupConversationInfo", () => {
   it("confirms before leaving a group conversation", async () => {
     const user = userEvent.setup()
@@ -378,10 +382,7 @@ function createClientDataContextValue(
 
   return {
     contactApps: [],
-    contactDirectoryMode: "organization" as const,
     contactGroups: [],
-    incomingFriendRequests: [],
-    outgoingFriendRequests: [],
     contacts: [],
     contactsError: null,
     contactsLoading: false,
@@ -396,23 +397,11 @@ function createClientDataContextValue(
     meError: null,
     meLoading: false,
     meRefreshing: false,
-    personalProject: createPersonalProject(me),
-    projects: [],
-    projectsError: null,
-    projectsLoading: false,
-    projectsLoadingMore: false,
-    projectsNextCursor: null,
-    projectsRefreshing: false,
     applyEntitySnapshot: vi.fn(),
-    acceptFriendRequest: vi.fn(),
     addGroupConversationMembers: vi.fn(),
-    cancelFriendRequest: vi.fn(),
-    createFriendRequest: vi.fn(),
-    deleteFriend: vi.fn(),
     compactConversationMessages: vi.fn(),
     registerConversationMessageView: vi.fn(() => vi.fn()),
     createGroupConversation: vi.fn(),
-    createProject: vi.fn(),
     consumeConversationMessageFocus: vi.fn(),
     dismissConversation: vi.fn(),
     ensureConversationMessages: vi.fn(),
@@ -422,29 +411,21 @@ function createClientDataContextValue(
       conversationId === conversation.id ? conversation : null
     ),
     getConversationMessageState: vi.fn(),
-    handleIncomingConversationMessage: vi.fn(),
-    handleIncomingConversationMessageUpdate: vi.fn(),
-    handleIncomingMessageChoiceUpdate: vi.fn(),
-    handleIncomingMessageReactionsUpdate: vi.fn(),
     joinGroupConversation: vi.fn(),
     leaveGroupConversation: vi.fn(),
     loadAfterConversationMessages: vi.fn(),
     loadBeforeConversationMessages: vi.fn(),
-    loadMoreProjects: vi.fn(),
     markConversationRead: vi.fn(),
     setConversationPinned: vi.fn(),
     setConversationMuted: vi.fn(),
-    mergeIncomingConversationMessage: vi.fn(),
+    forwardConversationMessages: vi.fn(),
     openAppConversation: vi.fn(),
     openDirectConversation: vi.fn(),
     refreshContacts: vi.fn(),
-    refreshFriendRequests: vi.fn(),
     refreshConversations: vi.fn(),
     refreshRestoredConversation: vi.fn(),
-    rejectFriendRequest: vi.fn(),
     restoreConversation: vi.fn(),
     refreshMe: vi.fn(),
-    refreshProjects: vi.fn(),
     removeConversation: vi.fn(),
     removeGroupConversationMember: vi.fn(),
     returnToLatestConversationMessages: vi.fn(),
@@ -455,51 +436,22 @@ function createClientDataContextValue(
     sendConversationImage: vi.fn(),
     sendConversationVideo: vi.fn(),
     sendConversationVoice: vi.fn(),
+    sendConversationSticker: vi.fn(),
     sendConversationLink: vi.fn(),
     sendConversationMarkdown: vi.fn(),
     sendConversationCard: vi.fn(),
     sendConversationText: vi.fn(),
     setGroupConversationPrivate: vi.fn(),
     setGroupConversationPublic: vi.fn(),
-    syncLoadedConversationMessages: vi.fn(),
     updateConversationLastChoiceSeq: vi.fn(),
     updateConversationLastReadSeq: vi.fn(),
     updateConversationLastMentionedSeq: vi.fn(),
-    updateConversationLastMessage: vi.fn(),
     updateConversationPinned: vi.fn(),
     updateConversationMuted: vi.fn(),
     updateGroupConversationAvatar: vi.fn(),
     updateGroupConversationAnnouncement: vi.fn(),
     updateGroupConversationName: vi.fn(),
     ...overrides,
-  }
-}
-
-function createPersonalProject(me: ClientUser) {
-  return {
-    avatar: "",
-    createdAt: "2026-07-10T00:00:00Z",
-    currentUserRole: "owner" as const,
-    description: "",
-    groupCount: 0,
-    id: "personal-project-1",
-    isPersonal: true,
-    memberCount: 1,
-    name: "个人工作区",
-    owner: {
-      avatar: me.avatar,
-      id: me.id,
-      name: me.name,
-      nickname: me.nickname,
-    },
-    taskCounts: {
-      canceled: 0,
-      done: 0,
-      inProgress: 0,
-      todo: 0,
-      total: 0,
-    },
-    updatedAt: "2026-07-10T00:00:00Z",
   }
 }
 

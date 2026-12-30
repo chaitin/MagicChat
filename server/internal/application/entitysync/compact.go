@@ -3,6 +3,7 @@ package entitysync
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	appapp "app/internal/application/app"
 	"app/internal/application/contact"
@@ -116,15 +117,15 @@ func (s *Service) ResolveUsers(ctx context.Context, items []VersionedID) ([]cont
 	return users, result, err
 }
 
-func (s *Service) ResolveApps(ctx context.Context, accountID string, items []VersionedID) ([]contact.App, Resolution, error) {
+func (s *Service) ResolveApps(ctx context.Context, items []VersionedID) ([]contact.App, Resolution, error) {
 	var apps []contact.App
 	result, err := s.readProfiles(ctx, "app", items, func(tx *gorm.DB, b *profileBatch) error {
-		ids, err := b.changedIDs(appapp.ApplyUserAccessScope(tx.Model(&store.App{}), accountID))
+		ids, err := b.changedIDs(appapp.ApplyUsableScope(tx.Model(&store.App{})))
 		if err != nil || len(ids) == 0 {
 			return err
 		}
 		reader := contact.NewService(contact.Dependencies{DB: tx, AppPresence: s.appPresence})
-		apps, err = reader.ResolveApps(ctx, accountID, ids)
+		apps, err = reader.ResolveApps(ctx, ids)
 		return err
 	})
 	return apps, result, err
@@ -136,13 +137,14 @@ func (s *Service) ResolveGroups(ctx context.Context, accountID string, items []V
 
 func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, items []VersionedID, includeMembers bool) ([]*CompactGroup, Resolution, error) {
 	var groups []*CompactGroup
+	var missing []string
 	result, err := s.readProfiles(ctx, "group", items, func(tx *gorm.DB, b *profileBatch) error {
 		type groupRow struct {
 			ID, Name, Avatar, Visibility, Announcement, PostingPolicy string
 			Joined                                                    bool
 		}
 		var rows []groupRow
-		err := tx.Table("conversations c").Select("c.id,c.name,c.avatar,c.visibility,c.announcement,c.posting_policy,(cm.member_id IS NOT NULL) AS joined").
+		err := tx.Table("conversations c").Select("c.id,c.name,COALESCE(NULLIF(c.avatar,''),c.generated_avatar) AS avatar,c.visibility,c.announcement,c.posting_policy,(cm.member_id IS NOT NULL) AS joined").
 			Joins("LEFT JOIN conversation_members cm ON cm.conversation_id=c.id AND cm.member_id=? AND cm.member_type='user' AND cm.left_at IS NULL", accountID).
 			Where("c.id IN ? AND c.kind='group' AND c.status='active' AND (c.visibility='public' OR cm.member_id IS NOT NULL)", b.ids).Order("c.id").Scan(&rows).Error
 		if err != nil {
@@ -151,6 +153,9 @@ func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, it
 		var joined []string
 		rosters := make(map[string]*CompactGroup)
 		for _, row := range rows {
+			if row.Avatar == "" {
+				missing = append(missing, row.ID)
+			}
 			if !b.needsSnapshot(row.ID, row.Joined) {
 				continue
 			}
@@ -197,5 +202,11 @@ func (s *Service) ResolveGroupProfiles(ctx context.Context, accountID string, it
 		}
 		return nil
 	})
+	// 保持资料快照只读，按需批量补齐旧群，不覆盖重试时间。
+	if err == nil && len(missing) > 0 {
+		if e := s.db.WithContext(ctx).Exec("UPDATE conversations SET avatar_next_generate_at=? WHERE id IN ? AND kind='group' AND status='active' AND avatar='' AND generated_avatar='' AND avatar_next_generate_at IS NULL", time.Now().UTC(), missing).Error; e != nil {
+			s.db.Logger.Error(ctx, "schedule missing group avatars: %v", e)
+		}
+	}
 	return groups, result, err
 }

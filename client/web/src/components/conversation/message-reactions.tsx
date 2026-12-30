@@ -1,5 +1,5 @@
 import * as React from "react"
-import { LoaderCircle } from "lucide-react"
+import { LoaderCircle } from "@/components/icons"
 import { toast } from "sonner"
 
 import { MessageReactionPicker } from "@/components/conversation/message-reaction-picker"
@@ -7,11 +7,11 @@ import { messageReactionChipToneClassName } from "@/components/conversation/mess
 import { UserProfilePopover } from "@/components/user-profile-popover"
 import { AppProfilePopover } from "@/components/app-profile-popover"
 import {
-  listConversationMessageReactionUsers,
   type ClientMessageReaction,
   type ClientMessageReactionUser,
 } from "@/lib/client-data-api"
 import { useOptionalClientData } from "@/lib/client-data-context"
+import { useSdk } from "@/sdk/context"
 import { cn } from "@/lib/utils"
 import {
   Popover,
@@ -192,6 +192,7 @@ function MessageReactionUsersPopover({
   reaction: ClientMessageReaction
 }) {
   const clientData = useOptionalClientData()
+  const sdk = useSdk()
   const [open, setOpen] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [error, setError] = React.useState("")
@@ -202,9 +203,13 @@ function MessageReactionUsersPopover({
     setOpen(nextOpen)
     const requestVersion = ++requestVersionRef.current
     if (!nextOpen) return
+    if (!sdk) {
+      setError("请在聊天主窗口操作")
+      return
+    }
     setLoading(true)
     setError("")
-    void listConversationMessageReactionUsers(
+    void sdk.client.messages.listReactionUsers(
       conversationId,
       messageId,
       reaction.text

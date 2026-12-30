@@ -7,7 +7,7 @@ const appConfig = await readFile(
   "utf8"
 )
 const meScreen = await readFile(
-  new URL("../src/features/me/me-screen.tsx", import.meta.url),
+  new URL("../src/features/me/settings-view.tsx", import.meta.url),
   "utf8"
 )
 

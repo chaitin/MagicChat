@@ -27,6 +27,12 @@ export function TopicReplyPreview({
   mentionLabelResolver: MentionLabelResolver
   onOpen: () => void
 }) {
+  if (topic.archived)
+    return (
+      <div className="mt-3 border-t border-foreground/10 pt-2 text-sm text-muted-foreground">
+        话题已归档
+      </div>
+    )
   const latestReplyTime = formatTopicReplyTime(topic.recentReplies.at(-1)?.createdAt ?? "")
 
   return (

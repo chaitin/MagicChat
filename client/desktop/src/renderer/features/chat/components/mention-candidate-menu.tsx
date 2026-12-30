@@ -60,6 +60,7 @@ export function MentionCandidateMenu({
               }}
               type="button"
               role="option"
+              aria-label={candidate.label}
               aria-selected={index === selectedIndex}
               className={cn(
                 "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent",
@@ -79,6 +80,7 @@ export function MentionCandidateMenu({
                   targetId={targetId}
                   type={candidate.targetType}
                   id={candidate.id}
+                  renderImage={candidate.renderImage}
                   theme={theme}
                   label={candidate.label}
                   size={24}

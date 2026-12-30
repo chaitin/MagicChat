@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Loader2 } from "lucide-react"
+import { Loader2 } from "@/components/icons"
 import { useParams } from "react-router"
 import { ClientDocumentTitle } from "@/components/client-document-title"
 import { ExternalDocumentSession } from "@/components/documents/external-document-session"

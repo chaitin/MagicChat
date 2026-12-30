@@ -312,7 +312,7 @@ func notificationAuthenticationFailure(err error) error {
 
 func notificationSendFailure(err error) (code string, retryable bool, retryAfter int) {
 	switch messageapp.ErrorCodeOf(err) {
-	case messageapp.CodeForbidden, messageapp.CodeNotFound, messageapp.CodeDirectFriendshipRequired, messageapp.CodeDirectMessageUnavailable:
+	case messageapp.CodeForbidden, messageapp.CodeNotFound, messageapp.CodeDirectMessageUnavailable:
 		return "target_unavailable", false, 0
 	case messageapp.CodeInvalidRequest, messageapp.CodeConflict:
 		return "delivery_rejected", false, 0

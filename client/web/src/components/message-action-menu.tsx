@@ -2,14 +2,15 @@ import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
 import {
   Copy,
-  Ellipsis,
   Forward,
+  Heart,
   ListChecks,
-  MessageSquareText,
+  MessagesSquare,
+  MoreHorizontal,
   Reply,
-  type LucideIcon,
-  Undo2,
-} from "lucide-react"
+  type IconComponent,
+  Revoke,
+} from "@/components/icons"
 
 import { cn } from "@/lib/utils"
 import {
@@ -20,22 +21,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { messageHoverActionButtonClassName } from "@/components/conversation/message-hover-action-button"
-
-export type MessageActionOptions = {
-  canRevoke?: boolean
-  copyDisabled?: boolean
-  hideCopy?: boolean
-  onCopy?: () => void
-  onCreateTopic?: () => void
-  onForward?: () => void
-  onMultiSelect?: () => void
-  onReply?: () => void
-  onRevoke?: () => void
-}
+import type { MessageActionOptions } from "@/features/chat/messages/use-message-menu"
 
 type MessageActionItem = {
   disabled: boolean
-  icon: LucideIcon
+  icon: IconComponent
   key: string
   label: string
   onSelect?: () => void
@@ -52,6 +42,7 @@ export function MessageActionMenu({
   children,
   copyDisabled = false,
   hideCopy = false,
+  onAddSticker,
   onCopy,
   onCreateTopic,
   onForward,
@@ -63,6 +54,7 @@ export function MessageActionMenu({
     canRevoke,
     copyDisabled,
     hideCopy,
+    onAddSticker,
     onCopy,
     onCreateTopic,
     onForward,
@@ -128,10 +120,10 @@ export function MessageMoreActionsMenu({
           title="更多操作"
           type="button"
         >
-          <Ellipsis className="size-3.5" />
+          <MoreHorizontal className="size-3.5" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={align} className="w-32">
+      <DropdownMenuContent align={align} className="min-w-32">
         {actions.map((action) => (
           <React.Fragment key={action.key}>
             {action.separatorBefore && <DropdownMenuSeparator />}
@@ -154,6 +146,7 @@ function resolveMessageActions({
   canRevoke = false,
   copyDisabled = false,
   hideCopy = false,
+  onAddSticker,
   onCopy,
   onCreateTopic,
   onForward,
@@ -162,6 +155,15 @@ function resolveMessageActions({
   onRevoke,
 }: MessageActionOptions): MessageActionItem[] {
   const actions: MessageActionItem[] = []
+  if (onAddSticker) {
+    actions.push({
+      disabled: false,
+      icon: Heart,
+      key: "add-sticker",
+      label: "收藏表情",
+      onSelect: onAddSticker,
+    })
+  }
 
   if (!hideCopy) {
     actions.push({
@@ -200,7 +202,7 @@ function resolveMessageActions({
   if (onCreateTopic) {
     actions.push({
       disabled: false,
-      icon: MessageSquareText,
+      icon: MessagesSquare,
       key: "create-topic",
       label: "创建话题",
       onSelect: onCreateTopic,
@@ -209,7 +211,7 @@ function resolveMessageActions({
   if (canRevoke) {
     actions.push({
       disabled: !onRevoke,
-      icon: Undo2,
+      icon: Revoke,
       key: "revoke",
       label: "撤回",
       onSelect: onRevoke,

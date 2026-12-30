@@ -151,7 +151,7 @@ test("初始加载、分页中或没有更早消息时禁止重试，卸载取�
 test("已有消息时仍显示历史分页错误与重试入口，重试不刷新最新页", () => {
   const source = readFileSync(new URL("../src/features/conversation/messages/message-list.tsx", import.meta.url), "utf8")
   assert.match(source, /ListFooterComponent={[\s\S]*olderError[\s\S]*onPress={onRetryOlder}/)
-  const screen = readFileSync(new URL("../src/features/conversation/conversation-screen.tsx", import.meta.url), "utf8")
-  assert.match(screen, /fetchOlder\({ cancelRefetch: false }\)/)
-  assert.match(screen, /olderError={messagesQuery.olderError}/)
+  const screen = readFileSync(new URL("../src/features/conversation/history/conversation-timeline.tsx", import.meta.url), "utf8")
+  assert.match(screen, /onRetry={page.onRetry}/)
+  assert.match(screen, /olderError={page.olderError}/)
 })

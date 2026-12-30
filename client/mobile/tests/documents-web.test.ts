@@ -68,6 +68,8 @@ for (const [protocol, origin, embedded] of [
         location: { protocol, replace: (url: string) => replaced.push(url) },
       },
       require(name: string) {
+        if (name.startsWith("@hugeicons/core-free-icons/"))
+          return { default: name };
         if (name.endsWith("/integration-error"))
           return { integrationErrorMessage };
         if (name === "@/providers/integration-provider")
@@ -111,9 +113,10 @@ for (const [protocol, origin, embedded] of [
               colors: { background0: "#ededed", textSecondary: "#737373" },
             }),
           };
-        if (name === "@/providers/auth-provider")
+        if (name === "@/providers/integration-session")
           return {
-            useAuthenticatedSession: () => target,
+            useIntegrationGeneration: () => generation,
+            useIntegrationSession: () => target,
             useAuth: () => ({ generation }),
           };
         if (name === "@/data/protected-api-client")

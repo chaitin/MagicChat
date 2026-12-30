@@ -68,6 +68,8 @@ interface EventData {
   'presence.changed': Presence & { kind: Entity; id: string }
   'presence.reset': null
   'avatar.changed': { kind: Entity; id: string }
+  'stickers.changed': null
+  'stickers.error': ErrorData
   'attachment.changed': AttachmentState
   'attachment.progress': TransferProgress
   'conversations.changed': ChangedIds
@@ -84,11 +86,8 @@ interface EventData {
   'typing.failed': { conversationId: string; code: string }
   'read.confirmed': { conversationId: string; upToSeq: number }
   'read.failed': { conversationId: string; code: string; retrying: boolean }
-  'device.reported': {
-    platform: 'android' | 'ios' | 'desktop'
-    foreground: boolean
-  }
-  'sync.completed': { failed: { id: string; code: string }[] }
+  'device.reported': { platform: 'android' | 'ios' | 'desktop'; foreground: boolean }
+  'sync.completed': { scope?: 'all' | 'targeted'; failed: { id: string; code: string }[] }
   'device.failed': ErrorData
   'sync.failed': ErrorData
   'contacts.failed': ErrorData

@@ -1,5 +1,11 @@
 import * as React from "react"
-import { Loader2Icon, Minus, Plus, RotateCcw, Upload } from "lucide-react"
+import {
+  LoaderCircle,
+  Minus,
+  Plus,
+  RotateCcw,
+  Upload,
+} from "@/components/icons"
 
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -435,7 +441,7 @@ export function CustomAvatarPicker({
           type="button"
         >
           {saving && (
-            <Loader2Icon aria-hidden="true" className="animate-spin" />
+            <LoaderCircle aria-hidden="true" className="animate-spin" />
           )}
           保存
         </Button>

@@ -44,8 +44,11 @@ func TestLoginMobileSessionCapabilityNegotiation(t *testing.T) {
 	capabilities := []struct {
 		name, version, origin string
 		wantMobile            bool
+		legacy                bool
 	}{
 		{name: "supported native", version: MobileSessionCapabilityVersion, wantMobile: true},
+		{name: "old client", version: "2", legacy: true, wantMobile: true},
+		{name: "old browser", version: "2", legacy: true, origin: "https://app.example.com"},
 		{name: "no header"},
 		{name: "unknown version", version: "1"},
 		{name: "browser origin", version: MobileSessionCapabilityVersion, origin: "https://app.example.com"},
@@ -58,7 +61,9 @@ func TestLoginMobileSessionCapabilityNegotiation(t *testing.T) {
 				route.register(router)
 				request := httptest.NewRequest(http.MethodPost, route.path, bytes.NewBufferString(route.body))
 				request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-				if capability.version != "" {
+				if capability.legacy {
+					request.Header.Set(legacySessionHeader, capability.version)
+				} else if capability.version != "" {
 					request.Header.Set(MobileSessionCapabilityHeader, capability.version)
 				}
 				if capability.origin != "" {

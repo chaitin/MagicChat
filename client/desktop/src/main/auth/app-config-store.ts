@@ -193,6 +193,7 @@ export class AppConfigStore {
         typeof stored.lastAccountKey === "string" && accountSessions[stored.lastAccountKey]
           ? stored.lastAccountKey
           : null
+      const storedRecording = isRecord(stored.shortcuts) ? stored.shortcuts.recordScreen : undefined
       const shortcuts: ShortcutSettings = {
         showWindow:
           isRecord(stored.shortcuts) &&
@@ -206,6 +207,10 @@ export class AppConfigStore {
           stored.shortcuts.screenshot.length <= 64
             ? stored.shortcuts.screenshot
             : DEFAULT_SHORTCUTS.screenshot,
+        recordScreen:
+          typeof storedRecording === "string" && storedRecording.length <= 64
+            ? storedRecording
+            : DEFAULT_SHORTCUTS.recordScreen,
         search:
           isRecord(stored.shortcuts) &&
           typeof stored.shortcuts.search === "string" &&
@@ -213,6 +218,13 @@ export class AppConfigStore {
             ? stored.shortcuts.search
             : DEFAULT_SHORTCUTS.search,
       }
+      // 老配置可能已将 Alt+R 用作其他动作，保留用户原来的绑定。
+      if (
+        [shortcuts.showWindow, shortcuts.screenshot, shortcuts.search].some(
+          (value) => value.toLowerCase() === shortcuts.recordScreen.toLowerCase(),
+        )
+      )
+        shortcuts.recordScreen = ""
       const theme =
         stored.theme === "light" || stored.theme === "dark" || stored.theme === "system"
           ? stored.theme

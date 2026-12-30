@@ -53,13 +53,17 @@ impl Client {
         self.device_connection();
         if !online {
             self.stop_transfers();
+            self.stop_sticker_transfers();
             self.live.dirty.borrow_mut().clear();
         }
         let c = self.clone();
         self.spawn(async move {
             if !online {
                 let _ = c.io("disconnect", Value::Null).await;
-                c.emit("connection.changed", json!("offline"));
+                // 快速切回在线时，上一轮的断开回执不能覆盖新连接状态。
+                if c.live.epoch.get() == epoch {
+                    c.emit("connection.changed", json!("offline"));
+                }
                 return;
             }
             if c.live.epoch.get() != epoch {

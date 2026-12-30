@@ -215,7 +215,7 @@ describe("ConversationSidebar", () => {
           nickname: "",
           type: "system",
         },
-        lastMessageSummary: "张三加入群聊",
+        lastMessageSummary: "张三 加入群聊",
         lastChoiceSeq: 0,
         name: "系统会话",
         type: "group",
@@ -259,7 +259,7 @@ describe("ConversationSidebar", () => {
     expect(screen.getByText("其他人的消息")).toBeInTheDocument()
     expect(screen.getByText("应用消息")).toBeInTheDocument()
     expect(screen.getByText("小张：群聊消息")).toBeInTheDocument()
-    expect(screen.getByText("系统：张三加入群聊")).toBeInTheDocument()
+    expect(screen.getByText("张三 加入群聊")).toBeInTheDocument()
     expect(screen.getByText("应用话题消息")).toBeInTheDocument()
     expect(screen.queryByText("小张：应用话题消息")).not.toBeInTheDocument()
     expect(screen.getByText("小张：群聊话题消息")).toBeInTheDocument()
@@ -279,7 +279,8 @@ describe("ConversationSidebar", () => {
       type: "group",
     })
     const cached = {
-      body: { content: "缓存摘要", type: "text" },
+      body: { content: "原始正文", type: "text" },
+      summary: "缓存摘要",
       conversationId: "group",
       sender: { id: "user-2", type: "user" },
     } as ClientMessage

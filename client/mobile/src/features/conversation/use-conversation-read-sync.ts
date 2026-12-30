@@ -16,12 +16,14 @@ export function useConversationReadSync({
   isFocused,
   markRead,
   messages,
+  visibleThrough,
 }: {
   conversation: ClientConversation | undefined
   conversationId: string
   isFocused: boolean
   markRead: MarkConversationRead
   messages: Pick<ClientMessage, "seq">[]
+  visibleThrough?: number
 }) {
   const [appIsActive, setAppIsActive] = useState(
     () => AppState.currentState === "active"
@@ -40,7 +42,7 @@ export function useConversationReadSync({
   }, [])
 
   useEffect(() => {
-    if (!conversation) return
+    if (!conversation || visibleThrough === 0) return
 
     if (!isFocused || !appIsActiveRef.current) return
 
@@ -49,10 +51,11 @@ export function useConversationReadSync({
 
       const requestedSeq = readTrackerRef.current.nextRequest({
         conversationId,
-        lastMessageSeq: conversation!.lastMessageSeq,
+        // SDK 模式只推进已在屏幕上出现的服务端消息，不能拿列表摘要或待发气泡代替。
+        lastMessageSeq: visibleThrough ?? conversation!.lastMessageSeq,
         lastReadSeq: conversation!.lastReadSeq,
-        newestLoadedSeq: messages[0]?.seq ?? 0,
-        unreadCount: conversation!.unreadCount,
+        newestLoadedSeq: visibleThrough ?? messages[0]?.seq ?? 0,
+        unreadCount: visibleThrough === undefined ? conversation!.unreadCount : 0,
       })
       if (requestedSeq === null) return
 
@@ -75,5 +78,6 @@ export function useConversationReadSync({
     isFocused,
     markRead,
     messages,
+    visibleThrough,
   ])
 }

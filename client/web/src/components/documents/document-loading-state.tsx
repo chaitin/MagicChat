@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { FileText } from "lucide-react"
+import { FileText } from "@/components/icons"
 import { Spinner } from "@/components/ui/spinner"
 import { cn } from "@/lib/utils"
 

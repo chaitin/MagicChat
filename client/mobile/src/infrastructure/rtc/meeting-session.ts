@@ -1,5 +1,5 @@
-import type { IntegrationClient } from "../../../../sdk/typescript/integrations";
-import type { RTCTransport } from "@/domain/rtc/rtc";
+import type { IntegrationClient } from "@/adapters/sdk/contracts";
+import type { RTCTransport } from "@/adapters/sdk/meetings";
 
 /** Platform adapter: meeting credentials, PKCE, routing and pending operations
  * live in the Rust core. The page receives only public state. */
@@ -26,7 +26,7 @@ export function createMeetingSession(
     if (closed) throw new Error("closed");
     return (await ready).meetings.request(path, method, body, key);
   };
-  Object.defineProperty(request, "coreOwnedWrites", { value: true })
+  Object.defineProperty(request, "coreOwnedWrites", { value: true });
   return {
     ready,
     get origin() {

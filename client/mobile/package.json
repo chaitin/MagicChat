@@ -1,7 +1,30 @@
 {
   "name": "magicchat-mobile",
   "main": "expo-router/entry",
-  "version": "2.9.2",
+  "expo": {
+    "autolinking": {
+      "android": {
+        "exclude": [
+          "magicchat-jpush-registration",
+          "expo-notifications"
+        ]
+      }
+    }
+  },
+  "enriched-markdown": {
+    "enableMath": true,
+    "enableVideo": false,
+    "enableCodeHighlight": true,
+    "codeHighlightLanguages": [
+      "javascript",
+      "typescript",
+      "json",
+      "python",
+      "go",
+      "bash"
+    ]
+  },
+  "version": "3.1.0",
   "engines": {
     "node": ">=22 <26"
   },
@@ -11,8 +34,6 @@
     "@livekit/react-native-expo-plugin": "1.2.0",
     "@livekit/react-native-webrtc": "150.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
-    "@tabler/icons-react-native": "^3.46.0",
-    "@tanstack/react-query": "^5.101.2",
     "expo": "~57.0.7",
     "expo-application": "~57.0.2",
     "expo-asset": "~57.0.6",
@@ -39,25 +60,22 @@
     "expo-secure-store": "~57.0.1",
     "expo-sharing": "~57.0.6",
     "expo-splash-screen": "~57.0.4",
-    "expo-sqlite": "~57.0.1",
     "expo-status-bar": "~57.0.1",
     "expo-system-ui": "~57.0.1",
     "expo-video": "~57.0.3",
-    "livekit-client": "2.25.0",
-    "lucide-react-native": "^1.24.0",
     "markdown-it": "^14.3.0",
     "react": "19.2.3",
-    "react-dom": "19.2.3",
     "react-native": "0.86.0",
+    "react-native-enriched-markdown": "1.2.0",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-reanimated": "4.5.0",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "4.25.2",
     "react-native-svg": "15.15.4",
     "react-native-view-shot": "5.1.0",
-    "react-native-web": "~0.21.0",
     "react-native-webview": "13.16.1",
-    "react-native-worklets": "0.10.0"
+    "react-native-worklets": "0.10.0",
+    "livekit-client": "2.25.0"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",
@@ -66,22 +84,17 @@
     "babel-preset-expo": "~57.0.2",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~57.0.0",
+    "react-dom": "19.2.3",
     "typescript": "~6.0.3"
   },
   "scripts": {
     "start": "expo start",
     "test": "node --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs --test tests/*.test.ts",
-    "test:documents:ios": "node --experimental-strip-types tests/document-native-smoke.mjs ios",
-    "test:documents:android": "node --experimental-strip-types tests/document-native-smoke.mjs android",
-    "test:rtc:ios": "node tests/ios/rtc-smoke.mjs",
-    "test:rtc:ios:app:build": "node tests/ios/build-app.mjs",
-    "test:rtc:ios:app": "node tests/ios/rtc-app.mjs",
-    "test:rtc:android:runtime": "node tests/android/rtc-runtime.mjs",
-    "test:rtc:android:cold-start": "node tests/android/rtc-cold-start.mjs",
-    "test:rtc:android:app": "node tests/android/rtc-app.mjs",
+    "migration:preflight": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs scripts/migration/main.mjs preflight",
+    "migration:check-native": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs scripts/migration/check-native.mjs",
+    "migration:rehearse": "node --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types --experimental-loader=./tests/alias-loader.mjs scripts/migration/main.mjs rehearse",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "sdk:build": "node ../../scripts/build-client-sdk.mjs",

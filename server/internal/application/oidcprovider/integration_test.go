@@ -30,14 +30,14 @@ func integrationSetup(t *testing.T) *integrationFixture {
 	t.Helper()
 	f := setup(t)
 	if f.db.Dialector.Name() == "sqlite" {
-		if err := f.db.AutoMigrate(&store.AppSettings{}, &store.UserFriendship{}, &store.UserBlock{}, &store.Conversation{}, &store.ConversationMember{}, &store.Project{}, &store.ProjectGroup{}); err != nil {
+		if err := f.db.AutoMigrate(&store.AppSettings{}, &store.UserBlock{}, &store.Conversation{}, &store.ConversationMember{}, &store.Project{}, &store.ProjectGroup{}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	other := store.User{ID: uuid.NewString(), Name: "Bob", Email: "bob@private.test", Status: store.UserStatusActive}
 	group := store.Conversation{ID: uuid.NewString(), Name: "Team", Kind: store.ConversationKindGroup, Status: store.ConversationStatusActive, PostingPolicy: store.ConversationPostingPolicyOpen, CreatedByUserID: f.user.ID, Visibility: store.ConversationVisibilityPrivate}
 	project := store.Project{ID: uuid.NewString(), Name: "Project", OwnerUserID: f.user.ID, CreatedByUserID: f.user.ID}
-	for _, value := range []any{&other, &group, &project, &store.AppSettings{ID: store.AppSettingsID, ContactDirectoryMode: store.ContactDirectoryModeOrganization},
+	for _, value := range []any{&other, &group, &project, &store.AppSettings{ID: store.AppSettingsID},
 		&store.ConversationMember{ConversationID: group.ID, MemberType: store.ConversationMemberTypeUser, MemberID: f.user.ID, Role: "owner"},
 	} {
 		if err := f.db.Clauses(clause.OnConflict{DoNothing: true}).Create(value).Error; err != nil {
@@ -105,20 +105,6 @@ func TestIntegrationDirectoriesHonorVisibilityAndTokenClasses(t *testing.T) {
 	checkResponse(t, integrationRequest(f.s.DirectoryUsers, "GET", "/integrations/v1/users?limit=101", f.userToken, ""), 400)
 	checkResponse(t, integrationRequest(f.s.DirectoryUsers, "GET", "/integrations/v1/users?cursor=invalid", f.userToken, ""), 400)
 	checkResponse(t, integrationRequest(f.s.DirectoryUsers, "GET", "/integrations/v1/users?query=%25", f.userToken, ""), 200)
-	if err := f.db.Model(&store.AppSettings{}).Where("id = ?", store.AppSettingsID).Update("contact_directory_mode", store.ContactDirectoryModeFriends).Error; err != nil {
-		t.Fatal(err)
-	}
-	friends := integrationRequest(f.s.DirectoryUsers, "GET", "/integrations/v1/users", f.userToken, "")
-	if len(checkResponse(t, friends, 200)["items"].([]any)) != 1 || strings.Contains(friends.Body.String(), f.other.ID) {
-		t.Fatal("friends directory leaked unapproved user")
-	}
-	low, high := f.user.ID, f.other.ID
-	if low > high {
-		low, high = high, low
-	}
-	if err := f.db.Create(&store.UserFriendship{UserIDLow: low, UserIDHigh: high}).Error; err != nil {
-		t.Fatal(err)
-	}
 	listed := integrationRequest(f.s.DirectoryUsers, "GET", "/integrations/v1/users?query=Bob", f.userToken, "")
 	if len(checkResponse(t, listed, 200)["items"].([]any)) != 1 {
 		t.Fatal("friend missing")

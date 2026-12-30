@@ -17,7 +17,6 @@ vi.mock("@/lib/client-data-context", () => ({
   useClientData: () => ({
     invalidateUsers: mocks.invalidateUsers,
     refreshContacts: vi.fn().mockResolvedValue(undefined),
-    refreshFriendRequests: vi.fn().mockResolvedValue(undefined),
     refreshMe: mocks.refreshMe,
     updateUserPresence: mocks.updateUserPresence,
     usersById: { "user-2": { id: "user-2" } },

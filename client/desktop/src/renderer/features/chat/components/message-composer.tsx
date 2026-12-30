@@ -9,6 +9,7 @@ import {
   type KeyboardEventHandler,
   type KeyboardEvent,
   type RefObject,
+  type ReactNode,
 } from "react"
 import {
   ArrowUp02Icon,
@@ -23,9 +24,12 @@ import {
   Image01Icon,
   Loading03Icon,
   Mic01Icon,
+  MonitorDotIcon,
+  MoreHorizontalIcon,
   Scissor01Icon,
   SmileIcon,
   SquareMIcon,
+  SquareStopIcon,
   Video01Icon,
 } from "@hugeicons/core-free-icons"
 import type { DesktopMessageReplyTarget } from "../../../../shared/account-data"
@@ -38,6 +42,13 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Toggle } from "@/components/ui/toggle"
@@ -51,7 +62,14 @@ import {
 } from "../conversation-mentions"
 import { MentionCandidateMenu } from "./mention-candidate-menu"
 
+type ExpressionPanel = (emoji: ReactNode, close: () => void) => ReactNode
+
 export function MessageComposer({
+  disabled,
+  sending,
+  voiceButton,
+  expressionPanel,
+  screenshotAvailable = true,
   composerRef,
   draft,
   mentionCandidates,
@@ -62,6 +80,7 @@ export function MessageComposer({
   builtinAssistantName,
   markdownMode,
   takingScreenshot,
+  recordingScreen,
   selectingFile,
   sendingFile,
   selectingMedia,
@@ -79,11 +98,18 @@ export function MessageComposer({
   onInsertExpression,
   onSelectFile,
   onScreenshot,
+  onRecordScreen,
+  onStopScreenRecording,
   onSelectMedia,
   onSelectChoice,
   onSelectChart,
   onSend,
 }: {
+  disabled?: boolean
+  sending?: boolean
+  voiceButton?: ReactNode
+  expressionPanel?: ExpressionPanel
+  screenshotAvailable?: boolean
   composerRef: RefObject<HTMLTextAreaElement | null>
   draft: string
   mentionCandidates: MentionCandidate[]
@@ -94,9 +120,10 @@ export function MessageComposer({
   builtinAssistantName: string | undefined
   markdownMode: boolean
   takingScreenshot: boolean
+  recordingScreen: boolean
   selectingFile: boolean
   sendingFile: boolean
-  selectingMedia: "image" | "video" | null
+  selectingMedia: "image" | "video" | "recording" | null
   sendingMedia: "image" | "video" | null
   importingFile: boolean
   onFiles: (files: File[]) => void
@@ -111,12 +138,15 @@ export function MessageComposer({
   onInsertExpression: (value: string) => void
   onSelectFile: () => void
   onScreenshot: () => void
+  onRecordScreen?: () => void
+  onStopScreenRecording?: () => void
   onSelectMedia: (category: "image" | "video") => void
   onSelectChoice: () => void
   onSelectChart: () => void
   onSend: () => void
 }) {
   const [dragging, setDragging] = useState(false)
+  const mediaBusy = Boolean(selectingMedia || sendingMedia || importingFile)
   const [hasSelection, setHasSelection] = useState(false)
   const selectionRef = useRef({
     start: 0,
@@ -219,7 +249,7 @@ export function MessageComposer({
       const { start, end, direction } = selectionRef.current
       textarea.focus()
       textarea.setSelectionRange(start, end, direction)
-      if (!window.desktop) return
+      if (!window.desktop?.editComposer) return
       void window.desktop.editComposer(action).then((result) => {
         if (!result.ok) showToast({ status: "error", title: result.error.message })
       })
@@ -292,6 +322,9 @@ export function MessageComposer({
             <InputGroupTextarea
               data-slot="input-group-control"
               ref={composerRef}
+              aria-label="输入消息"
+              disabled={disabled}
+              maxLength={100000}
               value={draft}
               role="combobox"
               aria-expanded={Boolean(mentionTrigger && filteredCandidates.length)}
@@ -364,7 +397,7 @@ export function MessageComposer({
           </ContextMenuContent>
         </ContextMenu>
         <InputGroupAddon align="block-end" className="justify-between gap-2">
-          <div className="flex items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             <Toggle
               type="button"
               size="sm"
@@ -377,6 +410,7 @@ export function MessageComposer({
               <HugeiconsIcon icon={SquareMIcon} className="size-4" aria-hidden />
             </Toggle>
             <ComposerExpressionPicker
+              panel={expressionPanel}
               onSelect={onInsertExpression}
               onRestoreFocus={onRestoreFocus}
             />
@@ -387,43 +421,106 @@ export function MessageComposer({
               loading={selectingFile}
               onClick={onSelectFile}
             />
-            <ComposerButton
-              label={takingScreenshot ? "正在截图" : "截图"}
-              icon={takingScreenshot ? Loading03Icon : Camera01Icon}
-              disabled={takingScreenshot}
-              loading={takingScreenshot}
-              onClick={onScreenshot}
-            />
-            <ComposerButton
-              label={selectingMedia === "image" ? "正在读取图片" : "插入图片"}
-              icon={selectingMedia === "image" ? Loading03Icon : Image01Icon}
-              disabled={Boolean(selectingMedia || sendingMedia || importingFile)}
-              loading={selectingMedia === "image"}
-              onClick={() => onSelectMedia("image")}
-            />
-            <ComposerButton
-              label={selectingMedia === "video" ? "正在选择视频" : "插入视频"}
-              icon={selectingMedia === "video" ? Loading03Icon : Video01Icon}
-              disabled={Boolean(selectingMedia || sendingMedia || importingFile)}
-              loading={selectingMedia === "video"}
-              onClick={() => onSelectMedia("video")}
-            />
-            <ComposerButton
-              label="发送选择消息"
-              icon={CheckmarkSquare02Icon}
-              onClick={onSelectChoice}
-            />
-            <ComposerButton label="发送图表消息" icon={Analytics01Icon} onClick={onSelectChart} />
+            {screenshotAvailable && (
+              <ComposerButton
+                label={takingScreenshot ? "正在截图" : "截图"}
+                icon={takingScreenshot ? Loading03Icon : Camera01Icon}
+                disabled={takingScreenshot || recordingScreen}
+                loading={takingScreenshot}
+                onClick={onScreenshot}
+              />
+            )}
+            {onStopScreenRecording && (
+              <BeButton
+                type="button"
+                size="sm"
+                variant="destructive"
+                className="shrink-0 gap-1 px-2"
+                title="停止录屏并预览，不会自动发送"
+                onClick={onStopScreenRecording}
+              >
+                <HugeiconsIcon icon={SquareStopIcon} aria-hidden />
+                停止录屏
+              </BeButton>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <BeButton
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="更多发送选项"
+                  title="更多发送选项"
+                >
+                  <HugeiconsIcon icon={MoreHorizontalIcon} aria-hidden />
+                </BeButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                className="min-w-40"
+                onClick={(event) => event.stopPropagation()}
+                onCloseAutoFocus={(event) => {
+                  if (document.activeElement?.closest('[role="dialog"]')) event.preventDefault()
+                }}
+              >
+                <DropdownMenuItem disabled={mediaBusy} onSelect={() => onSelectMedia("image")}>
+                  <HugeiconsIcon
+                    icon={selectingMedia === "image" ? Loading03Icon : Image01Icon}
+                    className={cn(selectingMedia === "image" && "animate-spin")}
+                    aria-hidden
+                  />
+                  {selectingMedia === "image" ? "正在读取图片" : "发送图片"}
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={mediaBusy} onSelect={() => onSelectMedia("video")}>
+                  <HugeiconsIcon
+                    icon={selectingMedia === "video" ? Loading03Icon : Video01Icon}
+                    className={cn(selectingMedia === "video" && "animate-spin")}
+                    aria-hidden
+                  />
+                  {selectingMedia === "video" ? "正在选择视频" : "发送视频"}
+                </DropdownMenuItem>
+                {onRecordScreen && !onStopScreenRecording && (
+                  <DropdownMenuItem
+                    title="录屏（无声，可另存或发送）"
+                    disabled={
+                      takingScreenshot ||
+                      recordingScreen ||
+                      selectingFile ||
+                      sendingFile ||
+                      mediaBusy
+                    }
+                    onSelect={onRecordScreen}
+                  >
+                    <HugeiconsIcon
+                      icon={recordingScreen ? Loading03Icon : MonitorDotIcon}
+                      className={cn(recordingScreen && "animate-spin")}
+                      aria-hidden
+                    />
+                    {recordingScreen ? "正在准备、保存或预览录屏" : "录制屏幕"}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onSelectChoice}>
+                  <HugeiconsIcon icon={CheckmarkSquare02Icon} aria-hidden />
+                  选择消息
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={onSelectChart}>
+                  <HugeiconsIcon icon={Analytics01Icon} aria-hidden />
+                  图表消息
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <ComposerButton label="语音输入" icon={Mic01Icon} />
+            {voiceButton ?? <ComposerButton label="语音输入" icon={Mic01Icon} />}
             <BeButton
               type="button"
               aria-label="发送消息"
               className="gap-1 bg-xgui-brand pr-4 pl-3 text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"
               size="sm"
               variant="primary"
-              disabled={!draft.trim()}
+              disabled={!draft.trim() || sending || disabled}
               onClick={onSend}
             >
               <HugeiconsIcon icon={ArrowUp02Icon} className="size-4" aria-hidden />
@@ -455,9 +552,11 @@ export function MessageComposer({
 }
 
 function ComposerExpressionPicker({
+  panel,
   onSelect,
   onRestoreFocus,
 }: {
+  panel?: ExpressionPanel
   onSelect: (value: string) => void
   onRestoreFocus: () => void
 }) {
@@ -467,6 +566,7 @@ function ComposerExpressionPicker({
     setOpen(false)
     onSelect(value)
   }
+  const emoji = <ExpressionPickerPanel onSelect={select} />
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -477,20 +577,28 @@ function ComposerExpressionPicker({
       </PopoverTrigger>
       <PopoverContent
         side="top"
-        align="center"
-        className="w-auto p-3"
+        align="start"
+        aria-label="选择表情"
+        sideOffset={8}
+        collisionPadding={12}
+        onClick={(event) => event.stopPropagation()}
+        className={
+          panel
+            ? "w-[20.125rem] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl p-0 shadow-lg"
+            : "w-auto p-3"
+        }
         onCloseAutoFocus={(event) => {
           event.preventDefault()
           onRestoreFocus()
         }}
       >
-        <ExpressionPickerPanel onSelect={select} />
+        {panel ? panel(emoji, () => setOpen(false)) : emoji}
       </PopoverContent>
     </Popover>
   )
 }
 
-function ComposerButton({
+export function ComposerButton({
   label,
   icon,
   disabled,

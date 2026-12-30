@@ -2,17 +2,17 @@ import { describe, expect, it, vi } from "vitest"
 
 import {
   formatClientMessageBodySummary,
-  listConversationMessageChoiceSnapshots,
-  normalizeConversationMemberChoiceReceivedEventPayload,
   normalizeMessage,
-  normalizeMessageChoiceUpdatedEventPayload,
-  submitConversationMessageChoiceResponse,
   type ClientMessage,
 } from "@/lib/client-data-api"
 import {
+  listConversationMessageChoiceSnapshots,
+  normalizeConversationMemberChoiceReceivedEventPayload,
+  normalizeMessageChoiceUpdatedEventPayload,
+  submitConversationMessageChoiceResponse,
   applyMessageChoiceSnapshot,
   applyMessageChoiceState,
-} from "@/lib/client-data-state"
+} from "@/test/legacy-message-interactions"
 
 describe("message choices", () => {
   it("normalizes choice messages and their summary", () => {

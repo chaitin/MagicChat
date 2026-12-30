@@ -33,7 +33,8 @@ test("文件气泡复用 Desktop 的四款图标，并只加载单个图标模�
   assert.equal(Download01Icon.length, 2)
   assert.equal(Folder02Icon.length, 2)
   assert.equal(Loading03Icon.length, 8)
-  assert.match(icons, /strokeWidth = size === 28 \? 1\.5 : 2/)
+  assert.match(icons, /size = iconSizes\.small/)
+  assert.doesNotMatch(icons, /strokeWidth=/)
 })
 
 test("文件布局为左图标、中间上名称下大小、右按钮，保持 Mobile 宽度", async () => {
@@ -43,7 +44,7 @@ test("文件布局为左图标、中间上名称下大小、右按钮，保持 M
   assert.match(body, /<View style=\{\{ flex: 1, minWidth: 0 \}\}>[\s\S]*?numberOfLines=\{1\}[\s\S]*?color: colors\.textPrimary[\s\S]*?\{body\.name\}[\s\S]*?color: colors\.textSecondary[\s\S]*?formatFileSize\(body\.sizeBytes\)/)
   assert.match(body, /kind=\{isLoading \? "loading" : isDownloaded \? "open" : "download"\}/)
   const action = await source("src/features/conversation/messages/message-action-button.tsx")
-  assert.match(action, /kind=\{kind\} size=\{16\}/)
+  assert.match(action, /<MessageContentIcon color=\{colors\.textPrimary\} kind=\{kind\} \/>/)
   assert.doesNotMatch(body, /文件 \{formatFileSize|icon=\{FileText\}/)
   const bubble = await source("src/features/conversation/messages/message-bubble.tsx")
   assert.match(bubble, /message\.body\.type === "file"/)

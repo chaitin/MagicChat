@@ -374,7 +374,7 @@ func keys(values map[string]struct{}) []string {
 }
 
 func newConversationListItemResponse(conversation store.Conversation, currentUserID string, members []store.ConversationMember, users map[string]store.User, apps map[string]store.App) conversationListItemResponse {
-	name, avatar := conversation.Name, conversation.Avatar
+	name, avatar := conversation.Name, conversation.EffectiveAvatar()
 	lastReadSeq := currentMemberLastReadSeq(currentUserID, members)
 	lastMentionedSeq := currentMemberLastMentionedSeq(currentUserID, members)
 	lastChoiceSeq := currentMemberLastChoiceSeq(currentUserID, members)

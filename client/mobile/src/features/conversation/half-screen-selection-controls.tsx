@@ -1,9 +1,8 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconCircleXFilled from "@tabler/icons-react-native/IconCircleXFilled"
-// eslint-disable-next-line import/no-unresolved
-import IconSearch from "@tabler/icons-react-native/IconSearch"
-import { Check } from "lucide-react-native"
+import CancelCircleIcon from "@hugeicons/core-free-icons/dist/esm/CancelCircleIcon"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
+import Search01Icon from "@hugeicons/core-free-icons/dist/esm/Search01Icon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import type { ReactNode } from "react"
 import {
   Pressable,
@@ -31,7 +30,7 @@ export function HalfScreenSearchInput({
     <View
       style={[styles.searchContainer, { backgroundColor: colors.background1 }]}
     >
-      <IconSearch color={colors.textPlaceholder} size={22} strokeWidth={1.7} />
+      <AppIcon icon={Search01Icon} color={colors.textPlaceholder} size={iconSizes.small} />
       <TextInput
         accessibilityLabel={placeholder}
         autoCapitalize="none"
@@ -55,9 +54,10 @@ export function HalfScreenSearchInput({
           style={styles.clearButton}
         >
           {({ pressed }) => (
-            <IconCircleXFilled
+            <AppIcon
+              icon={CancelCircleIcon}
               color={pressed ? colors.textSecondary : colors.textPlaceholder}
-              size={18}
+              size={iconSizes.small}
             />
           )}
         </Pressable>
@@ -94,7 +94,7 @@ export function HalfScreenSelectionRow({
       checkboxPosition === "end" && { marginLeft: 12, marginRight: 0 },
       selected ? { backgroundColor: colors.brand } : { borderColor: colors.foreground3, borderWidth: 1 },
     ]}>
-      {selected ? <Check color="#FFFFFF" size={13} strokeWidth={2.4} /> : null}
+      {selected ? <AppIcon icon={CheckIcon} color="#FFFFFF" size={13} strokeWidth={2.4} /> : null}
     </View>
   ) : null
 

@@ -36,6 +36,8 @@ test("native meeting page denies WebView capture and owns its bridge only while 
     setTimeout: () => 1,
     clearTimeout() {},
     require(name: string) {
+      if (name.startsWith("@hugeicons/core-free-icons/"))
+        return { default: name };
       if (name === "react")
         return {
           useCallback: (fn: unknown) => fn,
@@ -95,10 +97,7 @@ test("native meeting page denies WebView capture and owns its bridge only while 
   assert.equal(created, 0, "render must not subscribe to the controller");
   const frame = findType(tree, "WebView");
   assert.equal(frame.props.mediaCapturePermissionGrantType, "deny");
-  assert.equal(
-    frame.props.source.uri,
-    "https://meet.test/embed/native",
-  );
+  assert.equal(frame.props.source.uri, "https://meet.test/embed/native");
   refs[0]!.current = {
     injectJavaScript: (value: string) => scripts.push(value),
   };
@@ -158,6 +157,8 @@ function failedPage(active = true) {
     },
     clearTimeout() {},
     require(name: string) {
+      if (name.startsWith("@hugeicons/core-free-icons/"))
+        return { default: name };
       if (name === "react")
         return {
           useCallback: (fn: unknown) => fn,
@@ -191,7 +192,11 @@ function failedPage(active = true) {
       if (name === "expo-clipboard") return { setStringAsync: async () => {} };
       if (name === "@/infrastructure/rtc/page-bridge")
         return {
-          createMeetingPageBridge: (options: { onReady(): void; onMenuOpen(open: boolean): void; onControlsHeight(height: number): void }) => {
+          createMeetingPageBridge: (options: {
+            onReady(): void;
+            onMenuOpen(open: boolean): void;
+            onControlsHeight(height: number): void;
+          }) => {
             notifyReady = options.onReady;
             notifyMenu = options.onMenuOpen;
             notifyHeight = options.onControlsHeight;
@@ -215,7 +220,12 @@ function failedPage(active = true) {
       throw new Error("Unexpected import: " + name);
     },
   });
-  function render(mini = false, audio = false, fullScreen = false, systemPiP = false) {
+  function render(
+    mini = false,
+    audio = false,
+    fullScreen = false,
+    systemPiP = false,
+  ) {
     stateIndex = refIndex = 0;
     return exports.NativeMeetingPage({
       origin: "https://meet.test",
@@ -236,7 +246,9 @@ function failedPage(active = true) {
     render,
     pending,
     ready: () => notifyReady(),
-    end: () => { snapshot.mediaActive = false; },
+    end: () => {
+      snapshot.mediaActive = false;
+    },
     menu: (open: boolean) => notifyMenu(open),
     controlsHeight: (height: number) => notifyHeight(height),
     frame: findType(initial, "WebView"),
@@ -342,7 +354,10 @@ test("page failures do not consume the small video's playback area", () => {
     assert.equal(frame.props.containerStyle.height, 0);
     assert.equal(frame.props.containerStyle.overflow, "hidden");
     assert.equal(frame.props.source.uri, h.frame.props.source.uri);
-    assert.equal(findType(h.render(false), "WebView").props.containerStyle, undefined);
+    assert.equal(
+      findType(h.render(false), "WebView").props.containerStyle,
+      undefined,
+    );
     assert.ok(
       findNode(h.render(false), "重试会议页面"),
       "full view retains recovery actions",
@@ -355,10 +370,22 @@ test("page failures do not consume the small video's playback area", () => {
 test("meeting page forwards system PiP visibility independently of inline minimization", () => {
   const h = failedPage();
   try {
-    assert.equal(findType(h.render(true), "RTCMediaView").props.systemPiP, false);
-    assert.equal(findType(h.render(true, false, true, true), "RTCMediaView").props.systemPiP, true);
-    assert.equal(findType(h.render(false, false, true), "RTCMediaView").props.systemPiP, false);
-  } finally { h.cleanup(); }
+    assert.equal(
+      findType(h.render(true), "RTCMediaView").props.systemPiP,
+      false,
+    );
+    assert.equal(
+      findType(h.render(true, false, true, true), "RTCMediaView").props
+        .systemPiP,
+      true,
+    );
+    assert.equal(
+      findType(h.render(false, false, true), "RTCMediaView").props.systemPiP,
+      false,
+    );
+  } finally {
+    h.cleanup();
+  }
 });
 
 test("会议页面在桥接前显示居中占位，就绪后移除，切换小窗不重建网页", () => {
@@ -376,12 +403,17 @@ test("会议页面在桥接前显示居中占位，就绪后移除，切换小�
   }
 });
 
-
 test("menus reveal the existing full-height WebView without resizing the document or video", () => {
   const h = failedPage();
   try {
-    const stage = (tree: any) => tree.props.children.find((n: any) => n?.props?.accessibilityLabel === "会议视频区域");
-    const container = (tree: any) => tree.props.children.find((n: any) => n?.props?.style?.position === "absolute");
+    const stage = (tree: any) =>
+      tree.props.children.find(
+        (n: any) => n?.props?.accessibilityLabel === "会议视频区域",
+      );
+    const container = (tree: any) =>
+      tree.props.children.find(
+        (n: any) => n?.props?.style?.position === "absolute",
+      );
     h.controlsHeight(152);
     const closed = h.render();
     assert.equal(findType(closed, "ScrollView"), undefined);
@@ -389,46 +421,84 @@ test("menus reveal the existing full-height WebView without resizing the documen
     assert.equal(container(closed).props.style.inset, 0);
     assert.equal(container(closed).props.style.zIndex, 0);
     assert.equal(findType(closed, "WebView").props.containerStyle, undefined);
-    assert.equal(findType(closed, "WebView").props.bounces, false,
-      "dragging the meeting controls must not bounce the iOS document");
-    assert.equal(findType(closed, "WebView").props.overScrollMode, "never",
-      "Android uses the same fixed control surface");
+    assert.equal(
+      findType(closed, "WebView").props.bounces,
+      false,
+      "dragging the meeting controls must not bounce the iOS document",
+    );
+    assert.equal(
+      findType(closed, "WebView").props.overScrollMode,
+      "never",
+      "Android uses the same fixed control surface",
+    );
     h.menu(true);
     const open = h.render();
     assert.equal(container(open).props.style.inset, 0);
     assert.equal(container(open).props.style.zIndex, 3);
     assert.equal(stage(open).props.style.flex, 1);
-    assert.equal(findType(open, "WebView").props.containerStyle, undefined,
-      "opening a sheet must not change the browser viewport");
-    const spacer = open.props.children.find((n: any) => n?.props?.style?.height === 152);
-    assert.ok(spacer, "the control spacer preserves the native video size while the web menu is open");
+    assert.equal(
+      findType(open, "WebView").props.containerStyle,
+      undefined,
+      "opening a sheet must not change the browser viewport",
+    );
+    const spacer = open.props.children.find(
+      (n: any) => n?.props?.style?.height === 152,
+    );
+    assert.ok(
+      spacer,
+      "the control spacer preserves the native video size while the web menu is open",
+    );
     h.menu(false);
     assert.equal(container(h.render()).props.style.zIndex, 0);
     assert.equal(container(h.render()).props.style.inset, 0);
-  } finally { h.cleanup(); }
+  } finally {
+    h.cleanup();
+  }
 });
 
 test("joined audio meetings reserve the native member stage and keep web menus in the same layer", () => {
   const h = failedPage();
   try {
     const tree = h.render(false, true);
-    const stage = tree.props.children.find((n: any) => n?.props?.accessibilityLabel === "会议成员区域");
+    const stage = tree.props.children.find(
+      (n: any) => n?.props?.accessibilityLabel === "会议成员区域",
+    );
     assert.ok(stage);
-    assert.equal(findType(stage, "RTCMediaView").props.session.media_mode, "audio");
-    assert.equal(findType(tree, "WebView").props.style.backgroundColor, "transparent");
-  } finally { h.cleanup(); }
+    assert.equal(
+      findType(stage, "RTCMediaView").props.session.media_mode,
+      "audio",
+    );
+    assert.equal(
+      findType(tree, "WebView").props.style.backgroundColor,
+      "transparent",
+    );
+  } finally {
+    h.cleanup();
+  }
 });
 
 test("a remote end restores the web page even before full-screen state is cleared", () => {
   const h = failedPage();
   try {
     h.ready();
-    assert.equal(findType(h.render(false, false, true), "WebView").props.containerStyle.height, 0);
+    assert.equal(
+      findType(h.render(false, false, true), "WebView").props.containerStyle
+        .height,
+      0,
+    );
     h.end();
     const ended = h.render(false, false, true);
     assert.equal(findType(ended, "RTCMediaView"), undefined);
     assert.equal(findType(ended, "WebView").props.containerStyle, undefined);
-    const web = ended.props.children.find((node: any) => findType(node, "WebView"));
-    assert.equal(web.props.style.flex, 1, "ended details keep a visible exit surface");
-  } finally { h.cleanup(); }
+    const web = ended.props.children.find((node: any) =>
+      findType(node, "WebView"),
+    );
+    assert.equal(
+      web.props.style.flex,
+      1,
+      "ended details keep a visible exit surface",
+    );
+  } finally {
+    h.cleanup();
+  }
 });

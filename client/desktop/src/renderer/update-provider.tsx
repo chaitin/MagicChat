@@ -50,7 +50,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   const checkUpdates = useCallback(
     (manual: boolean) => {
       if (manual) manualRef.current = true
-      if (!window.desktop) {
+      if (typeof window.desktop?.checkForUpdates !== "function") {
         if (manual) showToast({ status: "error", title: "请在桌面客户端中检查更新" })
         manualRef.current = false
         return
@@ -98,6 +98,7 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
   )
 
   useEffect(() => {
+    if (typeof window.desktop?.checkForUpdates !== "function") return
     if (!startupChecked.current) {
       startupChecked.current = true
       checkUpdates(false)

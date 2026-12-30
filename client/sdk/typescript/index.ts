@@ -1,9 +1,12 @@
 export { createClient, type Client, type Config } from './client.js'
+export { createMigrationClient } from './migration.js'
 export {
   SDKError,
   errorInfo,
   type SDKErrorInfo,
   type ErrorCategory,
+  type ErrorExecution,
+  type ErrorRecovery,
   type Options,
   type Priority,
   type ProfileOptions,
@@ -11,10 +14,20 @@ export {
   type JsonObject,
 } from './common/types.js'
 export type { Host, Channel } from './common/channel.js'
+export type { ClientState, ClientStateAPI, ConnectionState } from './common/state.js'
 export type { SendStatusChanged } from './common/events.js'
 export { readMessageBody, type MessageBody } from './messages.js'
+export { readConfirmedBody, type ConfirmedBody } from './portable/message-body.js'
 export type { BusinessRequest } from './business.js'
-export type { AvatarKind, LocalAvatar, AvatarOptions } from './avatars.js'
+export type {
+  AccountStorageUsage,
+  StorageUsage,
+  CachedAttachmentKind,
+  CacheClearResult,
+} from './storage.js'
+export type * from './stickers.js'
+export type { AvatarKind, LocalAvatar, AvatarOptions, HeldAvatar } from './avatars.js'
+export type { ResourceHandle } from './resources/handle.js'
 export type { Conversation, ConversationQuery, UnreadSummary } from './conversations.js'
 export type {
   ForwardInput,
@@ -23,6 +36,9 @@ export type {
   SearchQuery,
   FileQuery,
   Message,
+  PendingMessage,
+  FailedMessage,
+  ConfirmedMessage,
   Page,
   MessageQuery,
   LocateQuery,
@@ -42,29 +58,30 @@ export type {
   AttachmentStatus,
   LocalAttachment,
   HeldAttachment,
+  HeldPreview,
+  PendingAttachmentRef,
+  AttachmentRef,
   TransferProgress,
   UploadInput,
 } from './attachments.js'
 export type { Target } from '../hosts/common/protocol.js'
-
+export type {
+  DraftVersion,
+  DraftSnapshot,
+  DraftState,
+  DraftSubmission,
+  DraftEditor,
+} from './draft-session.js'
 export {
-  createIntegrations,
-  type IntegrationClient,
-  type DocumentWorkspace,
-  type DocumentTarget,
-  type MeetingLaunch,
-  type ModuleSnapshot,
-} from './integrations.js'
-export type * from './meeting-media.js'
-export {
-  normalizeMeetingReference,
-  normalizeMeetingCard,
-  type MeetingReference,
-  type MeetingCard,
-} from './meeting-reference.js'
-export {
-  normalizeDocumentCardMetadata,
-  type DocumentCardMetadata,
-  type DocumentFormat,
-  type DocumentSource,
-} from './document-card.js'
+  createPreferences,
+  type Preferences,
+  type PreferenceBackend,
+  type PreferenceValue,
+} from './portable/preferences.js'
+export type {
+  SpeechAPI,
+  SpeechHandlers,
+  SpeechStream,
+  SpeechSocket,
+  SpeechTransport,
+} from './portable/speech.js'

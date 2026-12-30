@@ -21,6 +21,7 @@ export class UpdateManager {
   constructor(
     private readonly cacheDirectory: string,
     private readonly onProgress: (progress: UpdateProgress) => void,
+    private readonly waitForHostClose = false,
   ) {}
 
   async check(): Promise<UpdateInfo> {
@@ -96,7 +97,7 @@ export class UpdateManager {
         this.downloadedPath = filePath
         this.downloadedSize = size
         this.downloadedByUpdater = useNativeUpdater
-        if (update.platform === "macos" && nativeUpdater) {
+        if (update.platform === "macos" && nativeUpdater && !this.waitForHostClose) {
           this.cancelMacInstallOnQuit?.()
           this.cancelMacInstallOnQuit = installOnNextMacQuit(app, nativeUpdater)
         }
@@ -149,7 +150,17 @@ export class UpdateManager {
     }
   }
 
-  async restartToInstall(): Promise<void> {
+  canRestart() {
+    return (
+      this.available?.platform === "macos" &&
+      this.downloadedByUpdater &&
+      !!this.downloadedPath &&
+      this.downloadedSize !== null &&
+      !this.pending
+    )
+  }
+
+  async restartToInstall(relaunch = true): Promise<void> {
     if (
       this.available?.platform !== "macos" ||
       !this.downloadedByUpdater ||
@@ -165,8 +176,8 @@ export class UpdateManager {
     this.cancelMacInstallOnQuit?.()
     this.cancelMacInstallOnQuit = null
     const autoUpdater = await loadNativeUpdater()
-    autoUpdater.autoRunAppAfterInstall = true
-    autoUpdater.quitAndInstall(false, true)
+    autoUpdater.autoRunAppAfterInstall = relaunch
+    autoUpdater.quitAndInstall(false, relaunch)
   }
 }
 

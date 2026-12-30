@@ -917,7 +917,7 @@ func loadApplicationGroupDetail(db *gorm.DB, appID, conversationID string) (Appl
 		return ApplicationGroupDetail{}, err
 	}
 	return ApplicationGroupDetail{
-		Announcement: conversation.Announcement, Avatar: conversation.Avatar, CreatedAt: conversation.CreatedAt, CreatedBy: createdBy,
+		Announcement: conversation.Announcement, Avatar: conversation.EffectiveAvatar(), CreatedAt: conversation.CreatedAt, CreatedBy: createdBy,
 		CurrentAppRole: current.Role, ID: conversation.ID, MemberCount: memberCount,
 		Name: conversation.Name, Owner: ownerIdentity, PostingPolicy: conversation.PostingPolicy,
 		Status: conversation.Status, UpdatedAt: conversation.UpdatedAt, Visibility: conversation.Visibility,

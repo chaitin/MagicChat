@@ -9,7 +9,7 @@ import {
   type ProjectTaskReminderState,
   type ProjectTaskStatus,
   type ProjectTaskUser,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { ClientDataRequestError } from "@/lib/client-data-api"
 
 type ProjectTaskDataFetch = (

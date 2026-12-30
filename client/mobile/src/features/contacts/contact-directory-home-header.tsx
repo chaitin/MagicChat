@@ -1,15 +1,9 @@
-import type { Icon as TablerIcon } from "@tabler/icons-react-native"
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconApps from "@tabler/icons-react-native/IconApps"
-// eslint-disable-next-line import/no-unresolved
-import IconRobotFace from "@tabler/icons-react-native/IconRobotFace"
-// eslint-disable-next-line import/no-unresolved
-import IconUserCircle from "@tabler/icons-react-native/IconUserCircle"
-// eslint-disable-next-line import/no-unresolved
-import IconUserPlus from "@tabler/icons-react-native/IconUserPlus"
-// eslint-disable-next-line import/no-unresolved
-import IconWorldMap from "@tabler/icons-react-native/IconWorldMap"
+import GlobalIcon from "@hugeicons/core-free-icons/dist/esm/GlobalIcon"
+import GridViewIcon from "@hugeicons/core-free-icons/dist/esm/GridViewIcon"
+import Robot01Icon from "@hugeicons/core-free-icons/dist/esm/Robot01Icon"
+import UserGroupIcon from "@hugeicons/core-free-icons/dist/esm/UserGroupIcon"
+import { AppIcon, type IconData } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { Pressable, StyleSheet, View } from "react-native"
 
 import { ListItemContent } from "@/components/lists/list-item-content"
@@ -28,10 +22,12 @@ export type ContactDirectoryHomeEntry = {
 
 export function ContactDirectoryHomeHeader({
   entries,
+  showCounts = true,
   onEntryPress,
   onSearchPress,
 }: {
   entries: ContactDirectoryHomeEntry[]
+  showCounts?: boolean
   onEntryPress: (category: DirectoryCategory) => void
   onSearchPress: () => void
 }) {
@@ -45,7 +41,7 @@ export function ContactDirectoryHomeHeader({
       />
       <View style={{ backgroundColor: colors.background2 }}>
         {entries.map((entry, index) => {
-          const Icon = getEntryIcon(entry.category)
+          const glyph = getEntryIcon(entry.category)
           const iconBackgroundColor = getEntryColor(entry.category, colors)
 
           return (
@@ -70,16 +66,16 @@ export function ContactDirectoryHomeHeader({
                     { backgroundColor: iconBackgroundColor },
                   ]}
                 >
-                  <Icon
+                  <AppIcon
+                    icon={glyph}
                     color="#FFFFFF"
-                    size={26}
-                    strokeWidth={1.5}
+                    size={iconSizes.list}
                   />
                 </View>
               </View>
               <View style={styles.entryContent}>
                 <ListItemContent
-                  subtitle={`${entry.count} 个`}
+                  subtitle={showCounts ? `${entry.count} 个` : ""}
                   title={entry.label}
                 />
               </View>
@@ -101,16 +97,14 @@ export function ContactDirectoryHomeHeader({
   )
 }
 
-function getEntryIcon(category: DirectoryCategory): TablerIcon {
-  if (category === "new-friends") return IconUserPlus
-  if (category === "my-apps") return IconRobotFace
-  if (category === "all-apps") return IconApps
-  if (category === "joined-groups") return IconUserCircle
-  return IconWorldMap
+function getEntryIcon(category: DirectoryCategory): IconData {
+  if (category === "my-apps") return Robot01Icon
+  if (category === "all-apps") return GridViewIcon
+  if (category === "joined-groups") return UserGroupIcon
+  return GlobalIcon
 }
 
 function getEntryColor(category: DirectoryCategory, colors: XGUIColors) {
-  if (category === "new-friends") return colors.orange
   if (category === "my-apps") return colors.brand
   if (category === "all-apps") return colors.indigo
   if (category === "joined-groups") return colors.yellow

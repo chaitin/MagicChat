@@ -56,6 +56,8 @@ export type MediaPreviewRequest =
     }
 
 export type MediaPreviewPayload = {
+  viewOnly?: boolean
+  saved?: boolean
   title: string
   category: Extract<MediaCategory, "image" | "video">
   contentType: string
@@ -75,6 +77,7 @@ export const MEDIA_CHANNELS = {
   previewGetTheme: "desktop-next:v1:media-preview-get-theme",
   previewThemeChanged: "desktop-next:v1:media-preview-theme-changed",
   previewRevealCurrent: "desktop-next:v1:media-preview-reveal-current",
+  previewSaveCurrent: "desktop-next:v1:media-preview-save-current",
   previewCopyImage: "desktop-next:v1:media-preview-copy-image",
 } as const
 
@@ -88,6 +91,7 @@ export interface MediaBridge {
 }
 
 export interface MediaPreviewBridge {
+  saveCurrent?(): Promise<AuthResult<null>>
   initialize(): Promise<MediaPreviewPayload>
   onChanged(callback: (payload: MediaPreviewPayload) => void): () => void
   getTheme(): Promise<ThemePreference>

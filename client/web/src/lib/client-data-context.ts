@@ -8,8 +8,6 @@ import {
   type ImageCaptionType,
   type MarkConversationReadOptions,
   type ClientMessage,
-  type MessageReactionsUpdatedEvent,
-  type MessageChoiceUpdatedEvent,
   type MessageReactionSnapshot,
   type ClientMessageTopic,
   type ClientCardSendInput,
@@ -18,13 +16,7 @@ import {
   type ContactApp,
   type ContactGroup,
   type ContactUser,
-  type ContactDirectoryMode,
-  type FriendRequest,
 } from "@/lib/client-data-api"
-import type {
-  ClientProjectDetail,
-  ClientProjectSummary,
-} from "@/lib/project-data-api"
 import type { VoiceMessageRecording } from "@/lib/voice-message"
 
 export type ClientConversationMessageState = {
@@ -48,6 +40,7 @@ export type ClientConversationMessageFocus = {
 }
 
 export type SendConversationMessageOptions = {
+  draftEditor?: import("@sdk").DraftEditor
   clientMessageId?: string
   replyToMessageId?: string
 }
@@ -68,9 +61,6 @@ export type ClientDataContextValue = {
   contactGroups: ContactGroup[]
   conversations: ClientConversation[]
   contacts: ContactUser[]
-  contactDirectoryMode: ContactDirectoryMode
-  incomingFriendRequests: FriendRequest[]
-  outgoingFriendRequests: FriendRequest[]
   usersById: Readonly<Record<string, ContactUser>>
   contactsError: ClientDataRequestError | null
   contactsLoading: boolean
@@ -80,13 +70,6 @@ export type ClientDataContextValue = {
   meError: ClientDataRequestError | null
   meLoading: boolean
   meRefreshing: boolean
-  personalProject: ClientProjectSummary | null
-  projects: ClientProjectSummary[]
-  projectsError: ClientDataRequestError | null
-  projectsLoading: boolean
-  projectsLoadingMore: boolean
-  projectsNextCursor: string | null
-  projectsRefreshing: boolean
   addGroupConversationMembers: (
     conversationId: string,
     memberIds: string[],
@@ -97,15 +80,6 @@ export type ClientDataContextValue = {
     memberIds: string[],
     appIds?: string[]
   ) => Promise<ClientConversation>
-  createFriendRequest: (userId: string) => Promise<void>
-  acceptFriendRequest: (requestId: string) => Promise<void>
-  rejectFriendRequest: (requestId: string) => Promise<void>
-  cancelFriendRequest: (requestId: string) => Promise<void>
-  deleteFriend: (userId: string) => Promise<void>
-  createProject: (
-    name: string,
-    groupIds?: string[]
-  ) => Promise<ClientProjectDetail>
   dissolveGroupConversation: (conversationId: string) => Promise<void>
   dismissConversation: (conversationId: string) => Promise<void>
   compactConversationMessages: (conversationId: string) => void
@@ -131,7 +105,6 @@ export type ClientDataContextValue = {
   getConversationMessageState: (
     conversationId: string
   ) => ClientConversationMessageState
-  getLatestCachedMessage?: (conversationId: string) => ClientMessage | undefined
   loadBeforeConversationMessages: (conversationId: string) => void
   loadAfterConversationMessages: (conversationId: string) => void
   returnToLatestConversationMessages: (conversationId: string) => void
@@ -147,15 +120,6 @@ export type ClientDataContextValue = {
     conversationId: string,
     muted: boolean
   ) => Promise<void>
-  handleIncomingConversationMessage: (
-    message: ClientMessage,
-    options?: { activeConversationId?: string; visible?: boolean }
-  ) => void
-  handleIncomingConversationMessageUpdate: (message: ClientMessage) => void
-  handleIncomingMessageReactionsUpdate: (
-    event: MessageReactionsUpdatedEvent
-  ) => void
-  handleIncomingMessageChoiceUpdate: (event: MessageChoiceUpdatedEvent) => void
   respondToChoice: (
     conversationId: string,
     messageId: string,
@@ -178,10 +142,7 @@ export type ClientDataContextValue = {
     sourceMessageId: string,
     topic: Pick<ClientMessageTopic, "archived" | "conversationId">
   ) => void
-  mergeIncomingConversationMessage: (
-    message: ClientMessage,
-    options?: { markLoaded?: boolean; updateList?: boolean }
-  ) => void
+  forwardConversationMessages: import("@sdk").Client["messages"]["forward"]
   openDirectConversation: (userId: string) => Promise<ClientConversation>
   openAppConversation: (appId: string) => Promise<ClientConversation>
   restoreConversation: (conversationId: string) => Promise<ClientConversation>
@@ -220,10 +181,7 @@ export type ClientDataContextValue = {
   refreshConversations: () => Promise<ClientConversation[] | undefined>
   refreshRestoredConversation: (conversationId: string) => Promise<void>
   refreshContacts: (options?: { forceUsers?: boolean }) => Promise<ContactGroup[] | void>
-  refreshFriendRequests: () => Promise<void>
   refreshMe: () => Promise<void>
-  refreshProjects: () => Promise<void>
-  loadMoreProjects: () => Promise<void>
   sendConversationText: (
     conversationId: string,
     content: string,
@@ -259,14 +217,17 @@ export type ClientDataContextValue = {
     video: File,
     options?: SendConversationVideoOptions
   ) => Promise<ClientMessage | null>
+  sendConversationSticker: (
+    conversationId: string,
+    stickerId: string,
+    options?: SendConversationMessageOptions
+  ) => Promise<ClientMessage | null>
   sendConversationVoice: (
     conversationId: string,
     voice: VoiceMessageRecording,
     options?: SendConversationMessageOptions
   ) => Promise<ClientMessage | null>
   setForegroundConversationId?: (conversationId: string) => void
-  syncLoadedConversationMessages: (snapshot?: ClientConversation[]) => void
-  updateConversationLastMessage: (message: ClientMessage) => void
   updateConversationPinned: (conversationId: string, pinned: boolean) => void
   updateConversationMuted: (conversationId: string, muted: boolean) => void
   updateGroupConversationAvatar: (

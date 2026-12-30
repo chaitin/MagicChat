@@ -18,7 +18,7 @@ export type MessageMentionTemplatePart =
       type: "mention"
     }
 
-const mentionTokenPattern =
+export const mentionTokenPattern =
   /\{\(@(?:(user)\/(all)|(user|app)\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}))\)\}/g
 
 export function createMessageMentionToken(target: MessageMentionTarget) {

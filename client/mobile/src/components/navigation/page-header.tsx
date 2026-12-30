@@ -1,4 +1,6 @@
-import { ArrowLeft, type LucideIcon } from "lucide-react-native"
+import ArrowLeft02Icon from "@hugeicons/core-free-icons/dist/esm/ArrowLeft02Icon"
+import type { IconData } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import type { ReactNode } from "react"
 import { StyleSheet, View, type TextStyle } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -18,7 +20,7 @@ export function PageHeader({
   actionDisabled = false,
   primaryAction = false,
   backDisabled = false,
-  backIcon = ArrowLeft,
+  backIcon = ArrowLeft02Icon,
   backIconColor,
   background,
   compactActionIcon,
@@ -38,10 +40,10 @@ export function PageHeader({
   actionIcon?: ReactNode
   actionLabel?: string
   backDisabled?: boolean
-  backIcon?: LucideIcon
+  backIcon?: IconData
   backIconColor?: string
   background?: string
-  compactActionIcon?: LucideIcon
+  compactActionIcon?: IconData
   compactIconButtons?: boolean
   compactTitle?: boolean
   onActionPress?: () => void
@@ -68,16 +70,14 @@ export function PageHeader({
                 disabled={backDisabled}
                 icon={backIcon}
                 iconColor={backIconColor}
-                iconSize={26}
                 onPress={onBackPress}
-                strokeWidth={1.5}
               />
             ) : (
               <HeaderButton
                 accessibilityLabel="返回"
                 circular
                 disabled={backDisabled}
-                icon={<ThemedIcon icon={backIcon} size={22} />}
+                icon={<ThemedIcon icon={backIcon} size={iconSizes.navigation} />}
                 onPress={onBackPress}
                 subtlePress={subtleButtonPress}
               />
@@ -123,9 +123,7 @@ export function PageHeader({
                 accessibilityLabel={actionLabel}
                 disabled={actionDisabled}
                 icon={compactActionIcon}
-                iconSize={26}
                 onPress={onActionPress}
-                strokeWidth={1.5}
               />
             ) : primaryAction ? (
               <XGUIButton

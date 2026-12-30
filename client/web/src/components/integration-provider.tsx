@@ -1,37 +1,23 @@
-import { useEffect, useState, type ReactNode } from "react"
-import { useClientData } from "@/lib/client-data-context"
-import { createWebIntegrations } from "@/lib/integration-sdk"
-import type { IntegrationClient } from "../../../sdk/typescript/integrations"
-import { IntegrationContext as Context } from "@/lib/integration-context"
+import { useEffect, type ReactNode } from "react"
+import { useSdk } from "@/sdk/context"
+import { IntegrationContext } from "@/lib/integration-context"
 export function IntegrationProvider({ children }: { children: ReactNode }) {
-  const { me } = useClientData()
-  const [state, setState] = useState<{
-    userId: string
-    client: IntegrationClient
-  } | null>(null)
+  const sdk = useSdk()
   useEffect(() => {
-    let disposed = false
-    let client: IntegrationClient | undefined
-    void createWebIntegrations(me.id)
-      .then(async (value) => {
-        if (disposed) {
-          await value.close()
-          return
-        }
-        client = value
-        setState({ userId: me.id, client: value })
-      })
-      .catch(() => {
-        if (!disposed) setState(null)
-      })
-    return () => {
-      disposed = true
-      void client?.close()
+    if (!sdk) return
+    void sdk.client.modules.watch().catch(() => {})
+    const update = () => {
+      void sdk.client.modules
+        .setForeground(document.visibilityState === "visible")
+        .catch(() => {})
     }
-  }, [me.id])
+    update()
+    document.addEventListener("visibilitychange", update)
+    return () => document.removeEventListener("visibilitychange", update)
+  }, [sdk])
   return (
-    <Context.Provider value={state?.userId === me.id ? state.client : null}>
+    <IntegrationContext.Provider value={sdk?.client ?? null}>
       {children}
-    </Context.Provider>
+    </IntegrationContext.Provider>
   )
 }

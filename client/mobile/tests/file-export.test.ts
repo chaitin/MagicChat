@@ -43,6 +43,18 @@ function fixture(metadataType = "rich") {
     }
   }
   const modules: Record<string, unknown> = {
+    "@/adapters/sdk/document-session": {
+      documentSession: (value: unknown) => {
+        assert.equal(value, target);
+        return {
+          isCurrent: () => current,
+          read: async (id: string) => {
+            requests.push("/api/client/documents/" + id);
+            return { file_type: metadataType };
+          },
+        };
+      },
+    },
     "expo-file-system": { Directory, File, Paths: { cache: "cache" } },
     "expo-sharing": {
       isAvailableAsync: async () => true,

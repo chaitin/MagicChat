@@ -93,16 +93,15 @@ test("通讯录1322人按500分批且最多两个资料请求并发", { timeout:
   } finally { release(); db.close() }
 })
 
-test("查看陌生人名片只返回资料与头像，不加入好友目录", async () => {
+test("查看陌生人名片只返回资料与头像，不加入组织目录", async () => {
   const db = new AccountDatabase(":memory:")
-  db.replaceContacts({ mode: "friends", users: [], groups: [], apps: [] })
+  db.replaceContacts({ users: [], groups: [], apps: [] })
   const manager = new ContactManager(db, { post: async () => snapshot("user") } as never)
   try {
     const profile = await manager.resolveProfile({ type: "user", id })
     assert.equal(profile.id, id)
     assert.equal(profile.avatarType, "user")
     assert.equal("payload" in profile, false)
-    assert.equal(manager.getDirectory().mode, "friends")
     assert.equal(manager.getDirectory().users.length, 0)
     assert.equal(manager.getAvatarDescriptor("user", id)?.avatarUrl, "/avatar.webp")
     // Opening the avatar preview must not indirectly add the stranger either.
@@ -117,7 +116,7 @@ test("查看陌生人名片只返回资料与头像，不加入好友目录", as
 test("目录外应用与公开群资料同样只读，不改变发现列表或加入状态", async () => {
   for (const type of ["app", "group"] as const) {
     const db = new AccountDatabase(":memory:")
-    db.replaceContacts({ mode: "friends", users: [], groups: [], apps: [] })
+    db.replaceContacts({ users: [], groups: [], apps: [] })
     const manager = new ContactManager(db, { post: async () => snapshot(type) } as never)
     try {
       const profile = await manager.resolveProfile({ type, id })
@@ -130,7 +129,7 @@ test("目录外应用与公开群资料同样只读，不改变发现列表或�
   }
 })
 
-test("无权限或不存在的资料不返回旧缓存，也不修改好友目录", async () => {
+test("无权限或不存在的资料不返回旧缓存，也不修改组织目录", async () => {
   const db = new AccountDatabase(":memory:")
   const manager = new ContactManager(db, {
     post: async () => ({

@@ -19,6 +19,14 @@
     }
 }
 
+/* 当前 Emoji 字库缺少 🫪，仅为此字符补充由内置表情 34 的封面生成的字形。 */
+@font-face {
+    font-family: "Noto Color Emoji";
+    src: url("../../../assets/fonts/noto-color-emoji/sticker-1faea.woff2") format("woff2");
+    unicode-range: U+1FAEA;
+    font-display: swap;
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {

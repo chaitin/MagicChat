@@ -5,10 +5,12 @@ import { ProjectCreateDialog } from "@/components/projects/project-create-dialog
 import { ProjectSidebar } from "@/components/projects/project-sidebar"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { useClientData } from "@/lib/client-data-context"
+import { useProjects } from "@/features/projects/project-context"
 
 export function ProjectsLayout() {
   const navigate = useNavigate()
-  const { conversations, createProject } = useClientData()
+  const { conversations } = useClientData()
+  const { createProject } = useProjects()
   const [createDialogOpen, setCreateDialogOpen] = React.useState(false)
   const groupConversations = React.useMemo(
     () => conversations.filter((conversation) => conversation.type === "group"),

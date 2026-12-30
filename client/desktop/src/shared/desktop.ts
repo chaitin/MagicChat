@@ -1,9 +1,4 @@
-export type MeetingNotificationPreferences = {
-  receive_calls: "members" | "friends" | "nobody"
-  do_not_disturb: boolean
-  device_ring_enabled: boolean
-}
-import type { AccountDataBridge } from "./account-data"
+import type { AccountDataBridge, SelectedMessageMedia } from "./account-data"
 import type { AuthBridge, AuthResult } from "./auth"
 import type { MediaBridge } from "./media"
 
@@ -19,14 +14,22 @@ export function normalizeContentZoom(value: unknown, version: unknown): ContentZ
   return version === CONTENT_ZOOM_VERSION && isContentZoom(value) ? value : DEFAULT_CONTENT_ZOOM
 }
 export type DesktopPlatform = "windows" | "macos" | "linux"
+export type ScreenCaptureState = {
+  recordingAvailable: boolean
+  busy: "screenshot" | "recording" | null
+  /** 仅首帧就绪且仍能停止时提供，过期令牌不能操作下一次录制。 */
+  stopToken?: string
+}
 export type ShortcutSettings = {
   showWindow: string
   screenshot: string
+  recordScreen: string
   search: string
 }
 export const DEFAULT_SHORTCUTS: ShortcutSettings = {
   showWindow: "Alt+J",
   screenshot: "Alt+S",
+  recordScreen: "Alt+R",
   search: "CommandOrControl+F",
 }
 export type NotificationSettings = {
@@ -113,6 +116,9 @@ export const DESKTOP_CHANNELS = {
   copyText: "desktop-next:v1:clipboard-copy-text",
   editComposer: "desktop-next:v1:edit-composer",
   captureScreenshot: "desktop-next:v1:capture-screenshot",
+  recordScreen: "desktop-next:v1:record-screen",
+  stopScreenRecording: "desktop-next:v1:stop-screen-recording",
+  screenCaptureChanged: "desktop-next:v1:screen-capture-changed",
   checkForUpdates: "desktop-next:v1:check-for-updates",
   downloadUpdate: "desktop-next:v1:download-update",
   installUpdate: "desktop-next:v1:install-update",
@@ -159,7 +165,14 @@ export function isSafeWebUrl(value: unknown): value is string {
   }
 }
 
-export interface DesktopBridge {
+export type SdkDesktopStatus = {
+  tray: boolean
+  keep: boolean
+  blocked: boolean
+  suspended: boolean
+}
+export const SDK_DESKTOP_STATUS = "desktop-sdk:v1:desktop-status"
+export type DesktopBridge = {
   readonly documents: {
     open(
       input: import("../../../shared/document-workspace").DocumentWorkspaceTarget & {
@@ -179,6 +192,13 @@ export interface DesktopBridge {
     onAction(callback: (value: import("./rtc-system").DesktopRTCAction) => void): () => void
   }
 
+  readonly chatTools?: import("./sdk-tools").ChatTools
+  readonly sdkPrimary?: boolean
+  readonly sdkDesktop?: { status(): Promise<AuthResult<SdkDesktopStatus>> }
+  readonly reader?: import("./sdk-chat").ReadBridge
+  readonly writer?: import("./sdk-compose").WriteBridge
+  readonly sdkMedia?: import("./sdk-media").SdkMediaBridge
+  readonly sdkOffice?: import("./sdk-office").OfficeBridge
   readonly taskWindows: import("./task-window").TaskWindowOpener
   readonly auth: AuthBridge
   readonly accountData: AccountDataBridge
@@ -194,6 +214,12 @@ export interface DesktopBridge {
     change?: Partial<MeetingNotificationPreferences>
   }): Promise<AuthResult<MeetingNotificationPreferences>>
   captureScreenshot(): Promise<AuthResult<null>>
+  recordScreen(input: {
+    targetId: string
+    conversationId: string
+  }): Promise<AuthResult<SelectedMessageMedia | null>>
+  stopScreenRecording(token: string): Promise<AuthResult<null>>
+  onScreenCaptureChanged(callback: (state: ScreenCaptureState) => void): () => void
   openExternalLink(url: string): Promise<AuthResult<null>>
   openWebLink(url: string): Promise<AuthResult<null>>
   copyText(text: string): Promise<AuthResult<null>>
@@ -235,4 +261,10 @@ export interface DesktopBridge {
     quit(): Promise<void>
     onMaximizedChange(callback: (maximized: boolean) => void): () => void
   }
+}
+
+export type MeetingNotificationPreferences = {
+  receive_calls: "members" | "friends" | "nobody"
+  do_not_disturb: boolean
+  device_ring_enabled: boolean
 }

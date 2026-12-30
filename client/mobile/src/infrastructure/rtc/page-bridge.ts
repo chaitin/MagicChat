@@ -3,7 +3,7 @@ import {
   incomingRTCInvitations,
   type RTCController,
   type RTCTransport,
-} from "@/domain/rtc/rtc";
+} from "@/adapters/sdk/meetings";
 
 const idPattern = /^[a-f0-9-]{36}$/i;
 
@@ -129,7 +129,13 @@ export function createMeetingPageBridge(options: {
       let result: unknown;
       switch (message.name) {
         case "layout":
-          if (typeof args[0] !== "number" || !Number.isFinite(args[0]) || args[0] < 80 || args[0] > 600) throw new Error("无效会议布局");
+          if (
+            typeof args[0] !== "number" ||
+            !Number.isFinite(args[0]) ||
+            args[0] < 80 ||
+            args[0] > 600
+          )
+            throw new Error("无效会议布局");
           options.onControlsHeight?.(Math.ceil(args[0]));
           break;
         case "menu":
@@ -174,12 +180,23 @@ export function createMeetingPageBridge(options: {
           break;
         case "begin": {
           const [targets, mode] = args;
-          if (!Array.isArray(targets) || targets.length > 100 ||
-            !["audio", "video"].includes(mode) || targets.some((target) =>
-              !target || !["user", "group"].includes(target.type) ||
-              !idPattern.test(target.id) || !idPattern.test(target.conversation_id)))
+          if (
+            !Array.isArray(targets) ||
+            targets.length > 100 ||
+            !["audio", "video"].includes(mode) ||
+            targets.some(
+              (target) =>
+                !target ||
+                !["user", "group"].includes(target.type) ||
+                !idPattern.test(target.id) ||
+                !idPattern.test(target.conversation_id),
+            )
+          )
             throw new Error("无效会议邀请");
-          result = await controller.beginResolved(async () => ({ targets }), mode);
+          result = await controller.beginResolved(
+            async () => ({ targets }),
+            mode,
+          );
           break;
         }
         case "openRecord":

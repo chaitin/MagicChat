@@ -147,13 +147,6 @@ impl Client {
         }
         result
     }
-    pub(crate) async fn discard(&self, key: &str, staged: bool) -> Result {
-        self.io(
-            "files",
-            json!({"action":"discard","fileId":key,"staged":staged}),
-        )
-        .await
-    }
     async fn check_file_access(&self, fid: &str) -> Result<()> {
         if !self.ready.get() {
             return Err("closed".into());
@@ -207,7 +200,9 @@ impl Client {
         self.remember_touch(fid);
         let mut state = ready(fid, size);
         self.publish_file(state.clone());
-        self.schedule_trim(fid);
+        if !self.migration.get() {
+            self.schedule_trim(fid);
+        }
         state["localUri"] = json!(text(&info, "localUri")?);
         Ok(state)
     }

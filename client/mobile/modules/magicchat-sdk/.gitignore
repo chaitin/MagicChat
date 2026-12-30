@@ -1,0 +1,7 @@
+/expo-module.config.json
+/android/sdk/
+/android/build/
+/android/preflight/target/
+/ios/sdk/
+/runtime/
+/debug-runtime.native.ts

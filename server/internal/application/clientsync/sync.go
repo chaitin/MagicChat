@@ -6,11 +6,28 @@ import (
 	"time"
 
 	"app/internal/application/message"
+	"app/internal/application/project"
 	"app/internal/store"
 	"gorm.io/gorm"
 )
 
 var ErrRange = errors.New("同步序号超出当前会话范围")
+
+// 群详情按需读取，避免把项目列表放进每次会话同步。成员资格和关联关系使用同一快照。
+func (s *Service) GroupProjects(ctx context.Context, userID, cid string) ([]project.ConversationProject, error) {
+	var result []project.ConversationProject
+	err := s.Read(ctx, func(tx *gorm.DB) error {
+		ids := []string{cid}
+		rows, err := States(tx, userID, Filter{IDs: ids})
+		if err != nil || len(rows) != 1 || rows[0].Type != "group" {
+			return err
+		}
+		projects, err := project.NewService(project.Dependencies{DB: tx}).ListForConversations(ctx, ids)
+		result = projects[cid]
+		return err
+	})
+	return result, err
+}
 
 type StatePage struct {
 	Rows    []State

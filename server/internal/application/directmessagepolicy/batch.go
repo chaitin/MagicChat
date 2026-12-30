@@ -34,37 +34,5 @@ func (p *Policy) AllowedPairs(db *gorm.DB, pairs []Pair) (map[Pair]bool, error) 
 			allowed[pair] = false
 		}
 	}
-	if p.settings == nil {
-		return allowed, nil
-	}
-	anyAllowed := false
-	for _, ok := range allowed {
-		anyAllowed = anyAllowed || ok
-	}
-	if !anyAllowed {
-		return allowed, nil
-	}
-	mode, err := p.settings.ContactDirectoryMode(db.Statement.Context)
-	if err != nil {
-		return nil, err
-	}
-	if mode != store.ContactDirectoryModeFriends {
-		return allowed, nil
-	}
-	var friends []store.UserFriendship
-	if err := db.Select("user_id_low,user_id_high").Where("(user_id_low IN ? AND user_id_high IN ?) OR (user_id_low IN ? AND user_id_high IN ?)", senders, recipients, recipients, senders).Find(&friends).Error; err != nil {
-		return nil, err
-	}
-	friendships := map[Pair]bool{}
-	for _, friend := range friends {
-		friendships[Pair{SenderID: friend.UserIDLow, RecipientID: friend.UserIDHigh}] = true
-	}
-	for pair, ok := range allowed {
-		low, high := pair.SenderID, pair.RecipientID
-		if low > high {
-			low, high = high, low
-		}
-		allowed[pair] = ok && friendships[Pair{SenderID: low, RecipientID: high}]
-	}
 	return allowed, nil
 }

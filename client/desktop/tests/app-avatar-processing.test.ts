@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { prepareAppAvatar } from "../src/renderer/lib/app-avatar-processing.ts"
+import {
+  prepareAppAvatar,
+  prepareAppAvatarFile,
+} from "../src/renderer/lib/app-avatar-processing.ts"
 
 test("应用头像居中裁切并暂存 WebP，拒绝不合规尺寸及编码结果", async () => {
   const keys = ["Image", "document", "window"] as const
@@ -65,6 +68,15 @@ test("应用头像居中裁切并暂存 WebP，拒绝不合规尺寸及编码结
     assert.equal(imported?.name, "photo.webp")
     assert.equal(imported?.type, "image/webp")
     assert.equal(result.token, "prepared")
+    const file = new File(["合成样本"], "avatar.png", { type: "image/png" })
+    const avatar = await prepareAppAvatarFile(file)
+    assert.equal(avatar.type, "image/webp")
+    assert.equal(avatar.size, outputSize)
+    await assert.rejects(prepareAppAvatarFile(new File([], "invalid.txt")), /PNG/)
+    const large = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "large.png", {
+      type: "image/png",
+    })
+    await assert.rejects(prepareAppAvatarFile(large), /5MiB/)
     width = 32
     await assert.rejects(prepareAppAvatar("account", source), /64x64/)
     width = 800

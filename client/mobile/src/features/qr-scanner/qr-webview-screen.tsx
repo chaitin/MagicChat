@@ -1,5 +1,7 @@
+import ExternalLinkIcon from "@hugeicons/core-free-icons/dist/esm/ExternalLinkIcon"
+import MoreHorizontalIcon from "@hugeicons/core-free-icons/dist/esm/MoreHorizontalIcon"
+import { AppIcon } from "@/components/icons/app-icon"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { Ellipsis, ExternalLink } from "lucide-react-native"
 import { useMemo, useRef, useState } from "react"
 import { Alert, Linking, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
@@ -51,7 +53,7 @@ export function QrWebViewScreen() {
         actions={[
           {
             buttonRef: menuAnchorRef,
-            icon: Ellipsis,
+            icon: MoreHorizontalIcon,
             iconColor: colors.textPrimary,
             label: "更多",
             onPress: () => setMenuOpen(true),
@@ -110,7 +112,7 @@ export function QrWebViewScreen() {
         items={[
           {
             disabled: !browserUrl,
-            icon: (props) => <ExternalLink {...props} />,
+            icon: (props) => <AppIcon icon={ExternalLinkIcon} {...props} />,
             label: "在浏览器里打开",
             onPress: () => void openInBrowser(),
           },

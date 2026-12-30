@@ -189,7 +189,6 @@ definitions:
       contact_directory_mode:
         enum:
         - organization
-        - friends
         example: organization
         type: string
       organization_name:
@@ -396,12 +395,6 @@ definitions:
       app_name:
         example: 即应
         type: string
-      contact_directory_mode:
-        enum:
-        - organization
-        - friends
-        example: organization
-        type: string
       organization_name:
         example: 长亭科技
         type: string
@@ -507,6 +500,12 @@ definitions:
         $ref: '#/definitions/client.conversationListItemResponse'
       message:
         $ref: '#/definitions/client.messageResponse'
+    type: object
+  client.addStickerRequest:
+    properties:
+      sticker_id:
+        example: builtin:0002
+        type: string
     type: object
   client.addTaskCommentRequest:
     properties:
@@ -875,11 +874,6 @@ definitions:
     - kind
     - title
     type: object
-  client.createFriendRequestRequest:
-    properties:
-      user_id:
-        type: string
-    type: object
   client.createGroupConversationRequest:
     properties:
       app_ids:
@@ -1035,11 +1029,6 @@ definitions:
       document_id:
         type: string
     type: object
-  client.deleteFriendResponse:
-    properties:
-      user_id:
-        type: string
-    type: object
   client.deleteTaskResponse:
     properties:
       task_id:
@@ -1187,23 +1176,6 @@ definitions:
       status:
         type: string
     type: object
-  client.friendRequestResponse:
-    properties:
-      addressee_user_id:
-        type: string
-      created_at:
-        type: string
-      handled_at:
-        type: string
-      id:
-        type: string
-      requester_user_id:
-        type: string
-      status:
-        type: string
-      updated_at:
-        type: string
-    type: object
   client.groupConversationResponse:
     properties:
       announcement:
@@ -1334,7 +1306,6 @@ definitions:
       directory_mode:
         enum:
         - organization
-        - friends
         type: string
       groups:
         items:
@@ -1385,13 +1356,6 @@ definitions:
       topics:
         items:
           $ref: '#/definitions/client.conversationListItemResponse'
-        type: array
-    type: object
-  client.listFriendRequestsResponse:
-    properties:
-      requests:
-        items:
-          $ref: '#/definitions/client.friendRequestResponse'
         type: array
     type: object
   client.listMessageReactionSnapshotsRequest:
@@ -1611,6 +1575,9 @@ definitions:
       seq:
         example: 13
         type: integer
+      summary:
+        example: "[表情] \U0001F973"
+        type: string
       topic:
         $ref: '#/definitions/client.messageTopicResponse'
       virtual_type:
@@ -2032,18 +1999,6 @@ definitions:
       grant_id:
         type: string
     type: object
-  client.searchContactUsersRequest:
-    properties:
-      query:
-        type: string
-    type: object
-  client.searchContactUsersResponse:
-    properties:
-      user_ids:
-        items:
-          type: string
-        type: array
-    type: object
   client.searchMessagesResponse:
     properties:
       items:
@@ -2437,6 +2392,28 @@ definitions:
       success:
         example: false
         type: boolean
+    type: object
+  sticker.List:
+    properties:
+      builtin_items:
+        items:
+          $ref: '#/definitions/sticker.Sticker'
+        type: array
+      items:
+        items:
+          $ref: '#/definitions/sticker.Sticker'
+        type: array
+    type: object
+  sticker.Sticker:
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      thumbnail_url:
+        type: string
+      url:
+        type: string
     type: object
 info:
   contact: {}
@@ -3996,14 +3973,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: '验证 8 位邮箱验证码。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置
+      description: '验证 8 位邮箱验证码。原生客户端发送 X-MagicChat-Native-Session: 2 且不带 Origin 时返回访问与刷新凭据，不设置
         Cookie；Web 继续使用 Cookie。'
       parameters:
       - description: 原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）
         enum:
         - "2"
         in: header
-        name: X-Dianbao-Mobile-Session
+        name: X-MagicChat-Native-Session
         type: string
       - description: 邮箱和验证码
         in: body
@@ -4089,14 +4066,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: '普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-Dianbao-Mobile-Session: 2 且不带 Origin
-        时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。'
+      description: '普通用户使用管理员创建的邮箱和密码登录。原生客户端发送 X-MagicChat-Native-Session: 2 且不带
+        Origin 时返回访问与刷新凭据，不设置 Cookie；Web 继续使用 Cookie。'
       parameters:
       - description: 原生客户端会话能力版本；仅值 2 生效（带 Origin 时忽略）
         enum:
         - "2"
         in: header
-        name: X-Dianbao-Mobile-Session
+        name: X-MagicChat-Native-Session
         type: string
       - description: 登录参数
         in: body
@@ -4712,8 +4689,9 @@ paths:
     post:
       consumes:
       - application/json
-      description: 普通用户向自己参与的会话发送 text、markdown、link、card、chart，或通过 entity_card 对象引用生成卡片消息，client_message_id
-        用于重试幂等。
+      description: "普通用户向自己参与的会话发送 text、markdown、link、card、chart、choice、sticker，或通过
+        entity_card 对象引用生成卡片消息，client_message_id 用于重试幂等。\n表情 body 为 {\"type\":\"sticker\",\"sticker_id\":\"builtin:0002\"}，也支持自定义表情
+        UUID。无需预先收藏。未撤回表情在消息外层返回 summary，如「[表情] \U0001F973」，回执、历史和实时事件一致。"
       parameters:
       - description: 会话 ID
         in: path
@@ -6771,187 +6749,6 @@ paths:
       summary: 移动文档节点
       tags:
       - 客户端文档
-  /api/client/friend-requests:
-    get:
-      parameters:
-      - description: 申请方向
-        enum:
-        - incoming
-        - outgoing
-        in: query
-        name: direction
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/client.successEnvelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/client.listFriendRequestsResponse'
-              type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-      summary: 列出好友申请
-      tags:
-      - 客户端好友
-    post:
-      consumes:
-      - application/json
-      description: 若对方已有一条反向待处理申请，则自动建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。
-      parameters:
-      - description: 目标用户
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/client.createFriendRequestRequest'
-      produces:
-      - application/json
-      responses:
-        "201":
-          description: Created
-          schema:
-            allOf:
-            - $ref: '#/definitions/client.successEnvelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/client.friendRequestResponse'
-              type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-        "409":
-          description: Conflict
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-      summary: 发送好友申请
-      tags:
-      - 客户端好友
-  /api/client/friend-requests/{request_id}:
-    delete:
-      parameters:
-      - description: 申请 ID
-        in: path
-        name: request_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/client.successEnvelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/client.friendRequestResponse'
-              type: object
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-      summary: 取消好友申请
-      tags:
-      - 客户端好友
-  /api/client/friend-requests/{request_id}/accept:
-    post:
-      description: 建立好友关系；好友通讯录模式下同时创建或更新双方私聊，并写入好友建立系统消息。
-      parameters:
-      - description: 申请 ID
-        in: path
-        name: request_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/client.successEnvelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/client.friendRequestResponse'
-              type: object
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-      summary: 接受好友申请
-      tags:
-      - 客户端好友
-  /api/client/friend-requests/{request_id}/reject:
-    post:
-      parameters:
-      - description: 申请 ID
-        in: path
-        name: request_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/client.successEnvelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/client.friendRequestResponse'
-              type: object
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-      summary: 拒绝好友申请
-      tags:
-      - 客户端好友
-  /api/client/friends/{user_id}:
-    delete:
-      parameters:
-      - description: 好友用户 ID
-        in: path
-        name: user_id
-        required: true
-        type: string
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/client.successEnvelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/client.deleteFriendResponse'
-              type: object
-        "404":
-          description: Not Found
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-      summary: 删除好友
-      tags:
-      - 客户端好友
   /api/client/info:
     get:
       description: 返回客户端启动和登录页展示所需的公开信息，不需要登录。
@@ -7148,6 +6945,157 @@ paths:
       summary: 请求账号注销验证码
       tags:
       - 客户端认证
+  /api/client/me/stickers:
+    get:
+      description: |-
+        builtin_items 为 36 个内置表情，依次展示脸部表情、手势和其他表情，编号与展示位置无关。items 为按添加时间倒序排列的个人收藏（最多 300 个）。
+        url 为原图，thumbnail_url 为最长边 128px 的静态封面。首帧近乎透明时选用更清晰的合成帧。小静图复用原图地址，尚未补齐的历史表情可能不含此字段。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.List'
+              type: object
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 查询内置表情与我的收藏
+      tags:
+      - 客户端表情
+    post:
+      consumes:
+      - application/json
+      - multipart/form-data
+      description: |-
+        application/json 提交 {"sticker_id":"builtin:0002"} 或自定义 UUID，重复收藏不改变顺序。
+        multipart/form-data 必填 file（静态或动态 WebP，最大 512 KiB，宽高各不超过 512px）和 name（1 至 32 个字符）。每次上传创建新资源，图片公开、长期保存，删除收藏不删除图片。
+        动图按各帧实际编码宽度 × 高度求和，上限 33,554,432 像素（512 × 512 全画幅最多 128 帧）。超限返回 HTTP 413，错误码 sticker_animation_too_large。
+      parameters:
+      - description: 仅 JSON：收藏已有表情
+        in: body
+        name: body
+        schema:
+          $ref: '#/definitions/client.addStickerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: 收藏已有表情
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.Sticker'
+              type: object
+        "201":
+          description: 上传并收藏新表情
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.Sticker'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "409":
+          description: Conflict
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "413":
+          description: request_too_large：文件或请求过大；sticker_animation_too_large：动图累计像素超限
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "415":
+          description: Unsupported Media Type
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 添加已有表情或上传新表情
+      tags:
+      - 客户端表情
+      x-multipart-fields:
+        file:
+          contentType: image/webp
+          maxAnimationPixels: 33554432
+          maxBytes: 524288
+          maxHeight: 512
+          maxWidth: 512
+          required: true
+          type: file
+        name:
+          maxLength: 32
+          required: true
+          type: string
+  /api/client/me/stickers/{id}:
+    delete:
+      description: 幂等，只删除当前账号的收藏关系，不删除公开资源。
+      parameters:
+      - description: 内置表情 ID 或 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/client.successEnvelope'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 取消个人表情收藏
+      tags:
+      - 客户端表情
   /api/client/projects:
     get:
       description: 获取当前用户可访问的项目及个人项目，按更新时间倒序分页。
@@ -8401,6 +8349,51 @@ paths:
       summary: 搜索聊天记录
       tags:
       - 客户端搜索
+  /api/client/stickers/{id}:
+    get:
+      description: |-
+        登录后可按 ID 查询任意表情，返回永久公开的下载地址。
+        thumbnail_url 为可选的静态 WebP 缩略图地址；内置表情返回站点相对路径。
+      parameters:
+      - description: 内置表情 ID（如 builtin:0002）或 UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/client.successEnvelope'
+            - properties:
+                data:
+                  $ref: '#/definitions/sticker.Sticker'
+              type: object
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/client.errorEnvelope'
+      security:
+      - BearerAuth: []
+      - CookieAuth: []
+      summary: 查询表情详情
+      tags:
+      - 客户端表情
   /api/client/temporary-files:
     post:
       consumes:
@@ -8566,41 +8559,6 @@ paths:
       summary: 批量解析用户资料
       tags:
       - 客户端通讯录
-  /api/client/users/search:
-    post:
-      consumes:
-      - application/json
-      description: 使用完整邮箱、手机号或用户 ID 精确查找启用用户。
-      parameters:
-      - description: 查找条件
-        in: body
-        name: request
-        required: true
-        schema:
-          $ref: '#/definitions/client.searchContactUsersRequest'
-      produces:
-      - application/json
-      responses:
-        "200":
-          description: OK
-          schema:
-            allOf:
-            - $ref: '#/definitions/client.successEnvelope'
-            - properties:
-                data:
-                  $ref: '#/definitions/client.searchContactUsersResponse'
-              type: object
-        "400":
-          description: Bad Request
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-        "401":
-          description: Unauthorized
-          schema:
-            $ref: '#/definitions/client.errorEnvelope'
-      summary: 精确查找用户
-      tags:
-      - 客户端好友
 securityDefinitions:
   BearerAuth:
     description: Native Mobile 使用 Bearer <opaque-session-token>。原始 token 不得放入 URL、日志或业务模型。

@@ -57,6 +57,7 @@ async function checkWithTimeout(serverId: string): Promise<AuthResult<ServerChec
 }
 
 export function ServerSelectPage({
+  savedAccounts,
   catalog,
   loading,
   isPreview,
@@ -67,6 +68,7 @@ export function ServerSelectPage({
   onReloadCatalog,
   onSelect,
 }: {
+  savedAccounts?: import("react").ReactNode
   catalog: ServerCatalog
   loading: boolean
   isPreview: boolean
@@ -189,6 +191,7 @@ export function ServerSelectPage({
       <div className="auth-surface auth-surface--shader grid min-h-full grid-rows-[1fr_auto] gap-4 p-6 text-foreground md:p-10">
         <div className="flex items-center justify-center">
           <div className="flex w-full max-w-sm flex-col gap-3">
+            {savedAccounts}
             <div className="flex h-8 items-center justify-between text-sm text-muted-foreground">
               <span
                 className="flex select-none items-center gap-2 font-medium"

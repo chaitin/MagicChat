@@ -2,7 +2,13 @@ use super::*;
 pub(super) const FIELDS: &str = "local_id,data,status,error,seq";
 pub(super) fn record(row: &Value) -> Result {
     let mut msg = decode(row)?;
+    msg["summary"] = json!(format_message_summary(&msg));
     msg["localId"] = row["local_id"].clone();
+    if row["status"] != 0 && msg["attachment"].is_object() {
+        msg["attachmentRef"] = json!({"type":"pending","localId":row["local_id"]});
+    } else if let Some(fid) = msg["body"]["file_id"].as_str() {
+        msg["attachmentRef"] = json!({"type":"remote","fileId":fid});
+    }
     msg["conversationId"] = msg["conversation_id"].clone();
     if msg["client_message_id"].is_string() {
         msg["clientMessageId"] = msg["client_message_id"].clone();
@@ -38,7 +44,7 @@ pub(super) fn save_message(cid: &str, msg: &Value, now: i64, refresh: bool) -> R
         data.as_object_mut().unwrap().retain(|k, _| {
             !matches!(
                 k.as_str(),
-                "body" | "editable_body" | "reply_to" | "reactions" | "choice"
+                "body" | "summary" | "editable_body" | "reply_to" | "reactions" | "choice"
             )
         });
     }

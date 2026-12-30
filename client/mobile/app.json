@@ -2,33 +2,29 @@
   "expo": {
     "name": "即应",
     "slug": "magicchat-mobile",
-    "version": "2.9.2",
+    "version": "3.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "magicchat",
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "cloud.baizhi.chat",
-      "buildNumber": "35",
+      "buildNumber": "41",
       "icon": "./assets/images/icon.png",
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
-        "NSPhotoLibraryAddUsageDescription": "即应需要将您主动保存的聊天图片写入相册，例如将联系人发送的图片保存到系统“照片”。",
+        "NSPhotoLibraryAddUsageDescription": "即应需要将您主动保存的图片和视频写入相册，例如将聊天中的视频保存到系统“照片”。",
         "NSPhotoLibraryUsageDescription": "即应需要访问您选择的照片和视频，用于在聊天中发送图片或视频。",
         "NSMicrophoneUsageDescription": "允许即应使用麦克风进行语音通话、会议和发送语音消息",
         "NSCameraUsageDescription": "允许即应使用摄像头进行视频会议、扫描二维码和拍摄图片",
-        "UIBackgroundModes": [
-          "audio",
-          "remote-notification",
-          "voip"
-        ]
+        "UIBackgroundModes": ["audio", "remote-notification", "voip"]
       }
     },
     "android": {
       "package": "cloud.baizhi.chat",
-      "versionCode": 35,
+      "versionCode": 41,
       "permissions": [
         "android.permission.REQUEST_INSTALL_PACKAGES",
         "android.permission.RECORD_AUDIO",
@@ -46,10 +42,7 @@
       },
       "predictiveBackGestureEnabled": false
     },
-    "web": {
-      "output": "static",
-      "favicon": "./assets/images/favicon.png"
-    },
+    "platforms": ["ios", "android"],
     "plugins": [
       [
         "@livekit/react-native-expo-plugin",
@@ -73,6 +66,7 @@
       "./plugins/with-message-selection-menu",
       "./plugins/with-inline-view-text",
       "./plugins/with-animated-webp",
+      "./plugins/with-android-sdk-targets",
       "./plugins/with-android-drawable-log-filter",
       "./plugins/with-pnpm-autolinking-cache",
       "./plugins/with-jpush-vendor-channels",
@@ -82,12 +76,9 @@
       [
         "expo-media-library",
         {
-          "granularPermissions": [
-            "photo",
-            "video"
-          ],
+          "granularPermissions": ["photo", "video"],
           "photosPermission": "即应需要访问您选择的照片和视频，用于在聊天中发送图片或视频。",
-          "savePhotosPermission": "即应需要将您主动保存的聊天图片写入相册，例如将联系人发送的图片保存到系统“照片”。"
+          "savePhotosPermission": "即应需要将您主动保存的图片和视频写入相册，例如将聊天中的视频保存到系统“照片”。"
         }
       ],
       [

@@ -1,15 +1,14 @@
 import * as React from "react"
-import { LoaderCircle, MessagesSquare } from "lucide-react"
+import { LoaderCircle, MessagesSquare } from "@/components/icons"
 
-import {
-  listConversationTopics,
-  type ClientConversation,
-} from "@/lib/client-data-api"
+import type { ClientConversation } from "@/lib/client-data-api"
+import { useTopics } from "@/features/topics/use-topics"
 import { formatActivityTime } from "@/lib/activity-time"
 import { getAvatarInitial } from "@/lib/avatar"
 import { useOptionalClientData } from "@/lib/client-data-context"
 import { getClientDataErrorMessage } from "@/lib/client-data-state"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -29,6 +28,7 @@ export function ConversationTopicsDialog({
   onOpenTopic: (conversationId: string) => void
 }) {
   const clientData = useOptionalClientData()
+  const { listConversationTopics } = useTopics()
   const ensureUsers = clientData?.ensureUsers
   const [open, setOpen] = React.useState(false)
   const [topics, setTopics] = React.useState<ClientConversation[]>([])
@@ -53,7 +53,7 @@ export function ConversationTopicsDialog({
       }
       return page
     },
-    [conversation.id, ensureUsers]
+    [conversation.id, ensureUsers, listConversationTopics]
   )
 
   const loadTopics = React.useCallback(
@@ -220,7 +220,9 @@ function TopicListItem({
       type="button"
     >
       <Avatar className="mt-0.5 size-8">
-        <AvatarImage
+        <ProfileAvatarImage
+          ownerId={topic.topic?.sourceSender.id}
+          ownerKind={topic.topic?.sourceSender.type}
           alt={sourceProfile.name}
           src={sourceProfile.avatar || undefined}
         />

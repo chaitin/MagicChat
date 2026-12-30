@@ -1,3 +1,5 @@
+import PhoneData from "@hugeicons/core-free-icons/dist/esm/PhoneIcon";
+import VideoData from "@hugeicons/core-free-icons/dist/esm/Video01Icon";
 import {
   createContext,
   useCallback,
@@ -10,9 +12,12 @@ import {
 } from "react";
 import { Alert, Pressable, View } from "react-native";
 import { Text } from "@/components/mi-sans-text";
-import { Phone, ChevronRight } from "lucide-react-native";
+import { Phone, ChevronRight } from "@/components/icons/integration-icons";
 import { useLocalSearchParams } from "expo-router";
-import { useAuth, useAuthenticatedSession } from "@/providers/auth-provider";
+import {
+  useIntegrationSession as useAuthenticatedSession,
+  useIntegrationGeneration,
+} from "@/providers/integration-session";
 import { useIntegrations } from "@/providers/integration-provider";
 import { MeetingWebFrame } from "./meeting-web-frame";
 import { MeetingPresenceSource } from "./meeting-presence-source.web";
@@ -31,7 +36,7 @@ const Context = createContext<{
 // and device-bound bearer sessions are never requested from this host.
 export function MobileRTCProvider({ children }: { children: ReactNode }) {
   const session = useAuthenticatedSession();
-  const { generation } = useAuth();
+  const generation = useIntegrationGeneration();
   const scope = JSON.stringify([
     session.id,
     session.url,
@@ -57,7 +62,11 @@ export function MobileRTCProvider({ children }: { children: ReactNode }) {
     () => ({ sdk, scope, url: launch?.url, enabled: launch?.enabled }),
     [sdk, scope, launch?.url, launch?.enabled],
   );
-  const [presence, setPresence] = useState<{ source: typeof presenceScope; id: string; media_mode: "audio" | "video" } | null>(null);
+  const [presence, setPresence] = useState<{
+    source: typeof presenceScope;
+    id: string;
+    media_mode: "audio" | "video";
+  } | null>(null);
   useEffect(() => {
     if (!sdk) return;
     let disposed = false;
@@ -110,10 +119,29 @@ export function MobileRTCProvider({ children }: { children: ReactNode }) {
   );
   return (
     <Context.Provider
-      value={{ scope, enabled: launch?.enabled === true, open, ongoing: launch?.enabled && presence?.source === presenceScope && !(page?.scope === scope && page.active) ? presence : null }}
+      value={{
+        scope,
+        enabled: launch?.enabled === true,
+        open,
+        ongoing:
+          launch?.enabled &&
+          presence?.source === presenceScope &&
+          !(page?.scope === scope && page.active)
+            ? presence
+            : null,
+      }}
     >
       {children}
-      {launch?.enabled && <MeetingPresenceSource key={JSON.stringify([scope, launch.url])} origin={launch.url} account={session.userId} onChange={(meeting) => setPresence(meeting ? { source: presenceScope, ...meeting } : null)} />}
+      {launch?.enabled && (
+        <MeetingPresenceSource
+          key={JSON.stringify([scope, launch.url])}
+          origin={launch.url}
+          account={session.userId}
+          onChange={(meeting) =>
+            setPresence(meeting ? { source: presenceScope, ...meeting } : null)
+          }
+        />
+      )}
       {page?.scope === scope && (
         <MeetingWebFrame
           key={page.id}
@@ -151,15 +179,33 @@ export function RTCActiveMeetingBanner() {
   const runtime = useContext(Context);
   const { colors } = useXGUITheme();
   if (!runtime?.enabled || !runtime.ongoing) return null;
-  return <Pressable accessibilityRole="button" accessibilityLabel="会议进行中，查看或接管"
-    onPress={() => runtime.open("/meetings/" + encodeURIComponent(runtime.ongoing!.id))}
-    style={{ marginHorizontal: 8, marginBottom: 8, minHeight: 44, padding: 12, borderRadius: 8,
-      backgroundColor: colors.background1, flexDirection: "row", alignItems: "center", gap: 10 }}>
-    <Phone size={18} color={colors.link} />
-    <Text style={{ flex: 1, color: colors.textPrimary, fontSize: 14 }}>会议进行中</Text>
-    <Text style={{ color: colors.link, fontSize: 12 }}>查看或接管</Text>
-    <ChevronRight size={16} color={colors.link} />
-  </Pressable>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="会议进行中，查看或接管"
+      onPress={() =>
+        runtime.open("/meetings/" + encodeURIComponent(runtime.ongoing!.id))
+      }
+      style={{
+        marginHorizontal: 8,
+        marginBottom: 8,
+        minHeight: 44,
+        padding: 12,
+        borderRadius: 8,
+        backgroundColor: colors.background1,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+      }}
+    >
+      <Phone size={18} color={colors.link} />
+      <Text style={{ flex: 1, color: colors.textPrimary, fontSize: 14 }}>
+        会议进行中
+      </Text>
+      <Text style={{ color: colors.link, fontSize: 12 }}>查看或接管</Text>
+      <ChevronRight size={16} color={colors.link} />
+    </Pressable>
+  );
 }
 
 export function useRTCConversationActions(
@@ -171,7 +217,7 @@ export function useRTCConversationActions(
       return [];
     return [
       {
-        icon: Phone,
+        icon: PhoneData,
         label: "语音通话",
         onPress: () =>
           launch.open("/", {
@@ -239,7 +285,11 @@ export function MobileRTCSettings() {
 export function useRTCModuleActions() {
   const launch = useContext(Context);
   return launch?.enabled
-    ? { openMeetings: (mode: "audio" | "video") => launch.open("/", { media_mode: mode }), openSettings: () => launch.open("/", { settings: "1" }) }
+    ? {
+        openMeetings: (mode: "audio" | "video") =>
+          launch.open("/", { media_mode: mode }),
+        openSettings: () => launch.open("/", { settings: "1" }),
+      }
     : null;
 }
 

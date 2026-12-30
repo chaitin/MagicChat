@@ -1,10 +1,17 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router"
-import { BriefcaseBusiness, Loader2, Plus, Search, Unlink } from "lucide-react"
+import {
+  BriefcaseBusiness,
+  LoaderCircle,
+  Plus,
+  Search,
+  Unlink,
+} from "@/components/icons"
 import { toast } from "sonner"
 
 import {
   bindGroupConversationProject,
+  listGroupConversationProjects,
   type ClientProjectSummary,
   unbindGroupConversationProject,
 } from "@/lib/project-data-api"
@@ -51,7 +58,6 @@ type GroupConversationProjectsProps = {
   availableProjects: ClientProjectSummary[]
   canManage: boolean
   conversationId: string
-  linkedProjects: ClientConversationProject[]
   onConversationsChanged: () => Promise<void>
   onProjectsChanged: () => Promise<void>
 }
@@ -60,10 +66,23 @@ export function GroupConversationProjects({
   availableProjects,
   canManage,
   conversationId,
-  linkedProjects,
   onConversationsChanged,
   onProjectsChanged,
 }: GroupConversationProjectsProps) {
+  const [revision, refresh] = useState(0)
+  const [snapshot, setSnapshot] = useState<ClientConversationProject[] | null>()
+  useEffect(() => {
+    const controller = new AbortController()
+    void listGroupConversationProjects(conversationId, controller.signal)
+      .then((projects) => {
+        if (!controller.signal.aborted) setSnapshot(projects)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSnapshot(null)
+      })
+    return () => controller.abort()
+  }, [conversationId, revision])
+  const linkedProjects = useMemo(() => snapshot ?? [], [snapshot])
   const [bindDialogOpen, setBindDialogOpen] = useState(false)
   const [binding, setBinding] = useState(false)
   const [keyword, setKeyword] = useState("")
@@ -94,19 +113,28 @@ export function GroupConversationProjects({
     }
     setBindDialogOpen(open)
     if (open) {
+      void onProjectsChanged().catch(() => toast.error("加载项目列表失败"))
       setKeyword("")
       setSelectedProjectId("")
     }
   }
 
   async function handleBind() {
-    if (!canManage || !selectedProjectId || binding) {
+    if (
+      !canManage ||
+      !selectedProjectId ||
+      binding ||
+      !snapshot ||
+      !candidates.some((p) => p.id === selectedProjectId)
+    ) {
       return
     }
 
     setBinding(true)
     try {
       await bindGroupConversationProject(conversationId, selectedProjectId)
+      setSnapshot(undefined)
+      refresh((n) => n + 1)
       setBindDialogOpen(false)
       toast.success("项目已关联")
       await Promise.allSettled([onConversationsChanged(), onProjectsChanged()])
@@ -118,13 +146,20 @@ export function GroupConversationProjects({
   }
 
   async function handleUnbind() {
-    if (!canManage || !unbindTarget || unbinding) {
+    if (
+      !canManage ||
+      !unbindTarget ||
+      unbinding ||
+      !linkedProjectIds.has(unbindTarget.id)
+    ) {
       return
     }
 
     setUnbinding(true)
     try {
       await unbindGroupConversationProject(conversationId, unbindTarget.id)
+      setSnapshot(undefined)
+      refresh((n) => n + 1)
       setUnbindTarget(null)
       toast.success("已解除项目关联")
       await Promise.allSettled([onConversationsChanged(), onProjectsChanged()])
@@ -140,7 +175,7 @@ export function GroupConversationProjects({
       <div className="grid gap-2">
         <div className="flex items-center justify-between gap-2">
           <Label>项目（{linkedProjects.length}）</Label>
-          {canManage && (
+          {canManage && snapshot && (
             <Button
               aria-label="关联项目"
               onClick={() => handleBindDialogOpenChange(true)}
@@ -154,7 +189,15 @@ export function GroupConversationProjects({
           )}
         </div>
         <div className="grid gap-1">
-          {linkedProjects.length === 0 ? (
+          {!snapshot ? (
+            snapshot === null ? (
+              <Button variant="ghost" onClick={() => refresh((n) => n + 1)}>
+                加载项目失败，点击重试
+              </Button>
+            ) : (
+              <span>正在加载项目…</span>
+            )
+          ) : linkedProjects.length === 0 ? (
             <div className="rounded-md border border-dashed px-3 py-8 text-center text-sm text-muted-foreground">
               暂无项目
             </div>
@@ -226,7 +269,7 @@ export function GroupConversationProjects({
               onClick={() => void handleBind()}
               type="button"
             >
-              {binding && <Loader2 className="animate-spin" />}
+              {binding && <LoaderCircle className="animate-spin" />}
               确定
             </Button>
           </DialogFooter>
@@ -258,7 +301,7 @@ export function GroupConversationProjects({
               }}
               variant="destructive"
             >
-              {unbinding && <Loader2 className="animate-spin" />}
+              {unbinding && <LoaderCircle className="animate-spin" />}
               解除关联
             </AlertDialogAction>
           </AlertDialogFooter>

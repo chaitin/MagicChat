@@ -428,7 +428,7 @@ test("加载外壳可关闭；模块渲染失败显示重载入口，并确认�
   assert.equal(reloaded, 1)
 })
 
-test("两层异步模块加载只为任务窗口显示外壳，错误边界不改变主窗口或截图入口", () => {
+test("两层异步模块加载只为任务窗口显示外壳，错误边界不改变主窗口入口", () => {
   const main = readFileSync(new URL("../src/renderer/main.tsx", import.meta.url), "utf8")
   const pages = readFileSync(new URL("../src/renderer/app-pages.tsx", import.meta.url), "utf8")
   for (const source of [main, pages])
@@ -436,6 +436,8 @@ test("两层异步模块加载只为任务窗口显示外壳，错误边界不�
       source,
       /fallback=\{taskWindowMode \? <TaskWindowLoading \/> : <StartupLoading \/>\}/,
     )
-  assert.match(main, /taskWindowMode \? \(\s*<TaskWindowStartupBoundary>/)
-  assert.match(main, /screenshotMode \? \(\s*<ScreenshotOverlay \/>/)
+  assert.match(
+    main,
+    /taskWindowMode \? <TaskWindowStartupBoundary>\{pages\}<\/TaskWindowStartupBoundary> : pages/,
+  )
 })

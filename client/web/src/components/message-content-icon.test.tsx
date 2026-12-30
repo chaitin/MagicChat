@@ -10,6 +10,7 @@ import Loading03Icon from "@hugeicons/core-free-icons/dist/esm/Loading03Icon"
 import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
 import PauseCircleIcon from "@hugeicons/core-free-icons/dist/esm/PauseCircleIcon"
 import PlayCircle02Icon from "@hugeicons/core-free-icons/dist/esm/PlayCircle02Icon"
+import StickerIcon from "@hugeicons/core-free-icons/dist/esm/StickerIcon"
 import Volume02Icon from "@hugeicons/core-free-icons/dist/esm/Volume02Icon"
 
 import { MessageContentIcon } from "./message-content-icon"
@@ -26,6 +27,7 @@ const cases = [
   ["voice", Volume02Icon],
   ["play", PlayCircle02Icon],
   ["pause", PauseCircleIcon],
+  ["sticker", StickerIcon],
 ] as const
 
 describe("Desktop message icons", () => {

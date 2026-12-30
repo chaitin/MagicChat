@@ -110,14 +110,14 @@ describe("ClientProfileProvider", () => {
   })
 
   it("exposes resolved users outside the contact list", () => {
-    const nonFriend = createContact("user-3", "Carol")
+    const resolvedUser = createContact("user-3", "Carol")
     const profileData = createProfileData({
       contacts: [],
-      usersById: { [nonFriend.id]: nonFriend },
+      usersById: { [resolvedUser.id]: resolvedUser },
     })
 
     function ProfileProbe() {
-      return <span>{useClientUserProfile(nonFriend.id)?.name}</span>
+      return <span>{useClientUserProfile(resolvedUser.id)?.name}</span>
     }
 
     render(
@@ -177,12 +177,8 @@ function createProfileData(
   overrides: Partial<ClientProfileData> = {}
 ): ClientProfileData {
   return {
-    acceptFriendRequest: vi.fn(async () => undefined),
     contactApps: [],
-    contactDirectoryMode: "organization",
     contacts: [],
-    createFriendRequest: vi.fn(async () => undefined),
-    incomingFriendRequests: [],
     me: {
       avatar: "",
       createdAt: "2026-07-22T00:00:00Z",
@@ -200,7 +196,6 @@ function createProfileData(
     openDirectConversation: vi.fn(async () => {
       throw new Error("not implemented")
     }),
-    outgoingFriendRequests: [],
     usersById: {},
     ...overrides,
   }

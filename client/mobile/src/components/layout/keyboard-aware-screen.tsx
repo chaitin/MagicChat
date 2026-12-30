@@ -8,6 +8,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native"
+import type { GestureType } from "react-native-gesture-handler"
 import {
   SafeAreaView,
   type Edge,
@@ -24,6 +25,7 @@ type KeyboardAwareScreenProps = React.PropsWithChildren<{
   keyboardShouldPersistTaps?: ScrollViewProps["keyboardShouldPersistTaps"]
   keyboardVerticalOffset?: number
   scrollable?: boolean
+  waitForGesture?: GestureType
 }>
 
 export function KeyboardAwareScreen({
@@ -35,6 +37,7 @@ export function KeyboardAwareScreen({
   keyboardShouldPersistTaps = "handled",
   keyboardVerticalOffset = 0,
   scrollable = true,
+  waitForGesture,
 }: KeyboardAwareScreenProps) {
   const { colors } = useXGUITheme()
   const content = (
@@ -51,7 +54,7 @@ export function KeyboardAwareScreen({
         style={styles.fill}
       >
         {scrollable && elastic ? (
-          <ElasticOverscroll>
+          <ElasticOverscroll waitForGesture={waitForGesture}>
             {(elasticBindings) => (
               <ScrollView
                 {...elasticBindings}

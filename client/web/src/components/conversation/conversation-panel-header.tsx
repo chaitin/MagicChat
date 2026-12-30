@@ -6,7 +6,7 @@ import {
   Settings,
   UserRound,
   UsersRound,
-} from "lucide-react"
+} from "@/components/icons"
 import { type ClientConversation } from "@/lib/client-data-api"
 import { AddGroupMembersDialog } from "@/components/add-group-members-dialog"
 import { AppProfilePopover } from "@/components/app-profile-popover"

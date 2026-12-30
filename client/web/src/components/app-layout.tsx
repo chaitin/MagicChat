@@ -1,21 +1,24 @@
+import { FileText } from "@/components/icons"
+import { Suspense } from "react"
+import { LoadingState } from "@/components/loading-state"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
-  BriefcaseBusiness,
-  FileText,
-  CircleUserRound,
+  Chat,
+  FolderClosed,
   House,
-  Loader2Icon,
-  LogOut,
-  MessageCircleMore,
+  LoaderCircle,
   Moon,
   Settings,
+  SignOut,
   Sun,
   SunMoon,
-  UserRound,
-} from "lucide-react"
-import { Suspense, useState } from "react"
-import { LoadingState } from "@/components/loading-state"
+  User,
+  UserSquare,
+} from "@/components/icons"
+import { useState } from "react"
 import { NavLink, Outlet, useMatch, useNavigate } from "react-router"
 import { toast } from "sonner"
+import { isStorageFailure, sdkError } from "@/sdk/errors"
 
 import { ProfileSettingsDialog } from "@/components/profile-settings-dialog"
 import type { CroppedAvatar } from "@/components/custom-avatar-picker"
@@ -32,7 +35,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { NotificationDot } from "@/components/ui/notification-dot"
 import {
@@ -45,6 +48,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { clientLogout } from "@/lib/client-auth"
+import { useSdk } from "@/sdk/context"
 import {
   updateCurrentClientUser,
   uploadCurrentClientAvatar,
@@ -55,9 +59,9 @@ import { useAppInfo } from "@/lib/app-info-context"
 import { cn } from "@/lib/utils"
 
 const navItems = [
-  { label: "聊天", to: "/chat", icon: MessageCircleMore },
-  { label: "通讯录", to: "/contacts", icon: CircleUserRound },
-  { label: "项目", to: "/projects", icon: BriefcaseBusiness },
+  { label: "聊天", to: "/chat", icon: Chat },
+  { label: "通讯录", to: "/contacts", icon: UserSquare },
+  { label: "项目", to: "/projects", icon: FolderClosed },
   { label: "文档", to: "/documents", icon: FileText },
 ]
 
@@ -71,11 +75,7 @@ type ThemeValue = (typeof themeItems)[number]["value"]
 
 export function AppLayout() {
   const { documentsEnabled } = useAppInfo()
-  const { conversations, incomingFriendRequests, me, refreshMe } =
-    useClientData()
-  const hasPendingFriendRequests = incomingFriendRequests.some(
-    (request) => request.status === "pending"
-  )
+  const { conversations, me, refreshMe } = useClientData()
   const totalUnreadCount = conversations.reduce(
     (total, conversation) =>
       total + (conversation.notificationMuted ? 0 : conversation.unreadCount),
@@ -120,10 +120,7 @@ export function AppLayout() {
               <MainNavItem
                 key={item.to}
                 item={item}
-                showNotification={
-                  (item.to === "/chat" && hasUnreadMessages) ||
-                  (item.to === "/contacts" && hasPendingFriendRequests)
-                }
+                showNotification={item.to === "/chat" && hasUnreadMessages}
                 notificationAnimationActive={
                   item.to === "/chat" && notificationAnimation.active
                 }
@@ -157,6 +154,7 @@ function UserAvatarMenu({
   const { setAuthenticated } = useAppInfo()
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
   const [logoutPending, setLogoutPending] = useState(false)
+  const sdk = useSdk()
   const [profileOpen, setProfileOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const displayName = getUserDisplayName(user)
@@ -165,11 +163,19 @@ function UserAvatarMenu({
     setLogoutPending(true)
 
     try {
-      await clientLogout()
+      if (sdk) await sdk.client.logout()
+      else await clientLogout()
       setAuthenticated(false)
       navigate("/login", { replace: true })
     } catch (error) {
-      toast.error(getLogoutErrorMessage(error))
+      if (sdk && isStorageFailure(error)) {
+        toast.error(sdkError(error), { id: "sdk-close-storage" })
+        setAuthenticated(false)
+        navigate("/login", { replace: true })
+      } else {
+        toast.error(getLogoutErrorMessage(error))
+        if (sdk) location.reload()
+      }
     } finally {
       setLogoutPending(false)
     }
@@ -177,7 +183,8 @@ function UserAvatarMenu({
 
   async function handleAvatarSave(avatar: string) {
     try {
-      await updateCurrentClientUser({ avatar })
+      if (sdk) await sdk.client.account.updateProfile({ avatar })
+      else await updateCurrentClientUser({ avatar })
       await refreshMe()
       toast.success("头像已保存")
     } catch (error) {
@@ -188,7 +195,9 @@ function UserAvatarMenu({
 
   async function handleCustomAvatarSave(avatar: CroppedAvatar) {
     try {
-      const updatedUser = await uploadCurrentClientAvatar(avatar.file)
+      const updatedUser = sdk
+        ? await sdk.client.account.uploadAvatar({ source: avatar.file })
+        : await uploadCurrentClientAvatar(avatar.file)
       await refreshMe()
       toast.success("头像已保存")
       return updatedUser.avatar
@@ -200,7 +209,8 @@ function UserAvatarMenu({
 
   async function handleNicknameSave(nickname: string) {
     try {
-      await updateCurrentClientUser({ nickname })
+      if (sdk) await sdk.client.account.updateProfile({ nickname })
+      else await updateCurrentClientUser({ nickname })
       await refreshMe()
       toast.success("昵称已保存")
     } catch (error) {
@@ -223,9 +233,10 @@ function UserAvatarMenu({
           >
             <Avatar className="size-8 rounded-sm bg-muted group-hover/avatar-trigger:bg-background group-data-[state=open]/avatar-trigger:bg-background after:rounded-sm after:transition-colors group-hover/avatar-trigger:after:border-ring group-data-[state=open]/avatar-trigger:after:border-ring">
               {user.avatar && (
-                <AvatarImage
+                <ProfileAvatarImage
                   alt={displayName}
                   className="rounded-sm"
+                  ownerId={user.id}
                   src={user.avatar}
                 />
               )}
@@ -238,7 +249,7 @@ function UserAvatarMenu({
         <DropdownMenuContent side="right" align="start" className="w-64">
           <UserMenuProfileSummary user={user} />
           <DropdownMenuItem onSelect={() => setProfileOpen(true)}>
-            <UserRound className="size-4" />
+            <User className="size-4" />
             个人资料
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setSettingsOpen(true)}>
@@ -251,7 +262,7 @@ function UserAvatarMenu({
             onSelect={() => setLogoutConfirmOpen(true)}
             variant="destructive"
           >
-            <LogOut className="size-4" />
+            <SignOut className="size-4" />
             退出登录
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -288,7 +299,7 @@ function UserAvatarMenu({
               variant="destructive"
             >
               {logoutPending && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               退出登录
             </AlertDialogAction>
@@ -311,9 +322,10 @@ function UserMenuProfileSummary({ user }: { user: ClientUser }) {
     >
       <Avatar className="row-span-2 size-12 rounded-full bg-muted after:rounded-full">
         {user.avatar && (
-          <AvatarImage
+          <ProfileAvatarImage
             alt={displayName}
             className="rounded-full"
+            ownerId={user.id}
             src={user.avatar}
           />
         )}
@@ -357,9 +369,7 @@ function MainNavItem({
   const active = Boolean(useMatch({ path: item.to, end: false }))
   const Icon = item.icon
   const accessibleLabel = showNotification
-    ? item.to === "/contacts"
-      ? `${item.label}，有新的好友申请`
-      : `${item.label}，有未读消息`
+    ? `${item.label}，有未读消息`
     : item.label
 
   return (
@@ -375,7 +385,7 @@ function MainNavItem({
     >
       <NavLink to={item.to} aria-label={accessibleLabel} title={item.label}>
         <Icon
-          className="size-4 [stroke-width:2] transition-[stroke-width] group-hover/button:[stroke-width:2.5]"
+          className="size-4 transition-[stroke-width] *:[stroke-width:inherit] group-hover/button:[stroke-width:2.5]"
           strokeWidth={2}
         />
         {showNotification && (

@@ -75,7 +75,7 @@ function renderers() {
             return { useXGUITheme: () => ({ colors: {} }) };
           if (path === "@/components/mi-sans-text") return { Text: "Text" };
           if (
-            path === "lucide-react-native" ||
+            path === "@/components/icons/integration-icons" ||
             path === "react-native-svg" ||
             path === "expo-file-system" ||
             path === "@/xgui/components/xgui-loading-icon"

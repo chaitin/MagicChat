@@ -1,5 +1,4 @@
 import * as React from "react"
-import { useLocation } from "react-router"
 
 import { useClientData } from "@/lib/client-data-context"
 import { useRealtime } from "@/lib/realtime-context"
@@ -7,10 +6,8 @@ import { useRealtime } from "@/lib/realtime-context"
 const channelName = "client-user-directory"
 
 export function ClientUserDirectoryRealtimeSync() {
-  const location = useLocation()
   const {
     invalidateUsers,
-    refreshContacts,
     refreshMe,
     updateUserPresence,
     usersById,
@@ -68,23 +65,6 @@ export function ClientUserDirectoryRealtimeSync() {
     }
   }, [invalidateUsers, refreshMe, subscribeRealtimeEvent, updateUserPresence])
 
-  React.useEffect(() => {
-    const refreshFriendData = () => {
-      if (location.pathname.startsWith("/contacts")) {
-        void refreshContacts().catch(() => undefined)
-      }
-    }
-    const unsubscribers = [
-      "friend.request.created",
-      "friend.request.updated",
-      "friendship.created",
-      "friendship.deleted",
-      "contact.directory.mode.updated",
-    ].map((event) => subscribeRealtimeEvent(event, refreshFriendData))
-    return () => {
-      for (const unsubscribe of unsubscribers) unsubscribe()
-    }
-  }, [location.pathname, refreshContacts, subscribeRealtimeEvent])
 
   return null
 }

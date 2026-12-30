@@ -28,7 +28,7 @@ import {
   RTCController,
   incomingRTCInvitations,
   type RTCSession,
-} from "@/domain/rtc/rtc";
+} from "@/adapters/sdk/meetings";
 
 // Exercise the production Provider's effects and closures without rendering its
 // UI. Auth storage adapters, native event delivery, SDK media and server replies
@@ -465,7 +465,7 @@ async function harness(
           Platform: { OS: options.platform ?? "android" },
           AppState: appState,
         };
-      if (name.endsWith("/rtc")) return { incomingRTCInvitations };
+      if ((name.endsWith("/rtc") || name.endsWith("/sdk/meetings"))) return { incomingRTCInvitations };
       throw new Error(name);
     },
   });
@@ -532,14 +532,17 @@ async function harness(
               v.principal_id === id || v.user_id === id,
           };
 
-        if (name === "@/xgui/components/xgui-overlay-host") return { XGUIOverlay: "XGUIOverlay" };
+        if (name === "@/xgui/components/xgui-overlay-host")
+          return { XGUIOverlay: "XGUIOverlay" };
         if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
-        if (name === "./system-picture-in-picture") return {
-          configureSystemPictureInPicture: async () => false,
-          subscribeSystemPictureInPicture: () => () => {},
-          systemPictureInPictureActive: async () => false,
-        };
-        if (name === "@/components/navigation/app-header") return { AppHeader: "AppHeader" };
+        if (name === "./system-picture-in-picture")
+          return {
+            configureSystemPictureInPicture: async () => false,
+            subscribeSystemPictureInPicture: () => () => {},
+            systemPictureInPictureActive: async () => false,
+          };
+        if (name === "@/components/navigation/app-header")
+          return { AppHeader: "AppHeader" };
         if (name === "react")
           return {
             useRef: (current: unknown) => ({ current }),
@@ -606,7 +609,7 @@ async function harness(
             },
           };
         if (name === "./rtc-system") return exportsSystem;
-        if (name.endsWith("/rtc"))
+        if ((name.endsWith("/rtc") || name.endsWith("/sdk/meetings")))
           return { RTCController, incomingRTCInvitations };
         if (name === "expo-notifications")
           return { addNotificationReceivedListener: () => ({ remove() {} }) };
@@ -619,10 +622,11 @@ async function harness(
               },
             }),
           };
-        if (name === "@/providers/auth-provider")
+        if (name === "@/providers/integration-session")
           return {
             useAuth: () => ({ generation: 7 }),
-            useAuthenticatedSession: () => target,
+            useIntegrationGeneration: () => 1,
+            useIntegrationSession: () => target,
           };
         if (name === "@/infrastructure/rtc/device-id")
           return {
@@ -650,7 +654,7 @@ async function harness(
           [
             "expo-router",
             "react-native-safe-area-context",
-            "lucide-react-native",
+            "@/components/icons/integration-icons",
             "@/components/buttons/compact-icon-button",
             "@/components/mi-sans-text",
             "@/xgui",
@@ -901,7 +905,11 @@ for (const meetingStatus of ["open", "active"] as const) {
         () => h.events.includes("media-connect"),
         "meeting media connects",
       );
-      assert.deepEqual(h.syncs, [], "meeting media does not create an outgoing call");
+      assert.deepEqual(
+        h.syncs,
+        [],
+        "meeting media does not create an outgoing call",
+      );
     });
   }
 }

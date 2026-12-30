@@ -6,7 +6,7 @@ import {
   RotateCcw,
   Send,
   Square,
-} from "lucide-react"
+} from "@/components/icons"
 
 import { VoiceRecordingPanel } from "@/components/conversation/conversation-voice-recorder"
 import { Button } from "@/components/ui/button"

@@ -1,16 +1,13 @@
-import { LogInIcon, MoveRight } from "lucide-react"
+import { LogIn, ArrowRight } from "@/components/icons"
 import { useEffect } from "react"
 import { useNavigate } from "react-router"
+import { webAuth } from "@/sdk/runtime"
+import { sdkError } from "@/sdk/errors"
 
 import { Button } from "@/components/ui/button"
 import { LoginForm } from "@/components/login-form"
 import { Separator } from "@/components/ui/separator"
 import { useAppInfo } from "@/lib/app-info-context"
-import {
-  clientEmailCodeLogin,
-  clientLogin,
-  requestClientEmailCode,
-} from "@/lib/client-auth"
 
 const loginPrimaryButtonClass =
   "bg-(--weui-brand-3) text-white hover:bg-(--weui-brand-4) dark:text-white"
@@ -60,7 +57,7 @@ export function LoginPage() {
     account: string
     password: string
   }) {
-    await clientLogin(credentials)
+    await sdkLogin({ email: credentials.account.trim(), password: credentials.password })
     setAuthenticated(true)
     finishLogin()
   }
@@ -69,13 +66,23 @@ export function LoginPage() {
     code: string
     email: string
   }) {
-    await clientEmailCodeLogin(credentials)
+    await sdkLogin(credentials)
     setAuthenticated(true)
     finishLogin()
   }
 
+  async function sdkLogin(
+    input: { email: string; password: string } | { email: string; code: string }
+  ) {
+    try {
+      await (await webAuth()).login(input)
+    } catch (error) {
+      throw Error(sdkError(error), { cause: error })
+    }
+  }
+
   async function handleRequestEmailCode(email: string) {
-    return requestClientEmailCode(email)
+    return (await webAuth()).requestEmailCode(email)
   }
 
   return (
@@ -87,7 +94,7 @@ export function LoginPage() {
               {appName} 智能协作平台
             </h1>
             <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <MoveRight className="size-4" />
+              <ArrowRight className="size-4" />
               <span>登录到{organizationName}的工作空间</span>
             </p>
           </div>
@@ -125,7 +132,7 @@ export function LoginPage() {
                           provider.key
                         )}/start?redirect=${encodeURIComponent(oidcReturn ? `/login?oidc_return=${encodeURIComponent(oidcReturn)}&oidc_authenticated=1` : "/init")}`}
                       >
-                        <LogInIcon data-icon="inline-start" />
+                        <LogIn data-icon="inline-start" />
                         使用 {provider.name} 登录
                       </a>
                     </Button>

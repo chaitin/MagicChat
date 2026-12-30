@@ -1,10 +1,11 @@
-import type { ApiFetch } from "@/data/api-client"
 import {
   PUSH_GATEWAY_URL,
   type PushEnvironment,
   type PushPlatform,
   type PushProviderName,
 } from "@/notifications/push-types"
+
+type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>
 
 const PUSH_REQUEST_TIMEOUT_MS = 5_000
 

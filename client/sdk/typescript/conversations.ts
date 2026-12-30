@@ -1,5 +1,6 @@
 import type { Call, Subscribe, JsonObject, Options } from './common/types.js'
 import { watchQuery } from './common/subscription.js'
+import { serverTime } from './common/projection.js'
 import type { LinkedProfile } from './contacts.js'
 
 export type UnreadSummary = { total: number; unmuted: number; conversations: number; mentioned: number }
@@ -21,6 +22,8 @@ export type Conversation = JsonObject & {
     seq: number
     type: string | null
     summary: string
+    /** 摘要使用的资料 ID，仅用于本地资料变更时重读。 */
+    mentionIds?: string[]
     senderId: string | null
     senderName: string | null
     senderProfile?: LinkedProfile
@@ -28,7 +31,16 @@ export type Conversation = JsonObject & {
     revoked: boolean
   } | null
   lastMessageSeq: number
+  /** 服务端最后消息时间（毫秒）。 */
+  lastMessageAt?: number | null
+  lastEventSeq?: number
+  historyVisibleFromSeq?: number
+  lastMentionedSeq?: number
+  lastChoiceSeq?: number
+  topicName?: string
+  /** 本地有效位置，包含待上报进度和可见历史起点。 */
   lastReadSeq: number
+  /** 仅服务端确认的已读位置。 */
   confirmedReadSeq: number
   unreadCount: number
   mentioned: boolean
@@ -52,6 +64,19 @@ export type Conversation = JsonObject & {
   pinned: boolean
 }
 
+// 只投影原始字段；不在 TS 重算已读、未读和权限。单项、列表、订阅共用此入口。
+function projectConversation(row: Conversation): Conversation {
+  return {
+    ...row,
+    lastMessageAt: serverTime(row.last_message_at),
+    lastEventSeq: row.last_event_seq,
+    historyVisibleFromSeq: row.history_visible_from_seq,
+    lastMentionedSeq: typeof row.last_mentioned_seq === 'number' ? row.last_mentioned_seq : 0,
+    lastChoiceSeq: typeof row.last_choice_seq === 'number' ? row.last_choice_seq : 0,
+    topicName: typeof row.topic_name === 'string' ? row.topic_name : undefined,
+  }
+}
+
 // 只保存当前订阅用到的资料 ID，不保存第二份会话数据。资料尚未齐全时保守重读。
 function referencedProfiles(rows: Conversation[]): Set<string> | undefined {
   const ids = new Set<string>()
@@ -59,6 +84,7 @@ function referencedProfiles(rows: Conversation[]): Set<string> | undefined {
     if (row.profilePending) return undefined
     if (row.entityProfile) ids.add(row.entityProfile.id)
     if (row.lastMessage?.senderId) ids.add(row.lastMessage.senderId)
+    for (const id of row.lastMessage?.mentionIds ?? []) ids.add(id)
   }
   return ids
 }
@@ -107,7 +133,9 @@ export function conversationsAPI(call: Call, subscribe: Subscribe) {
   }
   return {
     get: (id: string, o?: Options & { refresh?: boolean }) =>
-      call<Conversation | null>('conversations.get', { id, refresh: o?.refresh }, o),
+      call<Conversation | null>('conversations.get', { id, refresh: o?.refresh }, o).then(
+        (row) => row && projectConversation(row),
+      ),
     create: (
       input:
         | { type: 'direct'; userId: string }
@@ -124,12 +152,12 @@ export function conversationsAPI(call: Call, subscribe: Subscribe) {
     dismiss: (conversationId: string, o?: Options) => call<JsonObject>('dismiss', { conversationId }, o),
     restore: (conversationId: string, o?: Options) => call<JsonObject>('restore', { conversationId }, o),
     list: (args: ConversationQuery = {}, o?: Options) =>
-      call<Conversation[]>('conversations.list', args, o),
+      call<Conversation[]>('conversations.list', args, o).then((rows) => rows.map(projectConversation)),
     watch: (
       query: ConversationQuery,
       handler: (rows: Conversation[]) => void,
       onError?: (err: unknown) => void,
-    ) => watchConversations(query, handler, onError),
+    ) => watchConversations<Conversation[]>(query, (rows) => handler(rows.map(projectConversation)), onError),
     getUnreadSummary: (o?: Options) => call<UnreadSummary>('conversations.unread', {}, o),
     watchUnreadSummary: (handler: (value: UnreadSummary) => void, onError?: (err: unknown) => void) =>
       watchConversations(null, handler, onError),

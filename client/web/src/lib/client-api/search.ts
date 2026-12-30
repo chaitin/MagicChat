@@ -100,7 +100,7 @@ function appendOptionalSearchParam(
   }
 }
 
-function normalizeMessageSearchResult(
+export function normalizeMessageSearchResult(
   item: MessageSearchItemResponse
 ): ClientMessageSearchResult {
   const conversation = item.conversation

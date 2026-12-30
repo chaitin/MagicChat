@@ -1,3 +1,4 @@
+import { bindDocumentSession } from "@/adapters/sdk/document-session";
 import {
   createContext,
   useContext,
@@ -6,23 +7,24 @@ import {
   type ReactNode,
 } from "react";
 import { AppState } from "react-native";
-import { useAuth, useAuthenticatedSession } from "@/providers/auth-provider";
-import { createMobileIntegrations } from "@/data/integration-sdk";
+import { useSessionScope } from "@/providers/sdk-workspace";
 import type {
   IntegrationClient,
   ModuleSnapshot,
-} from "../../../sdk/typescript/integrations";
+} from "@/adapters/sdk/contracts";
 const Modules = createContext<ModuleSnapshot | null>(null);
 const Context = createContext<Promise<IntegrationClient> | null>(null);
 export function IntegrationProvider({ children }: { children: ReactNode }) {
-  const target = useAuthenticatedSession();
-  const { generation } = useAuth();
+  const sessionScope = useSessionScope();
+  const session = sessionScope?.session;
   const scope = JSON.stringify([
-    target.id,
-    target.url,
-    target.userId,
-    generation,
+    session?.account.key,
+    sessionScope?.generation,
   ]);
+  useEffect(
+    () => (session ? bindDocumentSession(session) : undefined),
+    [session],
+  );
   const [modules, setModules] = useState<{
     scope: string;
     snapshot: ModuleSnapshot;
@@ -34,12 +36,15 @@ export function IntegrationProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let closed = false;
     let stop: (() => void) | undefined;
-    const client = createMobileIntegrations(target);
+    if (!session) return;
+    const client = Promise.resolve({
+      ...session.client,
+      close: async () => {},
+    });
     setEntry({ scope, client });
     void client
       .then(async (sdk) => {
         if (closed) {
-          await sdk.close();
           return;
         }
         stop = sdk.subscribe((event) => {
@@ -58,9 +63,8 @@ export function IntegrationProvider({ children }: { children: ReactNode }) {
       closed = true;
       stop?.();
       subscription.remove();
-      void client.then((sdk) => sdk.close()).catch(() => {});
     };
-  }, [scope, target]);
+  }, [scope, session]);
   return (
     <Modules.Provider
       value={modules?.scope === scope ? modules.snapshot : null}

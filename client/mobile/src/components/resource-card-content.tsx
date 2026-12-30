@@ -1,4 +1,4 @@
-import { View } from "react-native"
+import { View } from "react-native";
 import {
   ArrowUpRight,
   FileText,
@@ -9,10 +9,10 @@ import {
   Workflow,
   Video,
   Phone,
-} from "lucide-react-native"
-import { Text } from "@/components/mi-sans-text"
-import { useXGUITheme } from "@/xgui"
-import type { ResourceCardPresentation } from "../../../shared/resource-card"
+} from "@/components/icons/integration-icons";
+import { Text } from "@/components/mi-sans-text";
+import { useXGUITheme } from "@/xgui";
+import type { ResourceCardPresentation } from "../../../shared/resource-card";
 const icons = {
   document: FileText,
   table: Table2,
@@ -22,22 +22,22 @@ const icons = {
   diagram: Workflow,
   video: Video,
   phone: Phone,
-}
+};
 export function ResourceCardContent({
   title,
   presentation,
 }: {
-  title: string
-  presentation: ResourceCardPresentation
+  title: string;
+  presentation: ResourceCardPresentation;
 }) {
-  const { colors } = useXGUITheme()
+  const { colors } = useXGUITheme();
   const tone =
     presentation.tone === "neutral"
       ? colors.textSecondary
       : presentation.tone === "green"
         ? colors.brand
-        : colors[presentation.tone]
-  const Icon = icons[presentation.icon]
+        : colors[presentation.tone];
+  const Icon = icons[presentation.icon];
   return (
     <View style={{ width: "100%", gap: 12 }}>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
@@ -131,5 +131,5 @@ export function ResourceCardContent({
         )}
       </View>
     </View>
-  )
+  );
 }

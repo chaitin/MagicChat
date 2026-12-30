@@ -1,5 +1,4 @@
-import { AccountDeactivationScreen } from "@/features/me/account-deactivation-screen"
+import { SDKDeactivationScreen } from "@/features/accounts/sdk-deactivation-screen"
+import { signedInAccountRoute } from "@/navigation/runtime-route"
 
-export default function AccountDeactivationRoute() {
-  return <AccountDeactivationScreen />
-}
+export default signedInAccountRoute(SDKDeactivationScreen)

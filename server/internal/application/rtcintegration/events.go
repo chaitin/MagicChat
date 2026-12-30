@@ -74,7 +74,7 @@ func (s *EventReceiver) Receive(ctx context.Context, event contracts.Event) erro
 			if content.Notification != nil {
 				if _, err := s.recordMessage(ctx, tx, content.Notification, event.ID, event.IntegrationID, "", "", 0); err != nil {
 					code := messageapp.ErrorCodeOf(err)
-					if code != messageapp.CodeForbidden && code != messageapp.CodeNotFound && code != messageapp.CodeDirectFriendshipRequired && code != messageapp.CodeDirectMessageUnavailable {
+					if code != messageapp.CodeForbidden && code != messageapp.CodeNotFound && code != messageapp.CodeDirectMessageUnavailable {
 						return err
 					}
 				} else {
@@ -256,7 +256,7 @@ func (s *EventReceiver) Receive(ctx context.Context, event contracts.Event) erro
 					result, err := s.recordMessage(ctx, tx, payload.Notification, messageID, event.IntegrationID, event.SessionID, payload.Purpose, event.Version)
 					if err != nil {
 						code := messageapp.ErrorCodeOf(err)
-						if code == messageapp.CodeForbidden || code == messageapp.CodeNotFound || code == messageapp.CodeDirectFriendshipRequired || code == messageapp.CodeDirectMessageUnavailable {
+						if code == messageapp.CodeForbidden || code == messageapp.CodeNotFound || code == messageapp.CodeDirectMessageUnavailable {
 							payload.MessageID = ""
 						} else {
 							return err

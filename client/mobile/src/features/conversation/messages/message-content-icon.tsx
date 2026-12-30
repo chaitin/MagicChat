@@ -14,7 +14,8 @@ import PlayCircle02Icon from "@hugeicons/core-free-icons/dist/esm/PlayCircle02Ic
 import Volume02Icon from "@hugeicons/core-free-icons/dist/esm/Volume02Icon"
 import { useEffect, useState, type ReactNode } from "react"
 import { Animated, Easing } from "react-native"
-import Svg, { Circle, Path } from "react-native-svg"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 
 // Individual imports keep the rest of the icon catalog out of the mobile bundle.
 const icons = {
@@ -36,30 +37,12 @@ const icons = {
 
 export type MessageContentIconKind = keyof typeof icons
 
-export function MessageContentIcon({ kind, color, size, strokeWidth = size === 28 ? 1.5 : 2 }: {
+export function MessageContentIcon({ kind, color, size = iconSizes.small }: {
   kind: MessageContentIconKind
   color: string
-  size: number
-  strokeWidth?: number
+  size?: number
 }) {
-  const icon = (
-    <Svg height={size} width={size} viewBox="0 0 24 24" fill="none">
-      {icons[kind].map(([tag, attributes]) => {
-        const paint = {
-          fill: attributes.fill === "currentColor" ? color : "none",
-          stroke: attributes.stroke === "currentColor" ? color : "none",
-          strokeWidth,
-          strokeLinecap: attributes.strokeLinecap,
-          strokeLinejoin: attributes.strokeLinejoin,
-        }
-        return tag === "circle" ? (
-          <Circle key={attributes.key} cx={attributes.cx} cy={attributes.cy} r={attributes.r} {...paint} />
-        ) : (
-          <Path key={attributes.key} d={attributes.d} {...paint} />
-        )
-      })}
-    </Svg>
-  )
+  const icon = <AppIcon icon={icons[kind]} color={color} size={size} />
   return kind === "loading" ? <RotatingMessageIcon size={size}>{icon}</RotatingMessageIcon> : icon
 }
 

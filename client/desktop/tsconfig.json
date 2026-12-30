@@ -15,7 +15,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "types": ["node", "vite/client"],
-    "paths": { "@/*": ["./src/renderer/*"], "livekit-client": ["./node_modules/livekit-client"] }
+    "paths": {
+      "@/*": ["./src/renderer/*"],
+      "@magicchat/client-sdk/desktop": ["../sdk/dist/hosts/desktop.d.ts", "../sdk/hosts/desktop.ts"]
+    }
   },
   "include": ["src", "tests", "*.config.ts"]
 }

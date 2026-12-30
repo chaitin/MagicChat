@@ -4,31 +4,28 @@ import type {
   DesktopProjectList,
   DesktopProjectSummary,
 } from "../../shared/account-data"
-import type { AuthenticatedClient } from "./authenticated-client"
 import type { AvatarDescriptor } from "./avatar-types"
 import type { ContactManager } from "./contact-manager"
 import { retryNetworkAction } from "./retry.ts"
+import { projectReceipt } from "./project-receipt.ts"
 
-export class ProjectManager {
-  private readonly client: AuthenticatedClient
-  private readonly contacts: ContactManager
-  private readonly currentUser: AvatarDescriptor
+export type ProjectClient = {
+  get(endpoint: string): Promise<unknown>
+  post(endpoint: string, body: Record<string, unknown>): Promise<unknown>
+}
 
-  constructor(
-    client: AuthenticatedClient,
-    contacts: ContactManager,
-    currentUser: AvatarDescriptor,
-  ) {
+export class ProjectCatalog {
+  protected readonly client: ProjectClient
+
+  constructor(client: ProjectClient) {
     this.client = client
-    this.contacts = contacts
-    this.currentUser = currentUser
   }
 
   async listBindableProjects(): Promise<DesktopProjectSummary[]> {
     return (await this.listProjects()).projects
   }
 
-  async listProjects(): Promise<DesktopProjectList> {
+  async listProjects(onCover?: (id: string, source: string) => void): Promise<DesktopProjectList> {
     const projects: DesktopProjectSummary[] = []
     let personalProject: DesktopProjectSummary | null = null
     const seenCursors = new Set<string>()
@@ -57,7 +54,12 @@ export class ProjectManager {
         if (!isRecord(project) || typeof project.is_personal !== "boolean") {
           throw new AuthFailure("invalid_response", "项目列表响应格式不正确")
         }
-        if (!project.is_personal) projects.push(summary)
+        if (!project.is_personal) {
+          projects.push(summary)
+          // 原地址只交给主进程本次快照的收集器，不放入跨窗口的项目摘要。
+          if (typeof project.avatar === "string" && project.avatar && project.avatar.length <= 2048)
+            onCover?.(summary.id, project.avatar)
+        }
       }
       cursor = data.next_cursor ?? null
       if (cursor && (!data.projects.length || seenCursors.has(cursor))) {
@@ -86,7 +88,18 @@ export class ProjectManager {
       name,
       group_ids: input.groupIds,
     })
-    return projectSummary(data)
+    return projectReceipt(() => projectSummary(data))
+  }
+}
+
+export class ProjectManager extends ProjectCatalog {
+  private readonly contacts: ContactManager
+  private readonly currentUser: AvatarDescriptor
+
+  constructor(client: ProjectClient, contacts: ContactManager, currentUser: AvatarDescriptor) {
+    super(client)
+    this.contacts = contacts
+    this.currentUser = currentUser
   }
 
   getAvatarDescriptor(projectId: string): Promise<AvatarDescriptor> {

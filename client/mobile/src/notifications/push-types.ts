@@ -1,5 +1,5 @@
 import type { AuthenticatedTarget } from "@/core/server-target"
-import { createAccountId } from "@/data/auth/account-store"
+import { createAccountId } from "@/application/migration/legacy-account-id"
 
 export const PUSH_GATEWAY_URL = "https://push.jiying.chat"
 export const PUSH_GRANT_RENEWAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1_000

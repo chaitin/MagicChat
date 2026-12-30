@@ -49,7 +49,7 @@ test("权限设置 Dialog 打开设置时保持显示，仅取消会关闭", asy
 test("系统相册选择器不提前申请照片库读取权限", async () => {
   const [composerPicker, profile] = await Promise.all([
     source("src/features/conversation/composer/message-upload-picker.ts"),
-    source("src/features/me/profile-screen.tsx"),
+    source("src/features/me/profile-view.tsx"),
   ])
   assert.match(composerPicker, /ImagePicker\.launchImageLibraryAsync/)
   assert.match(profile, /ImagePicker\.launchImageLibraryAsync/)
@@ -63,7 +63,7 @@ test("相机入口统一使用直接申请和永久拒绝 Dialog", async () => {
   const [composerPicker, composer, profile, scanner] = await Promise.all([
     source("src/features/conversation/composer/message-upload-picker.ts"),
     source("src/features/conversation/composer/message-composer.tsx"),
-    source("src/features/me/profile-screen.tsx"),
+    source("src/features/me/profile-view.tsx"),
     source("src/features/qr-scanner/qr-scanner-screen.tsx"),
   ])
   assert.match(composerPicker, /requestPermissionForUserAction\([\s\S]*?getCameraPermissionsAsync[\s\S]*?requestCameraPermissionsAsync/)

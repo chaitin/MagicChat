@@ -1,3 +1,5 @@
+import { parseDocumentLink } from "../../../../../../shared/document-workspace"
+import { openDocument } from "../../documents/document-navigation"
 import {
   documentCardPresentation,
   type DocumentCardMetadata,
@@ -7,8 +9,7 @@ import { useId, useState, type ReactNode } from "react"
 import { parseContactLink } from "../../../../../../shared/contact-links"
 import { cardDisplayTitle } from "../../../../../../shared/card-title"
 import { parseTaskLink } from "../../../../../../shared/task-links"
-import { parseDocumentLink } from "../../../../../../shared/document-workspace"
-import { openDocument } from "../../documents/document-navigation"
+import type { ChatTarget } from "../../../../shared/sdk-compose"
 import { openContactEvent } from "@/components/send-namecard-button"
 import {
   CalendarCheckIcon,
@@ -105,6 +106,8 @@ export function CardBody({
   format,
   source,
   targetId,
+  cardSource,
+  onOpenProject,
   title,
   description,
   url,
@@ -113,7 +116,11 @@ export function CardBody({
   description: string
   url: string
   targetId: string
-} & DocumentCardMetadata) {
+  format?: DocumentCardMetadata["format"]
+  source?: DocumentCardMetadata["source"]
+  cardSource?: ChatTarget | null
+  onOpenProject?: () => void
+}) {
   const { showToast } = useAnimatedToast()
 
   async function openLink() {
@@ -156,7 +163,12 @@ export function CardBody({
 
   async function openTask(projectId: string, taskId: string) {
     try {
-      const result = await window.desktop!.taskWindows.open({ targetId, projectId, taskId })
+      const result = await window.desktop!.taskWindows.open({
+        targetId,
+        projectId,
+        taskId,
+        cardSource: cardSource ?? undefined,
+      })
       if (!result.ok) throw new Error(result.error.message)
     } catch (reason) {
       showToast({
@@ -169,6 +181,7 @@ export function CardBody({
   return (
     <button
       type="button"
+      disabled={!url}
       className={
         resource
           ? "block w-72 max-w-full cursor-pointer rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -182,13 +195,15 @@ export function CardBody({
           openDocument(targetId, document)
           return
         }
+        if (onOpenProject) return onOpenProject()
         if (task) {
           void openTask(task.projectId, task.taskId)
           return
         }
-        const target = parseContactLink(url)
-        if (target)
-          window.dispatchEvent(new CustomEvent(openContactEvent, { detail: { targetId, target } }))
+        if (contact)
+          window.dispatchEvent(
+            new CustomEvent(openContactEvent, { detail: { targetId, target: contact } }),
+          )
         else if (!url.startsWith("jiying:")) void openLink()
         else showToast({ status: "error", title: "卡片链接格式不正确" })
       }}
@@ -205,7 +220,7 @@ export function CardBody({
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate">{displayTitle}</span>
-            {task ? (
+            {task && (taskStatus || taskPriority) ? (
               <span className="flex items-center text-xs text-muted-foreground">
                 {taskStatus && <span className="truncate">{taskStatus}</span>}
                 {taskStatus && taskPriority && (
@@ -343,7 +358,7 @@ export function ChoiceBody({
       ) : (
         <div className="grid gap-2">{optionRows}</div>
       )}
-      {!answered && (
+      {!answered && canRespond && (
         <div className="mt-3 border-t border-foreground/10 pt-3">
           <Button
             className="w-full bg-xgui-brand text-background hover:bg-xgui-brand-4 hover:text-background active:bg-xgui-brand-5"

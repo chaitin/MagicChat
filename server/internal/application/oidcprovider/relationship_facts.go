@@ -94,7 +94,7 @@ func (s *Service) RelationshipsCheck(w http.ResponseWriter, r *http.Request) {
 			result, err = s.relationshipFacts(r.Context(), c, result)
 			if err != nil {
 				var denied *rtcaccess.Error
-				if errors.As(err, &denied) && denied.Status < 500 || errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, directmessagepolicy.ErrFriendshipRequired) || errors.Is(err, directmessagepolicy.ErrRecipientUnavailable) {
+				if errors.As(err, &denied) && denied.Status < 500 || errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, directmessagepolicy.ErrRecipientUnavailable) {
 					result.Allowed = false
 				} else {
 					fail(w, 503, "temporarily_unavailable")
@@ -108,7 +108,7 @@ func (s *Service) RelationshipsCheck(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Service) relationshipFacts(ctx context.Context, c RelationshipRequest, out RelationshipFacts) (RelationshipFacts, error) {
 	db := s.Storage.db(ctx)
-	policy := rtcaccess.NewChatPolicy(directmessagepolicy.New(relationshipDirectorySettings{DB: db}))
+	policy := rtcaccess.NewChatPolicy(directmessagepolicy.New())
 	member := func(id, user string) (RelationshipConversation, error) {
 		own, role, err := policy.Member(db, id, c.Subject)
 		if err != nil {
@@ -208,15 +208,4 @@ func (s *Service) relationshipFacts(ctx context.Context, c RelationshipRequest, 
 		out.Allowed = true
 	}
 	return out, nil
-}
-
-type relationshipDirectorySettings struct{ DB *gorm.DB }
-
-func (s relationshipDirectorySettings) ContactDirectoryMode(ctx context.Context) (string, error) {
-	var settings store.AppSettings
-	err := s.DB.WithContext(ctx).Select("contact_directory_mode").First(&settings, "id=?", store.AppSettingsID).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return store.ContactDirectoryModeOrganization, nil
-	}
-	return settings.ContactDirectoryMode, err
 }

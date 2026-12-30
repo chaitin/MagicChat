@@ -8,11 +8,13 @@ export type ConversationPanelMessage = {
   author: string
   avatar: string
   body: ClientMessage["body"]
+  summary?: string
   choice?: ClientMessage["choice"]
   canRevoke: boolean
   createdAt: string
   delegatedByName: string
   deliveryStatus?: "sending" | "failed"
+  pendingImageId?: number
   mentionTarget: ConversationPanelMentionTarget | null
   reactionVersion: number
   reactions: ClientMessage["reactions"]
@@ -33,6 +35,7 @@ export type ConversationPanelMessageTopic = {
 }
 
 export type ConversationPanelTopicReply = {
+  sender?: { id: string; type: "user" | "app" }
   author: string
   avatar: string
   id: string

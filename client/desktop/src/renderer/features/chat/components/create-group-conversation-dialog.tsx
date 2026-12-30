@@ -45,7 +45,7 @@ export function CreateGroupConversationDialog({
   apps: DesktopContactApp[]
   loading: boolean
   onClose: () => void
-  onCreated: (conversation: DesktopConversation) => void
+  onCreated: (conversation: Pick<DesktopConversation, "id">) => void
 }) {
   const { showToast } = useAnimatedToast()
   const nameId = useId()
@@ -93,14 +93,22 @@ export function CreateGroupConversationDialog({
     if (!canCreate || !window.desktop) return
     setCreating(true)
     try {
-      const result = await window.desktop.accountData.createGroupConversation({
-        targetId,
-        name: name.trim(),
-        memberIds: contacts
-          .filter((contact) => selected.has(candidateKey(contact)))
-          .map((contact) => contact.id),
-        appIds: apps.filter((app) => selected.has(candidateKey(app))).map((app) => app.id),
-      })
+      const result = window.desktop.sdkOffice
+        ? await window.desktop.sdkOffice.createGroup({
+            targetId,
+            name: name.trim(),
+            members: source
+              .filter((c) => selected.has(candidateKey(c)))
+              .map((c) => ({ id: c.id, type: c.avatarType })),
+          })
+        : await window.desktop.accountData.createGroupConversation({
+            targetId,
+            name: name.trim(),
+            memberIds: contacts
+              .filter((contact) => selected.has(candidateKey(contact)))
+              .map((contact) => contact.id),
+            appIds: apps.filter((app) => selected.has(candidateKey(app))).map((app) => app.id),
+          })
       if (!result.ok) throw new Error(result.error.message)
       showToast({ title: "群聊已创建", status: "success" })
       onCreated(result.data)

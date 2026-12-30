@@ -1,4 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
+import { useComposerDraft } from "@/features/chat/composer/use-composer-draft"
 import { MemoryRouter } from "react-router"
 import { expect, it, vi } from "vitest"
 
@@ -28,7 +36,9 @@ it("shows the assistant mention picker in a direct chat without member metadata"
   const editor = screen.getByPlaceholderText("输入消息")
   fireEvent.change(editor, { target: { value: "@" } })
   expect(screen.getByRole("button", { name: /茉莉/ })).toBeInTheDocument()
-  expect(screen.queryByRole("button", { name: /所有人/ })).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole("button", { name: /所有人/ })
+  ).not.toBeInTheDocument()
 })
 
 it("allows Enter text sending while an attachment send is in progress", () => {
@@ -110,7 +120,7 @@ it("selects a video and sends it with a caption", async () => {
   )
 })
 
-it("keeps typing local and synchronizes on debounce, blur, send, and switch", async () => {
+it("每次输入立即交给会话，失焦、发送和切换不重复回写", async () => {
   vi.useFakeTimers()
   const onDraftChange = vi.fn()
   const onSendMessage = vi.fn(async () => true)
@@ -138,11 +148,9 @@ it("keeps typing local and synchronizes on debounce, blur, send, and switch", as
 
   fireEvent.change(editor, { target: { value: "连续按键" } })
   expect(editor).toHaveValue("连续按键")
-  expect(onDraftChange).not.toHaveBeenCalled()
-  vi.advanceTimersByTime(399)
-  expect(onDraftChange).not.toHaveBeenCalled()
-  vi.advanceTimersByTime(1)
   expect(onDraftChange).toHaveBeenLastCalledWith("连续按键", [])
+  window.dispatchEvent(new Event("pagehide"))
+  expect(onDraftChange).toHaveBeenCalledTimes(1)
 
   onDraftChange.mockClear()
   fireEvent.change(editor, { target: { value: "失焦保存" } })
@@ -243,7 +251,8 @@ it("clears the submitted text immediately without clearing new input", async () 
 
   fireEvent.keyDown(editor, { key: "Enter" })
   expect(editor).toHaveValue("")
-  expect(onDraftChange).toHaveBeenLastCalledWith("", [])
+  // 立即清空展示，不能在 SDK 受理之前清空持久草稿。
+  expect(onDraftChange).not.toHaveBeenCalled()
 
   fireEvent.change(editor, { target: { value: "第二条" } })
   expect(editor).toHaveValue("第二条")
@@ -286,6 +295,43 @@ it("retains a rejected send and prevents rapid duplicate sends", async () => {
   expect(editor).toHaveValue("")
   resolve(false)
   await waitFor(() => expect(editor).toHaveValue("不能丢"))
+})
+
+it("旧视图离开后收到回执，不写回旧正文也不清空下一次进入的新编辑", async () => {
+  const first = {
+    start: 0,
+    end: 2,
+    label: "甲",
+    id: "a",
+    targetType: "user" as const,
+  }
+  const second = { ...first, label: "乙", id: "b" }
+  const onDraftChange = vi.fn()
+  let rejectSend!: (value: boolean) => void
+  const onSendMessage = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        rejectSend = resolve
+      })
+  )
+  const { result,unmount } = renderHook(() =>
+    useComposerDraft({
+      conversationId: conversation.id,
+      draft: "@甲你好",
+      draftMentions: [first],
+      onDraftChange,
+      onSendMessage,
+    })
+  )
+  act(() => {
+    void result.current.submitDraft(vi.fn())
+  })
+  act(() => result.current.setLocalDraftContent("@乙再见", [second]))
+  expect(onDraftChange).toHaveBeenCalledWith("@乙再见",[second])
+  unmount()
+  await act(async () => rejectSend(true))
+  expect(onDraftChange).toHaveBeenCalledTimes(1)
+  expect(onSendMessage).toHaveBeenCalledTimes(1)
 })
 
 const conversation: ClientConversation = {

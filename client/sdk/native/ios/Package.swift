@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "DianbaoSDK",
+    name: "MagicChatSDK",
     platforms: [.iOS(.v16)],
-    products: [.library(name: "DianbaoSDK", targets: ["DianbaoSDK"])],
+    products: [.library(name: "MagicChatSDK", targets: ["MagicChatSDK"])],
     targets: [
-        .binaryTarget(name: "DianbaoCore", path: "DianbaoCore.xcframework"),
-        .target(name: "DianbaoSDK", dependencies: ["DianbaoCore"], linkerSettings: [
+        .binaryTarget(name: "MagicChatCore", path: "MagicChatCore.xcframework"),
+        .target(name: "MagicChatSDK", dependencies: ["MagicChatCore"], linkerSettings: [
             .linkedLibrary("sqlite3"), .linkedFramework("Security"), .linkedFramework("SystemConfiguration")
         ])
     ]

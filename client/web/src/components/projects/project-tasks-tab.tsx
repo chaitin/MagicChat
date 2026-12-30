@@ -21,7 +21,7 @@ import {
   ListTodo,
   Plus,
   Search,
-} from "lucide-react"
+} from "@/components/icons"
 
 import { CreateProjectTaskDialog } from "@/components/projects/create-project-task-dialog"
 import { ProjectTaskDetailsDialog } from "@/components/projects/project-task-details-dialog"
@@ -34,7 +34,7 @@ import type {
   ProjectTask,
   ProjectTaskPriority,
   ProjectTaskStatus,
-} from "@/components/projects/project-types"
+} from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,

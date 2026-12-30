@@ -1,7 +1,7 @@
 // 用本地发行包或解包目录作为只读基线，不执行基线包中的 JS。
 import ts from 'typescript'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,7 +18,9 @@ function load(input, label) {
     dir = join(target, 'package')
   }
   const meta = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
-  if (meta.name !== '@dianbao/client-sdk') throw new Error(label + '不是 Client SDK')
+  // 旧版基线可以使用历史 npm scope，待发布包必须使用正式名称。
+  if (meta.name !== '@magicchat/client-sdk' && !(label === '基线' && /^@[^/]+\/client-sdk$/.test(meta.name)))
+    throw new Error(label + '不是 Client SDK')
   const entries = new Map()
   for (const [key, path] of Object.entries(meta.exports)) {
     const file = join(dir, path)
@@ -52,7 +54,7 @@ function check(before, after) {
     for (const sample of samples) {
       const file = join(temp, alias + '-' + sample + '.mts')
       const source = readFileSync(join(root, 'tests/api', sample + '.mts'), 'utf8')
-      writeFileSync(file, source.replaceAll('@dianbao/client-sdk', alias))
+      writeFileSync(file, source.replaceAll('@magicchat/client-sdk', alias))
       files.push(file)
     }
   }
@@ -115,7 +117,13 @@ function check(before, after) {
   console.log('入口、声明及旧调用样例通过：' + before.meta.version + ' → ' + after.meta.version)
 }
 try {
-  const before = load(process.argv[2] ?? join(root, 'artifacts/dianbao-client-sdk-0.17.0.tgz'), '基线')
+  const baseline = () => {
+    const dir = join(root, 'artifacts')
+    const files = readdirSync(dir).filter((file) => file.endsWith('-client-sdk-0.17.0.tgz'))
+    if (files.length !== 1) throw new Error('请指定唯一的本地基线包路径')
+    return join(dir, files[0])
+  }
+  const before = load(process.argv[2] ?? baseline(), '基线')
   const after = load(process.argv[3] ?? root, '当前构建')
   check(before, after)
 } catch (error) {

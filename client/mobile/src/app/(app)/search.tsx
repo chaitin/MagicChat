@@ -1,1 +1,4 @@
-export { SearchScreen as default } from "@/features/search/search-screen"
+import { SDKSearchRoute } from "@/navigation/conversation-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(SDKSearchRoute)

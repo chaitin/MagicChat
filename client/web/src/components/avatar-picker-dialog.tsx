@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Loader2Icon, X } from "lucide-react"
+import { LoaderCircle, X } from "@/components/icons"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -168,7 +168,7 @@ function AvatarPickerDialogContent({
               type="button"
             >
               {saving && (
-                <Loader2Icon aria-hidden="true" className="animate-spin" />
+                <LoaderCircle aria-hidden="true" className="animate-spin" />
               )}
               保存
             </Button>

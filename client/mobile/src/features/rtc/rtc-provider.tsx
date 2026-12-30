@@ -1,13 +1,17 @@
+import MinimizeScreenIcon from "@hugeicons/core-free-icons/dist/esm/MinimizeScreenIcon";
+import MaximizeScreenIcon from "@hugeicons/core-free-icons/dist/esm/MaximizeScreenIcon";
+import PhoneData from "@hugeicons/core-free-icons/dist/esm/PhoneIcon";
+import VideoData from "@hugeicons/core-free-icons/dist/esm/Video01Icon";
+import CameraRotated01Icon from "@hugeicons/core-free-icons/dist/esm/CameraRotated01Icon";
+import PictureInPictureOnIcon from "@hugeicons/core-free-icons/dist/esm/PictureInPictureOnIcon";
 import { useIntegrations } from "@/providers/integration-provider";
-import type { IntegrationClient } from "../../../../sdk/typescript/integrations";
+import type { IntegrationClient } from "@/adapters/sdk/contracts";
 import { createMeetingSession } from "@/infrastructure/rtc/meeting-session";
-import { resolvePrivatePushRoute } from "@/notifications/push-private-server-api";
+
 import * as Notifications from "expo-notifications";
-import { parsePushNotificationData } from "@/notifications/push-types";
-import { loadPushDelegation } from "@/notifications/push-registration-store";
 import { attachRTCSystem } from "./rtc-system";
 import { useLocalSearchParams } from "expo-router";
-import { useRealtime } from "@/realtime/realtime-context";
+
 import {
   createContext,
   useContext,
@@ -20,13 +24,40 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Alert, AppState, Keyboard, Platform, Pressable, StatusBar, View } from "react-native";
+import {
+  Alert,
+  AppState,
+  Keyboard,
+  Platform,
+  Pressable,
+  StatusBar,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/mi-sans-text";
-import { activeAccountMeeting, meetingTakenOver } from "../../../../shared/meeting-presence";
-import { Phone, Video, ChevronRight, PictureInPicture2, Maximize2, Minimize2, SwitchCamera } from "lucide-react-native";
-import { configureSystemPictureInPicture, enterSystemPictureInPicture, subscribeSystemPictureInPicture, systemPictureInPictureActive } from "./system-picture-in-picture";
-import { useAuth, useAuthenticatedSession } from "@/providers/auth-provider";
+import {
+  activeAccountMeeting,
+  meetingTakenOver,
+} from "../../../../shared/meeting-presence";
+import {
+  Phone,
+  Video,
+  ChevronRight,
+  PictureInPicture2,
+  Maximize2,
+  Minimize2,
+  SwitchCamera,
+} from "@/components/icons/integration-icons";
+import {
+  configureSystemPictureInPicture,
+  enterSystemPictureInPicture,
+  subscribeSystemPictureInPicture,
+  systemPictureInPictureActive,
+} from "./system-picture-in-picture";
+import {
+  useIntegrationSession as useAuthenticatedSession,
+  useIntegrationGeneration,
+} from "@/providers/integration-session";
 import { CompactIconButton } from "@/components/buttons/compact-icon-button";
 import { AppHeader } from "@/components/navigation/app-header";
 import { XGUIButton, useXGUITheme } from "@/xgui";
@@ -35,7 +66,7 @@ import {
   RTCController,
   incomingRTCInvitations,
   type RTCTransport,
-} from "@/domain/rtc/rtc";
+} from "@/adapters/sdk/meetings";
 import { MobileRTCMedia } from "./rtc-media";
 import {
   createRTCDeviceID,
@@ -119,9 +150,8 @@ function ReadyMobileRTCProvider({
   sdk: Promise<IntegrationClient>;
   children: ReactNode;
 }) {
-  const { subscribeRTC } = useRealtime();
   const session = useAuthenticatedSession();
-  const { generation } = useAuth();
+  const generation = useIntegrationGeneration();
   const [pageRuntime, setPageRuntime] = useState<{
     runtime: ReturnType<typeof createMeetingRuntime>;
     settings: boolean;
@@ -141,7 +171,11 @@ function ReadyMobileRTCProvider({
     [],
   );
   const setSettings = (value: boolean) =>
-    setPageRuntime(value ? { runtime, settings: true, revision: ++pageSequence.current } : null);
+    setPageRuntime(
+      value
+        ? { runtime, settings: true, revision: ++pageSequence.current }
+        : null,
+    );
   const configuration = useSyncExternalStore(
     runtime.module.subscribe,
     runtime.module.getSnapshot,
@@ -150,22 +184,9 @@ function ReadyMobileRTCProvider({
     let mounted = true;
     const subscription = Notifications.addNotificationReceivedListener(
       (notification) => {
-        const payload = parsePushNotificationData(
-          notification.request.content.data,
-        );
-        if (!payload || !payload.event.startsWith("rtc.")) return;
-        void loadPushDelegation()
-          .then((delegation) => {
-            if (
-              mounted &&
-              delegation?.grantId === payload.grantId &&
-              delegation.target.id === session.id &&
-              delegation.target.url === session.url &&
-              delegation.target.userId === session.userId
-            )
-              void runtime.controller.refresh();
-          })
-          .catch(() => undefined);
+        const event = notification.request.content.data?.event;
+        if (mounted && typeof event === "string" && event.startsWith("rtc."))
+          void runtime.controller.refresh();
       },
     );
     return () => {
@@ -175,41 +196,22 @@ function ReadyMobileRTCProvider({
   }, [runtime, session]);
   useEffect(
     () =>
-      subscribeRTC?.(() => {
-        void sdk.then((client) => client.meetings.invalidate()).catch(() => {});
-      }),
-    [sdk, subscribeRTC],
-  );
-  useEffect(
-    () =>
       attachRTCSystem(
         runtime.controller,
         JSON.stringify([session.id, session.url, session.userId, generation]),
         async (event) => {
-          const delegation = await loadPushDelegation();
-          if (
-            !delegation ||
-            delegation.grantId !== event.grantId ||
-            delegation.status !== "registered" ||
-            delegation.target.id !== session.id ||
-            delegation.target.url !== session.url ||
-            delegation.target.userId !== session.userId
-          )
-            return null;
-          const route = await resolvePrivatePushRoute(
-            session,
-            event.routeToken!,
-            { sdk },
-          ).catch((error) => {
-            if (
-              error &&
-              typeof error === "object" &&
-              "status" in error &&
-              [401, 403, 404, 410].includes(Number(error.status))
-            )
-              return null;
-            throw error;
-          });
+          const route = await (await sdk).push
+            .resolve(event.routeToken!)
+            .catch((error) => {
+              if (
+                error &&
+                typeof error === "object" &&
+                "status" in error &&
+                [401, 403, 404, 410].includes(Number(error.status))
+              )
+                return null;
+              throw error;
+            });
           if (!route?.rtcSessionId || route.rtcInvitationId !== event.callUUID)
             return null;
           await runtime.controller.refresh();
@@ -225,12 +227,20 @@ function ReadyMobileRTCProvider({
     const subscription = AppState.addEventListener("change", (state) => {
       const revision = ++transition;
       if (state === "active") runtime.controller.setForeground(true);
-      else if (state === "background") void (Platform.OS === "ios"
-        ? enterSystemPictureInPicture(runtime.scope)
-        : systemPictureInPictureActive(runtime.scope)).catch(() => false).then((pip) => {
-        if (revision === transition && AppState.currentState === "background")
-          runtime.controller.setForeground(pip, !pip);
-      });
+      else if (state === "background")
+        void (
+          Platform.OS === "ios"
+            ? enterSystemPictureInPicture(runtime.scope)
+            : systemPictureInPictureActive(runtime.scope)
+        )
+          .catch(() => false)
+          .then((pip) => {
+            if (
+              revision === transition &&
+              AppState.currentState === "background"
+            )
+              runtime.controller.setForeground(pip, !pip);
+          });
     });
     return () => {
       transition++;
@@ -252,7 +262,12 @@ function ReadyMobileRTCProvider({
           const current = runtime.controller.getSnapshot();
           if (!current.mediaActive && !current.recovering && !current.joining)
             runtime.controller.close();
-          setPageRuntime({ runtime, settings: false, launchMode: mode, revision: ++pageSequence.current });
+          setPageRuntime({
+            runtime,
+            settings: false,
+            launchMode: mode,
+            revision: ++pageSequence.current,
+          });
           runtime.controller.restore();
         },
         setSettings,
@@ -273,17 +288,56 @@ export function RTCActiveMeetingBanner() {
   );
   const { colors } = useXGUITheme();
   const meeting = activeAccountMeeting(state?.sessions ?? []);
-  if (!runtime?.moduleEnabled || !meeting || meeting.connection?.id === meeting.lease?.connection_id || state?.mediaActive || state?.recovering || state?.joining) return null;
+  if (
+    !runtime?.moduleEnabled ||
+    !meeting ||
+    meeting.connection?.id === meeting.lease?.connection_id ||
+    state?.mediaActive ||
+    state?.recovering ||
+    state?.joining
+  )
+    return null;
   const Icon = meeting.media_mode === "audio" ? Phone : Video;
-  return <Pressable accessibilityRole="button" accessibilityLabel="会议进行中，查看或接管"
-    onPress={() => { void runtime.controller.openRecord(meeting.id).catch(() => Alert.alert("打开会议失败", "会议状态已变化，请稍后重试")); }}
-    style={({ pressed }) => ({ marginHorizontal: 8, marginBottom: 8, minHeight: 44, paddingHorizontal: 12, paddingVertical: 10,
-      borderRadius: 8, backgroundColor: colors.background1, flexDirection: "row", alignItems: "center", gap: 10, opacity: pressed ? 0.6 : 1 })}>
-    <Icon size={18} color={colors.link} />
-    <Text style={{ flex: 1, color: colors.textPrimary, fontSize: 14, fontWeight: "500" }}>会议进行中</Text>
-    <Text style={{ color: colors.link, fontSize: 12 }}>查看或接管</Text>
-    <ChevronRight size={16} color={colors.link} />
-  </Pressable>;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="会议进行中，查看或接管"
+      onPress={() => {
+        void runtime.controller
+          .openRecord(meeting.id)
+          .catch(() =>
+            Alert.alert("打开会议失败", "会议状态已变化，请稍后重试"),
+          );
+      }}
+      style={({ pressed }) => ({
+        marginHorizontal: 8,
+        marginBottom: 8,
+        minHeight: 44,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+        borderRadius: 8,
+        backgroundColor: colors.background1,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        opacity: pressed ? 0.6 : 1,
+      })}
+    >
+      <Icon size={18} color={colors.link} />
+      <Text
+        style={{
+          flex: 1,
+          color: colors.textPrimary,
+          fontSize: 14,
+          fontWeight: "500",
+        }}
+      >
+        会议进行中
+      </Text>
+      <Text style={{ color: colors.link, fontSize: 12 }}>查看或接管</Text>
+      <ChevronRight size={16} color={colors.link} />
+    </Pressable>
+  );
 }
 
 export function useRTCConversationActions(
@@ -312,7 +366,7 @@ export function useRTCConversationActions(
     );
     if (!meeting && !state.creationEnabled) return [];
     const audio = {
-      icon: Phone,
+      icon: PhoneData,
       label: meeting ? "加入会议" : "语音通话",
       onPress: () => {
         if (meeting) runtime.controller.select(meeting);
@@ -370,19 +424,33 @@ function CallHost({
   const [fullScreen, setFullScreen] = useState(false);
   const [fullScreenControls, setFullScreenControls] = useState(false);
   const [switchingCamera, setSwitchingCamera] = useState(false);
-  const presentationState = useRef({ fullScreen, fullScreenControls, audioMini });
+  const presentationState = useRef({
+    fullScreen,
+    fullScreenControls,
+    audioMini,
+  });
   useLayoutEffect(() => {
     presentationState.current = { fullScreen, fullScreenControls, audioMini };
   }, [fullScreen, fullScreenControls, audioMini]);
   const ownedConnection = useRef<string | null>(null);
   useEffect(() => {
     const ownedSession = state.selected;
-    if (state.mediaActive && ownedSession?.connection?.connection_phase === "connected") {
+    if (
+      state.mediaActive &&
+      ownedSession?.connection?.connection_phase === "connected"
+    ) {
       ownedConnection.current = ownedSession.connection.id;
     }
-    if (!state.mediaActive && !state.recovering && !state.joining && meetingTakenOver(ownedSession, ownedConnection.current)) {
+    if (
+      !state.mediaActive &&
+      !state.recovering &&
+      !state.joining &&
+      meetingTakenOver(ownedSession, ownedConnection.current)
+    ) {
       ownedConnection.current = null;
-      void configureSystemPictureInPicture(runtime.scope, false).catch(() => {});
+      void configureSystemPictureInPicture(runtime.scope, false).catch(
+        () => {},
+      );
       setSystemPiP(false);
       setFullScreen(false);
       setFullScreenControls(false);
@@ -391,7 +459,14 @@ function CallHost({
       controller.minimize();
       controller.close();
     }
-  }, [state.selected, state.mediaActive, state.recovering, state.joining, controller, runtime]);
+  }, [
+    state.selected,
+    state.mediaActive,
+    state.recovering,
+    state.joining,
+    controller,
+    runtime,
+  ]);
   const handleMenuOpenChange = useCallback((open: boolean) => {
     if (open) setFullScreenControls(false);
   }, []);
@@ -402,26 +477,43 @@ function CallHost({
   }, [fullScreenControls]);
   const pictureInPictureCall = owns && !!session && session.status !== "ended";
   // Reset presentation before committing the ended page so its exit stays visible.
-  if (!pictureInPictureCall && (fullScreen || fullScreenControls || systemPiP || audioMini)) {
+  if (
+    !pictureInPictureCall &&
+    (fullScreen || fullScreenControls || systemPiP || audioMini)
+  ) {
     setFullScreen(false);
     setFullScreenControls(false);
     setSystemPiP(false);
     setAudioMini(false);
   }
   useLayoutEffect(() => {
-    if (!pictureInPictureCall && state.selected?.status === "ended" && ownedConnection.current)
+    if (
+      !pictureInPictureCall &&
+      state.selected?.status === "ended" &&
+      ownedConnection.current
+    )
       controller.restore();
   }, [pictureInPictureCall, state.selected?.status, controller]);
   useEffect(() => {
-    void configureSystemPictureInPicture(runtime.scope, pictureInPictureCall, session?.media_mode === "audio").catch(() => {});
-    return () => { void configureSystemPictureInPicture(runtime.scope, false).catch(() => {}); };
+    void configureSystemPictureInPicture(
+      runtime.scope,
+      pictureInPictureCall,
+      session?.media_mode === "audio",
+    ).catch(() => {});
+    return () => {
+      void configureSystemPictureInPicture(runtime.scope, false).catch(
+        () => {},
+      );
+    };
   }, [runtime.scope, pictureInPictureCall, session?.media_mode]);
   useEffect(() => {
     let restoreRequested = false;
-    let startingPresentation: (typeof presentationState.current & {
-      sessionId: string;
-      minimized: boolean;
-    }) | undefined;
+    let startingPresentation:
+      | (typeof presentationState.current & {
+          sessionId: string;
+          minimized: boolean;
+        })
+      | undefined;
     const restoreFullScreen = () => {
       restoreRequested = true;
       setFullScreen(true);
@@ -429,62 +521,78 @@ function CallHost({
       controller.restore();
       controller.setForeground(true);
     };
-    const stop = subscribeSystemPictureInPicture(runtime.scope, (active, restore, presentation, starting) => {
-      const presenting = active || !!starting;
-      if (Platform.OS === "ios" && starting && !active && !startingPresentation) {
-        const current = controller.getSnapshot();
-        if (current.selected && current.selected.status !== "ended") {
-          startingPresentation = {
-            ...presentationState.current,
-            sessionId: current.selected.id,
-            minimized: current.minimized,
-          };
+    const stop = subscribeSystemPictureInPicture(
+      runtime.scope,
+      (active, restore, presentation, starting) => {
+        const presenting = active || !!starting;
+        if (
+          Platform.OS === "ios" &&
+          starting &&
+          !active &&
+          !startingPresentation
+        ) {
+          const current = controller.getSnapshot();
+          if (current.selected && current.selected.status !== "ended") {
+            startingPresentation = {
+              ...presentationState.current,
+              sessionId: current.selected.id,
+              minimized: current.minimized,
+            };
+          }
         }
-      }
-      setSystemPiP(presenting);
-      if (presenting) {
-        if (active) startingPresentation = undefined;
-        restoreRequested = false;
-        // Android puts the Activity itself in PiP. AVKit owns a separate
-        // window, so leave the underlying conversation interactive on iOS.
-        setFullScreen(Platform.OS !== "ios");
-        controller.minimize();
-        setFullScreenControls(false);
-        controller.setForeground(true);
-      } else if (presentation === "compact") {
-        startingPresentation = undefined;
-        restoreRequested = true;
-        setFullScreen(false);
-        setFullScreenControls(false);
-        setAudioMini(false);
-        controller.minimize();
-        controller.setForeground(AppState.currentState === "active", AppState.currentState !== "active");
-      } else if (restore === true) {
-        startingPresentation = undefined;
-        restoreFullScreen();
-      } else if (startingPresentation) {
-        // A failed automatic start has no manual promise to restore its UI.
-        // Only roll back while the same live meeting still owns the source.
-        const previous = startingPresentation;
-        startingPresentation = undefined;
-        restoreRequested = true;
-        const current = controller.getSnapshot().selected;
-        if (current?.id === previous.sessionId && current.status !== "ended") {
-          setFullScreen(previous.fullScreen);
-          setFullScreenControls(previous.fullScreenControls);
-          setAudioMini(previous.audioMini);
-          if (previous.minimized) controller.minimize();
-          else controller.restore();
-          if (AppState.currentState !== "active") controller.setForeground(false, true);
+        setSystemPiP(presenting);
+        if (presenting) {
+          if (active) startingPresentation = undefined;
+          restoreRequested = false;
+          // Android puts the Activity itself in PiP. AVKit owns a separate
+          // window, so leave the underlying conversation interactive on iOS.
+          setFullScreen(Platform.OS !== "ios");
+          controller.minimize();
+          setFullScreenControls(false);
+          controller.setForeground(true);
+        } else if (presentation === "compact") {
+          startingPresentation = undefined;
+          restoreRequested = true;
+          setFullScreen(false);
+          setFullScreenControls(false);
+          setAudioMini(false);
+          controller.minimize();
+          controller.setForeground(
+            AppState.currentState === "active",
+            AppState.currentState !== "active",
+          );
+        } else if (restore === true) {
+          startingPresentation = undefined;
+          restoreFullScreen();
+        } else if (startingPresentation) {
+          // A failed automatic start has no manual promise to restore its UI.
+          // Only roll back while the same live meeting still owns the source.
+          const previous = startingPresentation;
+          startingPresentation = undefined;
+          restoreRequested = true;
+          const current = controller.getSnapshot().selected;
+          if (
+            current?.id === previous.sessionId &&
+            current.status !== "ended"
+          ) {
+            setFullScreen(previous.fullScreen);
+            setFullScreenControls(previous.fullScreenControls);
+            setAudioMini(previous.audioMini);
+            if (previous.minimized) controller.minimize();
+            else controller.restore();
+            if (AppState.currentState !== "active")
+              controller.setForeground(false, true);
+          }
+        } else if (!restoreRequested) {
+          // Android also omits restore when PiP is closed in the background.
+          // No further AppState event is guaranteed to stop the hidden camera.
+          setFullScreen(false);
+          setFullScreenControls(false);
+          if (AppState.currentState !== "active")
+            controller.setForeground(false, true);
         }
-      } else if (!restoreRequested) {
-        // Android also omits restore when PiP is closed in the background.
-        // No further AppState event is guaranteed to stop the hidden camera.
-        setFullScreen(false);
-        setFullScreenControls(false);
-        if (AppState.currentState !== "active") controller.setForeground(false, true);
-      }
-    });
+      },
+    );
     return stop;
   }, [controller, runtime.scope]);
   useEffect(() => {
@@ -513,7 +621,8 @@ function CallHost({
   );
   const presented = !!(session || runtime.moduleOpen);
   const detachedPiP = systemPiP && Platform.OS === "ios";
-  const visible = available && presented && !detachedPiP && (!hidden || systemPiP);
+  const visible =
+    available && presented && !detachedPiP && (!hidden || systemPiP);
   useLayoutEffect(() => {
     if (visible) Keyboard.dismiss();
   }, [visible]);
@@ -538,26 +647,35 @@ function CallHost({
     if (Platform.OS === "ios") {
       // Start while the scene and source are visible, then reveal chat in the
       // same update that hides the source. AVKit owns the only iOS window.
-      void enterSystemPictureInPicture(runtime.scope).catch(() => false).then((started) => {
-        if (!currentSession()) return;
-        if (!started) {
-          setSystemPiP(false);
-          setFullScreen(false);
-          controller.restore();
-          Alert.alert("无法开启画中画", "系统暂时无法开启画中画，请稍后重试。");
-          return;
-        }
-        setSystemPiP(true);
-        minimize();
-      });
+      void enterSystemPictureInPicture(runtime.scope)
+        .catch(() => false)
+        .then((started) => {
+          if (!currentSession()) return;
+          if (!started) {
+            setSystemPiP(false);
+            setFullScreen(false);
+            controller.restore();
+            Alert.alert(
+              "无法开启画中画",
+              "系统暂时无法开启画中画，请稍后重试。",
+            );
+            return;
+          }
+          setSystemPiP(true);
+          minimize();
+        });
     } else minimize();
   };
   const dismiss = () => {
-    if (fullScreen) { setFullScreen(false); return; }
+    if (fullScreen) {
+      setFullScreen(false);
+      return;
+    }
     setFullScreen(false);
     setAudioMini(false);
     if (runtime.settings) runtime.setSettings(false);
-    else if (Platform.OS === "ios" && owns && session?.status !== "ended") minimizeMeeting();
+    else if (Platform.OS === "ios" && owns && session?.status !== "ended")
+      minimizeMeeting();
     else if (owns || invitation) {
       if (!owns && invitation) setDismissedInvitation(invitationKey);
       controller.minimize();
@@ -580,24 +698,57 @@ function CallHost({
         {!detachedPiP && (fullScreen || systemPiP) && <StatusBar hidden />}
         <FloatingMeetingSurface
           mini={!!floating && !systemPiP}
-          dock={Platform.OS !== "ios" && presented && hidden && !floating && !systemPiP}
+          dock={
+            Platform.OS !== "ios" &&
+            presented &&
+            hidden &&
+            !floating &&
+            !systemPiP
+          }
           textColor={colors.textPrimary}
-          hidden={detachedPiP || !presented || (hidden && !floating && !systemPiP)}
+          hidden={
+            detachedPiP || !presented || (hidden && !floating && !systemPiP)
+          }
           systemPiP={systemPiP}
           fullScreen={fullScreen}
           backgroundColor={colors.background0}
           onRestore={controller.restore}
-          onCompact={Platform.OS !== "ios" && session?.media_mode === "audio" ? () => { setFullScreen(false); setAudioMini(false); controller.minimize(); } : undefined}
+          onCompact={
+            Platform.OS !== "ios" && session?.media_mode === "audio"
+              ? () => {
+                  setFullScreen(false);
+                  setAudioMini(false);
+                  controller.minimize();
+                }
+              : undefined
+          }
           onAccessibilityEscape={dismiss}
         >
-          {!hidden && !fullScreen && !floating && !systemPiP && (runtime.settings || !owns || session?.media_mode !== "video") && (
-            <AppHeader
-              title={runtime.settings ? "来电设置" : session ? (session.status === "ended" ? "会议详情" : session.media_mode === "audio" ? "语音会议" : "视频会议")
-                : runtime.launchMode ? (runtime.launchMode === "audio" ? "发起语音会议" : "发起视频会议") : "会议"}
-              onBackPress={dismiss}
-              safeArea={false}
-            />
-          )}
+          {!hidden &&
+            !fullScreen &&
+            !floating &&
+            !systemPiP &&
+            (runtime.settings || !owns || session?.media_mode !== "video") && (
+              <AppHeader
+                title={
+                  runtime.settings
+                    ? "来电设置"
+                    : session
+                      ? session.status === "ended"
+                        ? "会议详情"
+                        : session.media_mode === "audio"
+                          ? "语音会议"
+                          : "视频会议"
+                      : runtime.launchMode
+                        ? runtime.launchMode === "audio"
+                          ? "发起语音会议"
+                          : "发起视频会议"
+                        : "会议"
+                }
+                onBackPress={dismiss}
+                safeArea={false}
+              />
+            )}
           <MeetingPage
             key={runtime.scope + ":" + runtime.origin}
             origin={runtime.origin}
@@ -608,60 +759,92 @@ function CallHost({
             settings={runtime.settings}
             launchMode={runtime.launchMode}
             launchRevision={runtime.launchRevision}
-            visible={presented && (!hidden || !!floating || (owns && session?.media_mode === "audio") || systemPiP)}
+            visible={
+              presented &&
+              (!hidden ||
+                !!floating ||
+                (owns && session?.media_mode === "audio") ||
+                systemPiP)
+            }
             mini={hidden || !!floating || systemPiP}
             fullScreen={fullScreen || systemPiP}
             systemPiP={systemPiP}
-            mediaControls={!systemPiP && !floating &&
-            owns &&
-            !!session &&
-            !hidden && !runtime.settings && fullScreenControls && (
-              <View
-                style={{
-                  position: "absolute",
-                  top: 8 + (fullScreen ? insets.top : 0),
-                  right: 8 + insets.right,
-                  zIndex: 2,
-                  flexDirection: "row",
-                  padding: 2,
-                  borderRadius: 22,
-                  backgroundColor: "#16161699",
-                }}
-              >
-                {session.media_mode === "video" && state.mediaActive && state.camera && (
+            mediaControls={
+              !systemPiP &&
+              !floating &&
+              owns &&
+              !!session &&
+              !hidden &&
+              !runtime.settings &&
+              fullScreenControls && (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: 8 + (fullScreen ? insets.top : 0),
+                    right: 8 + insets.right,
+                    zIndex: 2,
+                    flexDirection: "row",
+                    padding: 2,
+                    borderRadius: 22,
+                    backgroundColor: "#16161699",
+                  }}
+                >
+                  {session.media_mode === "video" &&
+                    state.mediaActive &&
+                    state.camera && (
+                      <CompactIconButton
+                        icon={CameraRotated01Icon}
+                        accessibilityLabel="翻转摄像头"
+                        buttonSize={36}
+                        iconColor="white"
+                        disabled={state.busy || state.recovering}
+                        loading={switchingCamera}
+                        onPress={() => {
+                          setSwitchingCamera(true);
+                          void media
+                            .switchCamera()
+                            .catch(() => {
+                              const now = controller.getSnapshot();
+                              if (
+                                now.selected?.id === session.id &&
+                                now.camera &&
+                                now.mediaActive
+                              )
+                                Alert.alert(
+                                  "无法翻转摄像头",
+                                  "请检查另一侧镜头是否可用，或关闭摄像头后重新打开。",
+                                );
+                            })
+                            .finally(() => setSwitchingCamera(false));
+                        }}
+                      />
+                    )}
                   <CompactIconButton
-                    icon={SwitchCamera}
-                    accessibilityLabel="翻转摄像头"
+                    icon={fullScreen ? MinimizeScreenIcon : MaximizeScreenIcon}
+                    accessibilityLabel={
+                      fullScreen
+                        ? "退出全屏"
+                        : session?.media_mode === "audio"
+                          ? "全屏会议"
+                          : "全屏视频"
+                    }
                     buttonSize={36}
                     iconColor="white"
-                    disabled={state.busy || state.recovering}
-                    loading={switchingCamera}
                     onPress={() => {
-                      setSwitchingCamera(true);
-                      void media.switchCamera().catch(() => {
-                        const now = controller.getSnapshot();
-                        if (now.selected?.id === session.id && now.camera && now.mediaActive)
-                          Alert.alert("无法翻转摄像头", "请检查另一侧镜头是否可用，或关闭摄像头后重新打开。");
-                      }).finally(() => setSwitchingCamera(false));
+                      setFullScreenControls(false);
+                      setFullScreen(!fullScreen);
                     }}
                   />
-                )}
-                <CompactIconButton
-                  icon={fullScreen ? Minimize2 : Maximize2}
-                  accessibilityLabel={fullScreen ? "退出全屏" : session?.media_mode === "audio" ? "全屏会议" : "全屏视频"}
-                  buttonSize={36}
-                  iconColor="white"
-                  onPress={() => { setFullScreenControls(false); setFullScreen(!fullScreen); }}
-                />
-                <CompactIconButton
-                  icon={PictureInPicture2}
-                  accessibilityLabel="画中画"
-                  buttonSize={36}
-                  iconColor="white"
-                  onPress={minimizeMeeting}
-                />
-              </View>
-            )}
+                  <CompactIconButton
+                    icon={PictureInPictureOnIcon}
+                    accessibilityLabel="画中画"
+                    buttonSize={36}
+                    iconColor="white"
+                    onPress={minimizeMeeting}
+                  />
+                </View>
+              )
+            }
             controlsVisible={fullScreenControls && !systemPiP && !floating}
             onToggleControls={() => setFullScreenControls(!fullScreenControls)}
             onMenuOpenChange={handleMenuOpenChange}
@@ -755,6 +938,9 @@ export function MobileRTCSettings() {
 export function useRTCModuleActions() {
   const runtime = useContext(Context);
   return runtime?.moduleEnabled
-    ? { openMeetings: runtime.openMeetings, openSettings: () => runtime.setSettings(true) }
+    ? {
+        openMeetings: runtime.openMeetings,
+        openSettings: () => runtime.setSettings(true),
+      }
     : null;
 }

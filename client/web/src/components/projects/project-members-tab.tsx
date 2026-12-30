@@ -1,5 +1,5 @@
 import * as React from "react"
-import { Loader2 } from "lucide-react"
+import { LoaderCircle } from "@/components/icons"
 
 import { ProjectMemberAvatar } from "@/components/projects/project-member-avatar"
 import { Badge } from "@/components/ui/badge"
@@ -12,7 +12,7 @@ import {
   ItemTitle,
 } from "@/components/ui/item"
 import { ScrollArea } from "@/components/ui/scroll-area"
-import { useClientData } from "@/lib/client-data-context"
+import { useUserLookup } from "@/features/profile/user-lookup"
 import type { ClientProjectMember } from "@/lib/project-data-api"
 import {
   hydrateClientProjectMembers,
@@ -20,7 +20,7 @@ import {
 } from "@/lib/project-members"
 
 export function ProjectMembersTab({ projectId }: { projectId: string }) {
-  const { ensureUsers, usersById } = useClientData()
+  const { ensureUsers, usersById } = useUserLookup()
   const [error, setError] = React.useState("")
   const [loading, setLoading] = React.useState(true)
   const [storedMembers, setMembers] = React.useState<ClientProjectMember[]>([])
@@ -58,7 +58,7 @@ export function ProjectMembersTab({ projectId }: { projectId: string }) {
   if (loading) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center gap-2 bg-muted/10 text-sm text-muted-foreground">
-        <Loader2 className="size-4 animate-spin" />
+        <LoaderCircle className="size-4 animate-spin" />
         正在加载成员
       </div>
     )

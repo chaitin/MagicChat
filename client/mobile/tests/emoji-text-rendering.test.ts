@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
+import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
 import test from "node:test"
 import vm from "node:vm"
 import React from "react"
@@ -67,9 +68,10 @@ const mentions = loadComponent("features/conversation/messages/message-mention-t
   "@/domain/messages/message-links": { linkifyMessageText },
   "@/xgui": theme,
 })
-const markdown = loadComponent("features/conversation/messages/markdown-message.tsx", {
+const markdown = loadComponent("features/conversation/messages/markdown-fallback.tsx", {
   "react-native": native,
-  "lucide-react-native": { Check: host },
+  "@/components/icons/app-icon": { AppIcon: host },
+  "@hugeicons/core-free-icons/dist/esm/CheckIcon": CheckIcon,
   "expo-router": { useRouter: () => ({ push() {} }) },
   "@/components/mi-sans-text": textModule,
   "@/features/conversation/messages/message-mention-text": mentions,
@@ -208,7 +210,7 @@ test("共享Text递归处理嵌套Fragment及数组而不改变文字", () => {
 })
 
 test("Markdown普通/加粗/斜体/代码文本全部使用同源emoji", () => {
-  const html = renderToStaticMarkup(React.createElement(markdown.MarkdownMessage, {
+  const html = renderToStaticMarkup(React.createElement(markdown.MarkdownFallback, {
     ...mentionProps, content: "普通🙂 **加粗😂** *斜体😮‍💨* `代码😵‍💫`", serverUrl: "",
   }))
   assertEmojiFonts(html, ["🙂", "😂", "😮‍💨", "😵‍💫"])
@@ -216,7 +218,7 @@ test("Markdown普通/加粗/斜体/代码文本全部使用同源emoji", () => {
 })
 
 test("Markdown链接没有下划线，保留点击、Emoji字体与删除线", () => {
-  const html = renderToStaticMarkup(React.createElement(markdown.MarkdownMessage, {
+  const html = renderToStaticMarkup(React.createElement(markdown.MarkdownFallback, {
     ...mentionProps,
     content: "[说明🙂](https://example.invalid) ~~删除~~",
     serverUrl: "https://server.invalid",

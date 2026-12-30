@@ -1,1 +1,4 @@
-export { EntityDetailScreen as default } from "@/features/entity-details/entity-detail-screen"
+import { SDKDirectoryRoute } from "@/navigation/directory-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(({ session }) => <SDKDirectoryRoute session={session} page="entity" />)

@@ -58,30 +58,10 @@ export type ResolveClientUsersResponse = {
   users?: ContactUserResponse[]
 }
 
-export type ContactDirectoryMode = "friends" | "organization"
 
 export type ListClientContactsResponse = {
   apps?: ContactAppResponse[]
-  directory_mode?: ContactDirectoryMode
   groups?: ContactGroupResponse[]
-  user_ids?: string[]
-}
-
-export type FriendRequestResponse = {
-  addressee_user_id?: string
-  created_at?: string
-  handled_at?: string | null
-  id?: string
-  requester_user_id?: string
-  status?: string
-  updated_at?: string
-}
-
-export type ListFriendRequestsResponse = {
-  requests?: FriendRequestResponse[]
-}
-
-export type SearchContactUsersResponse = {
   user_ids?: string[]
 }
 
@@ -356,6 +336,11 @@ export type FileMessageBodyResponse = {
   type?: "file"
 }
 
+export type StickerMessageBodyResponse = {
+  type?: "sticker"
+  sticker_id?: string
+}
+
 export type ImageMessageBodyResponse = {
   caption?: string
   caption_type?: "text" | "markdown"
@@ -385,6 +370,7 @@ export type VoiceMessageBodyResponse = {
 }
 
 export type ForwardBundleItemBodyResponse =
+  | StickerMessageBodyResponse
   | TextMessageBodyResponse
   | MarkdownMessageBodyResponse
   | LinkMessageBodyResponse
@@ -494,6 +480,7 @@ export type FriendshipCreatedSystemEventBodyResponse = {
 }
 
 export type MessageBodyResponse =
+  | StickerMessageBodyResponse
   | TextMessageBodyResponse
   | MarkdownMessageBodyResponse
   | ChoiceMessageBodyResponse
@@ -520,6 +507,7 @@ export type MessageBodyResponse =
 
 export type MessageResponse = {
   body?: MessageBodyResponse
+  summary?: string
   choice?: MessageChoiceStateResponse | null
   client_message_id?: string
   conversation_id?: string
@@ -768,16 +756,6 @@ export type ClientUser = {
   status: "active" | "disabled"
 }
 
-export type FriendRequest = {
-  addresseeUserId: string
-  createdAt: string
-  handledAt: string | null
-  id: string
-  requesterUserId: string
-  status: "accepted" | "canceled" | "pending" | "rejected"
-  updatedAt: string
-}
-
 export type ContactUser = {
   entityRevision?: number
   avatar: string
@@ -802,7 +780,7 @@ export type ContactApp = {
   description: string
   id: string
   name: string
-  online: boolean
+  online?: boolean
   type: "app"
 }
 
@@ -1091,6 +1069,8 @@ export type ClientFileMessageBody = {
 
 export type ImageCaptionType = "text" | "markdown"
 
+export type ClientStickerMessageBody = { type: "sticker"; stickerId: string }
+
 export type ClientImageMessageBody = {
   caption?: string
   captionType?: ImageCaptionType
@@ -1113,7 +1093,7 @@ export type ClientVideoMessageBody = {
 
 export type ClientVoiceMessageBody = {
   contentType: string
-  durationMS: number
+  durationMs: number
   fileId: string
   sizeBytes: number
   transcript: string
@@ -1121,6 +1101,7 @@ export type ClientVoiceMessageBody = {
 }
 
 export type ClientForwardableMessageBody =
+  | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
   | ClientLinkMessageBody
@@ -1239,6 +1220,7 @@ export type ClientFriendshipCreatedSystemEventBody = {
 }
 
 export type ClientMessageBody =
+  | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
   | ClientChoiceMessageBody
@@ -1266,6 +1248,7 @@ export type ClientMessageBody =
   | ClientFriendshipCreatedSystemEventBody
 
 export type ClientMessage = {
+  summary?: string
   body: ClientMessageBody
   clientMessageId: string
   choice?: ClientMessageChoiceState
@@ -1284,6 +1267,7 @@ export type ClientMessage = {
   topic?: ClientMessageTopic
   virtualType?: "topic_source"
   deliveryStatus?: "sending" | "failed"
+  pendingImageId?: number
   retry?: () => void
 }
 

@@ -15,17 +15,20 @@ pub(crate) struct LoadOptions {
     pub(super) refresh: bool,
     pub(super) full: bool,
     pub(super) basic: bool,
+    pub(super) presence_request: Option<u64>,
 }
 impl LoadOptions {
     pub(super) const CARD: Self = Self {
         basic: true,
         refresh: false,
         full: false,
+        presence_request: None,
     };
     pub(crate) const FULL: Self = Self {
         basic: false,
         refresh: true,
         full: true,
+        presence_request: None,
     };
 }
 
@@ -48,7 +51,8 @@ struct Load {
     invalidated: bool,
     superseded: bool,
     newer_presence: bool,
-    waiters: Vec<oneshot::Sender<Result<bool>>>,
+    // 仅在线补查关联桥接请求 ID。普通资料读取保持共享任务原有的完成语义。
+    waiters: Vec<(Option<u64>, oneshot::Sender<Result<bool>>)>,
 }
 #[derive(Default)]
 pub(crate) struct Profiles {
@@ -196,9 +200,33 @@ impl Client {
             state.recheck.insert(key);
         }
     }
-    pub(crate) async fn profiles_query(&self, op: &str, a: &Value, p: usize) -> Result {
+    pub(crate) async fn profiles_query(
+        &self,
+        op: &str,
+        a: &Value,
+        p: usize,
+        request: u64,
+    ) -> Result {
         if op == "presence.get" {
             let key = (kind_of(&text(a, "kind")?)?, Id::read(&a["id"])?);
+            // 仅订阅补查允许联网。资料版本不包含在线状态，条件请求的 unchanged 不能补齐它。
+            // 复用资料队列按 ID 去重、分批及防止旧回执覆盖实时事件，桥上只返回在线字段。
+            if a["fillMissing"] == true
+                && matches!(key.0, "users" | "apps")
+                && self.online.get()
+                && !self.profiles.borrow().presence.contains_key(&key)
+            {
+                self.load_profile(
+                    key.0,
+                    key.1,
+                    p,
+                    LoadOptions {
+                        presence_request: Some(request),
+                        ..LoadOptions::FULL
+                    },
+                )
+                .await?;
+            }
             return Ok(self
                 .profiles
                 .borrow()

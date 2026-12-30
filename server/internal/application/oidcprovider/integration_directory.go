@@ -200,11 +200,7 @@ func pageQuery(db *gorm.DB, column, name string, p directoryPage) *gorm.DB {
 	return db.Order(column + " ASC").Limit(p.Limit + 1)
 }
 func (s *Service) directoryUsers(db *gorm.DB, actor string) *gorm.DB {
-	// Keep the existing organization/friends directory boundary. Account search is exact and never serializes email or phone.
-	visible := db.Model(&store.User{}).Where("users.status = ?", store.UserStatusActive)
-	friendsMode := db.Model(&store.AppSettings{}).Select("id").Where("id = ? AND contact_directory_mode = ?", store.AppSettingsID, store.ContactDirectoryModeFriends)
-	friends := db.Model(&store.UserFriendship{}).Select("1").Where("(user_id_low = ? AND user_id_high = users.id) OR (user_id_high = ? AND user_id_low = users.id)", actor, actor)
-	return visible.Where("NOT EXISTS (?) OR users.id = ? OR EXISTS (?)", friendsMode, actor, friends)
+	return db.Model(&store.User{}).Where("users.status = ?", store.UserStatusActive)
 }
 func (s *Service) groupMember(db *gorm.DB, subject, group string) *gorm.DB {
 	return db.Model(&store.ConversationMember{}).Joins("JOIN conversations gc ON gc.id = conversation_members.conversation_id").

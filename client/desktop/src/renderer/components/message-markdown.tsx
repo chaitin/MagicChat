@@ -340,6 +340,8 @@ function codeText(children: ReactNode) {
 }
 
 function imageSource(source: string | Blob | undefined) {
+  // SDK 正文中的外链图片不能绕过主进程的资源授权。
+  if (window.desktop?.reader) return ""
   if (typeof source !== "string") return ""
   try {
     const url = new URL(source.trim())

@@ -148,8 +148,25 @@ impl Client {
         )
     }
 }
-pub(super) fn read_view(v: &Value) -> Value {
+pub(super) fn read_view(v: &Value, profiles: &contacts::Profiles) -> Value {
     let mut out = v.clone();
+    if let Some(last) = out.get_mut("lastMessage").and_then(Value::as_object_mut) {
+        let mut mentions = Vec::new();
+        let summary = messages::conversation_summary(&v["lastMessage"], |kind, uid| {
+            let id = uid.to_ascii_lowercase();
+            if !mentions.contains(&id) {
+                mentions.push(id);
+            }
+            profiles.mention_name(kind, uid)
+        });
+        if !mentions.is_empty() {
+            last.insert("mentionIds".into(), json!(mentions));
+        }
+        let summary = Value::String(summary);
+        last.remove("body");
+        last.insert("summary".into(), summary.clone());
+        out["summary"] = summary;
+    }
     out["lastReadSeq"] = json!(reads::effective(v));
     out["confirmedReadSeq"] = json!(v["last_read_seq"].as_i64().unwrap_or(0));
     out["lastMessageSeq"] = v["last_message_seq"].clone();
@@ -158,6 +175,49 @@ pub(super) fn read_view(v: &Value) -> Value {
     out["readPending"] = json!(v["pending_read_seq"].is_number());
     out
 }
+#[test]
+fn sticker_preview_keeps_server_summary_until_revoked() {
+    let profiles = contacts::Profiles::default();
+    let mut state = json!({});
+    let mut msg = json!({"id":"m", "body":{"type":"sticker","sticker_id":"builtin:0002"}});
+    set_preview(&mut state, &msg);
+    assert_eq!(read_view(&state, &profiles)["summary"], "[表情]");
+    msg["summary"] = json!("[表情] 收到 {(@user/all)}");
+    set_preview(&mut state, &msg);
+    let view = read_view(&state, &profiles);
+    assert_eq!(view["lastMessage"]["summary"], msg["summary"]);
+    assert_eq!(view["summary"], messages::format_message_summary(&msg));
+    assert!(view["lastMessage"].get("mentionIds").is_none());
+    msg["revoked_at"] = json!("now");
+    set_preview(&mut state, &msg);
+    assert!(state["lastMessage"].get("summary").is_none());
+    assert_eq!(read_view(&state, &profiles)["summary"], "该消息已被撤回");
+    assert_eq!(messages::format_message_summary(&msg), "该消息已被撤回");
+}
+
+#[test]
+fn summaries_are_derived_without_storing_rendered_text() {
+    let mut state = json!({"summary":"system_event"});
+    let mut msg = json!({"id":"m", "body":{"type":"system_event", "event":"group_members_invited",
+        "inviter":{"display_name":"张三"}, "invitees":[{"display_name":"李四"},{"display_name":"王五"}]}});
+    set_preview(&mut state, &msg);
+    assert!(state.get("summary").is_none());
+    assert!(state["lastMessage"].get("summary").is_none());
+    let profiles = contacts::Profiles::default();
+    let view = read_view(&state, &profiles);
+    assert_eq!(
+        view["lastMessage"]["summary"],
+        "张三 邀请 李四、王五 加入群聊"
+    );
+    assert!(view["lastMessage"].get("body").is_none());
+    let original = msg.clone();
+    msg["revoked_at"] = json!("now");
+    set_preview(&mut state, &msg);
+    set_preview(&mut state, &original);
+    assert!(state["lastMessage"].get("body").is_none());
+    assert_eq!(read_view(&state, &profiles)["summary"], "该消息已被撤回");
+}
+
 #[test]
 fn timestamps() {
     assert_eq!(instant(&json!("1970-01-01T08:00:00.001+08:00")), Some(1));

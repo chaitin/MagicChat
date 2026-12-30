@@ -13,12 +13,14 @@ export function MessageReactionChips({
   align,
   canAdd,
   onSetReaction,
+  onViewUsers,
   onUserPress,
   reactions,
 }: {
   align: "start" | "end"
   canAdd: boolean
   onSetReaction?: (text: string, reacted: boolean) => Promise<void>
+  onViewUsers?: (text: string) => void
   onUserPress: (user: ClientMessageReactionUser) => void
   reactions: ClientMessageReaction[]
 }) {
@@ -77,11 +79,13 @@ export function MessageReactionChips({
             ]}
           >
             <Pressable
-              accessibilityLabel={`${reaction.reactedByMe ? "取消" : "加入"}表情 ${reaction.text}`}
+              accessibilityLabel={!canToggle && onViewUsers ? "查看回应人员 " + reaction.text : `${reaction.reactedByMe ? "取消" : "加入"}表情 ${reaction.text}`}
               accessibilityRole="button"
-              disabled={!canToggle || pending}
+              disabled={(!canToggle && !onViewUsers) || pending}
               hitSlop={4}
-              onPress={() => void toggleReaction(reaction)}
+              accessibilityHint={onViewUsers ? "长按查看回应人员" : undefined}
+              onLongPress={onViewUsers ? () => onViewUsers(reaction.text) : undefined}
+              onPress={canToggle ? () => void toggleReaction(reaction) : () => onViewUsers?.(reaction.text)}
               onPressIn={(event) => event.stopPropagation()}
               style={styles.inlineControl}
             >

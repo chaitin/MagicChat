@@ -1,5 +1,5 @@
 {
-  "name": "magicchat-document-migration",
+  "name": "magicchat-document-server",
   "private": true,
   "version": "0.1.0",
   "type": "module",

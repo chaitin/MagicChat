@@ -50,13 +50,10 @@ func (s *ChatPolicy) CanRing(tx *gorm.DB, caller, recipient string) error {
 	return nil
 }
 func (s *ChatPolicy) Friends(tx *gorm.DB, caller, recipient string) (bool, error) {
-	low, high := caller, recipient
-	if low > high {
-		low, high = high, low
-	}
+	// The unified organization directory no longer has a separate friendship edge.
 	var count int64
-	err := tx.Model(&store.UserFriendship{}).Where("user_id_low=? AND user_id_high=?", low, high).Count(&count).Error
-	return count > 0, err
+	err := tx.Model(&store.User{}).Where("id IN ? AND status = ?", []string{caller, recipient}, store.UserStatusActive).Count(&count).Error
+	return count == 2, err
 }
 
 func (s *ChatPolicy) RequireDirect(tx *gorm.DB, caller, recipient string) error {

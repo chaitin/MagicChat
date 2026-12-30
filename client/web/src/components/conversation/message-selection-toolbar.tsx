@@ -1,4 +1,4 @@
-import { Forward, MessagesSquare, X } from "lucide-react"
+import { Forward, MessagesSquare, X } from "@/components/icons"
 
 import type { ConversationPanelForwardMode } from "@/lib/conversation-panel-types"
 import { Button } from "@/components/ui/button"

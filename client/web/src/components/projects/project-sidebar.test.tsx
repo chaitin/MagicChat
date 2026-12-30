@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
     projectsLoading: true, projectsError: null as Error | null, projectsLoadingMore: false, projectsNextCursor: null,
   },
 }))
-vi.mock("@/lib/client-data-context", () => ({ useClientData: () => ({ ...mocks.data, refreshProjects: mocks.refresh }) }))
+vi.mock("@/features/profile/current-user", () => ({ useCurrentUser: () => mocks.data.me }))
+vi.mock("@/features/projects/project-context", () => ({ useProjects: () => ({ ...mocks.data, refreshProjects: mocks.refresh }) }))
 
 describe("项目后台加载", () => {
   it("个人工作区未到达时显示局部加载，失败时可重试而不崩溃", () => {

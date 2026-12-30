@@ -12,5 +12,5 @@ export function ProjectAvatar({
   server: ServerTarget
 }) {
   const avatar = project.isPersonal ? currentUser?.avatar : project.avatar
-  return <AppAvatar accessibilityLabel={project.name} avatar={avatar} server={server} type="project" />
+  return <AppAvatar accessibilityLabel={project.name} avatar={avatar} entityId={project.isPersonal ? currentUser?.id : undefined} server={server} type="project" />
 }

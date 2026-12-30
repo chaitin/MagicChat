@@ -1,8 +1,8 @@
 import * as React from "react"
-import { Circle, CircleCheckBig, CircleDot, CircleX } from "lucide-react"
+import { Circle, CircleCheckBig, CircleDot, CircleX } from "@/components/icons"
 import { toast } from "sonner"
 
-import type { ProjectTaskStatus } from "@/components/projects/project-types"
+import type { ProjectTaskStatus } from "@/features/tasks/task-types"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,

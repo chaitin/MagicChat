@@ -81,7 +81,7 @@ func (s *Service) PrepareUpload(ctx context.Context, cmd PrepareUploadCommand) (
 	if err := validateUserConversationSendable(db, access); err != nil {
 		return PrepareUploadResult{}, mapCreateError(err)
 	}
-	if err := s.validateUserDirectFriendship(db, access, cmd.AccountID); err != nil {
+	if err := s.validateDirectMessaging(db, access, cmd.AccountID); err != nil {
 		return PrepareUploadResult{}, mapCreateError(err)
 	}
 	existing, ok, err := findExistingMessageByClientMessageID(
@@ -372,9 +372,6 @@ func mapCreateError(err error) error {
 	}
 	if errors.Is(err, errDirectMessageUnavailable) {
 		return &Error{Code: CodeDirectMessageUnavailable, Message: "当前无法向该用户发送消息", Cause: err}
-	}
-	if errors.Is(err, errDirectFriendshipRequired) {
-		return &Error{Code: CodeDirectFriendshipRequired, Message: "仅好友之间可以发送私聊消息", Cause: err}
 	}
 	if errors.Is(err, errConversationAccessDenied) {
 		return forbidden("无权访问会话", err)

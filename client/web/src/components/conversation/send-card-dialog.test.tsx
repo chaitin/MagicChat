@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   SendCardDialog,
   StandaloneCardDialog,
+  WorkspaceShareHost,
 } from "@/components/conversation/send-card-dialog"
 import type { ClientCardMessageBody } from "@/lib/client-data-api"
 
@@ -65,26 +66,12 @@ const mocks = vi.hoisted(() => ({
       visibility: "private",
     },
   ],
-  listClientConversations: vi.fn(),
   sendConversationCard: vi.fn(),
-  sendConversationCardMessage: vi.fn(),
-  sendConversationEntityCardMessage: vi.fn(),
-}))
-
-vi.mock("@/lib/client-api/conversations", () => ({
-  listClientConversations: (...args: unknown[]) =>
-    mocks.listClientConversations(...args),
-}))
-
-vi.mock("@/lib/client-api/messages", () => ({
-  sendConversationCardMessage: (...args: unknown[]) =>
-    mocks.sendConversationCardMessage(...args),
-  sendConversationEntityCardMessage: (...args: unknown[]) =>
-    mocks.sendConversationEntityCardMessage(...args),
 }))
 
 vi.mock("@/lib/client-data-context", () => ({
   useClientData: () => ({
+    me: { id: "alice" },
     conversations: mocks.conversations,
     sendConversationCard: mocks.sendConversationCard,
   }),
@@ -130,31 +117,26 @@ describe("SendCardDialog", () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
     const card = createCard()
-    mocks.listClientConversations
-      .mockReset()
-      .mockResolvedValue(mocks.conversations)
-    mocks.sendConversationCardMessage.mockReset().mockResolvedValue({
+    mocks.sendConversationCard.mockReset().mockResolvedValue({
       id: "message-1",
     })
 
     render(
       <MemoryRouter>
+        <WorkspaceShareHost />
         <StandaloneCardDialog card={card} onOpenChange={onOpenChange} open />
       </MemoryRouter>
     )
 
-    await user.click(await screen.findByRole("radio", { name: "设计群" }))
+    const target = await screen.findByRole("radio", { name: "设计群" })
+    expect(mocks.sendConversationCard).not.toHaveBeenCalled()
+    await user.click(target)
     await user.click(screen.getByRole("button", { name: "发送" }))
 
     await waitFor(() => {
-      expect(mocks.sendConversationCardMessage).toHaveBeenCalledWith(
+      expect(mocks.sendConversationCard).toHaveBeenCalledWith(
         "conversation-1",
-        {
-          clientMessageId: expect.any(String),
-          description: card.description,
-          title: card.title,
-          url: card.url,
-        }
+        card
       )
     })
     expect(onOpenChange).toHaveBeenCalledWith(false)

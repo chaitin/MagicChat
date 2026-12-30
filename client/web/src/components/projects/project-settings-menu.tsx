@@ -2,12 +2,12 @@ import * as React from "react"
 import {
   Camera,
   Ellipsis,
-  Link2,
-  Loader2,
+  Link,
+  LoaderCircle,
   Pencil,
-  Trash2,
+  Trash,
   X,
-} from "lucide-react"
+} from "@/components/icons"
 import { toast } from "sonner"
 
 import {
@@ -119,7 +119,7 @@ export function ProjectSettingsMenu({
             disabled={!canManage || project.isPersonal}
             onSelect={() => setGroupsOpen(true)}
           >
-            <Link2 />
+            <Link />
             授权群组
           </DropdownMenuItem>
           <DropdownMenuSeparator />
@@ -128,7 +128,7 @@ export function ProjectSettingsMenu({
             onSelect={() => setDeleteOpen(true)}
             variant="destructive"
           >
-            <Trash2 />
+            <Trash />
             删除项目
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -176,7 +176,7 @@ export function ProjectSettingsMenu({
               }}
               variant="destructive"
             >
-              {deleting && <Loader2 className="animate-spin" />}
+              {deleting && <LoaderCircle className="animate-spin" />}
               删除项目
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -314,7 +314,7 @@ function EditProjectDialog({
                 取消
               </Button>
               <Button disabled={!canSave} type="submit">
-                {saving && <Loader2 className="animate-spin" />}
+                {saving && <LoaderCircle className="animate-spin" />}
                 保存
               </Button>
             </DialogFooter>

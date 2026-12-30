@@ -11,7 +11,10 @@ export function network(
   target: Target,
   auth: Credentials,
   socket: (url: string, token?: string) => WebSocket,
-): Pick<Platform, 'request' | 'openSocket' | 'sendSocket' | 'clearSession'> & { drain(): Promise<void> } {
+): Pick<Platform, 'request' | 'openSocket' | 'sendSocket' | 'clearSession'> & {
+  drain(): Promise<void>
+  openSpeech(signal: AbortSignal): Promise<WebSocket>
+} {
   let current: WebSocket | undefined
   let session = auth.session
   let refresh: Promise<void> | undefined,
@@ -129,6 +132,13 @@ export function network(
     })
   }
   return {
+    async openSpeech(signal) {
+      if (!session) throw new TransportError('unsupported_host')
+      await ensure(signal)
+      check()
+      signal.throwIfAborted()
+      return socket(base.replace(/^http/, 'ws') + '/asr/realtime', session.token)
+    },
     async drain() {
       ended = true
       await refresh?.catch(() => {})
@@ -154,12 +164,24 @@ export function network(
       }
       await ensure(signal)
       const used = session
-      let response = await send(req, signal)
+      // 注销验证码错误也是 401，不应触发令牌轮换或重放注销请求。
+      async function sendChecked() {
+        const response = await send(req, signal)
+        if (response.status === 401 && req.path === '/me/deactivation') {
+          const error = await response.clone().json().catch(() => null)
+          if (error?.success === false && error.error?.code === 'invalid_code') {
+            await response.body?.cancel()
+            throw new TransportError('invalid_code')
+          }
+        }
+        return response
+      }
+      let response = await sendChecked()
       check()
       if (response.status === 401 && used?.refresh_token) {
         await response.body?.cancel()
         await renew(used)
-        response = await send(req, signal)
+        response = await sendChecked()
         check()
       }
       if (response.status === 401) {
@@ -168,6 +190,15 @@ export function network(
       }
       if (response.status === 429 || response.status >= 500) throw new TransportError('network')
       const result = await response.text()
+      // 成功注销会清除 Cookie。只接受该操作的空回执，不返回未经复核的其他账号数据。
+      if (!session && req.method === 'POST' && req.path === '/me/deactivation' && response.status === 200) {
+        const envelope = JSON.parse(result)
+        if (envelope?.success === true) {
+          check()
+          ended = true
+          return JSON.stringify({ success: true, data: {} })
+        }
+      }
       // Cookie 身份可能被应用外的页面切换，返回业务响应前再次检查。
       if (!session && !logout) await verify(undefined, signal)
       check()

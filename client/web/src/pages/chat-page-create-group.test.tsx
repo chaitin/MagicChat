@@ -1,5 +1,7 @@
 import { useState } from "react"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { TopicDrawer } from "@/components/conversation/topic-drawer"
+import { useConversationDrafts } from "@/hooks/use-conversation-drafts"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes, useLocation } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -14,6 +16,10 @@ import {
   ClientDataContext,
   type ClientDataContextValue,
 } from "@/lib/client-data-context"
+
+vi.mock("@/features/projects/project-context", () => ({
+  useProjects: () => ({ projects: [], refreshProjects: vi.fn() }),
+}))
 import {
   readLastConversationId,
   writeLastConversationId,
@@ -30,15 +36,7 @@ const mocks = vi.hoisted(() => ({
   getConversationTopic: vi.fn(),
 }))
 
-vi.mock("@/lib/client-data-api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/client-data-api")>()
-  return {
-    ...actual,
-    createConversationTopic: mocks.createConversationTopic,
-    forwardConversationMessages: mocks.forwardConversationMessages,
-    getConversationTopic: mocks.getConversationTopic,
-  }
-})
+vi.mock("@/features/topics/use-topics", () => ({ useTopics: () => mocks }))
 
 describe("ChatPage create group dialog", () => {
   it("creates groups with and without selected apps", async () => {
@@ -114,6 +112,123 @@ describe("ChatPage create topic confirmation", () => {
     )
   })
 })
+
+it("话题发送受理后保留等待期间新选的回复", async () => {
+  const user = userEvent.setup()
+  const topic = createConversation("topic", "话题")
+  const first = createSourceMessage(topic.id)
+  const second: ClientMessage = {
+    ...first,
+    id: "second",
+    seq: 2,
+    clientMessageId: "c2",
+    body: { type: "text", content: "新的引用" },
+  }
+  mocks.getConversationTopic.mockResolvedValue({
+    conversation: topic,
+    parentConversation: { id: "parent" },
+    sourceMessage: first,
+  })
+  let accept!: (message: ClientMessage) => void
+  const sendConversationText = vi.fn(
+    () =>
+      new Promise<ClientMessage>((resolve) => {
+        accept = resolve
+      })
+  )
+  function Topic(){
+    const draftState=useConversationDrafts()
+    return <TopicDrawer draftState={draftState} conversationId={topic.id} open onOpenChange={vi.fn()} />
+  }
+  const data = createClientDataValue({
+    sendConversationText,
+    getConversationMessageState: () => ({
+      ...createConversationMessageState(),
+      loaded: true,
+      messages: [first, second],
+    }),
+  })
+  render(
+    <MemoryRouter>
+      <RealtimeContext.Provider value={createRealtimeValue()}>
+        <ClientDataContext.Provider value={data}>
+          <Topic />
+        </ClientDataContext.Provider>
+      </RealtimeContext.Provider>
+    </MemoryRouter>
+  )
+  async function reply(text: string) {
+    fireEvent.contextMenu(await screen.findByText(text))
+    await user.click(await screen.findByRole("menuitem", { name: "回复" }))
+  }
+  await reply("讨论发布计划")
+  const editor = screen.getByPlaceholderText("输入消息")
+  fireEvent.change(editor, { target: { value: "收到" } })
+  fireEvent.keyDown(editor, { key: "Enter" })
+  expect(sendConversationText).toHaveBeenCalledWith(topic.id, "收到", {
+    replyToMessageId: first.id,
+  })
+  await reply("新的引用")
+  await act(async () => accept(first))
+  expect(screen.getAllByText("新的引用")).toHaveLength(2)
+})
+
+it.each(["sending", "failed"] as const)(
+  "本地消息 %s 可复制但不可引用、转发或多选",
+  async (deliveryStatus) => {
+    const user = userEvent.setup()
+    const conversation = createConversation("conversation-1", "产品群")
+    const sent = createSourceMessage(conversation.id)
+    const retry = vi.fn()
+    const local: ClientMessage = {
+      ...sent,
+      id: "local:42",
+      clientMessageId: "pending",
+      seq: 0,
+      sender: { type: "user", id: "user-1" },
+      body: { type: "text", content: "未确认正文" },
+      deliveryStatus,
+      retry,
+    }
+    renderChatPage(
+      {
+        ...createConversationOverrides([conversation]),
+        getConversationMessageState: () => ({
+          ...createConversationMessageState(),
+          loaded: true,
+          messages: [sent, local],
+        }),
+      },
+      "/chat/" + conversation.id
+    )
+    const body = await screen.findByText("未确认正文")
+    if (deliveryStatus === "failed") {
+      await user.click(screen.getByRole("button", { name: "重试发送消息" }))
+      expect(retry).toHaveBeenCalledTimes(1)
+    }
+    fireEvent.contextMenu(body)
+    expect(screen.getByRole("menuitem", { name: "复制" })).not.toHaveAttribute(
+      "data-disabled"
+    )
+    for (const name of ["回复", "转发", "多选"]) {
+      expect(screen.getByRole("menuitem", { name })).toHaveAttribute(
+        "data-disabled"
+      )
+    }
+    expect(screen.queryByRole("menuitem", { name: /创建话题|撤回/ })).toBeNull()
+    await user.keyboard("{Escape}")
+    fireEvent.contextMenu(screen.getByText("讨论发布计划"))
+    await user.click(screen.getByRole("menuitem", { name: "多选" }))
+    const selectionBody = screen.getByText("未确认正文")
+    await user.click(selectionBody)
+    expect(screen.getByText("已选择 1 条")).toBeVisible()
+    expect(
+      selectionBody
+        .closest("[data-message-selection-row]")
+        ?.querySelector('[role="checkbox"]')
+    ).toBeDisabled()
+  }
+)
 
 describe("ChatPage topic source forwarding", () => {
   it("renders the virtual source normally but excludes it from forwarding", async () => {
@@ -226,8 +341,8 @@ describe("ChatPage topic source forwarding", () => {
 
     await waitFor(() =>
       expect(mocks.forwardConversationMessages).toHaveBeenCalledWith(
-        topic.id,
         expect.objectContaining({
+          sourceConversationId: topic.id,
           messageIds: [topicReply.id],
           mode: "separate",
           targetConversationIds: [parent.id],
@@ -390,8 +505,7 @@ describe("ChatPage last conversation", () => {
 })
 
 async function openCreateGroupDialog(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "新建 Agent" }))
-  await user.click(screen.getByRole("menuitem", { name: "发起群聊" }))
+  await user.click(screen.getByRole("button", { name: "发起群聊" }))
 }
 
 function renderChatPage(
@@ -475,10 +589,7 @@ function createClientDataValue(
         type: "app",
       },
     ],
-    contactDirectoryMode: "organization" as const,
     contactGroups: [],
-    incomingFriendRequests: [],
-    outgoingFriendRequests: [],
     contacts: [
       {
         avatar: "",
@@ -505,21 +616,9 @@ function createClientDataValue(
     meError: null,
     meLoading: false,
     meRefreshing: false,
-    personalProject: createPersonalProject(me),
-    projects: [],
-    projectsError: null,
-    projectsLoading: false,
-    projectsLoadingMore: false,
-    projectsNextCursor: null,
-    projectsRefreshing: false,
     applyEntitySnapshot: vi.fn(),
-    acceptFriendRequest: vi.fn(),
     addGroupConversationMembers: vi.fn(),
-    cancelFriendRequest: vi.fn(),
-    createFriendRequest: vi.fn(),
-    deleteFriend: vi.fn(),
     createGroupConversation: vi.fn(),
-    createProject: vi.fn(),
     compactConversationMessages: vi.fn(),
     consumeConversationMessageFocus: vi.fn(),
     registerConversationMessageView: vi.fn(() => vi.fn()),
@@ -529,29 +628,21 @@ function createClientDataValue(
     focusConversationMessage: vi.fn(),
     getConversation: vi.fn(() => null),
     getConversationMessageState: vi.fn(),
-    handleIncomingConversationMessage: vi.fn(),
-    handleIncomingConversationMessageUpdate: vi.fn(),
-    handleIncomingMessageChoiceUpdate: vi.fn(),
-    handleIncomingMessageReactionsUpdate: vi.fn(),
     joinGroupConversation: vi.fn(),
     leaveGroupConversation: vi.fn(),
     loadAfterConversationMessages: vi.fn(),
     loadBeforeConversationMessages: vi.fn(),
-    loadMoreProjects: vi.fn(),
     markConversationRead: vi.fn(),
     setConversationPinned: vi.fn(),
     setConversationMuted: vi.fn(),
-    mergeIncomingConversationMessage: vi.fn(),
+    forwardConversationMessages: mocks.forwardConversationMessages,
     openAppConversation: vi.fn(),
     openDirectConversation: vi.fn(),
     refreshContacts: vi.fn(),
-    refreshFriendRequests: vi.fn(),
     refreshConversations: vi.fn(),
     refreshRestoredConversation: vi.fn(),
-    rejectFriendRequest: vi.fn(),
     restoreConversation: vi.fn(),
     refreshMe: vi.fn(),
-    refreshProjects: vi.fn(),
     removeConversation: vi.fn(),
     removeGroupConversationMember: vi.fn(),
     returnToLatestConversationMessages: vi.fn(),
@@ -562,51 +653,22 @@ function createClientDataValue(
     sendConversationImage: vi.fn(),
     sendConversationVideo: vi.fn(),
     sendConversationVoice: vi.fn(),
+    sendConversationSticker: vi.fn(),
     sendConversationLink: vi.fn(),
     sendConversationMarkdown: vi.fn(),
     sendConversationCard: vi.fn(),
     sendConversationText: vi.fn(),
     setGroupConversationPrivate: vi.fn(),
     setGroupConversationPublic: vi.fn(),
-    syncLoadedConversationMessages: vi.fn(),
     updateConversationLastChoiceSeq: vi.fn(),
     updateConversationLastReadSeq: vi.fn(),
     updateConversationLastMentionedSeq: vi.fn(),
-    updateConversationLastMessage: vi.fn(),
     updateConversationPinned: vi.fn(),
     updateConversationMuted: vi.fn(),
     updateGroupConversationAnnouncement: vi.fn(),
     updateGroupConversationAvatar: vi.fn(),
     updateGroupConversationName: vi.fn(),
     ...overrides,
-  }
-}
-
-function createPersonalProject(me: ClientUser) {
-  return {
-    avatar: "",
-    createdAt: "2026-07-10T00:00:00Z",
-    currentUserRole: "owner" as const,
-    description: "",
-    groupCount: 0,
-    id: "personal-project-1",
-    isPersonal: true,
-    memberCount: 1,
-    name: "个人工作区",
-    owner: {
-      avatar: me.avatar,
-      id: me.id,
-      name: me.name,
-      nickname: me.nickname,
-    },
-    taskCounts: {
-      canceled: 0,
-      done: 0,
-      inProgress: 0,
-      todo: 0,
-      total: 0,
-    },
-    updatedAt: "2026-07-10T00:00:00Z",
   }
 }
 

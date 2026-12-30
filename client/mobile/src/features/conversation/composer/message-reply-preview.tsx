@@ -1,6 +1,6 @@
-// Tabler exposes per-icon runtime entry points without per-icon declarations.
-// eslint-disable-next-line import/no-unresolved
-import IconCircleXFilled from "@tabler/icons-react-native/IconCircleXFilled"
+import CancelCircleIcon from "@hugeicons/core-free-icons/dist/esm/CancelCircleIcon"
+import { AppIcon } from "@/components/icons/app-icon"
+import { iconSizes } from "@/components/icons/icon-metrics"
 import { Pressable, StyleSheet, View } from "react-native"
 import { Text } from "@/components/mi-sans-text"
 
@@ -37,9 +37,10 @@ export function MessageReplyPreview({
         style={styles.clearButton}
       >
         {({ pressed }) => (
-          <IconCircleXFilled
+          <AppIcon
+            icon={CancelCircleIcon}
             color={pressed ? colors.textSecondary : colors.textPlaceholder}
-            size={18}
+            size={iconSizes.small}
           />
         )}
       </Pressable>

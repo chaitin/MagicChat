@@ -1,6 +1,6 @@
 import * as React from "react"
 import { SendNamecardButton } from "@/components/send-namecard-button"
-import { UserRound, UsersRound } from "lucide-react"
+import { UserRound, UsersRound } from "@/components/icons"
 
 import type { ClientConversation } from "@/lib/client-data-api"
 import { cn } from "@/lib/utils"
@@ -64,7 +64,7 @@ export function GroupProfilePopover({
                 <GroupAvatar
                   avatar={conversation.avatar}
                   className="size-14"
-                  members={conversation.members}
+                  groupId={conversation.id}
                   name={conversation.name}
                 />
               </button>
@@ -105,7 +105,7 @@ export function GroupProfilePopover({
         <GroupAvatar
           avatar={conversation.avatar}
           className="size-full"
-          members={conversation.members}
+          groupId={conversation.id}
           name={conversation.name}
         />
       </AvatarPreviewDialog>

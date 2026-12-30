@@ -19,14 +19,14 @@ export function EntityDetailAvatar({
   const avatar =
     profile.type === "group" ? (
       <GroupAvatar
+        entityId={profile.id}
         avatar={profile.avatar}
-        members={profile.avatarMembers}
         name={profile.displayName}
         server={server}
         size={PROFILE_AVATAR_SIZE}
       />
     ) : (
-      <AppAvatar accessibilityLabel={profile.displayName} avatar={profile.avatar} server={server} size={PROFILE_AVATAR_SIZE} type={profile.type} />
+      <AppAvatar accessibilityLabel={profile.displayName} avatar={profile.avatar} entityId={profile.id} server={server} size={PROFILE_AVATAR_SIZE} type={profile.type} />
     )
 
   if (!onPress) return avatar

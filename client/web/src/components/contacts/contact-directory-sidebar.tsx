@@ -1,50 +1,18 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type MouseEvent,
-  type ReactNode,
-} from "react"
-import {
-  Blocks,
-  Bot,
-  ChevronRight,
-  Loader2Icon,
-  MessageCircle,
-  Search,
-  UsersRound,
-} from "lucide-react"
-
+import { useDirectoryFeedback } from "@/features/contacts/directory-feedback"
+import { useState } from "react"
+import { Blocks, Refresh, Search } from "@/components/icons"
 import type {
   DirectorySelection,
   DirectoryTab,
-} from "@/components/contacts/contact-directory"
-import { directoryItemKey } from "@/components/contacts/contact-directory"
+} from "@/features/contacts/contact-directory"
+import {
+  directoryItemKey,
+  isDirectorySelection,
+} from "@/features/contacts/contact-directory"
 import { AppCredentialsDialog } from "@/components/contacts/app-credentials-dialog"
 import { CreateAppDialog } from "@/components/contacts/create-app-dialog"
-import { GroupAvatar } from "@/components/group-avatar"
-import {
-  Avatar,
-  AvatarBadge,
-  AvatarFallback,
-  AvatarImage,
-} from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
-import {
-  Sidebar,
-  SidebarHeader,
-  SidebarInput,
-  SidebarMenu,
-  SidebarMenuAction,
-  SidebarMenuButton,
-  SidebarMenuItem,
-} from "@/components/ui/sidebar"
+import { Sidebar, SidebarHeader, SidebarInput } from "@/components/ui/sidebar"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type {
   ContactApp,
@@ -53,6 +21,14 @@ import type {
 } from "@/lib/client-data-api"
 import type { ClientAppCredentials } from "@/lib/client-api/apps"
 import { cn } from "@/lib/utils"
+import { ContactListItem } from "@/features/contacts/directory-items"
+import {
+  DirectoryList,
+  DirectorySectionCollapsible,
+  GroupDirectoryList,
+  AppDirectoryList,
+  DirectoryEmptyState,
+} from "@/features/contacts/directory-sections"
 
 export function ContactDirectorySidebar({
   activeKeyword,
@@ -63,11 +39,10 @@ export function ContactDirectorySidebar({
   contacts,
   currentUserId,
   groups,
-  pendingFriendRequestCount = 0,
   organizationName,
+  refreshing,
   onActiveTabChange,
   onKeywordChange,
-  onManageFriends,
   onRefresh,
   onSelect,
   onStartAppConversation,
@@ -83,11 +58,10 @@ export function ContactDirectorySidebar({
   contacts: ContactUser[]
   currentUserId: string
   groups: ContactGroup[]
-  pendingFriendRequestCount?: number
   organizationName: string
+  refreshing?: boolean
   onActiveTabChange: (tab: DirectoryTab) => void
   onKeywordChange: (keyword: string) => void
-  onManageFriends?: () => void
   onRefresh: () => void
   onSelect: (selection: DirectorySelection) => void
   onStartAppConversation: (app: ContactApp) => void
@@ -96,6 +70,7 @@ export function ContactDirectorySidebar({
   openingDirectoryItemKey: string
 }) {
   const [createAppDialogOpen, setCreateAppDialogOpen] = useState(false)
+  const directoryFeedback = useDirectoryFeedback()
   const [createdAppCredentials, setCreatedAppCredentials] =
     useState<ClientAppCredentials | null>(null)
   const activeTabLabel = getDirectoryTabLabel(activeTab)
@@ -117,34 +92,16 @@ export function ContactDirectorySidebar({
       <SidebarHeader className="gap-0 p-0">
         <div className="flex h-14 items-center justify-between px-4">
           <h1 className="text-base font-medium">通讯录</h1>
-          <div className="flex items-center gap-1">
-            {onManageFriends && (
-              <Button
-                aria-label="新朋友"
-                className="relative"
-                onClick={onManageFriends}
-                size="icon-sm"
-                title="新朋友"
-                type="button"
-                variant="ghost"
-              >
-                <UsersRound className="size-4" />
-                {pendingFriendRequestCount > 0 && (
-                  <span className="absolute top-0 right-0 z-10 translate-x-1/3 -translate-y-1/3">
-                    <Badge
-                      aria-label={`${pendingFriendRequestCount} 个新的好友申请`}
-                      className="h-4 bg-red-500 px-1 py-0 text-[10px] leading-4 font-normal text-white hover:bg-red-500 dark:bg-red-500"
-                      variant="destructive"
-                    >
-                      {pendingFriendRequestCount > 99
-                        ? "99+"
-                        : pendingFriendRequestCount}
-                    </Badge>
-                  </span>
-                )}
-              </Button>
-            )}
-          </div>
+          <Button
+            aria-label="刷新通讯录"
+            title="刷新通讯录"
+            variant="ghost"
+            size="icon-sm"
+            disabled={refreshing}
+            onClick={onRefresh}
+          >
+            <Refresh className={cn("size-4", refreshing && "animate-spin")} />
+          </Button>
         </div>
       </SidebarHeader>
       <Tabs
@@ -170,6 +127,7 @@ export function ContactDirectorySidebar({
             />
           </div>
         </div>
+        {directoryFeedback}
         <TabsContent
           className="no-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto pb-3"
           value="user"
@@ -341,378 +299,6 @@ export function ContactDirectorySidebar({
   )
 }
 
-function DirectoryList({
-  ariaLabel,
-  children,
-}: {
-  ariaLabel: string
-  children: ReactNode
-}) {
-  return (
-    <SidebarMenu aria-label={ariaLabel} className="px-2 pb-3" role="listbox">
-      {children}
-    </SidebarMenu>
-  )
-}
-
-function DirectorySectionCollapsible({
-  children,
-  count,
-  defaultOpen = false,
-  forceOpen = false,
-  title,
-}: {
-  children: ReactNode
-  count: number
-  defaultOpen?: boolean
-  forceOpen?: boolean
-  title: string
-}) {
-  const [open, setOpen] = useState(defaultOpen)
-  const previousCount = useRef(count)
-  const visible = forceOpen || open
-
-  useEffect(() => {
-    if (forceOpen) {
-      return
-    }
-
-    const lastCount = previousCount.current
-    previousCount.current = count
-    if (lastCount === 0 && count > 0) {
-      setOpen(true)
-    } else if (lastCount > 0 && count === 0) {
-      setOpen(false)
-    }
-  }, [count, forceOpen])
-
-  return (
-    <Collapsible
-      className="mx-4 overflow-hidden rounded-md border"
-      onOpenChange={(nextOpen) => {
-        if (!forceOpen) {
-          setOpen(nextOpen)
-        }
-      }}
-      open={visible}
-    >
-      <CollapsibleTrigger asChild>
-        <Button
-          aria-label={title}
-          className="w-full justify-between rounded-none px-4 hover:bg-transparent aria-expanded:bg-transparent dark:hover:bg-transparent"
-          size="lg"
-          type="button"
-          variant="ghost"
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            <ChevronRight
-              className={cn(
-                "size-4 shrink-0 transition-transform",
-                visible && "rotate-90"
-              )}
-            />
-            <span className="truncate">{title}</span>
-          </span>
-          <Badge variant="secondary">{count}</Badge>
-        </Button>
-      </CollapsibleTrigger>
-      <CollapsibleContent>{children}</CollapsibleContent>
-    </Collapsible>
-  )
-}
-
-function GroupDirectoryList({
-  activeSelection,
-  ariaLabel,
-  groups,
-  onSelect,
-  onStartGroupConversation,
-  openingDirectoryItemKey,
-}: {
-  activeSelection: DirectorySelection | null
-  ariaLabel: string
-  groups: ContactGroup[]
-  onSelect: (selection: DirectorySelection) => void
-  onStartGroupConversation: (group: ContactGroup) => void
-  openingDirectoryItemKey: string
-}) {
-  return (
-    <DirectoryList ariaLabel={ariaLabel}>
-      {groups.map((group) => (
-        <GroupListItem
-          key={group.id}
-          group={group}
-          selected={isDirectorySelection(activeSelection, "group", group.id)}
-          onSelect={() => onSelect({ id: group.id, type: "group" })}
-          onStartConversation={() => onStartGroupConversation(group)}
-          startingConversation={
-            openingDirectoryItemKey === directoryItemKey("group", group.id)
-          }
-        />
-      ))}
-      {groups.length === 0 && <DirectoryEmptyState label={ariaLabel} />}
-    </DirectoryList>
-  )
-}
-
-function AppDirectoryList({
-  activeSelection,
-  apps,
-  ariaLabel,
-  onSelect,
-  onStartAppConversation,
-  openingDirectoryItemKey,
-}: {
-  activeSelection: DirectorySelection | null
-  apps: ContactApp[]
-  ariaLabel: string
-  onSelect: (selection: DirectorySelection) => void
-  onStartAppConversation: (app: ContactApp) => void
-  openingDirectoryItemKey: string
-}) {
-  return (
-    <DirectoryList ariaLabel={ariaLabel}>
-      {apps.map((app) => (
-        <AppListItem
-          key={app.id}
-          app={app}
-          selected={isDirectorySelection(activeSelection, "app", app.id)}
-          onSelect={() => onSelect({ id: app.id, type: "app" })}
-          onStartConversation={() => onStartAppConversation(app)}
-          startingConversation={
-            openingDirectoryItemKey === directoryItemKey("app", app.id)
-          }
-        />
-      ))}
-      {apps.length === 0 && <DirectoryEmptyState label={ariaLabel} />}
-    </DirectoryList>
-  )
-}
-
-function DirectoryEmptyState({ label }: { label: string }) {
-  return (
-    <SidebarMenuItem>
-      <div className="px-3 py-8 text-center text-sm text-muted-foreground">
-        没有匹配的{label}
-      </div>
-    </SidebarMenuItem>
-  )
-}
-
-function AppListItem({
-  app,
-  onSelect,
-  onStartConversation,
-  selected,
-  startingConversation,
-}: {
-  app: ContactApp
-  onSelect: () => void
-  onStartConversation: () => void
-  selected: boolean
-  startingConversation: boolean
-}) {
-  return (
-    <DirectoryListItem
-      actionDisabled={false}
-      actionLabel={`与 ${app.name} 对话`}
-      actionLoading={startingConversation}
-      media={
-        <Avatar className="rounded-sm bg-muted after:rounded-sm">
-          {app.avatar && (
-            <AvatarImage
-              alt={app.name}
-              className="rounded-sm"
-              src={app.avatar}
-            />
-          )}
-          <AvatarFallback className="rounded-sm">
-            <Bot className="size-4" />
-          </AvatarFallback>
-          <ContactAvatarBadge online={app.online} />
-        </Avatar>
-      }
-      onAction={onStartConversation}
-      onSelect={onSelect}
-      selected={selected}
-      title={app.name}
-    />
-  )
-}
-
-function GroupListItem({
-  group,
-  onSelect,
-  onStartConversation,
-  selected,
-  startingConversation,
-}: {
-  group: ContactGroup
-  onSelect: () => void
-  onStartConversation: () => void
-  selected: boolean
-  startingConversation: boolean
-}) {
-  return (
-    <DirectoryListItem
-      actionDisabled={false}
-      actionLabel={group.joined ? `进入 ${group.name}` : `加入 ${group.name}`}
-      actionLoading={startingConversation}
-      media={
-        <GroupAvatar
-          avatar={group.avatar}
-          className="size-8"
-          members={group.avatarMembers}
-          name={group.name}
-        />
-      }
-      onAction={onStartConversation}
-      onSelect={onSelect}
-      selected={selected}
-      title={group.name}
-    />
-  )
-}
-
-function ContactListItem({
-  canStartConversation,
-  contact,
-  onSelect,
-  onStartConversation,
-  selected,
-  startingConversation,
-  size = "default",
-}: {
-  canStartConversation: boolean
-  contact: ContactUser
-  onSelect: () => void
-  onStartConversation: () => void
-  selected: boolean
-  startingConversation: boolean
-  size?: "default" | "sm"
-}) {
-  const displayName = getContactDisplayName(contact)
-  const title = getContactItemTitle(contact)
-
-  return (
-    <DirectoryListItem
-      actionLabel={canStartConversation ? `与 ${title} 对话` : undefined}
-      actionLoading={startingConversation}
-      media={
-        <Avatar
-          className="rounded-sm bg-muted after:rounded-sm"
-          data-testid="contact-avatar"
-        >
-          {contact.avatar && (
-            <AvatarImage
-              alt={displayName}
-              className="rounded-sm"
-              src={contact.avatar}
-            />
-          )}
-          <AvatarFallback className="rounded-sm">
-            {getContactInitial(displayName)}
-          </AvatarFallback>
-          <ContactAvatarBadge online={contact.online} />
-        </Avatar>
-      }
-      onAction={canStartConversation ? onStartConversation : undefined}
-      onSelect={onSelect}
-      selected={selected}
-      size={size}
-      title={title}
-    />
-  )
-}
-
-function DirectoryListItem({
-  actionDisabled = false,
-  actionLabel,
-  actionLoading = false,
-  media,
-  onAction,
-  onSelect,
-  selected,
-  size = "sm",
-  title,
-}: {
-  actionDisabled?: boolean
-  actionLabel?: string
-  actionLoading?: boolean
-  media: ReactNode
-  onAction?: () => void
-  onSelect: () => void
-  selected: boolean
-  size?: "default" | "sm"
-  title: string
-}) {
-  function handleActionClick(event: MouseEvent<HTMLButtonElement>) {
-    event.stopPropagation()
-    if (!actionDisabled && onAction) {
-      onAction()
-    }
-  }
-
-  return (
-    <SidebarMenuItem>
-      <SidebarMenuButton
-        aria-label={title}
-        aria-selected={selected}
-        className={cn(
-          "gap-2.5 data-active:bg-(--weui-brand-1) data-active:hover:bg-(--weui-brand-1)",
-          onAction && "pr-8",
-          size === "sm" ? "h-11" : "h-12"
-        )}
-        isActive={selected}
-        onClick={onSelect}
-        role="option"
-        size="lg"
-        type="button"
-      >
-        {media}
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">
-          <span className="block min-w-0 truncate">{title}</span>
-        </span>
-      </SidebarMenuButton>
-      {onAction && actionLabel && (
-        <SidebarMenuAction
-          aria-label={actionLabel}
-          className="right-2 size-6 disabled:pointer-events-none disabled:opacity-50 [&>svg]:size-3"
-          disabled={actionLoading || actionDisabled}
-          onClick={handleActionClick}
-          showOnHover={!selected}
-          type="button"
-        >
-          {actionLoading ? (
-            <Loader2Icon aria-hidden="true" className="animate-spin" />
-          ) : (
-            <MessageCircle />
-          )}
-        </SidebarMenuAction>
-      )}
-    </SidebarMenuItem>
-  )
-}
-
-function ContactAvatarBadge({ online }: { online: boolean }) {
-  return (
-    <AvatarBadge
-      aria-label={online ? "在线" : "离线"}
-      className={
-        online ? "bg-emerald-500" : "bg-neutral-400 dark:bg-neutral-500"
-      }
-    />
-  )
-}
-
-function isDirectorySelection(
-  selection: DirectorySelection | null,
-  type: DirectorySelection["type"],
-  id: string
-) {
-  return selection?.type === type && selection.id === id
-}
-
 function getDirectoryTabLabel(tab: DirectoryTab) {
   if (tab === "app") {
     return "应用"
@@ -723,18 +309,4 @@ function getDirectoryTabLabel(tab: DirectoryTab) {
   }
 
   return "联系人"
-}
-
-function getContactItemTitle(contact: { name: string; nickname: string }) {
-  const nickname = contact.nickname.trim()
-
-  return nickname || contact.name.trim()
-}
-
-function getContactDisplayName(contact: { name: string; nickname: string }) {
-  return contact.nickname || contact.name
-}
-
-function getContactInitial(name: string) {
-  return Array.from(name.trim())[0]?.toUpperCase() ?? "?"
 }

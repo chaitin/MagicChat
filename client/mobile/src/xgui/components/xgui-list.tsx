@@ -8,6 +8,7 @@ import {
 import { Text } from "@/components/mi-sans-text"
 
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
+import { iconSizes, iconStroke } from "@/components/icons/icon-metrics"
 
 export type XGUIListVariant = "default" | "form-radio"
 export type XGUIListSize = "default" | "large"
@@ -22,6 +23,7 @@ export type XGUIListProps = {
 export type XGUIListItemProps = {
   accessibilityLabel?: string
   centerContent?: boolean
+  delayLongPress?: number
   description?: string
   descriptionFontSize?: number
   descriptionNumberOfLines?: number
@@ -106,6 +108,7 @@ export function XGUIList({
 export function XGUIListItem({
   accessibilityLabel,
   centerContent = false,
+  delayLongPress,
   description,
   descriptionFontSize,
   descriptionNumberOfLines = 1,
@@ -132,7 +135,7 @@ export function XGUIListItem({
   const large = useContext(XGUIListSizeContext) === "large"
   const accessibilityRole: ViewProps["accessibilityRole"] = radio
     ? "radio"
-    : onPress
+    : onPress || onLongPress
       ? "button"
       : undefined
 
@@ -141,6 +144,7 @@ export function XGUIListItem({
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityRole={accessibilityRole}
       accessibilityState={{ disabled }}
+      delayLongPress={delayLongPress}
       disabled={disabled}
       onLongPress={onLongPress}
       onPress={onPress}
@@ -175,8 +179,8 @@ export function XGUIListItem({
             >
               {icon({
                 color: destructive ? colors.destructive : colors.textSecondary,
-                size: large ? 26 : 24,
-                strokeWidth: 1,
+                size: iconSizes.list,
+                strokeWidth: iconStroke.normal,
               })}
             </View>
           ) : leading ? (

@@ -136,17 +136,11 @@ func TestIntegrationNotificationActorQueryOutageCanBeRetried(t *testing.T) {
 	}
 }
 
-type notificationDirectorySettings struct{ failure error }
-
-func (s *notificationDirectorySettings) ContactDirectoryMode(context.Context) (string, error) {
-	return store.ContactDirectoryModeFriends, s.failure
-}
-
 func TestIntegrationNotificationDirectPolicyDistinguishesOutagesFromDenials(t *testing.T) {
-	for _, stage := range []string{"blocks", "friendship", "settings"} {
+	for _, stage := range []string{"blocks"} {
 		t.Run(stage, func(t *testing.T) {
 			db := openMessageTestDB(t)
-			if err := db.AutoMigrate(&store.UserBlock{}, &store.UserFriendship{}, &store.DirectConversation{}); err != nil {
+			if err := db.AutoMigrate(&store.UserBlock{}, &store.DirectConversation{}); err != nil {
 				t.Fatal(err)
 			}
 			f := insertMessageTestFixture(t, db)
@@ -154,37 +148,18 @@ func TestIntegrationNotificationDirectPolicyDistinguishesOutagesFromDenials(t *t
 			if err := db.Create(&actor).Error; err != nil {
 				t.Fatal(err)
 			}
-			low, high := actor.ID, f.user.ID
-			if low > high {
-				low, high = high, low
-			}
-			if err := db.Create(&store.UserFriendship{UserIDLow: low, UserIDHigh: high}).Error; err != nil {
-				t.Fatal(err)
-			}
-			settings := &notificationDirectorySettings{}
-			svc := NewService(Dependencies{DB: db, DirectMessaging: directmessagepolicy.New(settings)})
+			svc := NewService(Dependencies{DB: db, DirectMessaging: directmessagepolicy.New()})
 			cmd := IntegrationNotificationCommand{ClientID: "document-service", ActorID: actor.ID, TargetUserID: f.user.ID, ClientMessageID: "policy-query-outage", Body: json.RawMessage(`{"type":"card","title":"Document"}`), Finalize: FinalizeDocumentNotification("Document")}
 			failure := errors.New("temporary policy query timeout")
-			if stage == "settings" {
-				settings.failure = failure
-			} else {
-				table := "user_blocks"
-				if stage == "friendship" {
-					table = "user_friendships"
+			if err := db.Callback().Query().Before("gorm:query").Register("test:policy-outage", func(tx *gorm.DB) {
+				if tx.Statement.Table == "user_blocks" {
+					tx.AddError(failure)
 				}
-				if err := db.Callback().Query().Before("gorm:query").Register("test:policy-outage", func(tx *gorm.DB) {
-					if tx.Statement.Table == table {
-						tx.AddError(failure)
-					}
-				}); err != nil {
-					t.Fatal(err)
-				}
+			}); err != nil {
+				t.Fatal(err)
 			}
 			_, publish, err := svc.CreateIntegrationNotification(context.Background(), db, cmd)
-			settings.failure = nil
-			if stage != "settings" {
-				db.Callback().Query().Remove("test:policy-outage")
-			}
+			db.Callback().Query().Remove("test:policy-outage")
 			if !errors.Is(err, failure) || ErrorCodeOf(err) != CodeInternal || publish != nil {
 				t.Fatalf("policy outage became a permanent denial: %v", err)
 			}
@@ -192,12 +167,7 @@ func TestIntegrationNotificationDirectPolicyDistinguishesOutagesFromDenials(t *t
 			if err != nil || !result.Created {
 				t.Fatalf("retry after recovery: %v", err)
 			}
-			// Explicit friendship/block denials must still fail permanently.
-			if stage == "blocks" {
-				err = db.Create(&store.UserBlock{BlockerUserID: f.user.ID, BlockedUserID: actor.ID}).Error
-			} else {
-				err = db.Where("user_id_low = ? AND user_id_high = ?", low, high).Delete(&store.UserFriendship{}).Error
-			}
+			err = db.Create(&store.UserBlock{BlockerUserID: f.user.ID, BlockedUserID: actor.ID}).Error
 			if err != nil {
 				t.Fatal(err)
 			}

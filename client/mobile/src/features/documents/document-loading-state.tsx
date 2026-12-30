@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react-native";
+import { FileText } from "@/components/icons/integration-icons";
 import { StyleSheet, View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { Text } from "@/components/mi-sans-text";

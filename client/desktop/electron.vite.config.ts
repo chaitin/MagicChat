@@ -9,6 +9,7 @@ const directory = path.dirname(fileURLToPath(import.meta.url))
 
 export default defineConfig({
   main: {
+    define: { __SDK_PRIMARY__: "true" },
     plugins: [
       {
         name: "meeting-screen-picker",
@@ -24,23 +25,33 @@ export default defineConfig({
           cpSync(
             path.join(directory, "src/meeting-preview"),
             path.join(directory, "out/meeting-preview"),
-            {
-              recursive: true,
-            },
+            { recursive: true },
           )
         },
       },
       {
-        name: "client-sdk-assets",
-        writeBundle() {
-          cpSync(path.join(directory, "../sdk/dist"), path.join(directory, "out/sdk"), {
-            recursive: true,
+        name: "stage-desktop-sdk",
+        buildStart() {
+          execFileSync(process.execPath, [path.join(directory, "scripts/prepare-sdk.mjs")], {
+            cwd: directory,
+            stdio: "inherit",
           })
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        preserveEntrySignatures: "strict",
+        input: {
+          index: path.join(directory, "src/main/sdk/main.ts"),
+          capture: path.join(directory, "src/main/screenshot-provider.ts"),
+        },
+        external: ["@chaitin/snapkit", "electron-updater"],
+      },
+    },
   },
   preload: {
+    define: { __SDK_ACCOUNTS__: "true" },
     build: {
       rollupOptions: {
         input: {
@@ -50,11 +61,10 @@ export default defineConfig({
           meetingCapture: path.join(directory, "src/preload/meeting-capture.ts"),
           meetingPreview: path.join(directory, "src/preload/meeting-preview.ts"),
           mediaPreview: path.join(directory, "src/preload/media-preview.ts"),
-          screenshot: path.join(directory, "src/preload/screenshot.ts"),
         },
         output: { format: "cjs", entryFileNames: "[name].cjs" },
       },
     },
   },
-  renderer,
+  renderer: { ...renderer, define: { ...renderer.define, __SDK_RENDERER__: "true" } },
 })

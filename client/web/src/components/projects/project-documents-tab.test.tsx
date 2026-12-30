@@ -9,8 +9,8 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   ensure: vi.fn().mockResolvedValue(undefined),
 }))
-vi.mock("@/lib/client-data-context", () => ({
-  useClientData: () => ({ ensureUsers: mocks.ensure, usersById: {} }),
+vi.mock("@/features/profile/user-lookup", () => ({
+  useUserLookup: () => ({ ensureUsers: mocks.ensure, usersById: {} }),
 }))
 vi.mock("@/components/conversation/send-card-dialog", () => ({
   StandaloneCardDialog: () => null,

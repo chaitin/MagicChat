@@ -1,3 +1,4 @@
+import RefreshCwData from "@hugeicons/core-free-icons/dist/esm/RefreshCwIcon";
 import { integrationErrorMessage } from "../../../../shared/integration-error";
 import * as Crypto from "expo-crypto";
 import {
@@ -21,12 +22,15 @@ import {
 import { usePreventRemove } from "expo-router/react-navigation";
 import { Alert, AppState, Platform, View } from "react-native";
 import { DocumentSurface } from "./document-surface";
-import { RefreshCw } from "lucide-react-native";
+import { RefreshCw } from "@/components/icons/integration-icons";
 import { WebView } from "react-native-webview";
 import { AppHeader } from "@/components/navigation/app-header";
 import { ContentState } from "@/components/feedback/content-state";
 import { DocumentLoadingState } from "./document-loading-state";
-import { useAuth, useAuthenticatedSession } from "@/providers/auth-provider";
+import {
+  useIntegrationSession as useAuthenticatedSession,
+  useIntegrationGeneration,
+} from "@/providers/integration-session";
 import type { AuthenticatedTarget } from "@/core/server-target";
 import {
   downloadWorkspaceFile,
@@ -48,7 +52,7 @@ import { documentPresentationScript } from "@/data/documents/presentation";
 
 export function DocumentsScreen() {
   const session = useAuthenticatedSession();
-  const { generation } = useAuth();
+  const generation = useIntegrationGeneration();
   const focused = useIsFocused();
   const { integrationId, resourceId } = useLocalSearchParams();
   const route = JSON.stringify([integrationId, resourceId]);
@@ -334,7 +338,7 @@ function DocumentWorkspaceScreen() {
           title="文档"
           onBackPress={() => router.back()}
           actions={[
-            { icon: RefreshCw, label: "重新连接文档", onPress: reload },
+            { icon: RefreshCwData, label: "重新连接文档", onPress: reload },
           ]}
         />
         <View style={{ flex: 1 }}>

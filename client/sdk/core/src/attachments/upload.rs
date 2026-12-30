@@ -68,40 +68,10 @@ impl Client {
                 fields["caption_type"] = json!(a["captionType"].as_str().unwrap_or("text"));
             }
         }
-        let size = self
-            .io(
-                "files",
-                json!({"action":"stage","fileId":key,"source":source,"limit":limit}),
-            )
-            .await;
-        let size = match size.and_then(|n| seq(&n)) {
-            Ok(n) if n > 0 && n <= limit => n,
-            bad => {
-                let _ = self.discard(key, true).await;
-                return Err(bad.err().unwrap_or_else(|| "invalid_size".into()));
-            }
-        };
+        let size = self.stage_file(key, &source, limit).await?;
         Ok(
             json!({"key":key,"name":name,"field":kind,"sizeBytes":size,"contentType":content_type,"fields":fields}),
         )
-    }
-    pub(crate) async fn post_file(
-        &self,
-        path: &str,
-        upload: &Value,
-        send: Option<(&str, u64)>,
-    ) -> Result {
-        let ticket = self.files.uploads.borrow_mut().enter(self.priority)?;
-        ticket.await.map_err(|_| "closed")?;
-        let result = self
-            .http_request(
-                json!({"path":path,"method":"POST","upload":upload}),
-                self.priority,
-                send,
-            )
-            .await;
-        self.files.uploads.borrow_mut().leave(self.priority);
-        result
     }
     pub(super) async fn upload(&self, a: &Value) -> Result {
         if !self.online.get() {
@@ -130,7 +100,17 @@ impl Client {
         }
         result
     }
+    pub(crate) async fn discard_prepared_image(&self, upload: &Value) {
+        if upload["field"] == "image" {
+            if let Ok(key) = id(&upload["prepared"], "key") {
+                if let Err(code) = self.discard(&key, true).await {
+                    self.emit("attachment.error", json!({"code":code}));
+                }
+            }
+        }
+    }
     pub(crate) async fn sent_file(&self, upload: &Value, body: &Value) {
+        self.discard_prepared_image(upload).await;
         let Some(key) = upload["key"].as_str() else {
             return;
         };

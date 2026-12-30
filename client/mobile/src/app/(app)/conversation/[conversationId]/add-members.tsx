@@ -1,1 +1,4 @@
-export { AddGroupMembersScreen as default } from "@/features/conversation-details/add-group-members-screen"
+import { SDKDirectoryRoute } from "@/navigation/directory-routes"
+import { sessionRoute } from "@/navigation/runtime-route"
+
+export default sessionRoute(({ session }) => <SDKDirectoryRoute session={session} page="invite" />)

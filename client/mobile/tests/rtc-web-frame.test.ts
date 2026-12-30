@@ -51,6 +51,8 @@ for (const [protocol, origin, embedded] of [
         throw new Error("fallback must not wait for a missing iframe");
       },
       require(name: string) {
+        if (name.startsWith("@hugeicons/core-free-icons/"))
+          return { default: name };
         if (name === "react")
           return {
             useRef: (current: unknown) => {
@@ -66,7 +68,7 @@ for (const [protocol, origin, embedded] of [
           return { CompactIconButton: "IconButton" };
         if (name === "@/components/feedback/meeting-loading-state")
           return { MeetingLoadingState: "MeetingLoadingState" };
-        if (name === "lucide-react-native")
+        if (name === "@/components/icons/integration-icons")
           return { PictureInPicture2: "PictureInPicture2" };
         if (name === "@/xgui")
           return { useXGUITheme: () => ({ colors: {} }), XGUIButton: "Button" };
@@ -157,6 +159,8 @@ test("mobile Web hides during cleanup but keeps its guard through timeout and re
     },
     clearTimeout: (id: number) => timers.delete(id),
     require(name: string) {
+      if (name.startsWith("@hugeicons/core-free-icons/"))
+        return { default: name };
       if (name === "react")
         return {
           useRef(initial: unknown) {
@@ -187,7 +191,7 @@ test("mobile Web hides during cleanup but keeps its guard through timeout and re
         return { CompactIconButton: "IconButton" };
       if (name === "@/components/feedback/meeting-loading-state")
         return { MeetingLoadingState: "MeetingLoadingState" };
-      if (name === "lucide-react-native")
+      if (name === "@/components/icons/integration-icons")
         return { PictureInPicture2: "PictureInPicture2" };
       if (name === "@/xgui")
         return { useXGUITheme: () => ({ colors: {} }), XGUIButton: "Button" };

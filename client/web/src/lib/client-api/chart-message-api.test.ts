@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { sendConversationChartMessage } from "./messages"
+import { sendConversationChartMessage } from "@/test/legacy-message-http"
 import type { ClientDataFetch, ClientLineChartMessageBody } from "./types"
 
 describe("sendConversationChartMessage", () => {

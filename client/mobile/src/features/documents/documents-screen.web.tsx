@@ -5,7 +5,10 @@ import { View, Linking } from "react-native";
 import { Text } from "@/components/mi-sans-text";
 import { DocumentLoadingState } from "./document-loading-state";
 import { XGUIButton, useXGUITheme } from "@/xgui";
-import { useAuth, useAuthenticatedSession } from "@/providers/auth-provider";
+import {
+  useIntegrationSession as useAuthenticatedSession,
+  useIntegrationGeneration,
+} from "@/providers/integration-session";
 import { useIntegrations } from "@/providers/integration-provider";
 
 // Document cards open this route synchronously in a new tab. Resolve the
@@ -14,7 +17,7 @@ export function DocumentsScreen() {
   const { colors } = useXGUITheme();
   const sdk = useIntegrations();
   const target = useAuthenticatedSession();
-  const { generation } = useAuth();
+  const generation = useIntegrationGeneration();
   const { integrationId, resourceId } = useLocalSearchParams<{
     integrationId?: string;
     resourceId?: string;

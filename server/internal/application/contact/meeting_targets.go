@@ -59,15 +59,6 @@ func (s *Service) ListMeetingTargets(ctx context.Context, cmd MeetingTargetQuery
 	} else {
 		users = users.Select("id, name, 'user' AS type")
 	}
-	if s.settings != nil {
-		mode, err := s.settings.ContactDirectoryMode(ctx)
-		if err != nil {
-			return MeetingTargetPage{}, internalError(err)
-		}
-		if mode == DirectoryModeFriends {
-			users = users.Where("EXISTS (SELECT 1 FROM user_friendships f WHERE (f.user_id_low = ? AND f.user_id_high = users.id) OR (f.user_id_high = ? AND f.user_id_low = users.id))", cmd.AccountID, cmd.AccountID)
-		}
-	}
 	if keyword := normalizeKeyword(cmd.Keyword); keyword != "" {
 		// Treat SQL wildcard characters as literal search text.
 		keyword = strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(keyword)

@@ -1,5 +1,9 @@
 import { MeetingMessageCard } from "@/features/rtc/meeting-message-card"
 import { MessageMultiple02Icon } from "@hugeicons/core-free-icons"
+import { useContext } from "react"
+import { OpenProject, SdkBubbleTarget } from "./context"
+import { projectIdFromCardURL } from "../../../../shared/message-link"
+import { StickerImage } from "../sdk-conversation-tools"
 import type { DesktopMessageBody, DesktopMessageChoiceState } from "../../../../shared/account-data"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import { cn } from "@/lib/utils"
@@ -46,7 +50,11 @@ export function MessageBodyContent({
   initialExpanded?: boolean
   onExpand?: () => void
 }) {
+  const target = useContext(SdkBubbleTarget)
+  const openProject = useContext(OpenProject)
   switch (body.type) {
+    case "sticker":
+      return target ? <StickerImage target={target} id={body.stickerId} /> : <span>[表情]</span>
     case "text":
       return collapseLongContent ? (
         <CollapsibleMessageContent
@@ -81,18 +89,22 @@ export function MessageBodyContent({
       return <VoiceBody body={body} targetId={targetId} />
     case "link":
       return <LinkBody title={body.title} url={body.url} flush={flushInteractiveCard} />
-    case "card":
-      if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.description} />
+    case "card": {
+      if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.title} />
+      const project = projectIdFromCardURL(body.url)
       return (
         <CardBody
           targetId={targetId}
-          format={body.format}
-          source={body.source}
+          cardSource={target}
+          onOpenProject={project && openProject ? () => openProject(project) : undefined}
           title={body.title}
           description={body.description}
+          format={body.format}
+          source={body.source}
           url={body.url}
         />
       )
+    }
     case "chart":
       return <ChartBody body={body} />
     case "choice":
@@ -110,7 +122,7 @@ export function MessageBodyContent({
     case "system_event":
       return <span>{body.summary}</span>
     case "revoked":
-      return body.editableBody && onReeditRevoked ? (
+      return onReeditRevoked ? (
         <button
           type="button"
           className="group/reedit grid cursor-pointer place-items-center rounded-sm p-0 text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-xgui-link/40"
@@ -192,7 +204,11 @@ function ForwardBundleBody({
                   body={item.body}
                   summary={item.summary}
                   targetId={targetId}
-                  className="w-fit max-w-full rounded-md bg-muted p-3 hover:bg-xgui-background-6 data-menu-open:bg-xgui-background-6"
+                  className={cn(
+                    "w-fit max-w-full",
+                    item.body.type !== "sticker" &&
+                      "rounded-md bg-muted p-3 hover:bg-xgui-background-6 data-menu-open:bg-xgui-background-6",
+                  )}
                 >
                   <MessageBodyContent
                     body={item.body}

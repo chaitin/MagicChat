@@ -64,7 +64,7 @@ type ActiveConnection = Connection & {
   session: Session
   credential: NativeSessionCredential | null
 }
-const NATIVE_SESSION_HEADER = "X-Dianbao-Mobile-Session"
+const NATIVE_SESSION_HEADER = "X-MagicChat-Native-Session"
 const NATIVE_SESSION_VERSION = "2"
 
 export class AuthController {
@@ -93,6 +93,7 @@ export class AuthController {
       onConversationPresenceChanged: (event: ConversationPresenceEvent) => void
       onIncomingMessage: (event: IncomingMessageNotification) => void
       onMediaProgress: (event: MediaDownloadProgress) => void
+      onAccountInvalidated?: () => void | Promise<void>
       isDesktopActive?: () => boolean
     } = {
       onSyncStateChange: () => undefined,
@@ -209,13 +210,13 @@ export class AuthController {
           user,
           savedLogin: readSavedLogin(this.config.serverLogins[profile.id]),
         }
-        this.destroyAccountRuntime()
+        await this.destroyAccountRuntime()
         this.active = {
           ...connection,
           session: serverSession,
           credential,
         }
-        this.createAccountRuntime(this.active)
+        await this.createAccountRuntime(this.active)
         const accountSessions = {
           ...this.config.accountSessions,
           [accountKey]: {
@@ -256,6 +257,10 @@ export class AuthController {
     return this.active?.targetId === targetId && Boolean(this.active.user)
   }
 
+  isSigningOut() {
+    return Boolean(this.signingOutTarget)
+  }
+
   async initializeAccountData(targetId: string): Promise<null> {
     await this.initialized
     const active = this.requireTarget(targetId)
@@ -278,9 +283,10 @@ export class AuthController {
         if (accountKey) await this.forgetStoredAccount(accountKey)
         await clearServerAuthCookies(active.session, active.server.url)
       }
-      this.destroyAccountRuntime()
+      const cleanup = this.destroyAccountRuntime()
       active.user = null
       active.credential = null
+      await cleanup
       return null
     })
   }
@@ -576,22 +582,6 @@ export class AuthController {
     return this.accountData.refreshContacts(...args)
   }
 
-  searchContactUsers(...args: Parameters<AccountDataFacade["searchContactUsers"]>) {
-    return this.accountData.searchContactUsers(...args)
-  }
-
-  listFriendRequests(...args: Parameters<AccountDataFacade["listFriendRequests"]>) {
-    return this.accountData.listFriendRequests(...args)
-  }
-
-  mutateFriendRequest(...args: Parameters<AccountDataFacade["mutateFriendRequest"]>) {
-    return this.accountData.mutateFriendRequest(...args)
-  }
-
-  deleteFriend(...args: Parameters<AccountDataFacade["deleteFriend"]>) {
-    return this.accountData.deleteFriend(...args)
-  }
-
   openContactConversation(...args: Parameters<AccountDataFacade["openContactConversation"]>) {
     return this.accountData.openContactConversation(...args)
   }
@@ -709,7 +699,7 @@ export class AuthController {
       const config = { ...this.config, activeServerId: profile.id }
       await this.configStore.save(config)
       this.config = config
-      this.destroyAccountRuntime()
+      await this.destroyAccountRuntime()
       this.active = { ...connection, session: serverSession, credential: null }
       return connection
     })
@@ -816,21 +806,17 @@ export class AuthController {
         },
         active,
       )
-      let sessionPersisted = false
+
       try {
         await this.configStore.save(config)
         this.config = config
-        sessionPersisted = config.lastAccountKey !== null
+
         active.savedLogin = readSavedLogin(this.config.serverLogins[active.server.id])
       } catch {
         // 登录信息记忆失败不影响已建立的认证会话。
       }
-      this.createAccountRuntime(active)
-      return {
-        user,
-        savedLogin: active.savedLogin,
-        sessionPersistence: sessionPersisted ? "persistent" : "session-only",
-      }
+      await this.createAccountRuntime(active)
+      return { user, savedLogin: active.savedLogin }
     })
   }
 
@@ -888,17 +874,16 @@ export class AuthController {
         active.credential = credential
         active.user = user
         await clearServerAuthCookies(active.session, active.server.url)
-        let sessionPersisted = false
+
         try {
           const config = this.withRememberedAccount(this.config, active)
           await this.configStore.save(config)
           this.config = config
-          sessionPersisted = config.lastAccountKey !== null
         } catch {
           // Token 记忆失败不影响已建立的认证会话。
         }
-        this.createAccountRuntime(active)
-        return { user, sessionPersistence: sessionPersisted ? "persistent" : "session-only" }
+        await this.createAccountRuntime(active)
+        return { user }
       } catch (error) {
         active.credential = null
         if (credential) await this.revokeCredential(active, credential).catch(() => undefined)
@@ -914,9 +899,11 @@ export class AuthController {
       const accountKey = active.user ? createAccountKey(active.server.url, active.user.id) : null
       this.signingOutTarget = active
       try {
+        // 网络撤销可能需要数秒；先结束旧账号的本地交互。
+        await this.accountEvents.onAccountInvalidated?.()
         if (this.refreshTask?.active === active) await this.refreshTask.promise
         if (active.credential) await this.revokeCredential(active, active.credential)
-        this.destroyAccountRuntime()
+        await this.destroyAccountRuntime()
         await active.session.clearStorageData({ storages: ["cookies"] })
         await active.session.cookies.flushStore()
         if (accountKey) await this.forgetStoredAccount(accountKey).catch(() => undefined)
@@ -964,9 +951,10 @@ export class AuthController {
       ) {
         const credential = active.credential
         const accountKey = active.user ? createAccountKey(active.server.url, active.user.id) : null
-        this.destroyAccountRuntime()
+        const cleanup = this.destroyAccountRuntime()
         active.user = null
         active.credential = null
+        await cleanup
         if (credential) {
           await Promise.allSettled([
             this.revokeCredential(active, credential),
@@ -1028,11 +1016,11 @@ export class AuthController {
     this.accountRuntime?.refreshPushPresence()
   }
 
-  private createAccountRuntime(active: ActiveConnection) {
+  private async createAccountRuntime(active: ActiveConnection) {
+    if (this.accountRuntime) await this.destroyAccountRuntime()
     if (!active.user || !active.credential) {
       throw new AuthFailure("not_authenticated", "请重新登录账号")
     }
-    this.destroyAccountRuntime()
     this.accountRuntime = new AccountRuntime({
       userDataPath: this.userDataPath,
       targetId: active.targetId,
@@ -1059,11 +1047,12 @@ export class AuthController {
   }
 
   private destroyAccountRuntime() {
-    const integration = this.integrationRuntime
-    this.integrationRuntime = undefined
-    void integration?.client.then((client) => client.close()).catch(() => {})
-    this.accountRuntime?.close()
+    if (!this.accountRuntime) return
+    // 换服、登录失效和登出都会丢弃旧账号的运行时。
+    const cleanup = this.accountEvents.onAccountInvalidated?.()
+    this.accountRuntime.close()
     this.accountRuntime = undefined
+    return cleanup
   }
 
   private integrations(active: ActiveConnection) {

@@ -1,6 +1,7 @@
 import { openAsBlob } from "node:fs"
 import { type Session } from "electron"
 import { AuthFailure, isRecord } from "../../shared/auth"
+import { matchesFile } from "../message-files/file-identity"
 import { AVATAR_ACCEPT, AVATAR_CONTENT_TYPES, detectAvatarContentType } from "./avatar-content-type"
 
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -41,7 +42,8 @@ export class AuthenticatedClient {
     endpoint: string,
     fields: Record<string, string>,
     file: { name: string; fieldName?: string; contentType?: string } & (
-      { path: string } | { bytes: ArrayBuffer }
+      | { path: string; localFileIdentity?: string }
+      | { bytes: ArrayBuffer }
     ),
   ): Promise<unknown> {
     this.assertEndpoint(endpoint)
@@ -60,14 +62,22 @@ export class AuthenticatedClient {
           : new Blob([file.bytes], { type: file.contentType }),
         file.name,
       )
-      const send = (token: string) =>
-        this.serverSession.fetch(`${this.serverUrl}${endpoint}`, {
+      const send = async (token: string) => {
+        if (
+          "path" in file &&
+          file.localFileIdentity !== undefined &&
+          !(await matchesFile(file.path, file.localFileIdentity))
+        ) {
+          throw new AuthFailure("file_unavailable", "录屏文件已变化，请重新选择")
+        }
+        return this.serverSession.fetch(`${this.serverUrl}${endpoint}`, {
           method: "POST",
           headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
           body: formData,
           credentials: "omit",
           signal: AbortSignal.timeout(10 * 60_000),
         })
+      }
       const token = await this.accessToken()
       let response = await send(token)
       if (response.status === 401 && typeof this.token !== "string") {

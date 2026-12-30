@@ -1,20 +1,13 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 import type { AuthenticatedTarget } from "@/core/server-target";
-import { getAccountAuthRuntime } from "@/data/auth/account-runtime-registry";
-import { createAccountId } from "@/data/auth/account-store";
-import { createProtectedApiClient } from "@/data/protected-api-client";
+import { documentSession } from "@/adapters/sdk/document-session";
 import { documentDownloadFile } from "@/domain/document-download";
 import type { WorkspaceExportContext } from "@/domain/document-workspace-export";
 import {
   DOCUMENT_EXPORT_CHUNK_BYTES,
   DOCUMENT_EXPORT_MAX_BYTES,
 } from "../../../../shared/document-file-export";
-type Boundary = ReturnType<
-  ReturnType<typeof getAccountAuthRuntime>["optionsFor"]
->;
-type Snapshot = Awaited<ReturnType<NonNullable<Boundary["auth"]>>>;
-
 export class DocumentExportReceiver {
   private closed = false;
   private generation = 0;
@@ -28,8 +21,7 @@ export class DocumentExportReceiver {
     index: number;
     directory: Directory;
     file: File;
-    snapshot: Snapshot;
-    boundary: Boundary;
+    boundary: ReturnType<typeof documentSession>;
   } | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private starting = false;
@@ -121,25 +113,18 @@ export class DocumentExportReceiver {
         throw new Error("文档导出文件大小无效");
       this.starting = true;
       this.setBusy(true);
-      const boundary = getAccountAuthRuntime().optionsFor(
-        this.target,
-        createAccountId(this.target.url, this.target.userId),
-      );
-      const snapshot = await boundary.auth!();
+      const boundary = documentSession(this.target);
       if (!context.standalone) {
-        const metadata = await createProtectedApiClient(this.target).request<{
-          file_type: string;
-        }>("/api/client/documents/" + context.documentId, {
-          method: "GET",
-          errorMessage: "加载导出文档失败",
-        });
+        const metadata = await boundary.read<{ file_type: string }>(
+          context.documentId,
+        );
         if (metadata?.file_type !== (format === "md" ? "md" : "rich"))
           throw new Error("文档格式已变更，请重新打开后导出");
       }
       if (
         this.closed ||
         generation !== this.generation ||
-        !boundary.isCurrent(snapshot)
+        !boundary.isCurrent()
       )
         throw new Error("账号或文档已切换，已停止导出");
       const directory = new Directory(
@@ -161,7 +146,6 @@ export class DocumentExportReceiver {
           index: 0,
           directory,
           file,
-          snapshot,
           boundary,
         };
       } catch (error) {
@@ -179,8 +163,7 @@ export class DocumentExportReceiver {
         t.format !== format
       )
         return false;
-      if (!t.boundary.isCurrent(t.snapshot))
-        throw new Error("账号已切换，已停止导出");
+      if (!t.boundary.isCurrent()) throw new Error("账号已切换，已停止导出");
       if (message.phase === "chunk") {
         const data = message.base64;
         if (
@@ -210,7 +193,7 @@ export class DocumentExportReceiver {
         if (
           this.closed ||
           generation !== this.generation ||
-          !t.boundary.isCurrent(t.snapshot)
+          !t.boundary.isCurrent()
         )
           throw new Error("账号已切换，已停止导出");
         const output = documentDownloadFile("document", t.format);

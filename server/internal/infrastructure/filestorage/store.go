@@ -19,11 +19,58 @@ type Store struct {
 	objectStore *objectstore.Client
 }
 
-func New(cfg config.StorageConfig) fileapp.BlobStorage {
+type Storage interface {
+	fileapp.BlobStorage
+	PublicURL(context.Context, string) (string, error)
+	ReadSticker(context.Context, string, int64) ([]byte, error)
+	DeleteSticker(context.Context, string) error
+}
+
+func New(cfg config.StorageConfig) Storage {
 	if strings.TrimSpace(cfg.Provider) == "" {
 		return nil
 	}
 	return &Store{cfg: cfg}
+}
+
+func (s *Store) PruneGenerated(ctx context.Context, id, current, previous string, before time.Time) error {
+	client, err := s.client(ctx)
+	if err != nil {
+		return err
+	}
+	return client.PruneGenerated(ctx, id, current, previous, before)
+}
+
+func (s *Store) ReadAvatar(ctx context.Context, source string) ([]byte, error) {
+	client, err := s.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return client.ReadAvatar(ctx, source)
+}
+
+func (s *Store) PublicURL(ctx context.Context, key string) (string, error) {
+	client, err := s.client(ctx)
+	if err != nil {
+		return "", err
+	}
+	return client.PublicObjectURL(key)
+}
+
+func (s *Store) ReadSticker(ctx context.Context, key string, limit int64) ([]byte, error) {
+	client, err := s.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return client.ReadSticker(ctx, key, limit)
+}
+
+func (s *Store) DeleteSticker(ctx context.Context, key string) error {
+	client, err := s.client(ctx)
+	if err != nil {
+		return err
+	}
+	return client.DeleteSticker(ctx, key)
 }
 
 func NewPrivate(cfg config.StorageConfig) *Store { return &Store{cfg: cfg} }
@@ -49,10 +96,14 @@ func (s *Store) PutPublic(ctx context.Context, objectKey string, content io.Read
 	if err != nil {
 		return "", err
 	}
+	url, err := client.PublicObjectURL(objectKey)
+	if err != nil {
+		return "", err
+	}
 	if err := client.PutPublicObject(ctx, objectKey, content, sizeBytes, contentType); err != nil {
 		return "", err
 	}
-	return client.PublicObjectURL(objectKey)
+	return url, nil
 }
 
 func (s *Store) PutTemporary(ctx context.Context, objectKey string, content io.Reader, sizeBytes int64, contentType string) error {

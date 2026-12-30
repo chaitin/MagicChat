@@ -179,10 +179,8 @@ fn merge_existing(v: &mut Value, old: &Value, cid: &str, from: i64, writes: &mut
             || old["lastMessage"]["revoked"] == true
                 && old["lastMessage"]["id"] == v["lastMessage"]["id"])
     {
-        for field in ["summary", "lastMessage"] {
-            if let Some(value) = old.get(field) {
-                v[field] = value.clone();
-            }
+        if let Some(value) = old.get("lastMessage") {
+            v["lastMessage"] = value.clone();
         }
     }
     if old["history_visible_from_seq"].as_i64().unwrap_or(1) < from {

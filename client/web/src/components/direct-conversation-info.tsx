@@ -1,11 +1,12 @@
 import type { ReactNode } from "react"
 
-import { Mail, Phone, UserPen, UserRound } from "lucide-react"
+import { Mail, Phone, UserPen, UserRound } from "@/components/icons"
 
 import { formatContactPhone } from "@/lib/contact-format"
-import { useClientData } from "@/lib/client-data-context"
+import { useClientData, useClientUser } from "@/lib/client-data-context"
 import { cn } from "@/lib/utils"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
   SheetDescription,
   SheetHeader,
@@ -19,9 +20,9 @@ type DirectConversationInfoProps = {
 export function DirectConversationInfo({
   userId,
 }: DirectConversationInfoProps) {
-  const { contacts, me } = useClientData()
-  const user =
-    me.id === userId ? me : contacts.find((contact) => contact.id === userId)
+  const { me } = useClientData()
+  const profile = useClientUser(userId)
+  const user = me.id === userId ? me : profile
 
   if (!user) {
     return (
@@ -49,7 +50,8 @@ export function DirectConversationInfo({
         <div className="flex justify-center">
           <Avatar className="size-20 rounded-sm bg-muted after:rounded-sm">
             {user.avatar && (
-              <AvatarImage
+              <ProfileAvatarImage
+                ownerId={user.id}
                 alt={displayName}
                 className="rounded-sm"
                 src={user.avatar}

@@ -14,7 +14,7 @@ import (
 )
 
 func TestSettingsAPIRoutesUseApplicationService(t *testing.T) {
-	service := &fakeSettingsService{value: settingsapp.Settings{AppName: "即应", OrganizationName: "长亭科技", ContactDirectoryMode: settingsapp.ContactDirectoryModeOrganization, AllowUserNicknameEditing: true}}
+	service := &fakeSettingsService{value: settingsapp.Settings{AppName: "即应", OrganizationName: "长亭科技", AllowUserNicknameEditing: true}}
 	api := NewSettingsAPI(service)
 	router := echo.New()
 	api.RegisterRoutes(router.Group("/api/admin"))
@@ -33,7 +33,7 @@ func TestSettingsAPIRoutesUseApplicationService(t *testing.T) {
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("update status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if service.updateCommand.AppName != "星环协作" || service.updateCommand.OrganizationName != "长亭科技企业安全" || service.updateCommand.ContactDirectoryMode != settingsapp.ContactDirectoryModeFriends || service.updateCommand.AllowUserNicknameEditing == nil || *service.updateCommand.AllowUserNicknameEditing {
+	if service.updateCommand.AppName != "星环协作" || service.updateCommand.OrganizationName != "长亭科技企业安全" || service.updateCommand.AllowUserNicknameEditing == nil || *service.updateCommand.AllowUserNicknameEditing {
 		t.Fatalf("update command = %#v", service.updateCommand)
 	}
 	var payload map[string]any
@@ -62,7 +62,7 @@ func (s *fakeSettingsService) Get(context.Context) (settingsapp.Settings, error)
 
 func (s *fakeSettingsService) Update(_ context.Context, cmd settingsapp.UpdateCommand) (settingsapp.Settings, error) {
 	s.updateCommand = cmd
-	s.value = settingsapp.Settings{AppName: cmd.AppName, OrganizationName: cmd.OrganizationName, ContactDirectoryMode: cmd.ContactDirectoryMode}
+	s.value = settingsapp.Settings{AppName: cmd.AppName, OrganizationName: cmd.OrganizationName}
 	if cmd.AllowUserNicknameEditing != nil {
 		s.value.AllowUserNicknameEditing = *cmd.AllowUserNicknameEditing
 	}
