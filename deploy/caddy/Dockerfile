@@ -5,6 +5,13 @@ COPY client/sdk/Cargo.toml client/sdk/Cargo.lock ./
 COPY client/sdk/core ./core
 RUN cargo build --locked --target wasm32-unknown-unknown --release
 
+FROM rust:1.90-bookworm AS integrations-core
+WORKDIR /integrations/core
+RUN rustup target add wasm32-unknown-unknown
+COPY client/integrations/core/Cargo.toml client/integrations/core/Cargo.lock ./
+COPY client/integrations/core/src ./src
+RUN cargo build --locked --target wasm32-unknown-unknown --release
+
 FROM node:24-bookworm-slim AS sdk-build
 WORKDIR /sdk
 COPY client/sdk/package*.json ./
@@ -15,6 +22,16 @@ COPY client/sdk/hosts ./hosts
 COPY client/sdk/scripts/copy.mjs ./scripts/
 COPY --from=sdk-core /sdk/target/wasm32-unknown-unknown/release/magicchat_core.wasm ./target/wasm32-unknown-unknown/release/
 RUN node scripts/copy.mjs && node_modules/.bin/tsc
+
+FROM node:24-bookworm-slim AS integrations-build
+WORKDIR /integrations
+COPY client/integrations/package*.json ./
+RUN npm ci --ignore-scripts
+COPY client/integrations/tsconfig.json ./
+COPY client/integrations/typescript ./typescript
+COPY client/integrations/hosts ./hosts
+COPY --from=integrations-core /integrations/core/target/wasm32-unknown-unknown/release/magicchat_integrations_core.wasm ./dist/integrations.wasm
+RUN node_modules/.bin/tsc
 
 FROM node:24-bookworm-slim AS client-build
 
@@ -29,15 +46,14 @@ COPY client/web/package.json client/web/pnpm-lock.yaml client/web/pnpm-workspace
 RUN pnpm install --frozen-lockfile
 
 COPY client/sdk/ /src/client/sdk/
-COPY scripts/build-client-sdk.mjs /src/scripts/build-client-sdk.mjs
-COPY --from=sdk-core /sdk/target/wasm32-unknown-unknown/release/dianbao_core.wasm /src/client/sdk/target/wasm32-unknown-unknown/release/dianbao_core.wasm
-RUN cd /src/client/sdk && npm ci --ignore-scripts && node scripts/copy.mjs && npm exec tsc
 COPY client/web/ ./
 COPY client/shared/ /src/client/shared/
 COPY client/sdk/package.json /src/client/sdk/
 COPY client/sdk/typescript /src/client/sdk/typescript
 COPY client/sdk/hosts /src/client/sdk/hosts
 COPY --from=sdk-build /sdk/dist /src/client/sdk/dist
+COPY client/integrations/ /src/client/integrations/
+COPY --from=integrations-build /integrations/dist /src/client/integrations/dist
 COPY assets/fonts/ /src/assets/fonts/
 COPY client/admin/public/assets/avatars/builtin /src/client/admin/public/assets/avatars/builtin
 RUN pnpm exec tsc -b && pnpm exec vite build
