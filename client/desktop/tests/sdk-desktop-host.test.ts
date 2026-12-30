@@ -463,11 +463,13 @@ test("悬停窗口按工作区调整方向，支持负坐标、侧边任务栏�
     module: { trayBounds },
   } = popupFixture()
   const area = { x: -1600, y: 40, width: 1600, height: 960 }
-  const at = (x: number, y: number) => trayBounds({ x, y, width: 20, height: 20 }, area, 20)
-  assert.deepEqual(at(-25, 1008), { x: -296, y: 576, width: 296, height: 424 })
+  const at = (x: number, y: number, count = 20) =>
+    trayBounds({ x, y, width: 20, height: 20 }, area, count)
+  assert.deepEqual(at(-25, 1008, 1), { x: -264, y: 904, width: 264, height: 96 })
+  assert.deepEqual(at(-25, 1008), { x: -264, y: 624, width: 264, height: 376 })
   assert.equal(at(-640, 5).y, 40)
   assert.equal(at(-1630, 550).x, -1600)
-  assert.equal(at(8, 550).x, -296)
+  assert.equal(at(8, 550).x, -264)
   assert.deepEqual(
     trayBounds({ x: 0, y: 0, width: 16, height: 16 }, { x: 0, y: 0, width: 250, height: 220 }, 10),
     { x: 0, y: 0, width: 250, height: 220 },

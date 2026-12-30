@@ -13,7 +13,7 @@ export type TrayUnreadState = {
   theme: ThemePreference
   flashing: boolean
 }
-export const trayLayout = { width: 280, row: 46, chrome: 40, inset: 8, limit: 8 }
+export const trayLayout = { width: 248, row: 40, chrome: 40, inset: 8, limit: 8 }
 export const TRAY_UNREAD = {
   ready: "desktop-sdk:tray-ready",
   state: "desktop-sdk:tray-state",

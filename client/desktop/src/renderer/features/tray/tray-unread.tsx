@@ -46,8 +46,8 @@ function UnreadAvatar({
         targetId=""
         theme={dark ? "dark" : "light"}
         type={row.kind === "direct" ? "user" : row.kind}
-        size={36}
-        className="rounded-[9px]"
+        size={32}
+        className="rounded-[8px]"
         renderImage={(fallback) =>
           image ? (
             <img
