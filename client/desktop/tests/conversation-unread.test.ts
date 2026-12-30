@@ -72,7 +72,22 @@ test("只有未读消息包含针对自己的提及时显示提及标记", () =>
   assert.equal(hasUnreadMention({ unreadCount: 2, lastReadSeq: 3 }), false)
 })
 
-test("托盘未读数与聊天入口红点一致，仅累计非免打扰会话并封顶 99+", () => {
+test("当前会话从收信到自动已读不闪导航红点，其他会话的提醒和托盘计数不受影响", () => {
+  const current = { id: "a", unreadCount: 0, notificationMuted: false }
+  const incoming = { ...current, unreadCount: 1 }
+  const other = { ...incoming, id: "b" }
+  const muted = { ...other, notificationMuted: true }
+  const states = [current, incoming, current].map((row) =>
+    hasUnmutedUnreadConversations([row, muted], current.id),
+  )
+  assert.deepEqual(states, [false, false, false])
+  assert.equal(hasUnmutedUnreadConversations([incoming, other], current.id), true)
+  assert.equal(hasUnmutedUnreadConversations([incoming], other.id), true)
+  assert.equal(hasUnmutedUnreadConversations([incoming], null), true)
+  assert.equal(unmutedUnreadCount([incoming, muted]), 1)
+})
+
+test("未选中会话时托盘与导航都只统计非免打扰未读，托盘计数封顶 99+", () => {
   const conversations = [
     { unreadCount: 4, notificationMuted: false },
     { unreadCount: 200, notificationMuted: true },

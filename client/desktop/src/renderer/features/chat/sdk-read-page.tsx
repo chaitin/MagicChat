@@ -22,6 +22,7 @@ import { SdkConversation } from "./sdk-conversation"
 import { conversationRow, displayReply, sidebarConversations } from "./sdk-display-model"
 import { AppRail, SectionPlaceholder, type AppSection } from "./components/app-navigation"
 import { ConversationSidebar } from "./components/conversation-sidebar"
+import { hasUnmutedUnreadConversations } from "./conversation-unread"
 import type { DesktopContactDirectory, LocalSearchResult } from "../../../shared/account-data"
 import ReactMarkdown from "react-markdown"
 import {
@@ -619,15 +620,16 @@ function Section({
     }
   }, [nextExpiry, clock])
   useEffect(() => {
-    if (!reader.rooms) return
-    setUnread(reader.rooms.some((r) => !r.muted && r.unread > 0))
-    if (tab !== "chat" || !jump || !reader.rooms.some((r) => r.id === jump.conversationId)) return
+    setUnread(hasUnmutedUnreadConversations(conversations, tab === "chat" ? selected : null))
+  }, [conversations, selected, tab, setUnread])
+  useEffect(() => {
+    if (tab !== "chat" || !jump || !reader.rooms?.some((r) => r.id === jump.conversationId)) return
     reader.select(
       jump.conversationId,
       jump.messageId ? { mode: "locate", messageId: jump.messageId } : { mode: "latest" },
     )
     handled()
-  }, [reader.rooms, reader.select, tab, jump, handled, setUnread])
+  }, [reader.rooms, reader.select, tab, jump, handled])
   useEffect(() => {
     let live = true
     // 仅通过已绑定目录取得授权。头像请求只使用受控的实体 ID。

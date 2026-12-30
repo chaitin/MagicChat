@@ -208,7 +208,10 @@ export function ChatPage({
     () => conversations.filter((conversation) => conversation.type === "group"),
     [conversations],
   )
-  const hasUnreadMessages = hasUnmutedUnreadConversations(conversations)
+  const hasUnreadMessages = hasUnmutedUnreadConversations(
+    conversations,
+    activeSection === "chat" ? selectedId : null,
+  )
   const unreadCount = unmutedUnreadCount(conversations)
   const selection = useMessageSelection(`${targetId}:${selectedId ?? ""}`)
   useEffect(() => {
