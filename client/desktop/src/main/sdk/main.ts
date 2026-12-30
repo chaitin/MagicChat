@@ -41,6 +41,7 @@ import { desktopHost } from "./desktop-host"
 import { installPlatform } from "./platform"
 import { MainWindowSizeStore, MIN_MAIN_WINDOW_SIZE } from "../main-window-size"
 import { installDirectory } from "./office-host"
+import { readImage } from "./directory"
 import { installProjects } from "../business/task-host"
 import { projectRoute } from "../business/project-api"
 import { registerPrivilegedSchemes } from "../protocols/resource-protocols"
@@ -158,14 +159,20 @@ async function start() {
   handle(READ_CHANNELS.start, async (raw) => {
     const input = raw as ReadScope
     const win = main!
-    return controller.reader(input?.targetId).start(input, (event) => {
-      if (!stopping && main === win && !win.isDestroyed() && win.webContents.getURL() === pageURL)
+    const reader = controller.reader(input?.targetId)
+    desktop?.clearView()
+    return reader.start(input, (event) => {
+      if (!stopping && main === win && !win.isDestroyed() && win.webContents.getURL() === pageURL) {
+        if (event.type === "rooms") desktop?.rooms(input, event.rooms)
         win.webContents.send(READ_CHANNELS.changed, event)
+      }
     })
   })
   handle(READ_CHANNELS.stop, async (raw) => {
     const input = raw as ReadScope
-    return controller.reader(input?.targetId).stop(input)
+    const stopped = controller.reader(input?.targetId).stop(input)
+    desktop?.clearView(input)
+    return stopped
   })
   handle(READ_CHANNELS.select, async (raw) => {
     const input = raw as ReadScope & ReadQuery
@@ -345,15 +352,34 @@ async function start() {
       ? await installPlatform(controller, () => main, handle, media.shortcut, media.recordShortcut)
       : undefined
   if (messaging) {
+    const settings = await controller.getAppSettings()
     desktop = await desktopHost(
       () => main,
-      (await controller.getAppSettings()).notifications,
+      settings.notifications,
       isolatedTest,
       (blocked) => {
         if (blocked) controller.stopTyping()
         media?.availability(blocked)
       },
       primary,
+      {
+        pageURL,
+        theme: settings.theme,
+        async avatar(scope, key, lifetime) {
+          const { client, assets } = controller.reader(scope.targetId).media(scope)
+          const asset = assets.find(key)
+          const { source } = asset
+          if (source.type !== "avatar") return null
+          const signal = AbortSignal.any([lifetime, asset.controller.signal])
+          const handle = await client.avatars.acquire(source.kind, source.id, {
+            cacheOnly: true,
+            signal,
+          })
+          if (!handle) return null
+          const image = await readImage(controller.resources, handle, signal, 1024 * 1024)
+          return !signal.aborted && assets.find(key) === asset ? image : null
+        },
+      },
     )
     handle(SDK_DESKTOP_STATUS, async () => desktop!.status())
     handle(shellChannels.setNotificationSettings, async (raw) => {
@@ -368,6 +394,7 @@ async function start() {
   })
   handle(shellChannels.setTheme, async (value) => {
     const saved = await controller.setTheme(value as ThemePreference)
+    desktop?.theme(value as ThemePreference)
     media?.theme(value as ThemePreference)
     tasks?.theme(value as ThemePreference)
     return saved
@@ -510,22 +537,28 @@ async function start() {
     }
   })
   win.on("focus", () => desktop?.focus())
-  win.on("blur", controller.stopTyping)
-  win.on("hide", controller.stopTyping)
+  const onBlur = () => {
+    desktop?.blur()
+    controller.stopTyping()
+  }
+  win.on("blur", onBlur)
+  win.on("hide", onBlur)
   if (messaging)
     win.on("close", (event) => {
       if (!stopping) {
         event.preventDefault()
-        if (!quitting && !desktop?.hide()) app.quit()
+        if (!quitting) app.quit()
       }
     })
   win.webContents.on("render-process-gone", () => {
+    desktop?.clearView()
     office?.releaseView()
     tasks?.close()
     controller.releaseReader()
   })
   win.webContents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) {
+      desktop?.clearView()
       office?.releaseView()
       tasks?.close()
       controller.releaseReader()

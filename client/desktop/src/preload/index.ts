@@ -20,6 +20,7 @@ import {
   type TaskWindowChange,
 } from "../shared/task-window"
 import { createSubscriptionMultiplexer } from "./subscription-multiplexer"
+import { TRAY_UNREAD, type TrayUnreadBridge } from "../shared/tray-unread"
 
 const platform =
   process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux"
@@ -293,7 +294,21 @@ const taskWindowBridge: TaskWindowBridge = {
 }
 
 declare const __SDK_ACCOUNTS__: boolean
-if (
+if (process.platform === "win32" && process.argv.includes("--sdk-tray-unread")) {
+  const tray: TrayUnreadBridge = {
+    subscribe(callback) {
+      const listener = (_event: Electron.IpcRendererEvent, state: Parameters<typeof callback>[0]) =>
+        callback(state)
+      ipcRenderer.on(TRAY_UNREAD.state, listener)
+      ipcRenderer.send(TRAY_UNREAD.ready)
+      return () => ipcRenderer.removeListener(TRAY_UNREAD.state, listener)
+    },
+    open: (key) => ipcRenderer.send(TRAY_UNREAD.open, key),
+    silence: () => ipcRenderer.send(TRAY_UNREAD.silence),
+    avatar: (key) => ipcRenderer.invoke(TRAY_UNREAD.avatar, key),
+  }
+  contextBridge.exposeInMainWorld("trayUnread", tray)
+} else if (
   typeof __SDK_ACCOUNTS__ !== "undefined" &&
   __SDK_ACCOUNTS__ &&
   process.argv.includes("--sdk-task-window")

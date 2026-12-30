@@ -4,6 +4,7 @@ import { TaskWindowLoading, TaskWindowStartupBoundary } from "./task-window-star
 import "./styles.css"
 
 const AppPages = lazy(() => import("./app-pages").then(({ AppPages }) => ({ default: AppPages })))
+const TrayUnread = lazy(() => import("./features/tray/tray-unread"))
 
 const root = document.getElementById("root")
 if (!root) throw new Error("页面根节点不存在")
@@ -13,7 +14,11 @@ const taskWindowMode = window.location.hash === "#/task-window"
 
 const pages = (
   <Suspense fallback={taskWindowMode ? <TaskWindowLoading /> : null}>
-    <AppPages mediaPreviewMode={mediaPreviewMode} taskWindowMode={taskWindowMode} />
+    {window.trayUnread ? (
+      <TrayUnread bridge={window.trayUnread} />
+    ) : (
+      <AppPages mediaPreviewMode={mediaPreviewMode} taskWindowMode={taskWindowMode} />
+    )}
   </Suspense>
 )
 

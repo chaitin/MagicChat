@@ -162,7 +162,6 @@ export function isSafeWebUrl(value: unknown): value is string {
 
 export type SdkDesktopStatus = {
   tray: boolean
-  keep: boolean
   blocked: boolean
   suspended: boolean
 }
