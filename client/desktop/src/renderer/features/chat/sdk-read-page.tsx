@@ -594,12 +594,10 @@ function Section({
   const { showToast } = useAnimatedToast()
   const viewport = useRef<HTMLDivElement>(null),
     composer = useRef<SdkComposerHandle>(null)
-  const [drafts, setDrafts] = useState(new Set<string>())
   const [action, showAction] = useState<"group" | "app" | "project">()
   const [directory, setDirectory] = useState<DesktopContactDirectory>()
   const [refresh, reload] = useState(0)
-  const draft = reader.view?.draft,
-    selected = reader.view?.target.conversationId
+  const selected = reader.view?.target.conversationId
   const rooms = reader.rooms ?? []
   const room = rooms.find((r) => r.id === selected)
   const conversations = useMemo(() => reader.rooms?.map(conversationRow) ?? [], [reader.rooms])
@@ -654,16 +652,7 @@ function Section({
   }, [action, api, targetId, refresh, showToast])
   useEffect(() => {
     if (selected) previous.current = selected
-    if (!selected || !draft || draft.loading) return
-    const dirty = !!(draft.content.text || draft.content.replyTarget || draft.review)
-    setDrafts((last) => {
-      if (last.has(selected) === dirty) return last
-      const next = new Set(last)
-      if (dirty) next.add(selected)
-      else next.delete(selected)
-      return next
-    })
-  }, [selected, draft, previous])
+  }, [selected, previous])
   async function found(result: LocalSearchResult) {
     if (result.kind === "message") {
       go(result.conversationId, result.id)
@@ -716,7 +705,7 @@ function Section({
             viewportRef={viewport}
             conversations={visible}
             currentUserId={user.id}
-            draftConversationIds={drafts}
+            draftPreviews={reader.draftPreviews}
             loading={!reader.rooms}
             selectedId={selected ?? null}
             avatarFor={(id) => avatar(rooms.find((r) => r.id === id))}

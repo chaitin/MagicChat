@@ -136,13 +136,13 @@ export function SDKConversationList({
   const items = useMemo(
     () =>
       measureMobilePerf("messages.build_items_ms", () =>
-        sdkConversationItems(snapshot?.rows ?? [], account.userId, now),
+        sdkConversationItems(snapshot?.rows ?? [], account.userId, now, selectedId),
       ),
-    [snapshot?.rows, account.userId, now],
+    [snapshot?.rows, account.userId, now, selectedId],
   )
   const displayItems = useMemo(
-    () => withDraftPreviews(items, drafts?.client === client ? drafts.previews : undefined),
-    [client, drafts, items],
+    () => withDraftPreviews(items, drafts?.client === client ? drafts.previews : undefined, selectedId),
+    [client, drafts, items, selectedId],
   )
   useEffect(() => {
     if (MOBILE_PERF_ENABLED && tab) recordMobilePerf("messages.commit")

@@ -55,6 +55,7 @@ export function conversationRow(card: ReadRoom): DesktopConversation {
     createdAt: card.time ? new Date(card.time).toISOString() : "",
     lastMessageAt: card.time ? new Date(card.time).toISOString() : null,
     lastMessageSummary: card.summary,
+    lastMessageSender: card.lastMessageSender,
     pinned: card.pinned,
     notificationMuted: card.muted,
     isBuiltinAssistant: !!card.builtin,
@@ -63,7 +64,9 @@ export function conversationRow(card: ReadRoom): DesktopConversation {
     unreadCount: card.unread,
     lastMessageSeq: card.lastSeq,
     lastReadSeq: card.lastRead,
-    lastMentionedSeq: card.mentioned ? card.lastSeq : undefined,
+    lastMentionedSeq: card.lastMentionedSeq,
+    lastChoiceSeq: card.lastChoiceSeq,
+    mentioned: card.mentioned,
   }
 }
 // 复用原组件的展示结构。fileId 槽位只放本页的随机授权键，不是服务端文件 ID。

@@ -26,6 +26,9 @@ export type ReadRoom = {
   canRead: boolean
   lastRead: number
   lastSeq: number
+  lastChoiceSeq?: number
+  lastMentionedSeq?: number
+  lastMessageSender?: import("./account-data").DesktopConversationLastMessageSender
   summary: string
   time: number | null
 }
@@ -97,6 +100,7 @@ export type ReadUpdate = ReadScope &
         status: import("./sdk-tools").LiveStatus
       }
     | { type: "rooms"; rooms: ReadRoom[] }
+    | { type: "draftPreviews"; items: [string, string][] }
     | { type: "connection"; state: "ready" | "connecting" | "disconnected" | "offline" }
     | { type: "queueError"; conversationId?: string; message: string }
     | { type: "page"; requestId: string; conversationId: string; page: ReadPage; range?: ReadQuery }

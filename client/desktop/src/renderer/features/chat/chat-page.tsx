@@ -669,19 +669,15 @@ export function ChatPage({
     if (activeSection === "chat" && selected?.id) focusComposer()
   }, [activeSection, focusComposer, selected?.id, targetId])
 
-  const hasCurrentDraft = Boolean(draft.trim())
-  const draftConversationIds = useMemo(() => {
-    const ids = new Set<string>()
+  const draftPreviews = useMemo(() => {
+    const previews = new Map<string, string>()
     const prefix = `${targetId}\0`
     for (const [key, saved] of draftsRef.current) {
-      if (key.startsWith(prefix) && saved.text.trim()) ids.add(key.slice(prefix.length))
+      if (key.startsWith(prefix) && saved.text.trim())
+        previews.set(key.slice(prefix.length), saved.text)
     }
-    if (selectedId) {
-      if (hasCurrentDraft) ids.add(selectedId)
-      else ids.delete(selectedId)
-    }
-    return ids
-  }, [hasCurrentDraft, draftKey, draftRevision, selectedId, targetId])
+    return previews
+  }, [draftKey, draftRevision, targetId])
 
   const openProfileConversation = useCallback(
     async (type: "user" | "app", id: string) => {
@@ -877,7 +873,7 @@ export function ChatPage({
             viewportRef={conversationListRef}
             conversations={conversations}
             currentUserId={userId}
-            draftConversationIds={draftConversationIds}
+            draftPreviews={draftPreviews}
             loading={loadingConversations}
             selectedId={selectedId}
             targetId={targetId}

@@ -1,7 +1,10 @@
 import type { ActiveAccount } from "@magicchat/client-sdk/desktop"
 import { isDeepStrictEqual } from "node:util"
 import { AuthFailure, isRecord } from "../../shared/auth.ts"
+import { sdkLastMessage } from "../../../../shared/conversation-preview.ts"
+import { observeDraftPreviews } from "../../../../shared/draft-previews.ts"
 import {
+  conversationActivity,
   displayTime,
   historyFloor,
   isRevoked,
@@ -40,6 +43,7 @@ type Page = Awaited<ReturnType<Client["messages"]["list"]>>
 type Message = Page["messages"][number]
 type Confirmed = Extract<Message, { sendStatus: "sent" }>
 type Source = {
+  drafts?: Pick<Client["drafts"], "list" | "get">
   contacts?: NameSource
   state: Client["state"]
   conversations: Pick<Client["conversations"], "watch">
@@ -61,10 +65,12 @@ function label(row: Room) {
     { group: "群聊", app: "应用", topic: "话题", direct: "联系人" }[row.type]
   )
 }
-function room(row: Room): ReadRoom {
+function room(row: Room, withSender: boolean): ReadRoom {
   const last = row.lastMessage
   const floor = historyFloor(row, Infinity)
   const visible = last && last.seq >= floor
+  const { lastMessageSummary, lastMessageSender } = sdkLastMessage(visible ? last : null)
+  const { lastChoiceSeq, lastMentionedSeq } = conversationActivity(row)
   // 话题可能先收到新消息时间，稍后才有摘要。只使用可见历史范围内的活动时间。
   const topicTime = row.type === "topic" && row.lastMessageSeq >= floor ? row.lastMessageAt : null
   return {
@@ -89,7 +95,13 @@ function room(row: Room): ReadRoom {
     canSend: row.canSend === true && (row.type !== "topic" || row.participating === true),
     canModerate: row.canModerateMessages === true,
     lastSeq: row.lastMessageSeq,
-    summary: visible ? (last.revoked ? "消息已撤回" : last.summary) : "",
+    lastChoiceSeq: lastChoiceSeq >= floor ? lastChoiceSeq : 0,
+    lastMentionedSeq: lastMentionedSeq >= floor ? lastMentionedSeq : 0,
+    lastMessageSender:
+      withSender && (row.type === "group" || row.type === "topic") && lastMessageSender
+        ? lastMessageSender
+        : undefined,
+    summary: lastMessageSummary,
     time: visible ? (row.lastMessageAt ?? last.createdAt) : (topicTime ?? row.createdAt),
   }
 }
@@ -275,6 +287,23 @@ export function createChatReader(
     const emit = (event: ReadUpdate) => {
       if (active()) send(event)
     }
+    let previews: ReadonlyMap<string, string> = new Map()
+    let displayed: [string, string][] = []
+    function publishDrafts() {
+      if (!active() || (!previews.size && !displayed.length)) return
+      // 只有当前窗口可读会话的单行文字可以跨 IPC，不交付完整草稿、引用或核对标记。
+      const items = [...previews].filter(([id]) => rooms.get(id)?.canRead)
+      if (isDeepStrictEqual(items, displayed)) return
+      displayed = items
+      emit({ ...scope, type: "draftPreviews", items })
+    }
+    const drafts =
+      access &&
+      client.drafts &&
+      observeDraftPreviews(client.drafts, (values) => {
+        previews = values
+        publishDrafts()
+      })
     const extras = access
       ? conversationTools(
           access,
@@ -328,6 +357,7 @@ export function createChatReader(
       topics.prune(rooms)
       if (selected && rooms.get(selected.conversationId)?.canSend) writer?.attach()
       emit({ ...scope, type: "rooms", rooms: [...rooms.values()] })
+      publishDrafts()
       updateTopics?.()
     }
     function acceptTopic(link: TopicLink, row?: Room) {
@@ -368,7 +398,7 @@ export function createChatReader(
         publish(next)
       } else if (visible && row && !rooms.has(link.id)) {
         // 单项补读可能早于列表订阅返回。只有 SDK 已校验的会话才可选择。
-        publish(new Map(rooms).set(link.id, room(row)))
+        publish(new Map(rooms).set(link.id, room(row, !!access)))
       } else updateTopics?.()
       return visible
     }
@@ -395,7 +425,7 @@ export function createChatReader(
           const visible = rows.filter(
             (r) => !r.hidden && !r.archived && Number.isFinite(historyFloor(r, Infinity)),
           )
-          const cards = new Map(visible.map((r) => [r.id, room(r)]))
+          const cards = new Map(visible.map((r) => [r.id, room(r, !!access)]))
           for (const row of rows) {
             if (row.type !== "topic") continue
             const parent = row.parentId ? cards.get(row.parentId) : undefined
@@ -421,6 +451,7 @@ export function createChatReader(
     }
     const stopEvents = client.subscribe((event) => {
       if (!active()) return
+      if (event.name === "draft.changed") void drafts?.update(event.data.conversationId)
       if (event.name === "outbox.failed") {
         emit({
           ...scope,
@@ -1093,6 +1124,7 @@ export function createChatReader(
       find,
       close() {
         live = false
+        drafts?.close()
         extras?.close()
         assets.close()
         clearPage()

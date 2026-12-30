@@ -1,14 +1,13 @@
 import type { ClientConversation } from "@/core/models"
 import { createActivityTimeFormatter } from "@/domain/time/activity-time"
 import {
-  formatConversationUnreadDescription,
   getConversationListRows,
-  getConversationUnreadAlertLabel,
   type ConversationListItemModel,
 } from "@/features/messages/conversation-list-model"
 import type { ConversationSnapshot, SDKSession } from "@/adapters/sdk/contracts"
 import { conversationAccessLost } from "@/adapters/sdk/conversation-access"
 import { conversationActivity, displayTime } from "../../../../shared/sdk-display"
+import { conversationPreview, sdkLastMessage } from "../../../../shared/conversation-preview"
 
 function cardTitle(row: ConversationSnapshot) {
   const peer = row.entityProfile
@@ -27,7 +26,6 @@ export function sdkConversationCard(
 ): ClientConversation {
   const last = row.lastMessage
   const activity = conversationActivity(row)
-  const sender = last?.senderProfile
   const peer = row.entityProfile ?? parent?.entityProfile
   return {
     id: row.id,
@@ -39,18 +37,7 @@ export function sdkConversationCard(
     lastMessageAt: activity.lastMessageAt ?? displayTime(last?.createdAt) ?? null,
     lastMessageSeq: row.lastMessageSeq,
     lastMessageId: last?.id ?? null,
-    lastMessageSummary: last?.revoked ? "该消息已被撤回" : (last?.summary || (last?.type === "sticker" ? "[表情]" : "")),
-    lastMessageSender:
-      last?.type === "system_event"
-        ? { id: "", type: "system", name: "系统", nickname: "" }
-        : last?.senderId
-          ? {
-              id: last.senderId,
-              type: sender?.type === "app" ? "app" : "user",
-              name: sender?.name || last.senderName || "",
-              nickname: sender?.nickname ?? "",
-            }
-          : null,
+    ...sdkLastMessage(last),
     lastReadSeq: row.lastReadSeq,
     isBuiltinAssistant: row.isBuiltinAssistant,
     pinned: row.pinned,
@@ -177,6 +164,7 @@ export function sdkConversationItems(
   rows: ConversationSnapshot[],
   userId: string,
   now = new Date(),
+  selectedId?: string,
 ): ConversationListItemModel[] {
   const visible = rows.filter((row) => !row.hidden)
   const byId = new Map(visible.map((row) => [row.id, row]))
@@ -186,16 +174,16 @@ export function sdkConversationItems(
   const formatTime = createActivityTimeFormatter(now)
   return getConversationListRows({ conversations, now: now.getTime() }).map((item) => {
     const c = item.conversation
-    const sender = c.lastMessageSender
-    const group = c.type === "group" || c.topic?.parentConversationType === "group"
-    const name = group && sender ? (sender.id === userId ? "我" : sender.nickname.trim() || sender.name) : ""
-    const alert = getConversationUnreadAlertLabel(c) ?? (byId.get(c.id)?.mentioned ? "[有人 @ 我]" : null)
-    const summary = c.lastMessageSummary || "暂无消息"
+    const preview = conversationPreview(
+      { ...c, mentioned: byId.get(c.id)?.mentioned },
+      userId,
+      { selected: c.id === selectedId },
+    )
     return {
       ...item,
-      description: formatConversationUnreadDescription(name ? name + "：" + summary : summary, alert),
+      description: preview.description,
       lastMessageTime: formatTime(c.lastMessageAt ?? c.createdAt),
-      unreadAlertLabel: alert,
+      unreadAlertLabel: preview.alertLabel,
     }
   })
 }

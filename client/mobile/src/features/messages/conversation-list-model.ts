@@ -8,6 +8,7 @@ import { getContactDisplayName } from "@/domain/contacts/contact-display"
 import { createActivityTimeFormatter } from "@/domain/time/activity-time"
 import type { MessageMentionLabelResolver } from "@/domain/messages/message-mentions"
 import { formatClientMessageBodySummary } from "@/domain/messages/message-presenter"
+import { conversationPreview, type ConversationPreview } from "../../../../shared/conversation-preview"
 
 export type ConversationListItemModel = {
   conversation: ClientConversation
@@ -15,7 +16,7 @@ export type ConversationListItemModel = {
   lastMessageTime: string
   nested: boolean
   pinnedBackground: boolean
-  unreadAlertLabel: "[草稿]" | "[选择]" | "[有人 @ 我]" | null
+  unreadAlertLabel: ConversationPreview["alertLabel"]
 }
 
 export function buildConversationListItems({
@@ -45,25 +46,21 @@ export function buildConversationListItems({
 
   const formatTime = createActivityTimeFormatter(now)
   const items = rows.map(({ conversation, nested, pinnedBackground }) => {
-    const messageDescription = formatConversationDescription(
+    const preview = formatConversationDescription(
       conversation,
       latestMessages.get(conversation.id),
       labels,
-      currentUserId
-    )
-    const unreadAlertLabel = getConversationUnreadAlertLabel(conversation)
-    const description = formatConversationUnreadDescription(
-      messageDescription,
-      unreadAlertLabel
+      currentUserId,
+      conversation.id === activeConversationId
     )
 
     return {
       conversation,
-      description,
+      description: preview.description,
       lastMessageTime: formatTime(conversation.lastMessageAt ?? conversation.createdAt),
       nested,
       pinnedBackground,
-      unreadAlertLabel,
+      unreadAlertLabel: preview.alertLabel,
     }
   })
 
@@ -171,30 +168,6 @@ export function findLatestUnreadConversationIndex(
   return latestIndex
 }
 
-export function formatConversationUnreadDescription(
-  description: string,
-  unreadAlertLabel: ConversationListItemModel["unreadAlertLabel"]
-) {
-  return unreadAlertLabel === "[选择]"
-    ? description.replace(/(^|：)\[选择\]\s*/, "$1")
-    : description
-}
-
-export function getConversationUnreadAlertLabel(
-  conversation: ClientConversation
-): ConversationListItemModel["unreadAlertLabel"] {
-  const hasUnreadChoice = conversation.lastChoiceSeq > conversation.lastReadSeq
-  const hasUnreadMention =
-    conversation.lastMentionedSeq > conversation.lastReadSeq
-  if (
-    hasUnreadChoice &&
-    conversation.lastChoiceSeq >= conversation.lastMentionedSeq
-  ) {
-    return "[选择]"
-  }
-  return hasUnreadMention ? "[有人 @ 我]" : null
-}
-
 export function formatUnreadCount(count: number) {
   return count > 99 ? "99+" : String(count)
 }
@@ -236,12 +209,9 @@ function formatConversationDescription(
     appLabels: ReadonlyMap<string, string>
     userLabels: ReadonlyMap<string, string>
   },
-  currentUserId: string
+  currentUserId: string,
+  selected: boolean
 ) {
-  if (!message) {
-    return "暂无消息"
-  }
-
   const resolveMentionLabel: MessageMentionLabelResolver = ({ id, type }) => {
     if (type === "all") return undefined
     return type === "app"
@@ -249,41 +219,20 @@ function formatConversationDescription(
       : labels.userLabels.get(id.toLowerCase())
   }
 
-  const description = formatClientMessageBodySummary(
-    message.body,
-    resolveMentionLabel
+  const revoked = message?.body.type === "revoked" || !!message?.revokedAt
+  const sender = revoked || message?.body.type === "system_event"
+    ? null
+    : conversation.lastMessageSender ?? message?.sender
+  const name = sender && sender.type !== "system"
+    ? resolveMentionLabel({ type: sender.type, id: sender.id })
+    : undefined
+  const summary = revoked
+    ? "该消息已被撤回"
+    : conversation.lastMessageSummary ||
+      (message ? formatClientMessageBodySummary(message.body, resolveMentionLabel) : "")
+  return conversationPreview(
+    { ...conversation, lastMessageSummary: summary, lastMessageSender: sender },
+    currentUserId,
+    { selected, profile: { name } }
   )
-  const showsSender =
-    conversation.type === "group" ||
-    (conversation.type === "topic" &&
-      conversation.topic?.parentConversationType === "group")
-
-  if (!showsSender) {
-    return description
-  }
-
-  const senderName = getLastMessageSenderName(message, labels, currentUserId)
-  return senderName ? `${senderName}：${description}` : description
-}
-
-function getLastMessageSenderName(
-  message: ClientMessage,
-  labels: {
-    appLabels: ReadonlyMap<string, string>
-    userLabels: ReadonlyMap<string, string>
-  },
-  currentUserId: string
-) {
-  const sender = message.sender
-
-  if (sender.type === "system") {
-    return "系统"
-  }
-
-  if (sender.type === "user" && sender.id === currentUserId) {
-    return "我"
-  }
-
-  const senderLabels = sender.type === "app" ? labels.appLabels : labels.userLabels
-  return senderLabels.get(sender.id.toLowerCase()) ?? ""
 }

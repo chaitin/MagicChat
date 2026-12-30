@@ -1,12 +1,12 @@
 import type { Conversation } from "@sdk"
 import type { ClientConversation } from "@/lib/client-api/types"
 import { conversationActivity } from "../../../shared/sdk-display"
+import { sdkLastMessage } from "../../../shared/conversation-preview"
 export function cards(rows: Conversation[]): ClientConversation[] {
   const byId = new Map(rows.map((row) => [row.id, row]))
   return rows.map((row): ClientConversation => {
     const peer = row.entityProfile,
-      last = row.lastMessage,
-      sender = last?.senderProfile
+      last = row.lastMessage
     const parent = row.parentId ? byId.get(row.parentId) : undefined
     return {
       id: row.id,
@@ -20,18 +20,8 @@ export function cards(rows: Conversation[]): ClientConversation[] {
       ...conversationActivity(row),
       lastMessageId: last?.id ?? null,
       lastMessageSeq: row.lastMessageSeq,
-      lastMessageSummary: last?.revoked
-        ? "该消息已被撤回"
-        : (last?.summary ?? ""),
-      lastMessageSender:
-        last?.senderId && last.type !== "system_event"
-          ? {
-              id: last.senderId,
-              name: sender?.name || last.senderName || "",
-              nickname: sender?.nickname || "",
-              type: sender?.type === "app" ? "app" : "user",
-            }
-          : null,
+      ...sdkLastMessage(last),
+      mentioned: row.mentioned,
       lastReadSeq: row.lastReadSeq,
       memberCount: row.memberCount ?? 0,
       notificationMuted: row.muted,

@@ -1,6 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createChatReader } from "../src/main/sdk/chat-reader.ts"
+import { previewCases } from "../../shared/tests/conversation-preview-cases.ts"
+import { getConversationPreview } from "../src/renderer/features/chat/conversation-list-preview.ts"
 import type { ReadUpdate } from "../src/shared/sdk-chat.ts"
 import {
   conversationRow,
@@ -599,9 +601,10 @@ test("返回最新抢占未完成的翻页，撤权后不得交付旧窗口", as
   assert.equal(events.length, count)
   reader.close()
 })
-function topicFixture() {
+function topicFixture(drafts?: Client["drafts"]) {
   const { client, reader: old, lists, pages, events } = fixture()
   old.close()
+  client.drafts = drafts
   events.length = 0
   const id = randomUUID()
   const parent = { ...room("a"), pinned: true, canSend: true }
@@ -659,6 +662,65 @@ function topicFixture() {
   send()
   return { reader, access, topic, parent, list, send, message, rooms, pages, notify, events }
 }
+test("三端共享样例：桌面会话快照到列表第二行，发送者和真实提醒位置不丢失", () => {
+  const { reader, list, rooms, topic } = topicFixture()
+  for (const sample of previewCases) {
+    const item = sample.row.type === "topic" ? topic : room("group")
+    list({ ...item, ...sample.row })
+    const conversation = conversationRow(rooms().find((r) => r.id === item.id)!)
+    const actual = getConversationPreview(
+      conversation,
+      () => undefined,
+      "me",
+      !!sample.selected,
+      sample.draft,
+    )
+    assert.deepEqual(actual, { description: sample.text, alertLabel: sample.label ?? null })
+  }
+  reader.close()
+})
+
+test("桌面列表仅交付可见会话的单行草稿；清空、隐藏和关闭后不回填", async () => {
+  let current: { text: string } | null = { text: "新草稿" }
+  const { reader, parent, list, notify, events } = topicFixture({
+    async list() {
+      return {
+        a: { text: "  首行\n下一行 ", replyTarget: { id: "不发送引用" } },
+        b: { text: "不显示", review: "text", following: { text: "下一句" } },
+        hidden: { text: "不可见草稿" },
+      }
+    },
+    async get() {
+      return current
+    },
+  })
+  const tick = () => new Promise<void>((done) => setImmediate(done))
+  const update = (conversationId: string) =>
+    notify({ name: "draft.changed", data: { conversationId } })
+  const last = () => events.filter((e) => e.type === "draftPreviews").at(-1)?.items
+  await tick()
+  assert.deepEqual(last(), [
+    ["a", "首行 下一行"],
+    ["b", "下一句"],
+  ])
+  update("a")
+  await tick()
+  assert.deepEqual(last()?.[0], ["a", "新草稿"])
+  current = null
+  update("b")
+  await tick()
+  assert.deepEqual(last(), [["a", "新草稿"]])
+  parent.hidden = true
+  list()
+  assert.deepEqual(last(), [])
+  assert.doesNotMatch(JSON.stringify(events), /不可见草稿|不发送引用|不显示/)
+  const count = events.length
+  update("a")
+  reader.close()
+  await tick()
+  assert.equal(events.length, count)
+})
+
 test("正式页保留链接、实体卡片和 Markdown 投票，过滤未授权地址和 SDK 额外字段", () => {
   const { reader, pages, message } = topicFixture()
   const id = randomUUID(),

@@ -10,6 +10,10 @@ import { describe, expect, it, vi } from "vitest"
 
 import { ConversationSidebar } from "@/components/conversation/conversation-sidebar"
 import { SidebarProvider } from "@/components/ui/sidebar"
+import { previewCases } from "../../../../shared/tests/conversation-preview-cases"
+import { cards } from "@/sdk/conversations"
+import type { Conversation } from "@sdk"
+import { getConversationListPreview } from "@/features/chat/sidebar/conversation-preview"
 import type {
   ClientConversation,
   ClientMessage,
@@ -19,6 +23,27 @@ import type {
 } from "@/lib/client-data-api"
 
 describe("ConversationSidebar", () => {
+  it("三端共享样例：Web 使用 SDK 摘要，当前会话不显示提醒和草稿", () => {
+    for (const sample of previewCases) {
+      const [card] = cards([
+        { id: "conversation", ...sample.row } as Conversation,
+      ])
+      const preview = getConversationListPreview(
+        card,
+        undefined,
+        () => undefined,
+        { ...createCurrentUser(), id: "me" },
+        new Map(),
+        new Map(),
+        { selected: !!sample.selected, draftText: sample.draft }
+      )
+      expect(preview).toEqual({
+        description: sample.text,
+        alertLabel: sample.label ?? null,
+      })
+    }
+  })
+
   it("memoizes rows and updates only the row whose draft changed", () => {
     const conversations = [
       createAppConversation({ id: "first", name: "一" }),
@@ -155,7 +180,7 @@ describe("ConversationSidebar", () => {
     expect(screen.getByText("话题会话")).toBeInTheDocument()
   })
 
-  it("omits the sender in direct chats and shows it in group chats", () => {
+  it("群聊和所有话题只给其他发送者署名，私聊和系统消息不署名", () => {
     const conversations = [
       createAppConversation({
         id: "mine",
@@ -168,6 +193,7 @@ describe("ConversationSidebar", () => {
         lastMessageSummary: "我发送的消息",
         lastChoiceSeq: 0,
         name: "我的会话",
+        type: "group",
       }),
       createAppConversation({
         id: "direct-user",
@@ -260,8 +286,7 @@ describe("ConversationSidebar", () => {
     expect(screen.getByText("应用消息")).toBeInTheDocument()
     expect(screen.getByText("小张：群聊消息")).toBeInTheDocument()
     expect(screen.getByText("张三 加入群聊")).toBeInTheDocument()
-    expect(screen.getByText("应用话题消息")).toBeInTheDocument()
-    expect(screen.queryByText("小张：应用话题消息")).not.toBeInTheDocument()
+    expect(screen.getByText("小张：应用话题消息")).toBeInTheDocument()
     expect(screen.getByText("小张：群聊话题消息")).toBeInTheDocument()
   })
 
@@ -316,7 +341,7 @@ describe("ConversationSidebar", () => {
     expect(screen.queryByText("服务端摘要")).not.toBeInTheDocument()
   })
 
-  it("keeps mention and draft preview priority", () => {
+  it("草稿优先于未读提及，第二行展示实际草稿", () => {
     const mentioned = createAppConversation({
       id: "mentioned",
       lastMentionedSeq: 2,
@@ -364,7 +389,7 @@ describe("ConversationSidebar", () => {
             mentioned: {
               mentions: [],
               replyTarget: null,
-              text: "不会覆盖 @ 提醒",
+              text: "  先显示\n 草稿  ",
               updatedAt: 1,
             },
           }}
@@ -375,11 +400,11 @@ describe("ConversationSidebar", () => {
       </SidebarProvider>
     )
 
-    expect(screen.getByText("[有人 @ 我]")).toBeInTheDocument()
-    expect(screen.getByText("请看一下")).toBeInTheDocument()
-    expect(screen.getByText("[草稿]")).toBeInTheDocument()
+    expect(screen.queryByText("[有人 @ 我]")).not.toBeInTheDocument()
+    expect(screen.queryByText("请看一下")).not.toBeInTheDocument()
+    expect(screen.getAllByText("[草稿]")).toHaveLength(2)
     expect(screen.getByText("尚未发送的内容")).toBeInTheDocument()
-    expect(screen.queryByText("不会覆盖 @ 提醒")).not.toBeInTheDocument()
+    expect(screen.getByText("先显示 草稿")).toBeInTheDocument()
   })
 
   it("highlights the newest unread choice or mention without repeating the choice prefix", () => {

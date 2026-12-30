@@ -1,4 +1,5 @@
 import { withDraftEditors } from "./draft-editor-fixture.ts"
+import { previewCases } from "../../shared/tests/conversation-preview-cases.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { ConversationSnapshot } from "../src/adapters/sdk/contracts.ts"
@@ -320,6 +321,25 @@ const last = {
   revoked: false,
 }
 
+test("三端共享样例：移动端会话快照、选中状态和草稿覆盖", () => {
+  for (const sample of previewCases) {
+    const id = "conversation"
+    const selected = sample.selected ? id : undefined
+    const item = row(id, {
+      ...sample.row,
+      lastMessageAt: now.getTime(),
+      ...(sample.row.type === "topic" && { parentId: "direct", participating: true }),
+    })
+    const items = sdkConversationItems([row("direct"), item], "me", now, selected)
+    const drafts = new Map([[id, sample.draft ?? ""]])
+    const displayed = withDraftPreviews(items, drafts, selected).find(
+      (entry) => entry.conversation.id === id,
+    )!
+    assert.equal(displayed.description, sample.text)
+    assert.equal(displayed.unreadAlertLabel, sample.label ?? null)
+  }
+})
+
 test("SDK 资料和末条摘要直接驱动会话行，保留未读、免打扰和置顶顺序", () => {
   const direct = row("peer", {
     entityProfile: { id: "u", type: "user", nickname: "昵称", name: "甲", avatar: "/a.webp" },
@@ -343,7 +363,7 @@ test("SDK 资料和末条摘要直接驱动会话行，保留未读、免打扰�
     ["group", "peer"],
   )
   assert.equal(items[0].pinnedBackground, true)
-  assert.equal(items[0].description, "我：测试摘要")
+  assert.equal(items[0].description, "测试摘要")
   assert.equal(items[0].unreadAlertLabel, "[有人 @ 我]")
   assert.equal(items[0].conversation.unreadCount, 3)
   assert.equal(items[0].conversation.notificationMuted, true)
@@ -517,7 +537,8 @@ test("话题跟随父会话，排除归档和孤立话题，撤回不暴露旧�
   assert.equal(items[1].nested, true)
   assert.equal(items[1].pinnedBackground, true)
   assert.equal(items[1].conversation.avatar, "/group.webp")
-  assert.equal(items[1].description, "甲：该消息已被撤回")
+  assert.equal(items[1].description, "该消息已被撤回")
+  assert.equal(items[1].conversation.lastMessageSender, null)
   assert.equal(items[0].description, "暂无消息")
 })
 

@@ -29,6 +29,7 @@ const empty: ReadResults = { hits: [], nextCursor: null }
 export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible = true) {
   const scope = useRef<ReadScope | null>(null)
   const [rooms, setRooms] = useState<ReadRoom[]>()
+  const [draftPreviews, setDraftPreviews] = useState<ReadonlyMap<string, string>>(new Map())
   const [error, setError] = useState("")
   const [reload, setReload] = useState(0)
   const [link, setLink] = useState("")
@@ -51,6 +52,7 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
   useEffect(() => {
     const binding = { targetId, viewId: crypto.randomUUID() }
     scope.current = binding
+    setDraftPreviews(new Map())
     setQueueError(undefined)
     const stop = bridge.onChanged((event) => {
       if (
@@ -60,6 +62,9 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
       )
         return
       switch (event.type) {
+        case "draftPreviews":
+          setDraftPreviews(new Map(event.items))
+          break
         case "rooms":
           setError("")
           setRooms(event.rooms)
@@ -238,6 +243,7 @@ export function useSdkReader(bridge: ReadBridge, targetId: string, chatVisible =
   return {
     scope: scope.current,
     rooms,
+    draftPreviews,
     error,
     link,
     queueError,

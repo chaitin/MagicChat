@@ -822,6 +822,7 @@ export type ClientConversation = {
   lastMessageSeq: number
   lastMessageSender: ClientConversationLastMessageSender | null
   lastMessageSummary: string
+  mentioned?: boolean
   lastChoiceSeq: number
   lastMentionedSeq: number
   lastReadSeq: number
