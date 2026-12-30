@@ -103,8 +103,8 @@ export const MessageBubble = memo(function MessageBubble({
   if (message.role === "system") {
     return (
       <View style={{ alignItems: "center", paddingHorizontal: 24 }}>
-        <View style={{ maxWidth: "85%", position: "relative", ...(message.body.type === "text" && message.body.rtc ? {width:280,padding:12,borderRadius:10,backgroundColor:colors.background2} : {}) }}>
-          {message.body.type === "text" && message.body.rtc ? <MeetingMessageCard reference={message.body.rtc} content={message.body.content} /> : <Text style={{ color: colors.textPlaceholder, fontSize: 13, lineHeight: 20, textAlign: "center" }}>
+        <View style={{ maxWidth: "85%", position: "relative", ...(message.body.type === "card" && message.body.rtc ? {width:280,padding:12,borderRadius:10,backgroundColor:colors.background2} : {}) }}>
+          {message.body.type === "card" && message.body.rtc ? <MeetingMessageCard reference={message.body.rtc} content={message.body.description} /> : <Text style={{ color: colors.textPlaceholder, fontSize: 13, lineHeight: 20, textAlign: "center" }}>
             {formatClientMessageBodySummary(message.body, resolveMentionLabel)}
           </Text>}
           {highlighted ? <MessageHighlightOutline key={highlightRequestKey} /> : null}
@@ -141,8 +141,7 @@ export const MessageBubble = memo(function MessageBubble({
     message.body.type === "forward_bundle" ||
     message.body.type === "link" ||
     message.body.type === "card" ||
-    message.body.type === "choice" ||
-    (message.body.type === "text" && !!message.body.rtc)
+    message.body.type === "choice"
   const structuredBubbleWidth =
     message.body.type === "chart"
       ? "82%"

@@ -272,7 +272,6 @@ export type MessageChoiceUpdatedEvent = {
 }
 
 export type ClientTextMessageBody = {
- rtc?: import("../../../shared/meeting-reference").MeetingReference
   content: string
   type: "text"
 }
@@ -300,6 +299,7 @@ export type ClientLinkMessageBody = {
 }
 
 export type ClientCardMessageBody = import("../../../shared/resource-card").DocumentCardMetadata & {
+  rtc?: import("../../../shared/meeting-reference").MeetingReference
   description: string
   title: string
   type: "card"

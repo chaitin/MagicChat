@@ -212,6 +212,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
   )
   const [projectsRefreshing, setProjectsRefreshing] = useState(false)
   const conversationMessageStatesRef = useRef(conversationMessageStates)
+  const meetingEventCursorsRef = useRef({ generation: -1, cursors: new Map<string, number>(), versions: new Map<string, ClientMessage[]>() })
   const conversationsRef = useRef(conversations)
   const removedConversationIdsRef = useRef<Set<string>>(new Set())
   const removedConversationsRef = useRef<Map<string, ClientConversation>>(
@@ -883,6 +884,16 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
     [handleError, refreshProjects]
   )
 
+  const reconcileMeetingVersions = useCallback((id: string, messages: ClientMessage[]) => {
+    const replay = meetingEventCursorsRef.current
+    if (replay.generation !== conversationAccountGenerationRef.current) return messages
+    const versions = new Map((replay.versions.get(id) ?? []).map((message) => [message.id, message]))
+    return messages.map((message) => {
+      const saved = versions.get(message.id)
+      return saved ? mergeConversationMessages([saved], [message])[0] : message
+    })
+  }, [])
+
   const updateConversationMessageState = useCallback(
     (
       conversationId: string,
@@ -896,7 +907,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         const updatedState = updater(previousState)
         const nextState = applyConversationMessageRetention(
           conversationId,
-          updatedState
+          { ...updatedState, messages: reconcileMeetingVersions(conversationId, updatedState.messages) }
         )
 
         return {
@@ -905,7 +916,7 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
         }
       })
     },
-    [applyConversationMessageRetention]
+    [applyConversationMessageRetention, reconcileMeetingVersions]
   )
 
   const consumeConversationMessageFocus = useCallback(
@@ -1756,6 +1767,36 @@ export function ClientDataProvider({ children }: { children: ReactNode }) {
           })
         }
         await runAutomaticMessageJobs(jobs, (run) => run())
+        if (!isCurrent()) return
+        if (meetingEventCursorsRef.current.generation !== accountGeneration) {
+          meetingEventCursorsRef.current = { generation: accountGeneration, cursors: new Map(), versions: new Map() }
+        }
+        const cursors = meetingEventCursorsRef.current.cursors
+        await replayMessageUpdates({
+          conversationIds: conversations.filter((conversation) => conversationMessageStatesRef.current[conversation.id]?.messages.some((message) => message.body.type === "card" && message.body.rtc)).map((conversation) => conversation.id),
+          request: requestMessageUpdate,
+          cursor: (id) => cursors.get(id) ?? 0,
+          isCurrent: (id) => isCurrent() && !removedConversationIdsRef.current.has(id),
+          commit: (id, rows, removed, through) => {
+            const messages = rows.map(normalizeMessage)
+            const replay = meetingEventCursorsRef.current
+            const previous = (replay.versions.get(id) ?? []).filter((message) => !removed.includes(message.seq))
+            replay.versions.set(id, mergeConversationMessages(previous, messages.filter((message) => message.body.type === "card" && message.body.rtc)))
+            updateConversationMessageState(id, (state) => {
+              const retained = state.messages.filter((message) => !removed.includes(message.seq))
+              const loadedIds = new Set(retained.map((message) => message.id))
+              // Replay must preserve the contiguous history window used for pagination.
+              return {
+                ...state,
+                messages: mergeConversationMessages(
+                  retained,
+                  messages.filter((message) => loadedIds.has(message.id))
+                ),
+              }
+            })
+            cursors.set(id, through)
+          },
+        })
       })
       automaticMessageSyncRef.current = work
       void work.finally(() => {
@@ -2460,3 +2501,5 @@ function ClientDataErrorPage({
     </div>
   )
 }
+import { replayMessageUpdates, requestMessageUpdate } from "@/lib/message-update-sync"
+import { normalizeMessage } from "@/lib/client-api/message-normalizers"

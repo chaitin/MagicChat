@@ -60,6 +60,8 @@ export type MessageManagerDependencies = {
   getGlobalCacheSize: typeof Database.getGlobalMessageCacheSize
   createMessageTombstoneStore: typeof Tombstones.createMessageTombstoneStore
   getMessageSyncState: typeof Store.getMessageSyncState
+  protectMessageVersions?: typeof Store.protectMessageVersions
+  persistMessageEventPage?: typeof Store.persistMessageEventPage
   listMessageSyncStates: typeof Store.listMessageSyncStates
   persistMessageChoiceEvent: typeof Store.persistMessageChoiceEvent
   persistMessageChoiceSnapshot: typeof Store.persistMessageChoiceSnapshot
@@ -88,6 +90,7 @@ const latestSynchronization = new Map<string, Promise<ClientMessageList>>()
 const activeMessageSynchronizations = new Set<Promise<unknown>>()
 const activeMessageWrites = new Set<Promise<unknown>>()
 let messageCacheClearOperation: Promise<void> | null = null
+let cacheGeneration = 0
 
 function runMessageWrite<T>(
   write: () => Promise<T>,
@@ -133,10 +136,44 @@ const manager = {
   updateMessageTopic,
   updateTopicSourcePreview,
   writeMessages,
+  commitEventPage,
+  runtimeMeetingConversationIds,
+  getCacheGeneration: () => cacheGeneration,
+}
+
+function runtimeMeetingConversationIds(target: AuthenticatedTarget) {
+  const ids = new Set<string>()
+  for (const [key, messages] of runtimeMessages) {
+    for (const message of messages.values()) {
+      if (key === createRuntimeConversationKey(target, message.conversationId) && message.body.type === "card" && message.body.rtc) ids.add(message.conversationId)
+    }
+  }
+  return [...ids]
+}
+
+async function commitEventPage(target: AuthenticatedTarget, id: string, messages: ClientMessage[], removedSeqs: number[], eventSeq: number) {
+  if (!dependencies.persistMessageEventPage) throw new Error("Message event persistence unavailable")
+  const protectedMessages = applyMessageTombstones(target, messages)
+  const generation = cacheGeneration
+  const removedIds = new Set(await runMessageWrite(() => {
+    if (generation !== cacheGeneration) throw new Error("Message cache changed during update replay")
+    return dependencies.persistMessageEventPage!(target, id, protectedMessages, removedSeqs, eventSeq)
+  }))
+  if (generation !== cacheGeneration) throw new Error("Message cache changed during update replay")
+  const cached = runtimeMessages.get(createRuntimeConversationKey(target, id))
+  for (const message of cached?.values() ?? []) {
+    if (removedSeqs.includes(message.seq)) { cached?.delete(message.id); removedIds.add(message.id) }
+  }
+  // Runtime and query pages retain different messages. Each cache checks its own membership.
+  const loadedMessages = protectedMessages.filter((message) => cached?.has(message.id))
+  upsertRuntimeMessages(target, loadedMessages)
+  if (removedIds.size) events.publishConversationMessagesChanged(target, id, { type: "remove", messageIds: [...removedIds] })
+  if (protectedMessages.length) events.publishConversationMessagesChanged(target, id, { type: "update-existing", messages: protectedMessages })
 }
 
 function clearAllOfflineMessages() {
   if (messageCacheClearOperation) return messageCacheClearOperation
+  cacheGeneration++
 
   const operation = (async () => {
     // Synchronizations persist their HTTP result before resolving. Waiting here makes
@@ -258,6 +295,7 @@ async function loadMessagePage(
     .catch((error: unknown) =>
       reportCacheFailure(target, conversationId, "before-page-write", error, result.messages.length)
     )
+  result.messages = await protectVersions(target, result.messages)
   upsertRuntimeMessages(target, result.messages)
   return result
 }
@@ -291,6 +329,7 @@ function synchronizeLatest(
   })()
     .then(async (rawResult) => {
       const result = applyMessageListTombstones(target, rawResult)
+      result.messages = await protectVersions(target, result.messages)
       upsertRuntimeMessages(target, result.messages)
       runtimePageState.set(key, result.page)
       events.publishConversationMessagesChanged(target, conversationId, {
@@ -342,6 +381,7 @@ function catchUpAfter(
           afterSeq
         )
       })
+    result.messages = await protectVersions(target, result.messages)
     upsertRuntimeMessages(target, result.messages)
     events.publishConversationMessagesChanged(target, conversationId, {
       messages: result.messages,
@@ -761,6 +801,7 @@ async function clearConversation(
   target: AuthenticatedTarget,
   conversationId: string
 ) {
+  cacheGeneration++
   await removeConversationMessageCache(target, conversationId)
   .catch(() => undefined)
   runtimeMessages.delete(createRuntimeConversationKey(target, conversationId))
@@ -770,6 +811,7 @@ async function clearConversation(
 }
 
 async function clearServer(server: ServerTarget) {
+  cacheGeneration++
   await removeServerMessageCache(server).catch(
     () => undefined
   )
@@ -818,6 +860,10 @@ function upsertRuntimeMessages(
     }
     runtimeMessages.set(key, conversation)
   }
+}
+
+async function protectVersions(target: AuthenticatedTarget, messages: ClientMessage[]) {
+  return dependencies.protectMessageVersions ? dependencies.protectMessageVersions(target, messages) : messages
 }
 
 function applyMessageTombstones(

@@ -7,6 +7,30 @@ export type MeetingReference = {
   media_mode?: 'audio' | 'video'
   duration_seconds?: number
 }
+
+export type MeetingCard = {
+  type: 'card'
+  title: string
+  description: string
+  url: string
+  rtc: MeetingReference
+}
+
+/** Read structured meeting cards. */
+export function normalizeMeetingCard(value: unknown): MeetingCard | undefined {
+  if (!value || typeof value !== 'object') return
+  const body = value as Record<string, unknown>
+  if (
+    body.type !== 'card' ||
+    typeof body.title !== 'string' ||
+    typeof body.description !== 'string' ||
+    typeof body.url !== 'string'
+  )
+    return
+  const rtc = normalizeMeetingReference(body.rtc)
+  if (!rtc) return
+  return { type: 'card', title: body.title, description: body.description, url: body.url, rtc }
+}
 export function normalizeMeetingReference(value: unknown): MeetingReference | undefined {
   if (!value || typeof value !== 'object') return
   const item = value as Record<string, unknown>

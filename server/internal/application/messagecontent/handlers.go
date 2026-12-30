@@ -145,9 +145,6 @@ func (h textHandler) Validate(raw json.RawMessage) error {
 	if json.Unmarshal(raw, &body) != nil {
 		return errors.New(messageBodyMalformed)
 	}
-	if !body.RTC.Valid() {
-		return errors.New("会议引用格式错误")
-	}
 	return validateTextBody(h.Type(), body.Type, body.Content)
 }
 
@@ -157,7 +154,7 @@ func (h textHandler) Normalize(_ context.Context, raw json.RawMessage) (json.Raw
 	}
 	var body textBody
 	_ = json.Unmarshal(raw, &body)
-	return json.Marshal(textBody{Type: h.Type(), Content: strings.TrimSpace(body.Content), RTC: body.RTC})
+	return json.Marshal(textBody{Type: h.Type(), Content: strings.TrimSpace(body.Content)})
 }
 
 func (textHandler) Summary(raw json.RawMessage) (string, error) {
@@ -327,6 +324,12 @@ func (h cardHandler) Validate(raw json.RawMessage) error {
 	if strings.TrimSpace(body.Type) != h.Type() {
 		return errors.New("消息类型错误")
 	}
+	if !body.RTC.Valid() {
+		return errors.New("会议引用格式错误")
+	}
+	if body.RTC != nil && (strings.TrimSpace(body.URL) != "/meetings/"+body.RTC.SessionID || body.Format != "" || body.Source != "") {
+		return errors.New("会议卡片元数据不一致")
+	}
 	title := strings.TrimSpace(body.Title)
 	if title == "" {
 		return errors.New("卡片标题不能为空")
@@ -357,7 +360,7 @@ func (h cardHandler) Normalize(_ context.Context, raw json.RawMessage) (json.Raw
 		return nil, err
 	}
 	return json.Marshal(cardBody{
-		Description: strings.TrimSpace(body.Description), Title: strings.TrimSpace(body.Title), Type: h.Type(), URL: normalizedURL, Format: documentformat.Normalize(body.Format), Source: body.Source,
+		Description: strings.TrimSpace(body.Description), Title: strings.TrimSpace(body.Title), Type: h.Type(), URL: normalizedURL, Format: documentformat.Normalize(body.Format), Source: body.Source, RTC: body.RTC,
 	})
 }
 

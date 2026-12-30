@@ -60,6 +60,46 @@ export type MessageSyncState = {
 
 export const createMessageServerKey = createServerKey
 
+export async function listMeetingCardConversations(target: AuthenticatedTarget): Promise<string[]> {
+  if (!isDatabasePersistenceAvailable) return []
+  const rows = await databaseService.read("messages.meetings.list", (database) => database.getAll<{ conversation_id: string }>(
+    "SELECT DISTINCT conversation_id FROM cached_messages WHERE server_key=? AND user_id=? AND json_extract(payload_json,'$.body.type')='card' AND json_extract(payload_json,'$.body.rtc.session_id') IS NOT NULL",
+    createMessageServerKey(target), target.userId,
+  ))
+  return rows.map((row) => row.conversation_id)
+}
+
+export async function readMessageEventCursor(target: AuthenticatedTarget, id: string): Promise<number> {
+  if (!isDatabasePersistenceAvailable) return 0
+  const row = await databaseService.read("messages.events.cursor", (database) => database.getFirst<{ event_seq: number }>(
+    "SELECT event_seq FROM message_event_sync WHERE server_key=? AND user_id=? AND conversation_id=?", createMessageServerKey(target), target.userId, id,
+  ))
+  return row?.event_seq ?? 0
+}
+
+export async function persistMessageEventPage(target: AuthenticatedTarget, id: string, messages: ClientMessage[], removedSeqs: number[], eventSeq: number): Promise<string[]> {
+  assertMessagesBelongToConversation(id, messages)
+  if (!isDatabasePersistenceAvailable) return []
+  return databaseService.transaction("messages.events.commit", async (transaction) => {
+    const key = createMessageServerKey(target)
+    const removed: string[] = []
+    for (const seq of removedSeqs) {
+      const row = await transaction.getFirst<{ message_id: string }>("SELECT message_id FROM cached_messages WHERE server_key=? AND user_id=? AND conversation_id=? AND seq=?", key, target.userId, id, seq)
+      if (row) removed.push(row.message_id)
+      await transaction.run("DELETE FROM cached_messages WHERE server_key=? AND user_id=? AND conversation_id=? AND seq=?", key, target.userId, id, seq)
+      await transaction.run("DELETE FROM message_update_watermarks WHERE server_key=? AND user_id=? AND conversation_id=? AND seq=?", key, target.userId, id, seq)
+    }
+    if (removed.length) {
+      const stats = await transaction.getFirst<{ count: number; bytes: number }>("SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(CAST(payload_json AS BLOB))),0) AS bytes FROM cached_messages WHERE server_key=? AND user_id=? AND conversation_id=?", key, target.userId, id)
+      await transaction.run("INSERT INTO message_cache_stats(server_key,user_id,conversation_id,message_count,payload_bytes) VALUES(?,?,?,?,?) ON CONFLICT(server_key,user_id,conversation_id) DO UPDATE SET message_count=excluded.message_count,payload_bytes=excluded.payload_bytes", key, target.userId, id, stats?.count ?? 0, stats?.bytes ?? 0)
+    }
+    // Event snapshots are sparse and must not expand the paginated history cache.
+    await upsertMessages(transaction, target, messages, { existingOnly: true })
+    await transaction.run("INSERT INTO message_event_sync(server_key,user_id,conversation_id,event_seq) VALUES(?,?,?,?) ON CONFLICT(server_key,user_id,conversation_id) DO UPDATE SET event_seq=MAX(event_seq,excluded.event_seq)", key, target.userId, id, eventSeq)
+    return removed
+  })
+}
+
 export async function readLatestCachedMessagePreviews(target: AuthenticatedTarget) {
   const previews = new Map<string, ClientMessage>()
   if (!isDatabasePersistenceAvailable) return previews
@@ -324,6 +364,8 @@ export async function removeConversationMessageCache(
 ) {
   await databaseService.transaction("messages.cache.transaction", async (transaction) => {
     const serverKey = createMessageServerKey(target)
+    await transaction.run("DELETE FROM message_event_sync WHERE server_key=? AND user_id=? AND conversation_id=?", serverKey, target.userId, conversationId)
+    await transaction.run("DELETE FROM message_update_watermarks WHERE server_key=? AND user_id=? AND conversation_id=?", serverKey, target.userId, conversationId)
     await transaction.run(
       `DELETE FROM cached_messages
         WHERE server_key = ? AND user_id = ? AND conversation_id = ?`,
@@ -351,6 +393,8 @@ export async function removeConversationMessageCache(
 export async function removeServerMessageCache(server: ServerTarget) {
   await databaseService.transaction("messages.cache.transaction", async (transaction) => {
     const serverKey = createMessageServerKey(server)
+    await transaction.run("DELETE FROM message_event_sync WHERE server_key=?", serverKey)
+    await transaction.run("DELETE FROM message_update_watermarks WHERE server_key=?", serverKey)
     await transaction.run(
       "DELETE FROM cached_messages WHERE server_key = ?",
       serverKey
@@ -422,7 +466,8 @@ async function readCachedMessages(
 async function upsertMessages(
   database: DatabaseWriter,
   target: AuthenticatedTarget,
-  messages: ClientMessage[]
+  messages: ClientMessage[],
+  options: { existingOnly?: boolean } = {}
 ) {
   const serverKey = createMessageServerKey(target)
   const cachedAt = Date.now()
@@ -445,9 +490,20 @@ async function upsertMessages(
       incoming.id
     )
     const current = parseCachedMessage(existing?.payload_json)
-    const message = current
+    let message = current
       ? preserveNewerMessageState(current, incoming)
       : incoming
+
+    const watermark = await database.getFirst<{ payload_json: string }>(
+      "SELECT payload_json FROM message_update_watermarks WHERE server_key=? AND user_id=? AND conversation_id=? AND message_id=?",
+      serverKey, target.userId, message.conversationId, message.id)
+    const saved = parseCachedMessage(watermark?.payload_json)
+    if (saved) message = preserveNewerMessageState(saved, message)
+    if (watermark || (options.existingOnly && message.body.type === "card" && message.body.rtc)) {
+      await database.run("INSERT INTO message_update_watermarks(server_key,user_id,conversation_id,message_id,seq,payload_json) VALUES(?,?,?,?,?,?) ON CONFLICT(server_key,user_id,conversation_id,message_id) DO UPDATE SET seq=excluded.seq,payload_json=excluded.payload_json",
+        serverKey, target.userId, message.conversationId, message.id, message.seq, JSON.stringify(message))
+    }
+    if (options.existingOnly && !existing) continue
 
     // A server race or legacy bad row can assign one seq to two IDs. Keep the
     // already committed identity: replacing it could overwrite a newer or
@@ -788,6 +844,9 @@ async function runMessageCacheMaintenance() {
       )
       if (!oldest) return
 
+      await transaction.run("DELETE FROM message_event_sync WHERE server_key=? AND user_id=? AND conversation_id=?", oldest.server_key, oldest.user_id, oldest.conversation_id)
+      await transaction.run("DELETE FROM message_update_watermarks WHERE server_key=? AND user_id=? AND conversation_id=?", oldest.server_key, oldest.user_id, oldest.conversation_id)
+
       await transaction.run(
         `DELETE FROM cached_messages
           WHERE server_key = ? AND user_id = ? AND conversation_id = ?`,
@@ -948,4 +1007,20 @@ function parseCachedMessage(value: string | undefined) {
   } catch {
     return null
   }
+}
+
+/** Read sparse version guards without adding them to paginated history. */
+export async function protectMessageVersions(target: AuthenticatedTarget, messages: ClientMessage[]): Promise<ClientMessage[]> {
+  if (!isDatabasePersistenceAvailable) return messages
+  return databaseService.read("messages.versions.read", async (database) => {
+    const result: ClientMessage[] = []
+    for (const message of messages) {
+      const row = await database.getFirst<{ payload_json: string }>(
+        "SELECT payload_json FROM message_update_watermarks WHERE server_key=? AND user_id=? AND conversation_id=? AND message_id=?",
+        createMessageServerKey(target), target.userId, message.conversationId, message.id)
+      const saved = parseCachedMessage(row?.payload_json)
+      result.push(saved ? preserveNewerMessageState(saved, message) : message)
+    }
+    return result
+  })
 }

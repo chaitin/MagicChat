@@ -5,11 +5,14 @@ import { useRTCRecordAction } from "./rtc-launch-context"
 export function MeetingMessageCard({
   reference,
   content,
+  interactive = true,
 }: {
   reference: MeetingReference
   content: string
+  interactive?: boolean
 }) {
-  const open = useRTCRecordAction(reference.session_id)
+  const action = useRTCRecordAction(reference.session_id)
+  const open = interactive ? action : undefined
   const presentation = meetingCardPresentation(reference, content)
   return (
     <button

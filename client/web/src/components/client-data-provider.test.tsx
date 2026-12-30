@@ -1828,3 +1828,93 @@ function createTopicConversationResponse() {
     },
   }
 }
+
+describe("meeting card application synchronization", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+  it.each([false, true])("replays cards without sparse history and protects delayed pages: %s", async (delayed) => {
+    vi.useFakeTimers()
+    const conversationId = "11111111-1111-4111-8111-111111111111"
+    const sessionId = "22222222-2222-4222-8222-222222222222"
+    const base = createMessagePageResponse(500, 519, true, false)
+    for (const message of base.data.messages) message.conversation_id = conversationId
+    const started = { ...base.data.messages[0], body: { type: "card", title: "视频会议", description: "开始", url: `/meetings/${sessionId}`,
+      rtc: { session_id: sessionId, purpose: "meeting_started", version: 1, kind: "meeting", media_mode: "video" } } }
+    const ended = { ...started, body: { ...started.body, description: "结束", rtc: { ...started.body.rtc, purpose: "session_ended", version: 2, duration_seconds: 125 } } }
+    const outside = [490, 900].map((seq) => ({ ...ended, id: `message-${seq}`, client_message_id: `client-message-${seq}`, seq }))
+    const page = { ...base, data: { ...base.data, messages: [started, ...base.data.messages.slice(1)] } }
+    const requests: string[] = []
+    const beforeSeqs: number[] = []
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      requests.push(url)
+      if (url === "/api/client/me") return jsonResponse(createCurrentUserResponse())
+      if (url === "/api/client/conversations") return jsonResponse(createConversationsResponse([{ ...createConversationResponse(conversationId), last_message_seq: 519, unread_count: 0 }]))
+      if (url === "/api/client/projects?limit=100") return jsonResponse(createProjectsResponse())
+      if (url === "/api/client/contacts") return jsonResponse(createDiscoveryContactsResponse(true))
+      if (url === "/api/client/users/resolve") return jsonResponse(createDiscoveryUsersResponse(init))
+      if (url.startsWith(`/api/client/conversations/${conversationId}/messages?`)) {
+        const before = Number(new URL(url, "https://example.test").searchParams.get("before_seq"))
+        if (!before) return jsonResponse(page)
+        beforeSeqs.push(before)
+        const older = createMessagePageResponse(before - 20, before - 1, true, true)
+        for (const message of older.data.messages) message.conversation_id = conversationId
+        if (before === 500) {
+          older.data.messages = older.data.messages.map((message) => message.seq === 490
+            ? { ...message, body: { ...started.body } } as unknown as typeof message : message)
+          if (delayed) await pending
+        }
+        return jsonResponse(older)
+      }
+      if (url.includes("/reactions")) return jsonResponse({ success: true, data: { snapshots: [] } })
+      if (url.startsWith("/api/client/v2/sync/state?")) return jsonResponse({ success: true, data: { conversations: [{ id: conversationId, last_event_seq: 3 }] } })
+      if (url.endsWith("/v2/sync/events")) return jsonResponse({ success: true, data: { conversations: [{ id: conversationId, events: [500, 490, 900].map((message_seq, index) => ({ seq: index + 1, message_seq })), next_seq: 3, through_seq: 3 }] } })
+      if (url.endsWith("/v2/sync/messages")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ conversations: [{ id: conversationId, seqs: [500, 490, 900] }] })
+        return jsonResponse({ success: true, data: { conversations: [{ id: conversationId, messages: [ended, ...outside] }] } })
+      }
+      throw new Error(`unexpected request: ${url}`)
+    }))
+    function Probe() {
+      const client = useClientData()
+      const state = client.getConversationMessageState(conversationId)
+      const body = state.messages.find((message) => message.seq === 500)?.body
+      return <>
+        <button onClick={() => client.ensureConversationMessages(conversationId)}>load meeting history</button>
+        <button onClick={() => client.syncLoadedConversationMessages()}>reconnect meetings</button>
+        <button onClick={() => client.loadBeforeConversationMessages(conversationId)}>load older history</button>
+        <span data-testid="older-phase">{state.messages.find((message) => message.seq === 490)?.body.type === "card" ? (state.messages.find((message) => message.seq === 490)?.body as typeof ended.body).rtc.purpose : "unloaded"}</span>
+        <span data-testid="meeting-phase">{body?.type === "card" ? `${body.rtc?.purpose}:${body.rtc?.duration_seconds ?? 0}` : "unloaded"}</span>
+        <span data-testid="meeting-window">{state.messages.length}:{state.page?.oldestSeq}:{state.page?.newestSeq}:{state.messages[0]?.seq}:{state.messages.at(-1)?.seq}</span>
+      </>
+    }
+    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><Probe /></ClientDataProvider></MemoryRouter>)
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    fireEvent.click(screen.getByText("load meeting history"))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByTestId("meeting-phase")).toHaveTextContent("meeting_started:0")
+    if (delayed) {
+      fireEvent.click(screen.getByText("load older history"))
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+    }
+    fireEvent.click(screen.getByText("reconnect meetings"))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(screen.getByTestId("meeting-phase")).toHaveTextContent("session_ended:125")
+    expect(screen.getByTestId("meeting-window")).toHaveTextContent("20:500:519:500:519")
+    if (delayed) await act(async () => { finish(); await vi.advanceTimersByTimeAsync(0) })
+    else {
+      fireEvent.click(screen.getByText("load older history"))
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+    }
+    expect(screen.getByTestId("older-phase")).toHaveTextContent("session_ended")
+    expect(screen.getByTestId("meeting-window")).toHaveTextContent("40:480:519:480:519")
+    fireEvent.click(screen.getByText("load older history"))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(beforeSeqs).toEqual([500, 480])
+    expect(screen.getByTestId("meeting-window")).toHaveTextContent("60:460:519:460:519")
+    fireEvent.click(screen.getByText("reconnect meetings"))
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+    expect(requests.filter((url) => url.endsWith("/v2/sync/events"))).toHaveLength(1)
+  })
+})

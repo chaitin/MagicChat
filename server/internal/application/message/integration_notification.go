@@ -20,6 +20,8 @@ type IntegrationNotificationCommand struct {
 	MessageID                                                        string
 	Body                                                             json.RawMessage
 	Finalize                                                         FinalizeBody
+	// Only the trusted meeting event receiver sets this resource binding.
+	MeetingSessionID string
 }
 
 // A service notification is authored by its verified user. OIDC operation
@@ -40,6 +42,7 @@ func (s *Service) CreateIntegrationNotification(ctx context.Context, db *gorm.DB
 	}
 	var message store.Message
 	var created bool
+	var change store.ConversationEvent
 	members, mentioned, choices := []string{}, []string{}, []string{}
 	var actor store.User
 	err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -80,12 +83,24 @@ func (s *Service) CreateIntegrationNotification(ctx context.Context, db *gorm.DB
 		if err := s.ensureUserConversationSendable(tx, access, actor.ID, 0, now); err != nil {
 			return err
 		}
-		existing, found, err := findExistingMessageByClientMessageID(tx, cmd.ConversationID, store.MessageSenderTypeUser, actor.ID, cmd.ClientMessageID)
+		var existing store.Message
+		var found bool
+		if cmd.MeetingSessionID != "" {
+			// The original author remains attached to the card even when a later
+			// invitation to this conversation was sent by another member.
+			existing, found, err = findMeetingCard(ctx, tx, cmd)
+		} else {
+			existing, found, err = findExistingMessageByClientMessageID(tx, cmd.ConversationID, store.MessageSenderTypeUser, actor.ID, cmd.ClientMessageID)
+		}
 		if err != nil {
 			return err
 		}
 		if found {
 			message = existing
+			if cmd.MeetingSessionID != "" {
+				message, change, err = s.updateMeetingCard(ctx, tx, cmd, existing)
+				return err
+			}
 			return nil
 		}
 		body, summary, err := cmd.Finalize(ctx, cmd.Body)
@@ -124,9 +139,11 @@ func (s *Service) CreateIntegrationNotification(ctx context.Context, db *gorm.DB
 		return CreateResult{}, nil, mapAppCreateError(err)
 	}
 	converted := newAppCreateResultMessage(message)
-	converted.Sender.Name = actor.Name
-	if actor.Nickname != "" {
-		converted.Sender.Name = actor.Nickname
+	if converted.Sender.ID == actor.ID {
+		converted.Sender.Name = actor.Name
+		if actor.Nickname != "" {
+			converted.Sender.Name = actor.Nickname
+		}
 	}
 	var publish func()
 	if created && s.notifications != nil {
@@ -137,7 +154,7 @@ func (s *Service) CreateIntegrationNotification(ctx context.Context, db *gorm.DB
 			s.notifications.PublishMembersChoiceReceived(published, choices, message.ConversationID, message.Seq)
 		}
 	}
-	return CreateResult{Created: created, Message: converted}, publish, nil
+	return CreateResult{Created: created, Message: converted, Change: change}, publish, nil
 }
 
 func FinalizeDocumentNotification(title string) FinalizeBody {

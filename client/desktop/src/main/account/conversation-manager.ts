@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { replayMessageUpdates } from "../../../../shared/message-update-replay.ts"
 import { AUTO_MESSAGE_PAGE_SIZE, MAX_AUTO_MESSAGES_PER_CONVERSATION, createMessageSyncBudget, runAutomaticMessageJobs, selectAutomaticConversations, type MessageSyncDecision } from "../../../../shared/message-sync-budget.ts"
 import type {
   DesktopConversation,
@@ -110,6 +111,15 @@ export class ConversationManager {
       const isCurrent = () => !this.closed && (this.messageGenerations.get(id) ?? 0) === generation
       if (!isCurrent()) return
       await retryNetworkAction(() => this.catchUpConversation(id, decision, isCurrent))
+    })
+    const allowed = new Set(conversations.map((conversation) => conversation.id))
+    const generations = new Map(this.messageGenerations)
+    await replayMessageUpdates({
+      conversationIds: this.database.listMeetingCardConversationIds().filter((id) => allowed.has(id)),
+      request: (path, body) => body ? this.client.post(path, body) : this.client.get(path),
+      cursor: (id) => this.database.getMessageEventSeq(id),
+      isCurrent: (id) => !this.closed && this.database.hasCurrentConversation(id) && (this.messageGenerations.get(id) ?? 0) === (generations.get(id) ?? 0),
+      commit: (id, rows, removed, through) => this.database.commitMessageUpdates(id, rows.map((row) => parseMessage(row, id)), removed, through),
     })
   }
 

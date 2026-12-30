@@ -1,4 +1,3 @@
-import { MeetingMessageCard } from "@/features/rtc/meeting-message-card"
 import * as React from "react"
 import { Bot, LoaderCircle, MessagesSquare } from "lucide-react"
 import { toast } from "sonner"
@@ -83,7 +82,7 @@ export const SystemMessageBadge = React.memo(function SystemMessageBadge({
     >
       <Badge
         className={cn(
-          message.body.type === "text" && message.body.rtc
+          message.body.type === "card" && message.body.rtc
             ? "h-auto max-w-full rounded-lg p-3 text-left leading-relaxed"
             : "h-auto max-w-[min(80%,36rem)] text-center leading-relaxed whitespace-normal",
           highlightRequestKey !== undefined && "ring-2 ring-xgui-orange"
@@ -1194,7 +1193,6 @@ export const MessageBodyRenderer = React.memo(function MessageBodyRenderer({
         />
       )
     case "text":
-      if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.content} />
       return (
         <CollapsibleMessageContent enabled={collapseLongContent} variant="text">
           <TextMessageBody

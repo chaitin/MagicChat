@@ -35,9 +35,10 @@ func (s *Service) registerMessageEventCallback() error {
 		events := make([]store.MobilePushEvent, 0, len(messages))
 		for _, message := range messages {
 			var body struct {
-				RTC json.RawMessage `json:"rtc"`
+				Type string          `json:"type"`
+				RTC  json.RawMessage `json:"rtc"`
 			}
-			if message.SenderType == store.MessageSenderTypeSystem && json.Unmarshal(message.Body, &body) == nil && len(body.RTC) > 0 {
+			if message.SenderType == store.MessageSenderTypeSystem && json.Unmarshal(message.Body, &body) == nil && body.Type == "card" && len(body.RTC) > 0 {
 				continue
 			}
 

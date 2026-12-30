@@ -44,9 +44,8 @@ type envelope struct {
 }
 
 type textBody struct {
-	RTC     *meetingprotocol.Reference `json:"rtc,omitempty"`
-	Type    string                     `json:"type"`
-	Content string                     `json:"content"`
+	Type    string `json:"type"`
+	Content string `json:"content"`
 }
 
 type markdownBody struct {
@@ -61,12 +60,13 @@ type linkBody struct {
 }
 
 type cardBody struct {
-	Format      string `json:"format,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Description string `json:"description"`
-	Title       string `json:"title"`
-	Type        string `json:"type"`
-	URL         string `json:"url"`
+	RTC         *meetingprotocol.Reference `json:"rtc,omitempty"`
+	Format      string                     `json:"format,omitempty"`
+	Source      string                     `json:"source,omitempty"`
+	Description string                     `json:"description"`
+	Title       string                     `json:"title"`
+	Type        string                     `json:"type"`
+	URL         string                     `json:"url"`
 }
 
 type entityCardBody struct {

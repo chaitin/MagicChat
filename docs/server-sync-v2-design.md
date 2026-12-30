@@ -195,6 +195,7 @@ RETURNING last_event_seq;
 |---|---|---|
 | 普通消息、附件、转发 | 走已有消息追加与幂等路径 | 不重复写 `message.created` 到事件表 |
 | 撤回 | 记录撤回、清理相关状态、追加 `message.revoked` | 不把撤回前正文或仅发送者可见的 `editable_body` 写进共享事件 |
+| 更新会议卡片 | 原位更新卡片、追加 `message.updated` 和 `revision` | 保留消息序号和发送时间；共享事件只携带消息位置与版本，正文按当前权限回查 |
 | 添加或取消表情 | 实际变化时递增反应版本，记录 `message.reactions_updated` 和 `revision` | 重复请求不增加事件序号；不复制整份用户列表 |
 | 提交投票 | 新答复成功写入后记录 `message.choice_updated` | 幂等重试不重复记录；不把个人选项写入共享事件 |
 | 用户或应用创建、归档话题 | 在同一事务向父会话追加 `topic.created` 或 `topic.archived`，引用父会话的源消息 | 重复创建、重复归档不追加；不改变父会话的消息序号、未读或排序。关闭提示仍是话题自己的系统消息 |
@@ -577,7 +578,7 @@ flowchart LR
 |---|---|---|
 | `system` | `system.ready` | 必须先于该连接的业务帧；仅表示连接及实时订阅已就绪 |
 | `message` | `message.created` | 外层 `seq` 等于消息 Seq；保留消息及按接收人计算的免打扰信息 |
-| `conversation_event` | `message.revoked`、`message.reactions_updated`、`message.choice_updated`、`topic.created`、`topic.archived` | 复用事务返回的事件 Seq，目标消息位置另传 `message_seq` |
+| `conversation_event` | `message.updated`、`message.revoked`、`message.reactions_updated`、`message.choice_updated`、`topic.created`、`topic.archived` | 复用事务返回的事件 Seq，目标消息位置另传 `message_seq` |
 | `entity` | `group.updated`、`user.profile.updated`、`app.profile.updated` | 发送实体类型、ID 和版本，不广播完整群名单 |
 | `personal_state` | `conversation.read_updated`、`conversation.pin_updated`、`conversation.mute_updated`、`conversation.removed` | 仅向相关账号投递；不引入用户事件游标 |
 | `ephemeral` | `conversation.status`、在线状态变化 | 无序号，不持久化、不重放 |

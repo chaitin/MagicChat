@@ -334,8 +334,10 @@ test('the full Client routes document calls through its existing authenticated t
 test('resource body projection preserves RTC references and document metadata without changing the raw message', async () => {
   const { readMessageBody } = await import('../dist/typescript/messages.js')
   const raw = {
-    type: 'text',
-    content: 'Call ended',
+    type: 'card',
+    title: '视频通话',
+    description: 'Call ended',
+    url: `/meetings/${sessionId}`,
     rtc: {
       session_id: sessionId,
       purpose: 'session_ended',
@@ -346,7 +348,12 @@ test('resource body projection preserves RTC references and document metadata wi
     extension: { future: true },
   }
   const before = structuredClone(raw)
-  assert.equal(readMessageBody(raw).rtc.duration_seconds, 90)
+  const meeting = readMessageBody(raw)
+  assert.equal(meeting.type, 'card')
+  assert.equal(meeting.rtc.duration_seconds, 90)
+  assert.equal(meeting.description, raw.description)
+  assert.equal(meeting.url, `/meetings/${sessionId}`)
+  assert.deepEqual(readMessageBody(meeting), meeting)
   assert.deepEqual(raw, before)
   const card = readMessageBody({
     type: 'card',

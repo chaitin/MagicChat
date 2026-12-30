@@ -1,4 +1,4 @@
-import { normalizeMeetingReference, type MeetingReference } from './meeting-reference.js'
+import { normalizeMeetingCard, type MeetingReference } from './meeting-reference.js'
 import { normalizeDocumentCardMetadata, type DocumentCardMetadata } from './document-card.js'
 import type { Call, Subscribe, Event, Options, JsonObject } from './common/types.js'
 import { watchQuery } from './common/subscription.js'
@@ -52,12 +52,13 @@ export type FileQuery = {
   limit?: number
 }
 export type MessageBody =
-  | { type: 'text' | 'markdown'; content: string; rtc?: MeetingReference }
+  | { type: 'text' | 'markdown'; content: string }
   | ({
       type: 'card'
       title: string
       description: string
       url: string
+      rtc?: MeetingReference
     } & DocumentCardMetadata)
   | {
       type: AttachmentKind
@@ -79,12 +80,13 @@ export type MessageBody =
 /** 只投影已知正文，不改变原始消息、扩展字段和云端 JSON。撤回消息没有正文。 */
 export function readMessageBody(body: JsonObject | undefined): MessageBody | undefined {
   if (!body) return undefined
+  const meeting = normalizeMeetingCard(body)
+  if (meeting) return meeting
   const { type, content, selection, options } = body
   if ((type === 'text' || type === 'markdown') && typeof content === 'string')
     return {
       type,
       content,
-      ...(normalizeMeetingReference(body.rtc) ? { rtc: normalizeMeetingReference(body.rtc) } : {}),
     }
   if (
     type === 'card' &&

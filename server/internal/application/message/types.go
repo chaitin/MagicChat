@@ -274,6 +274,7 @@ type CreateCommand struct {
 type CreateResult struct {
 	Created bool
 	Message Message
+	Change  store.ConversationEvent
 }
 
 type PrepareUploadCommand struct {

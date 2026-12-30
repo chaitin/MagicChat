@@ -48,7 +48,6 @@ export function MessageBodyContent({
 }) {
   switch (body.type) {
     case "text":
-      if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.content} />
       return collapseLongContent ? (
         <CollapsibleMessageContent
           variant="text"
@@ -83,6 +82,7 @@ export function MessageBodyContent({
     case "link":
       return <LinkBody title={body.title} url={body.url} flush={flushInteractiveCard} />
     case "card":
+      if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.description} />
       return (
         <CardBody
           targetId={targetId}

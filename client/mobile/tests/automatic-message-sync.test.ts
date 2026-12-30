@@ -184,3 +184,26 @@ test("initial latest-page work also obeys the 100-message round budget", async (
   assert.equal(f.calls.latest.length, 5)
   assert.deepEqual(f.calls.after, [])
 })
+
+test("production automatic sync replays updates even when every message cursor is current, and retries a failed update round", async () => {
+  let attempts = 0
+  let snapshots = 0
+  const create = createAutomaticMessageSynchronizer({
+    refreshConversations: async () => { snapshots++; return [conversation("cached", 20)] },
+    listSyncStates: async () => [{ conversationId: "cached", httpSyncedThroughSeq: 20 }],
+    synchronizeLatest: async () => { throw new Error("must not refetch the tail") },
+    catchUpAfter: async () => { throw new Error("must not fetch new messages") },
+    synchronizeUpdates: async (actual, ids, isCurrent) => {
+      assert.equal(actual, target)
+      assert.deepEqual(ids, ["cached"])
+      assert.equal(isCurrent(), true)
+      if (++attempts === 1) throw new Error("update snapshot failed")
+    },
+    isUnauthorizedError: () => false,
+  })
+  const round = create(target)
+  await assert.rejects(round(), /update snapshot failed/)
+  await round()
+  assert.equal(attempts, 2)
+  assert.equal(snapshots, 1)
+})

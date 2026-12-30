@@ -696,23 +696,25 @@ func TestRTCJointServices(t *testing.T) {
 		if err := meetDB.Table("rtc_event_deliveries").Where("session_id=? AND event='rtc.message.intent'", id).Find(&intents).Error; err != nil {
 			t.Fatal(err)
 		}
-		var terminalID string
+		var terminalID, terminalMessageID string
 		for _, intent := range intents {
 			var p struct {
-				Purpose string `json:"purpose"`
+				Purpose   string `json:"purpose"`
+				MessageID string `json:"message_id"`
 			}
 			if json.Unmarshal(intent.Payload, &p) == nil && p.Purpose == "session_ended" {
 				terminalID = intent.ID
+				terminalMessageID = p.MessageID
 			}
 		}
-		if terminalID == "" {
+		if terminalID == "" || terminalMessageID == "" {
 			t.Fatal("missing terminal card intent")
 		}
 		wait("terminal card original delivery", func() bool {
 			var n int64
-			return chatDB.Model(&store.Message{}).Where("id=?", terminalID).Count(&n).Error == nil && n == 1
+			return chatDB.Model(&store.Message{}).Where("id=?", terminalMessageID).Count(&n).Error == nil && n == 1
 		})
-		if err := chatDB.Where("id=?", terminalID).Delete(&store.MessageRegistry{}).Error; err != nil {
+		if err := chatDB.Where("id=?", terminalMessageID).Delete(&store.MessageRegistry{}).Error; err != nil {
 			t.Fatal(err)
 		}
 		if err := chatDB.Where("id=?", terminalID).Delete(&store.RTCIntegrationInbox{}).Error; err != nil {
@@ -724,7 +726,7 @@ func TestRTCJointServices(t *testing.T) {
 			}
 			wait("expired card reconciliation", func() bool {
 				var completed, cards int64
-				return meetDB.Table("rtc_event_deliveries").Where("id=? AND completed_at IS NOT NULL AND last_error_code='reconciled'", terminalID).Count(&completed).Error == nil && completed == 1 && chatDB.Model(&store.Message{}).Where("id=?", terminalID).Count(&cards).Error == nil && cards == 1
+				return meetDB.Table("rtc_event_deliveries").Where("id=? AND completed_at IS NOT NULL AND last_error_code='reconciled'", terminalID).Count(&completed).Error == nil && completed == 1 && chatDB.Model(&store.Message{}).Where("id=?", terminalMessageID).Count(&cards).Error == nil && cards == 1
 			})
 		}
 		t.Log("25-hour card reconciliation uses current state and preserves stable ID on lost acknowledgement")

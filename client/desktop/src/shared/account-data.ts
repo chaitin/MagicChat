@@ -342,7 +342,6 @@ export type DesktopMessageBody =
   | {
       type: "text" | "markdown"
       content: string
-      rtc?: import("../../../shared/meeting-reference").MeetingReference
     }
   | {
       type: "choice"
@@ -352,7 +351,7 @@ export type DesktopMessageBody =
       options: Array<{ id: string; label: string }>
     }
   | { type: "link"; title: string; url: string }
-  | ({ type: "card"; title: string; description: string; url: string } & import("../../../shared/resource-card").DocumentCardMetadata)
+  | ({ type: "card"; rtc?: import("../../../shared/meeting-reference").MeetingReference; title: string; description: string; url: string } & import("../../../shared/resource-card").DocumentCardMetadata)
   | { type: "chart"; chartType: string; title: string; description: string; data: unknown }
   | { type: "file"; fileId: string; name: string; sizeBytes: number }
   | {

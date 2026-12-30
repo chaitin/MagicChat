@@ -10,6 +10,7 @@ import (
 
 	"net/http"
 
+	messageapp "app/internal/application/message"
 	"app/internal/realtime"
 	"app/internal/store"
 
@@ -44,7 +45,7 @@ func (s *Server) notifyMeetingEvent(event contracts.Event) error {
 		envelope := realtime.NewEvent(event.Event, payload.Content)
 		envelope.ID = event.ID
 		s.realtime.SendToUsers(payload.UserIDs, envelope)
-		return s.notifyIntegrationMessage(event.ID, payload.MessageID, false)
+		return s.notifyIntegrationMessage(event.ID, payload.MessageID, false, nil)
 	}
 	if err := s.db.Table("rtc_integration_targets t").Distinct("m.member_id").Joins("JOIN conversation_members m ON m.conversation_id=t.conversation_id AND m.member_type='user' AND m.left_at IS NULL").Where("t.integration_id=? AND t.session_id=?", event.IntegrationID, event.SessionID).Pluck("m.member_id", &users).Error; err != nil {
 		return err
@@ -54,17 +55,18 @@ func (s *Server) notifyMeetingEvent(event contracts.Event) error {
 	s.realtime.SendToUsers(users, envelope)
 	if event.Event == "rtc.message.intent" {
 		var payload struct {
-			MessageID string `json:"message_id"`
+			MessageID string                   `json:"message_id"`
+			Change    *store.ConversationEvent `json:"change"`
 		}
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
 			return err
 		}
-		return s.notifyIntegrationMessage(event.ID, payload.MessageID, true)
+		return s.notifyIntegrationMessage(event.ID, payload.MessageID, true, payload.Change)
 	}
 	return nil
 }
 
-func (s *Server) notifyIntegrationMessage(eventID, messageID string, alwaysMuted bool) error {
+func (s *Server) notifyIntegrationMessage(eventID, messageID string, alwaysMuted bool, change *store.ConversationEvent) error {
 	if messageID == "" {
 		return nil
 	}
@@ -76,7 +78,7 @@ func (s *Server) notifyIntegrationMessage(eventID, messageID string, alwaysMuted
 		return err
 	}
 	var recipients []string
-	if err := s.db.Model(&store.ConversationMember{}).Where("conversation_id=? AND member_type='user' AND left_at IS NULL", message.ConversationID).Pluck("member_id", &recipients).Error; err != nil {
+	if err := s.db.Model(&store.ConversationMember{}).Where("conversation_id=? AND member_type='user' AND left_at IS NULL AND history_visible_from_seq<=?", message.ConversationID, message.Seq).Pluck("member_id", &recipients).Error; err != nil {
 		return err
 	}
 	muted := map[string]bool{}
@@ -85,6 +87,20 @@ func (s *Server) notifyIntegrationMessage(eventID, messageID string, alwaysMuted
 	}
 	for _, id := range recipients {
 		envelope := realtimeMessageCreatedEvent(messageResponse{ID: message.ID, ConversationID: message.ConversationID, Seq: message.Seq, Body: message.Body, Sender: messageSenderResponse{Type: message.SenderType, ID: senderID(message.SenderID)}, CreatedAt: message.CreatedAt, Reactions: []messageReactionResponse{}}, alwaysMuted || muted[id])
+		if change != nil {
+			// Use the full per-user view so an updated card retains its reactions,
+			// topic and revoked state on clients that consume complete messages.
+			pages, err := messageapp.ReadWindows(s.db, id, []messageapp.SyncWindow{{ID: message.ConversationID, From: 1, Through: message.Seq, Seqs: []int64{message.Seq}, Limit: 1}}, true)
+			if err != nil {
+				return err
+			}
+			page := pages[message.ConversationID]
+			if page == nil || len(page.Messages) == 0 {
+				continue
+			}
+			change.ConversationID = message.ConversationID
+			envelope = withConversationChange(realtimeMessageUpdatedEvent(legacyMessageResponse(page.Messages[0])), *change)
+		}
 		envelope.ID = eventID
 		s.realtime.SendToUsers([]string{id}, envelope)
 	}

@@ -622,3 +622,20 @@ function createMessage(seq: number): ClientMessage {
     seq,
   }
 }
+
+it("a delayed HTTP refresh cannot reopen a meeting card updated while it was in flight", async () => {
+  const pending = createDeferred<ClientMessageList>()
+  mocks.listConversationMessages.mockReturnValue(pending.promise)
+  const { result } = renderHook(useMessageWindowHarness)
+  const page = createPage(1, 20, false, false)
+  const rtc = { session_id: "11111111-1111-4111-8111-111111111111", purpose: "meeting_started", version: 1, kind: "meeting" as const, media_mode: "video" as const }
+  const started: ClientMessage = { ...page.messages[0], body: { type: "card", title: "会议", description: "开始", url: "/meetings/" + rtc.session_id, rtc } }
+  const ended: ClientMessage = { ...started, body: { ...started.body as Extract<ClientMessage["body"], { type: "card" }>, rtc: { ...rtc, purpose: "session_ended", version: 2, duration_seconds: 125 } } }
+  const stale = { ...page, messages: [started, ...page.messages.slice(1)] }
+  act(() => result.current.updateState((state) => ({ ...state, loaded: true, messages: stale.messages, page: stale.page })))
+  let request: Promise<void> | undefined
+  act(() => { request = result.current.actions.returnToLatestConversationMessages("conversation-1", { quiet: true }) })
+  act(() => result.current.updateState((state) => ({ ...state, messages: [ended, ...state.messages.slice(1)] })))
+  await act(async () => { pending.resolve(stale); await request })
+  expect(result.current.state.messages[0].body).toEqual(ended.body)
+})

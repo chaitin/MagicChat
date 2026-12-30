@@ -16,12 +16,14 @@ export type AutomaticMessageSyncDependencies = {
   synchronizeLatest: (target: AuthenticatedTarget, id: string, limit: number) => Promise<ClientMessageList>
   catchUpAfter: (target: AuthenticatedTarget, id: string, after: number, limit: number) => Promise<{ committedSeq: number; result: ClientMessageList }>
   isUnauthorizedError: (error: unknown) => boolean
+  synchronizeUpdates?: (target: AuthenticatedTarget, ids: string[], isCurrent: () => boolean) => Promise<void>
 }
 
 type SyncOptions = {
   freshSnapshot?: boolean
   activeConversationId?: string
   getCachedSeq?: (conversationId: string) => number
+  isCurrent?: () => boolean
 }
 
 type Job = { id: string; decision: MessageSyncDecision; done: boolean }
@@ -50,10 +52,13 @@ export function createAutomaticMessageSynchronizer(dependencies: AutomaticMessag
     let jobs: Job[] | undefined
     let flight: Promise<void> | undefined
     let completed = false
+    let conversationIds: string[] = []
+    let isCurrent = () => true
 
     const round: Round = {
       configure(options) {
         if (!jobs) {
+          isCurrent = options.isCurrent ?? isCurrent
           activeConversationId = options.activeConversationId ?? activeConversationId
           getCachedSeq = options.getCachedSeq ?? getCachedSeq
         }
@@ -73,6 +78,7 @@ export function createAutomaticMessageSynchronizer(dependencies: AutomaticMessag
     }
 
     async function execute() {
+      if (!isCurrent()) return
       // A new transport must fetch a snapshot after subscribing, not reuse a pre-disconnect snapshot.
       const previous = previousRound
       previousRound = undefined
@@ -86,6 +92,7 @@ export function createAutomaticMessageSynchronizer(dependencies: AutomaticMessag
           throw error
         })
         traceMobileStartup("sync.conversations.ready", { count: conversations.length, elapsedMs: performance.now() - startedAt })
+        conversationIds = conversations.map((conversation) => conversation.id)
         messagesStartedAt = performance.now()
         const states = await dependencies.listSyncStates(target).catch(() => [])
         const byId = new Map(states.map((state) => [state.conversationId, state]))
@@ -132,6 +139,7 @@ export function createAutomaticMessageSynchronizer(dependencies: AutomaticMessag
         count: pending.length, failures: failures.length, elapsedMs: performance.now() - messagesStartedAt,
       })
       if (failures.length) throw failures.find(dependencies.isUnauthorizedError) ?? failures[0]
+      if (isCurrent()) await dependencies.synchronizeUpdates?.(target, conversationIds, isCurrent)
     }
 
     return round

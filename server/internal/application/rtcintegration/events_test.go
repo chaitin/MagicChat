@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func eventDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&store.RTCIntegrationInbox{}, &store.RTCIntegrationEvent{}, &store.RTCIntegrationInvitation{}, &store.RTCIntegrationTerminal{}, &store.RTCIntegrationTarget{}, &store.RTCNotification{}, &store.Conversation{}, &store.ConversationMember{}, &store.User{}, &store.Message{}); err != nil {
+	if err := db.AutoMigrate(&store.RTCIntegrationInbox{}, &store.RTCIntegrationEvent{}, &store.RTCIntegrationInvitation{}, &store.RTCIntegrationTerminal{}, &store.RTCIntegrationTarget{}, &store.RTCNotification{}, &store.Conversation{}, &store.ConversationMember{}, &store.User{}, &store.Message{}, &store.ConversationEvent{}); err != nil {
 		t.Fatal(err)
 	}
 	pool, _ := db.DB()
@@ -115,7 +116,7 @@ func TestInboxAndMessageIntentAreAtomicAndIdempotent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	payload, _ := json.Marshal(map[string]any{"session": Session{ID: session, ConversationID: conversation, Kind: "meeting", MediaMode: "video", CreatedBy: creator, Status: "open", Version: 2, CreatedAt: now}, "conversation_id": conversation, "notification": map[string]any{"actor_id": creator, "conversation_id": conversation, "message_type": "text", "content": map[string]any{"type": "text", "content": "Meeting started"}}, "purpose": "meeting_started", "message_id": uuid.NewString()})
+	payload, _ := json.Marshal(map[string]any{"session": Session{ID: session, ConversationID: conversation, Kind: "meeting", MediaMode: "video", CreatedBy: creator, Status: "open", Version: 2, CreatedAt: now}, "conversation_id": conversation, "notification": map[string]any{"actor_id": creator, "conversation_id": conversation, "message_type": "card", "content": map[string]any{"type": "card", "title": "Meeting", "description": "Meeting started", "url": "/meetings/" + session, "rtc": contracts.Reference{SessionID: session, Purpose: "meeting_started", Version: 1}}}, "purpose": "meeting_started", "message_id": uuid.NewString()})
 	event := contracts.Event{Contract: contracts.NotificationVersion, ID: uuid.NewString(), IntegrationID: "meet", SessionID: session, Event: "rtc.message.intent", Version: 2, CreatedAt: now, Payload: payload}
 	for range 2 {
 		if err := r.Receive(ctx, event); err != nil {
@@ -126,6 +127,22 @@ func TestInboxAndMessageIntentAreAtomicAndIdempotent(t *testing.T) {
 	db.Model(&store.Message{}).Count(&count)
 	if count != 1 {
 		t.Fatalf("messages=%d", count)
+	}
+	var stored store.Message
+	if err := db.First(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	var input struct {
+		Notification EventNotification `json:"notification"`
+	}
+	if err := json.Unmarshal(payload, &input); err != nil {
+		t.Fatal(err)
+	}
+	var want, got any
+	_ = json.Unmarshal(input.Notification.Content, &want)
+	_ = json.Unmarshal(stored.Body, &got)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("source card changed during delivery: %s", stored.Body)
 	}
 	// No local RTC tables exist: the bridge must never write the old control plane.
 }

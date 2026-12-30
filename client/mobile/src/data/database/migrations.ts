@@ -9,6 +9,8 @@ export function createDatabaseMigrationSQL(previousVersion: number) {
   const resetNormalizedMessages = requiresNormalizedMessageReset(previousVersion)
     ? `DELETE FROM cached_messages;
        DELETE FROM message_sync_state;
+       DELETE FROM message_event_sync;
+       DELETE FROM message_update_watermarks;
        DELETE FROM message_cache_stats;`
     : ""
 

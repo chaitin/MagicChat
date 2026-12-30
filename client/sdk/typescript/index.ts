@@ -56,7 +56,12 @@ export {
   type ModuleSnapshot,
 } from './integrations.js'
 export type * from './meeting-media.js'
-export { normalizeMeetingReference, type MeetingReference } from './meeting-reference.js'
+export {
+  normalizeMeetingReference,
+  normalizeMeetingCard,
+  type MeetingReference,
+  type MeetingCard,
+} from './meeting-reference.js'
 export {
   normalizeDocumentCardMetadata,
   type DocumentCardMetadata,

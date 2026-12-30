@@ -98,6 +98,7 @@ function fixture(options: { cursor?: number | null; latestSeq?: number; count?: 
   const clientSync = loadModule("data/messages/client-message-sync.ts", {
     "@/data/api-client": { isUnauthorizedError }, "@/data/conversations": { conversationManager },
     "@/data/messages": { messageManager }, "@/data/messages/automatic-message-sync": automaticSync,
+    "@/data/messages/message-update-sync": { synchronizeMeetingCardUpdates: async () => {} },
   })
   const sync = loadModule<SyncModule>("realtime/realtime-sync.ts", {
     "@/data/api-client": { isUnauthorizedError }, "@/data/contacts": { contactManager }, "@/data/projects": { projectManager },

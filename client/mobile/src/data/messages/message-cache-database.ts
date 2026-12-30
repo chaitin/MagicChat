@@ -18,6 +18,8 @@ export async function clearGlobalMessageCache(): Promise<void> {
     await database.transaction(async (transaction) => {
       await transaction.run("DELETE FROM cached_messages")
       await transaction.run("DELETE FROM message_sync_state")
+      await transaction.run("DELETE FROM message_event_sync")
+      await transaction.run("DELETE FROM message_update_watermarks")
       await transaction.run("DELETE FROM message_cache_stats")
     })
     await database.exec("PRAGMA wal_checkpoint(PASSIVE); PRAGMA optimize;")

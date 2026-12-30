@@ -134,6 +134,19 @@ export class AccountDatabase {
     return Number.isSafeInteger(seq) && seq > 0 ? seq : 0
   }
 
+  getMessageEventSeq(conversationId: string): number {
+    const row = this.database.prepare("SELECT value FROM metadata WHERE key=?").get(`message_events:${conversationId}`) as { value: string } | undefined
+    return Number(row?.value) || 0
+  }
+
+  listMeetingCardConversationIds(): string[] {
+    return (this.database.prepare("SELECT DISTINCT conversation_id FROM messages WHERE body_type='card' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.body.rtc.session_id') END IS NOT NULL").all() as { conversation_id: string }[]).map((row) => row.conversation_id)
+  }
+
+  commitMessageUpdates(conversationId: string, messages: StoredMessage[], removedSeqs: number[], eventSeq: number) {
+    this.messages.upsertMessages(messages, { conversationId, removedSeqs, eventSeq, existingOnly: true })
+  }
+
   commitSyncedMessages(conversationId: string, messages: StoredMessage[], seq: number) {
     this.messages.upsertMessages(messages, { conversationId, seq })
   }
@@ -283,7 +296,11 @@ export class AccountDatabase {
 
   removeConversationTree(id: string) {
     const ids = this.conversations.relatedIds(id)
-    for (const child of ids) this.conversations.removeCurrent(child)
+    for (const child of ids) {
+      this.conversations.removeCurrent(child)
+      this.database.prepare("DELETE FROM metadata WHERE key=?").run(`message_events:${child}`)
+      this.database.prepare("DELETE FROM message_update_watermarks WHERE conversation_id=?").run(child)
+    }
     return ids
   }
 

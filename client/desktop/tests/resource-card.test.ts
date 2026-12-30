@@ -55,3 +55,28 @@ test("meeting records retain type and duration without claiming a stale invitati
   assert.equal(invitation.badge, "会议邀请")
   assert.notEqual(invitation.badge, "进行中")
 })
+
+test("meeting cards retain their body while text is not interpreted as a meeting", () => {
+  const rtc = {
+    session_id: "11111111-1111-4111-8111-111111111111",
+    purpose: "session_ended",
+    version: 2,
+    kind: "meeting",
+    media_mode: "video",
+    duration_seconds: 125,
+  }
+  const card = {
+    type: "card",
+    title: "视频会议",
+    description: "会议结束",
+    url: `/meetings/${rtc.session_id}`,
+    rtc,
+  }
+  const before = structuredClone(card)
+  assert.deepEqual(normalizeDesktopMessageDetails({ body: card }).body, card)
+  assert.deepEqual(card, before)
+  assert.deepEqual(
+    normalizeDesktopMessageDetails({ body: { type: "text", content: card.description, rtc } }).body,
+    { type: "text", content: card.description },
+  )
+})

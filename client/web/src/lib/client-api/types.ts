@@ -307,7 +307,6 @@ export type MessageReplyToResponse = {
 }
 
 export type TextMessageBodyResponse = {
-  rtc?: import("../../../../shared/meeting-reference").MeetingReference
   content?: string
   type?: "text"
 }
@@ -335,6 +334,7 @@ export type LinkMessageBodyResponse = {
 }
 
 export type CardMessageBodyResponse = import("../../../../shared/resource-card").DocumentCardMetadata & {
+  rtc?: import("../../../../shared/meeting-reference").MeetingReference
   description?: string
   title?: string
   type?: "card"
@@ -972,7 +972,6 @@ export type ClientMessageReplyTo = {
 }
 
 export type ClientTextMessageBody = {
-  rtc?: import("../../../../shared/meeting-reference").MeetingReference
   content: string
   type: "text"
 }
@@ -1000,6 +999,7 @@ export type ClientLinkMessageBody = {
 }
 
 export type ClientCardMessageBody = import("../../../../shared/resource-card").DocumentCardMetadata & {
+  rtc?: import("../../../../shared/meeting-reference").MeetingReference
   description: string
   title: string
   type: "card"

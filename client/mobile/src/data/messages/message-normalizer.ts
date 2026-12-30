@@ -1,5 +1,5 @@
 import { normalizeDocumentCardMetadata } from "../../../../shared/resource-card"
-import { normalizeMeetingReference } from "../../../../shared/meeting-reference"
+import { normalizeMeetingCard } from "../../../../shared/meeting-reference"
 import { ApiRequestError } from "@/data/api-client"
 import { normalizeChartMessageBody } from "@/data/messages/chart-message-normalizer"
 import type {
@@ -287,10 +287,12 @@ function normalizeMessageBody(
     throw new Error("invalid message body")
   }
 
+  const meeting = normalizeMeetingCard(body)
+  if (meeting) return meeting
   if (type === "text" || type === "markdown") {
     const content = asString(body.content)
     if (content === undefined) throw new Error("invalid message body")
-    return { content, type, ...(type === "text" && body.rtc ? {rtc:normalizeMeetingReference(body.rtc)}:{}) }
+    return { content, type }
   }
 
   if (type === "choice") {

@@ -76,7 +76,6 @@ export const MessageBody = memo(function MessageBody({
   const didLongPressResourceRef = useRef(false)
 
   if (body.type === "text") {
-    if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.content} onLongPress={onMessageLongPress} />
     return (
       <CollapsibleMessageContent
         tone={bubbleTone}
@@ -123,6 +122,7 @@ export const MessageBody = memo(function MessageBody({
   }
 
   if (body.type === "card") {
+    if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.description} onLongPress={onMessageLongPress} />
     return (
       <MessageLinkCard
         format={body.format}

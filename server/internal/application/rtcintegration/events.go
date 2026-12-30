@@ -72,7 +72,7 @@ func (s *EventReceiver) Receive(ctx context.Context, event contracts.Event) erro
 			}
 			messageID := ""
 			if content.Notification != nil {
-				if err := s.recordMessage(ctx, tx, content.Notification, event.ID, event.IntegrationID); err != nil {
+				if _, err := s.recordMessage(ctx, tx, content.Notification, event.ID, event.IntegrationID, "", "", 0); err != nil {
 					code := messageapp.ErrorCodeOf(err)
 					if code != messageapp.CodeForbidden && code != messageapp.CodeNotFound && code != messageapp.CodeDirectFriendshipRequired && code != messageapp.CodeDirectMessageUnavailable {
 						return err
@@ -162,6 +162,7 @@ func (s *EventReceiver) Receive(ctx context.Context, event contracts.Event) erro
 				}
 			}
 		}
+		var messageChange *store.ConversationEvent
 		switch event.Event {
 		case "rtc.invitation.created", "rtc.invitation.updated", "rtc.invitation.cancelled", "rtc.invitation.delivery":
 			i := payload.Invitation
@@ -237,6 +238,8 @@ func (s *EventReceiver) Receive(ctx context.Context, event contracts.Event) erro
 			if payload.ConversationID == "" || payload.Purpose == "" {
 				return errors.New("invalid message intent")
 			}
+			messageID := payload.MessageID
+			payload.MessageID = ""
 			if !ended || payload.Purpose == "session_ended" {
 				var target store.RTCIntegrationTarget
 				if err := tx.Where("integration_id=? AND session_id=? AND conversation_id=?", event.IntegrationID, event.SessionID, payload.ConversationID).First(&target).Error; err != nil {
@@ -247,12 +250,21 @@ func (s *EventReceiver) Receive(ctx context.Context, event contracts.Event) erro
 					return err
 				}
 				if valid > 0 {
-					if err := s.recordMessage(ctx, tx, payload.Notification, payload.MessageID, event.IntegrationID); err != nil {
+					if payload.Notification == nil || payload.Notification.ConversationID != payload.ConversationID {
+						return errors.New("inconsistent meeting card destination")
+					}
+					result, err := s.recordMessage(ctx, tx, payload.Notification, messageID, event.IntegrationID, event.SessionID, payload.Purpose, event.Version)
+					if err != nil {
 						code := messageapp.ErrorCodeOf(err)
 						if code == messageapp.CodeForbidden || code == messageapp.CodeNotFound || code == messageapp.CodeDirectFriendshipRequired || code == messageapp.CodeDirectMessageUnavailable {
 							payload.MessageID = ""
 						} else {
 							return err
+						}
+					} else if result.Created || result.Change.Seq > 0 {
+						payload.MessageID = result.Message.ID
+						if result.Change.Seq > 0 {
+							messageChange = &result.Change
 						}
 					}
 				}
@@ -267,7 +279,7 @@ func (s *EventReceiver) Receive(ctx context.Context, event contracts.Event) erro
 		}
 		// The advisory lock above serializes allocation through commit, so a
 		// replica advancing its sequence cursor cannot skip a late commit.
-		broadcast, err := json.Marshal(map[string]string{"message_id": payload.MessageID})
+		broadcast, err := json.Marshal(map[string]any{"message_id": payload.MessageID, "change": messageChange})
 		if err != nil {
 			return err
 		}

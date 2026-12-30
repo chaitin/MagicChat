@@ -1,5 +1,5 @@
 import { normalizeDocumentCardMetadata } from "../../../../shared/resource-card.ts"
-import { normalizeMeetingReference as normalizeRTCReference } from "../../../../shared/meeting-reference.ts"
+import { normalizeMeetingCard } from "../../../../shared/meeting-reference.ts"
 import type {
   DesktopMessage,
   DesktopMessageBody,
@@ -194,9 +194,11 @@ function forwardBundleSummary(body: Extract<DesktopMessageBody, { type: "forward
 function normalizeBody(value: unknown, depth: number): DesktopMessageBody {
   const body = asRecord(value)
   if (!body) return { type: "unsupported" }
+  const meeting = normalizeMeetingCard(body)
+  if (meeting) return meeting
   const type = stringValue(body.type)
   if ((type === "text" || type === "markdown") && typeof body?.content === "string") {
-    return { type, content: body.content, ...(type === "text" && body.rtc ? { rtc: normalizeRTCReference(body.rtc) } : {}) }
+    return { type, content: body.content }
   }
   if (
     type === "choice" &&

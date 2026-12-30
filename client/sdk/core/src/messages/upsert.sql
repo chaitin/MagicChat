@@ -6,7 +6,17 @@ ON CONFLICT DO UPDATE SET
     seq = excluded.seq,
     data = CASE WHEN excluded.revoked = 1 THEN excluded.data ELSE
         json_patch(
-            json_patch(excluded.data,
+            json_patch(
+                CASE WHEN json_extract(messages.data, '$.body.type') = 'card'
+                           AND json_extract(excluded.data, '$.body.type') = 'card'
+                           AND json_extract(messages.data, '$.body.rtc.session_id') =
+                               json_extract(excluded.data, '$.body.rtc.session_id')
+                           AND (json_extract(messages.data, '$.body.rtc.version') >
+                                json_extract(excluded.data, '$.body.rtc.version')
+                                OR (json_extract(messages.data, '$.body.rtc.purpose') = 'session_ended'
+                                    AND json_extract(excluded.data, '$.body.rtc.purpose') <> 'session_ended'))
+                     THEN json_set(excluded.data, '$.body', json_extract(messages.data, '$.body'))
+                     ELSE excluded.data END,
                 CASE WHEN json_extract(messages.data, '$.reaction_version') >
                           COALESCE(json_extract(excluded.data, '$.reaction_version'), -1)
                      THEN json_object('reaction_version', json_extract(messages.data, '$.reaction_version'),

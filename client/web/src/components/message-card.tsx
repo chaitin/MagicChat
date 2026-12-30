@@ -1,3 +1,4 @@
+import { MeetingMessageCard } from "@/features/rtc/meeting-message-card"
 import { parseDocumentLink } from "../../../shared/document-workspace"
 import { documentCardPresentation } from "../../../shared/resource-card"
 import { ResourceCardContent } from "./resource-card-content"
@@ -17,6 +18,14 @@ export function MessageCard({
   card: ClientCardMessageBody
   interactive?: boolean
 }) {
+  if (card.rtc)
+    return (
+      <MeetingMessageCard
+        reference={card.rtc}
+        content={card.description}
+        interactive={interactive}
+      />
+    )
   const target = interactive ? getCardTarget(card.url) : null
   const resource = documentCardPresentation(card)
   const compact = Boolean(

@@ -29,6 +29,7 @@ export function createRealtimeSynchronization(queryClient: QueryClient, server: 
     if (options.isCurrent?.() === false) return
     synchronizeMessages ??= createClientMessageSyncRound(server, {
       freshSnapshot: options.freshSnapshot,
+      isCurrent: options.isCurrent,
       activeConversationId: activeId(),
       getCachedSeq: (id) => {
         const data = queryClient.getQueryData<MessageInfiniteData>(queryKeys.conversationMessages(server, id))

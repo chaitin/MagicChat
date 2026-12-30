@@ -14,6 +14,8 @@ import {
 } from "@/data/messages/messages-api"
 import {
   getMessageSyncState,
+  persistMessageEventPage,
+  protectMessageVersions,
   listMessageSyncStates,
   persistMessageChoiceEvent,
   persistMessageChoiceSnapshot,
@@ -72,6 +74,8 @@ export const messageManager = createMessageManager({
   getGlobalCacheSize: getGlobalMessageCacheSize,
   createMessageTombstoneStore,
   getMessageSyncState,
+  persistMessageEventPage,
+  protectMessageVersions,
   listMessageSyncStates,
   persistMessageChoiceEvent,
   persistMessageChoiceSnapshot,

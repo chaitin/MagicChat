@@ -155,6 +155,21 @@ export function applyConversationMessagesChangedEvent(
       )
     }
     if (!current || event.messages.length === 0) return current
+    if (event.type === "update-existing") {
+      const updates = new Map(event.messages.map((message) => [message.id, message]))
+      let changed = false
+      const pages = current.pages.map((page) => {
+        const messages = page.messages.map((message) => {
+          const incoming = updates.get(message.id)
+          if (!incoming) return message
+          const next = preserveNewerMessageState(message, incoming)
+          if (next !== message) changed = true
+          return next
+        })
+        return { ...page, messages }
+      })
+      return changed ? { ...current, pages } : current
+    }
     return upsertConversationMessages(current, event.messages)
   })
 }

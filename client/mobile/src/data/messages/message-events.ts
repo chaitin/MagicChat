@@ -9,6 +9,7 @@ import type { AuthenticatedTarget } from "@/core/server-target"
 export type ConversationMessagesChangedEvent =
   | { page: ClientMessageList; type: "latest-page" }
   | { messages: ClientMessage[]; type: "upsert" }
+  | { messages: ClientMessage[]; type: "update-existing" }
   | { messageIds: string[]; type: "remove" }
   | { snapshot: MessageChoiceSnapshot; type: "choice-snapshot" }
   | { event: MessageChoiceUpdatedEvent; type: "choice-event" }

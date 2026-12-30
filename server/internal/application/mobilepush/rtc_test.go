@@ -325,12 +325,13 @@ func TestRTCDNDAndRevokedMembershipBlockLateNotification(t *testing.T) {
 		})
 	}
 }
-func TestRTCTextRecordsSkipOrdinaryPush(t *testing.T) {
+func TestRTCCardRecordsSkipOrdinaryPush(t *testing.T) {
 	s, db, _, now := newPushTestService(t)
 	a := insertPushUser(t, db, "record-a@test")
 	b := insertPushUser(t, db, "record-b@test")
 	c := insertPushConversation(t, db, a, b, now)
-	body, _ := json.Marshal(map[string]any{"type": "text", "content": "通话已结束", "rtc": map[string]any{"session_id": uuid.NewString()}})
+	sessionID := uuid.NewString()
+	body, _ := json.Marshal(map[string]any{"type": "card", "title": "语音通话", "description": "通话已结束", "url": "/meetings/" + sessionID, "rtc": map[string]any{"session_id": sessionID, "purpose": "session_ended", "version": 2, "kind": "call", "media_mode": "audio"}})
 	if err := s.db.Create(&store.Message{ID: uuid.NewString(), ConversationID: c.ID, Seq: 1, SenderType: "system", Body: body, CreatedAt: now, UpdatedAt: now}).Error; err != nil {
 		t.Fatal(err)
 	}

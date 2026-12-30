@@ -1,5 +1,5 @@
 import { normalizeDocumentCardMetadata } from "../../../../shared/resource-card"
-import { normalizeMeetingReference as normalizeRTCReference } from "../../../../shared/meeting-reference"
+import { normalizeMeetingCard } from "../../../../shared/meeting-reference"
 import { ClientDataRequestError, normalizeVisibility } from "./core"
 import { normalizeChartMessageBody } from "./chart-message-normalizer"
 import type {
@@ -307,11 +307,12 @@ function normalizeMessageBody(
   body: MessageBodyResponse | undefined,
   forwardBundleDepth = 0
 ): ClientMessageBody {
+  const meeting = normalizeMeetingCard(body)
+  if (meeting) return meeting
   if (body?.type === "text" && typeof body.content === "string") {
     return {
       content: body.content,
       type: "text",
-      rtc: normalizeRTCReference(body.rtc),
     }
   }
 
