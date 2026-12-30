@@ -111,7 +111,16 @@ function fixture(metadataType = "rich") {
     },
   });
   const receiver = new exports.DocumentExportReceiver(
-    target,
+    {
+      target,
+      capture: () => ({
+        isCurrent: () => current,
+        read: async (id: string) => {
+          requests.push("/api/client/documents/" + id);
+          return { file_type: metadataType };
+        },
+      }),
+    },
     () => busy,
     (value: boolean) => {
       busy = value;

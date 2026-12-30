@@ -35,3 +35,40 @@ test('ordinary text and invalid references never turn into meeting cards', () =>
     assert.deepEqual(readMessageBody(raw), { type: 'text', content: raw.content })
   }
 })
+
+const sessionId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+test('resource body projection preserves RTC references and document metadata without changing the raw message', async () => {
+  const { readMessageBody } = await import('../dist/typescript/messages.js')
+  const raw = {
+    type: 'card',
+    title: '视频通话',
+    description: 'Call ended',
+    url: `/meetings/${sessionId}`,
+    rtc: {
+      session_id: sessionId,
+      purpose: 'session_ended',
+      version: 2,
+      media_mode: 'video',
+      duration_seconds: 90,
+    },
+    extension: { future: true },
+  }
+  const before = structuredClone(raw)
+  const meeting = readMessageBody(raw)
+  assert.equal(meeting.type, 'card')
+  assert.equal(meeting.rtc.duration_seconds, 90)
+  assert.equal(meeting.description, raw.description)
+  assert.equal(meeting.url, `/meetings/${sessionId}`)
+  assert.deepEqual(readMessageBody(meeting), meeting)
+  assert.deepEqual(raw, before)
+  const card = readMessageBody({
+    type: 'card',
+    title: 'Report',
+    description: 'Report',
+    url: '/documents/external/magicdoc/document-1',
+    format: 'docx',
+    source: 'upload',
+  })
+  assert.equal(card.format, 'docx')
+  assert.equal(card.source, 'upload')
+})

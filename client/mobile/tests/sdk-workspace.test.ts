@@ -218,7 +218,11 @@ test("SDK 业务栈失效时收回所有页面；登录后使用原版二级路�
     },
   })
   const { default: Layout } = screen("app/(app)/_layout.tsx", {
-    "expo-router": { Stack, Redirect: ({ href }: { href: string }) => href },
+    "expo-router": { Stack, Redirect: ({ href }: { href: string }) => href, useRouter: () => ({}), usePathname: () => "/messages" },
+    "react-native": { Platform: { OS: "web" } },
+    "@/providers/integration-provider": { IntegrationProvider: passthrough, useIntegrationModules: () => null },
+    "@/features/rtc/rtc-provider": { MobileRTCProvider: passthrough },
+    "@/features/documents/document-surface": { DocumentSurfaceHost: passthrough, useRetainedDocumentSurface: () => false },
     "@/providers/sdk-workspace": { useSessionScope: () => workspace },
     "@/features/chat-records/chat-record-provider": { ChatRecordProvider: unsupported },
     "@/xgui": { useXGUITheme: () => ({ colors: {} }) },

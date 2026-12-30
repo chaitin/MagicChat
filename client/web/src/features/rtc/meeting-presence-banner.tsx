@@ -1,5 +1,5 @@
 import { ChevronRight, Phone, Video } from "@/components/icons"
-import type { RTCSession } from "../../../../sdk/typescript/meeting-media"
+import type { RTCSession } from "../../../../integrations/typescript/meeting-media"
 
 export function MeetingPresenceBanner({
   meeting,

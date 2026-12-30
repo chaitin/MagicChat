@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import https from "node:https";
 import { readFile } from "node:fs/promises";
-import { createIntegrations } from "../../sdk/dist/typescript/integrations.js";
-import { desktopIntegrationHost } from "../../sdk/dist/hosts/integration-desktop.js";
+import { createIntegrations } from "../../integrations/dist/typescript/integrations.js";
+import { desktopIntegrationHost } from "../../integrations/dist/hosts/integration-desktop.js";
 import { documentSessionRecoveryScript } from "../../shared/document-session-recovery.ts";
 
 export async function liveDocumentProvider(authFile) {

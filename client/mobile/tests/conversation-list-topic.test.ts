@@ -49,7 +49,7 @@ test("话题保留44px头像列，箭头在左，小头像靠右且文字列不�
   );
   assert.match(
     list,
-    /item\.nested \? \([\s\S]*?accessible=\{false\} pointerEvents="none"[\s\S]*?kind="topic-arrow".*size=\{10\}/,
+    /item\.nested \? \([\s\S]*?accessible=\{false\}\s+pointerEvents="none"[\s\S]*?kind="topic-arrow"[\s\S]*?size=\{10\}/,
   );
   assert.match(
     list,

@@ -72,6 +72,8 @@ test("mobile meeting cards use the meeting action and preserve long-press handli
     useXGUITheme: () => ({ colors: {} }),
     useXGUIToast: () => ({}),
     useRouter: () => ({}),
+    useRouter: () => ({ push() {} }),
+    useMessageRendering: () => ({ compactText: true }),
     useRef: (current: any) => ({ current }),
     MeetingMessageCard: "MeetingMessageCard",
     React: { createElement: (type: any, props: any) => ({ type, props }) },

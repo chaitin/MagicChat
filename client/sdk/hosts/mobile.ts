@@ -1,8 +1,5 @@
-import { withMeetingMedia } from './meeting-media.js'
-import { integrationNetwork, integrationError } from './integration-network.js'
-import type { IntegrationTransport } from './integrations.js'
 import type { Host, Channel } from '../typescript/index.js'
-export { createPreferences } from '../typescript/portable/preferences.js'
+export {createPreferences} from '../typescript/portable/preferences.js'
 import type { WorkerOutput } from './common/frames.js'
 import { manage, publicAccount, type Account } from './common/accounts.js'
 import { AuthError, serverTarget, userID, type Server } from './auth/index.js'
@@ -35,7 +32,7 @@ export interface MobileBridge {
   open(target: Target, receive: (frame: Frame) => void): Promise<Channel>
 }
 export function mobileHost(bridge: MobileBridge): Host {
-  return withMeetingMedia((target, receive) => bridge.open(target, receive))
+  return (target, receive) => bridge.open(target, receive)
 }
 
 /** Android Engine 和 Swift Engine 的 UTF-8 帧适配。凭据由原生宿主管理。 */
@@ -46,19 +43,14 @@ export interface NativeEngine {
 
 /** 对应原生 AccountStore 和 Engine；仅首次登录传递会话，恢复与轮换均不回传凭据。 */
 export interface NativeAccountBridge {
-  pkce?: () => Promise<{ verifier: string; challenge: string }>
-  speechFactory?(target: Target): (() => import('../typescript/index.js').SpeechSocket) | undefined
+  speechFactory?(target:Target): (()=>import('../typescript/index.js').SpeechSocket) | undefined
   accountKey(target: Target): Promise<string>
   listAccounts(): Promise<string>
   loadAccount(key: string): Promise<string | null>
   saveAccount(key: string, metadata: string): Promise<void>
   removeAccount(key: string, forgetSession: boolean): Promise<void>
   logoutSaved?(key: string, lastUsedAt: number): Promise<boolean>
-  openEngine(
-    target: Target,
-    sessionJSON: string | null,
-    emit: (frame: string) => void,
-  ): NativeEngine
+  openEngine(target: Target, sessionJSON: string | null, emit: (frame: string) => void): NativeEngine
 }
 export type AccountOptions = {
   bridge: NativeAccountBridge
@@ -145,29 +137,21 @@ export function createAccountManager({ bridge, attachments }: AccountOptions) {
       save: (account) => bridge.saveAccount(account.key, JSON.stringify(publicAccount(account))),
       remove: (key) => bridge.removeAccount(key, false),
       forget: (key) => bridge.removeAccount(key, true),
-      logoutSaved:
-        bridge.logoutSaved &&
-        (async ({ key, lastUsedAt }) => {
-          try {
-            const revoked = await bridge.logoutSaved!(key, lastUsedAt)
-            if (typeof revoked !== 'boolean' || (await getSavedAccount(key)))
-              throw new AuthError('storage')
-            return revoked
-          } catch {
-            throw new AuthError('local_logout_unconfirmed')
-          }
-        }),
-      host: (_, initial) => async (target, receive) => {
-        const channel = await nativeMobileHost(
-          (account, emit) =>
-            bridge.openEngine(account, initial ? JSON.stringify(initial) : null, emit),
-          (operation, signal) =>
-            operation.action === 'pkce' && bridge.pkce
-              ? bridge.pkce()
-              : integrationNetwork(operation, signal),
-        )(target, receive)
-        const open = bridge.speechFactory?.(target)
-        return open ? { ...channel, speech: { open } } : channel
+      logoutSaved: bridge.logoutSaved && (async ({ key, lastUsedAt }) => {
+        try {
+          const revoked = await bridge.logoutSaved!(key, lastUsedAt)
+          if (typeof revoked !== 'boolean' || (await getSavedAccount(key))) throw new AuthError('storage')
+          return revoked
+        } catch {
+          throw new AuthError('local_logout_unconfirmed')
+        }
+      }),
+      host: (_, initial) => async (target,receive) => {
+        const channel=await nativeMobileHost((account,emit)=>
+          bridge.openEngine(account, initial ? JSON.stringify(initial) : null,emit),
+        )(target,receive)
+        const open=bridge.speechFactory?.(target)
+        return open ? {...channel,speech:{open}} : channel
       },
     },
     attachments,
@@ -176,17 +160,9 @@ export function createAccountManager({ bridge, attachments }: AccountOptions) {
 }
 export function nativeMobileHost(
   open: (target: Target, emit: (frame: string) => void) => NativeEngine,
-  integration: IntegrationTransport = integrationNetwork,
-): Host {
-  return withMeetingMedia(nativeTransport(open, integration))
-}
-function nativeTransport(
-  open: (target: Target, emit: (frame: string) => void) => NativeEngine,
-  integration: IntegrationTransport,
 ): Host {
   return (target, receive) =>
     new Promise((resolve, reject) => {
-      const integrationAbort = new AbortController()
       let engine: NativeEngine
       let stopped = false
       let acknowledged: (() => void) | undefined
@@ -213,41 +189,11 @@ function nativeTransport(
         })())
       engine = open(target, (raw) =>
         queueMicrotask(() => {
-          let frame:
-            | WorkerOutput
-            | {
-                t: 'io'
-                op: 'integration' | 'meeting_media'
-                id: number
-                args: import('./common/protocol.js').IntegrationOperation
-              }
+          let frame: WorkerOutput
           try {
             frame = JSON.parse(raw)
           } catch {
             frame = { t: 'fatal', error: 'bad_native_frame' }
-          }
-          if (frame.t === 'io' && frame.op === 'meeting_media') {
-            receive(frame as Frame)
-            return
-          }
-          if (frame.t === 'io') {
-            if (stopped) return
-            void integration(frame.args, integrationAbort.signal).then(
-              (value) => {
-                if (!stopped) engine.post(JSON.stringify({ t: 'done', id: frame.id, value }))
-              },
-              (error) => {
-                if (!stopped)
-                  engine.post(
-                    JSON.stringify({
-                      t: 'done',
-                      id: frame.id,
-                      error: integrationError(error),
-                    }),
-                  )
-              },
-            )
-            return
           }
           if (frame.t === 'closed') {
             acknowledged?.()

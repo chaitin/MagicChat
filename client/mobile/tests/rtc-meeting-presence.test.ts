@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { activeAccountMeeting, watchActiveAccountMeeting, meetingTakenOver } from "../../shared/meeting-presence.ts"
-import type { RTCSession } from "../../sdk/typescript/meeting-media.ts"
+import type { RTCSession } from "../../integrations/typescript/meeting-media.ts"
 
 const meeting = (patch: Partial<RTCSession> = {}) => ({
   id: "meeting", media_mode: "audio", status: "active", ended_at: null,

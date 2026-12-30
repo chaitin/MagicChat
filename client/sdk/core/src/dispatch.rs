@@ -6,9 +6,6 @@ impl Client {
         if matches!(op, "start" | "migration.start") {
             return self.start(&a, op == "migration.start").await;
         }
-        if op == "integrations.start" {
-            return self.start_integrations(&a);
-        }
         if !self.ready.get() {
             return Err("not_started".into());
         }
@@ -36,7 +33,6 @@ impl Client {
                 }
                 self.synchronize(ids, p).await
             }
-            _ if op.starts_with("integrations.") => self.integration_call(op, &a).await,
             "business.request" => self.business_request(a).await,
 
             _ if op.starts_with("typing.") => self.typing(op, &a).await,

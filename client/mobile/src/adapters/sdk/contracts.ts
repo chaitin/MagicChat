@@ -1,7 +1,7 @@
 export type {
   IntegrationClient,
   ModuleSnapshot,
-} from "../../../../sdk/typescript/integrations";
+} from "../../../../integrations/typescript/integrations";
 import type {
   Client,
   ContactEntry,
@@ -47,11 +47,6 @@ export type {
 export type SDKClient = Pick<
   Client,
   | "account"
-  | "modules"
-  | "meetings"
-  | "documents"
-  | "identity"
-  | "push"
   | "attachments"
   | "avatars"
   | "contacts"

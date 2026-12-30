@@ -124,6 +124,7 @@ function screenFixture(
         return true;
       }
     },
+    useDocumentAccess: () => ({ target, capture: () => ({ isCurrent: () => true }) }),
     usePreventRemove() {},
     useEffect() {},
     useMemo: (callback: () => unknown) => callback(),

@@ -1,1 +1,1 @@
-export * from "../../../../sdk/typescript/meeting-controller.ts";
+export * from "../../../../integrations/typescript/meeting-controller.ts";

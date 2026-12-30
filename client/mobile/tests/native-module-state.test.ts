@@ -89,6 +89,7 @@ test("native meeting settings survive ordinary renders and close on account or l
     {
       useRealtime: () => ({}),
       useAuth: () => ({ generation }),
+      useIntegrationGeneration: () => generation,
       useAuthenticatedSession: () => target,
       createMeetingRuntime: () => ({
         scope: String(++runtimes),
@@ -124,6 +125,7 @@ test("native document module retains an open workspace when disabled and isolate
     {
       useIsFocused: () => true,
       useAuth: () => ({ generation }),
+      useIntegrationGeneration: () => generation,
       useAuthenticatedSession: () => target,
       useIntegrationModules: () => ({ documentsEnabled: enabled }),
       useLocalSearchParams: () => params,
@@ -166,6 +168,7 @@ test("首张卡片复用预载的 WebView，后续文档使用独立编辑状态
       usePathname: () => pathname,
       Platform: { OS: "android" },
       useAuth: () => ({ generation: 1 }),
+      useIntegrationGeneration: () => 1,
       useAuthenticatedSession: () => ({
         id: "chat",
         url: "https://chat.test",

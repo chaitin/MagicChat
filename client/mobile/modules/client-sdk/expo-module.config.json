@@ -1,5 +1,0 @@
-{
-  "platforms": ["apple", "android"],
-  "apple": { "modules": ["ClientSDKModule"] },
-  "android": { "modules": ["cloud.baizhi.sdk.ClientSDKModule"] }
-}

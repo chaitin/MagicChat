@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, mkdirSync, renameSync, rmSync, readFileSync } from "node:fs"
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  readFileSync,
+} from "node:fs"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { stageSDK } from "./sdk-probe/stage.mjs"
@@ -37,6 +45,7 @@ try {
     if (existsSync(previous)) renameSync(previous, destination)
     throw error
   }
+  cpSync(resolve("../integrations/dist"), join(parent, "integrations"), { recursive: true })
   console.log("Desktop 已准备 SDK 0.24.0、Worker、WASM 和 ws")
 } finally {
   rmSync(scratch, { recursive: true, force: true })

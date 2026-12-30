@@ -1,4 +1,3 @@
-import { integrationNetwork, integrationError } from './integration-network.js'
 import { runSQL } from './common/database.js'
 import type { IOFrame, ClientOutput } from './common/frames.js'
 import { fileRuntime } from './common/files.js'
@@ -45,22 +44,6 @@ export async function runEngine(
   }
   async function io({ op, args }: IOFrame) {
     switch (op) {
-      case 'integration':
-        if (platform.integration) return platform.integration(args, controller.signal)
-        if (args.action !== 'chat') return integrationNetwork(args, controller.signal)
-        const result = JSON.parse(
-          await platform.request(
-            {
-              path: args.path,
-              method: args.method,
-              body: args.body,
-              raw: args.raw,
-            },
-            controller.signal,
-          ),
-        )
-        if (!result.success) throw new TransportError(result.error?.code ?? 'network')
-        return result.data
       case 'forget_session':
         await platform.clearSession?.()
         return null
@@ -161,7 +144,7 @@ export async function runEngine(
         dec.decode(new Uint8Array(core.memory.buffer, output, core.output_len())),
       )
       for (const packet of frames) {
-        if (packet.t !== 'io' || packet.op === 'meeting_media') {
+        if (packet.t !== 'io') {
           send(packet)
           continue
         }
@@ -172,17 +155,15 @@ export async function runEngine(
               t: 'done',
               id: packet.id,
               error:
-                packet.op === 'integration'
-                  ? integrationError(err)
-                  : packet.op === 'http' || packet.op === 'files'
-                    ? err instanceof TransportError
-                      ? err.message
-                      : packet.op === 'files'
-                        ? 'storage'
-                        : 'network'
-                    : packet.op === 'db' || packet.op === 'init'
+                packet.op === 'http' || packet.op === 'files'
+                  ? err instanceof TransportError
+                    ? err.message
+                    : packet.op === 'files'
                       ? 'storage'
-                      : 'host',
+                      : 'network'
+                  : packet.op === 'db' || packet.op === 'init'
+                    ? 'storage'
+                    : 'host',
             }),
         )
       }

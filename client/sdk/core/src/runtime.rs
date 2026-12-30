@@ -62,12 +62,6 @@ impl Client {
         let key = input["id"].as_u64().unwrap_or(0);
         match input["t"].as_str() {
             Some("socket" | "disconnect" | "transfer") if self.migration.get() => {}
-            Some("meeting_media") => {
-                let c = self.at(HIGH);
-                self.spawn(async move {
-                    let _ = c.call_media_event(&input["value"]).await;
-                });
-            }
             Some("transfer") => self.file_progress(&input["value"]),
             Some("socket") => {
                 if let Err(code) = self.frame(input["value"].as_str().unwrap_or("")) {
@@ -183,7 +177,6 @@ impl Client {
         if !self.online.get() {
             return Err("offline".into());
         }
-        let raw_response = request["raw_response"] == true;
         let ticket = self.queue.borrow_mut().enter(p)?;
         ticket.await.map_err(|_| "closed".to_string())?;
         let response = async {
@@ -212,13 +205,7 @@ impl Client {
         if !self.ready.get() {
             return Err("closed".into());
         }
-        if raw_response {
-            let value: Value = serde_json::from_str(raw.as_str().ok_or("bad_response")?).map_err(|_| "bad_response")?;
-            validate_numbers(&value)?;
-            Ok(value)
-        } else {
-            self.response_data(raw)
-        }
+        self.response_data(raw)
     }
 
     pub(crate) fn response_data(&self, raw: Value) -> Result {

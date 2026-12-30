@@ -46,7 +46,7 @@ export function resolve(specifier, context, nextResolve) {
   if (
     specifier.startsWith(".") &&
     specifier.endsWith(".js") &&
-    context.parentURL?.includes("/sdk/")
+    (context.parentURL?.includes("/sdk/") || context.parentURL?.includes("/integrations/"))
   ) {
     const source = new URL(specifier.slice(0, -3) + ".ts", context.parentURL);
     if (existsSync(source)) return nextResolve(source.href, context);

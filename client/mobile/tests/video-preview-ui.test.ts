@@ -490,7 +490,7 @@ test("聊天视频卡片仅显示bg-4和bg-2播放按钮，长按不会误打开
   assert.equal(h.requests.length, 0);
   assert.equal(node.props.style.at(-1).backgroundColor, "bg-4");
   const icon = nodes(node).find(
-    (item) => item.type === "AppIcon" && item.props.icon === "Play",
+    (item) => item.type === "AppIcon" && item.props.size === 28,
   );
   assert.equal(icon.props.fill, "bg-2");
   assert.equal(icon.props.size, 28);

@@ -226,6 +226,7 @@ for (const compiler of ["typescript", "react-compiler"]) {
     const hold = { name: "调试长按" };
     exports.ElasticOverscroll({ children: () => null, waitForGesture: hold });
     assert.deepEqual(waits, [hold, hold]);
+    rendering = false;
     const cleanup = effect();
     handlers.finalize();
     assert.equal(timings, 1);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { createReadStream } from "node:fs"
 import {
   mkdtemp,
+  realpath,
   mkdir,
   writeFile,
   readFile,
@@ -17,7 +18,7 @@ import { join } from "node:path"
 import { SavedFileManager } from "../src/main/sdk/saved-file-manager.ts"
 
 async function fixture(t: TestContext) {
-  const base = await mkdtemp(join(tmpdir(), "jiying-saved-"))
+  const base = await realpath(await mkdtemp(join(tmpdir(), "jiying-saved-")))
   const root = join(base, "独立数据"),
     folder = join(base, "下载目录")
   await Promise.all([mkdir(root), mkdir(folder)])

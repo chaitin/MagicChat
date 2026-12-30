@@ -1,4 +1,4 @@
-import type { IntegrationClient } from '../../../../sdk/typescript/integrations'
+import type { IntegrationClient } from '../../../../integrations/typescript/integrations'
 import type { MeetingLaunchRequest } from '../../../../shared/meeting-page'
 export function testSDK(request: MeetingLaunchRequest): IntegrationClient {
   const listeners = new Set<(event: unknown) => void>()

@@ -17,8 +17,6 @@ export type WorkerOutput =
   | { t: 'session'; id: number; value: Session | null }
 
 interface Operations {
-  meeting_media: { op: string; args: unknown; epoch: number }
-  integration: import('./protocol.js').IntegrationOperation
   init: {
     version: number
     schema: string
@@ -40,10 +38,5 @@ interface Operations {
   forget_session: null
 }
 export type IOFrame = {
-  [Op in keyof Operations]: {
-    t: 'io'
-    id: number
-    op: Op
-    args: Operations[Op]
-  }
+  [Op in keyof Operations]: { t: 'io'; id: number; op: Op; args: Operations[Op] }
 }[keyof Operations]

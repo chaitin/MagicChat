@@ -994,3 +994,24 @@ test('登录身份冲突撤销新凭据，限流及登录禁用不泄漏原文',
     code: 'invalid_server',
   })
 })
+
+test('只有可信操作映射能选择宿主路由，认证仍绑定当前账号周期', async t => {
+ const { target, user, requests } = await fixture(t, ({ path }) => {
+  if (path === '/push/grants') return { accepted: true }
+ })
+ const manager = desktop.createAccountManager({
+  ...settings(t),
+  applicationRoute: operation => {
+   if (operation !== 'registerApplicationDevice') throw Object.assign(Error('request_not_allowed'), { code: 'request_not_allowed' })
+   return { scope: 'host', method: 'PUT', path: '/push/grants', body: { installation_id: 'device' } }
+  },
+ })
+ t.after(() => manager.close())
+ const { client } = await manager.login({ ...target, email: user.email, password: '测试' })
+ const raw = await manager.requestApplicationJSON(client, 'registerApplicationDevice')
+ assert.equal(JSON.parse(raw).data.accepted, true)
+ await assert.rejects(manager.requestApplicationJSON(client, { scope: 'host', path: '/auth/logout' }), { code: 'request_not_allowed' })
+ await client.setOnline(false)
+ await assert.rejects(manager.requestApplicationJSON(client, 'registerApplicationDevice'), { code: 'offline' })
+ assert.equal(requests.filter(r => r.path === '/push/grants').length, 1)
+})

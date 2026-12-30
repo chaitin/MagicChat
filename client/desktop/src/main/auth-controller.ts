@@ -1,5 +1,5 @@
 import { createDesktopIntegrations, fetchOIDCBootstrap, fetchDocumentCode } from "./integration-sdk"
-import type { IntegrationClient } from "../../../sdk/typescript/integrations"
+import type { IntegrationClient } from "../../../integrations/typescript/integrations"
 import { randomUUID } from "node:crypto"
 import { BrowserWindow, type Session } from "electron"
 import {

@@ -25,6 +25,7 @@ type Manager = Pick<
 >
 type Recovery = { read(): Promise<unknown>; save(key: string | null): Promise<void> }
 type Options = {
+  beforeLeave?: (targetId: string) => void | Promise<void>
   onBound?: (session: import("./reminders.ts").DesktopSession) => void
   focusedWriter?: () => boolean
   manager: Manager
@@ -157,6 +158,7 @@ export function createAccountOwner({
   ended,
   focusedWriter,
   onBound,
+  beforeLeave,
 }: Options) {
   let active: Binding | undefined
   let selection: { connection: Connection; service: ReturnType<typeof createAuth> } | undefined
@@ -263,6 +265,7 @@ export function createAccountOwner({
     expected?: Account,
   ) {
     const previous = active
+    if (previous) await beforeLeave?.(previous.connection.targetId)
     // 新选择未落盘时，冷启动宁可不恢复也不能误登上一个账号。
     await recovery.save(null)
     try {
@@ -437,6 +440,7 @@ export function createAccountOwner({
       return {
         client: binding.session.client,
         accountKey: binding.session.account.key,
+        serverId: binding.session.account.serverId,
         userId: binding.session.account.userId,
         serverUrl: binding.session.account.serverUrl,
         signal: binding.scope.signal,
@@ -465,6 +469,7 @@ export function createAccountOwner({
     },
     async leave(targetId: string, logout: boolean) {
       const previous = requireActive(targetId)
+      await beforeLeave?.(targetId)
       // 恢复偏好写入失败不能阻止明确的远端撤销；添加账号时则保留原实例。
       let preferenceFailed = false
       try {

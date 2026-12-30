@@ -6,7 +6,8 @@ import ts from "typescript";
 import { nativeModalPresentation } from "../src/xgui/components/xgui-native-modal-state.ts";
 import * as conversationRoutes from "../src/navigation/conversations.ts";
 
-const compile = (path: string) => ts.transpileModule(
+const compile = (path: string) =>
+  ts.transpileModule(
     readFileSync(new URL("../src/" + path, import.meta.url), "utf8"),
     {
       compilerOptions: {
@@ -32,7 +33,8 @@ function harness() {
     return slots[index].value;
   };
   const effect = (fn: () => any, deps: unknown[]) => {
-    const index = cursor++, old = slots[index];
+    const index = cursor++,
+      old = slots[index];
     if (!old || deps.some((value, i) => value !== old.deps[i])) {
       old?.cleanup?.();
       slots[index] = { deps, cleanup: fn() };
@@ -47,61 +49,62 @@ function harness() {
   const exports: any = {};
   const jsx = (type: any, props: any, key: any) => ({ type, props, key });
   const requireModule = (name: string): any => {
-      if (name === "expo-router") return { useRouter: () => router };
-      if (name === "@/navigation/conversations") return conversationRoutes;
-      if (name === "@/xgui/components/xgui-native-modal-state")
-        return { nativeModalPresentation };
-      if (name === "@/xgui/components/xgui-overlay-host") return exports;
-      if (name === "./xgui-native-modal-state")
-        return { nativeModalPresentation };
-      if (name === "react")
-        return {
-          createContext: () => ({ Provider: "Provider" }),
-          useContext: () => context,
-          useState(initial: any) {
-            const index = cursor++,
-              owned = slots;
-            if (!(index in owned))
+    if (name === "expo-router") return { useRouter: () => router };
+    if (name === "@/navigation/conversations") return conversationRoutes;
+    if (name === "@/xgui/components/xgui-native-modal-state")
+      return { nativeModalPresentation };
+    if (name === "@/xgui/components/xgui-overlay-host") return exports;
+    if (name === "./xgui-native-modal-state")
+      return { nativeModalPresentation };
+    if (name === "react")
+      return {
+        createContext: () => ({ Provider: "Provider" }),
+        useContext: () => context,
+        useState(initial: any) {
+          const index = cursor++,
+            owned = slots;
+          if (!(index in owned))
+            owned[index] = typeof initial === "function" ? initial() : initial;
+          return [
+            owned[index],
+            (next: any) => {
               owned[index] =
-                typeof initial === "function" ? initial() : initial;
-            return [
-              owned[index],
-              (next: any) => {
-                owned[index] =
-                  typeof next === "function" ? next(owned[index]) : next;
-              },
-            ];
-          },
-          useCallback: (fn: any, deps: unknown[]) => memo(() => fn, deps),
-          useMemo: memo,
-          useEffect: effect,
-          useLayoutEffect: effect,
-          useRef(initial: any) {
-            const index = cursor++;
-            return slots[index] ??= { current: initial };
-          },
-        };
-      if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
-      if (name === "react-native")
-        return {
-          View: "View",
-          BackHandler: {
-            addEventListener: (_: string, handler: () => boolean) => {
-              backListeners.add(handler);
-              return { remove: () => backListeners.delete(handler) };
+                typeof next === "function" ? next(owned[index]) : next;
             },
+          ];
+        },
+        useCallback: (fn: any, deps: unknown[]) => memo(() => fn, deps),
+        useMemo: memo,
+        useEffect: effect,
+        useLayoutEffect: effect,
+        useImperativeHandle() {},
+        useRef(initial: any) {
+          const index = cursor++;
+          return (slots[index] ??= { current: initial });
+        },
+      };
+    if (name === "react/jsx-runtime") return { jsx, jsxs: jsx };
+    if (name === "react-native")
+      return {
+        View: "View",
+        BackHandler: {
+          addEventListener: (_: string, handler: () => boolean) => {
+            backListeners.add(handler);
+            return { remove: () => backListeners.delete(handler) };
           },
-          StyleSheet: {
-            absoluteFill: { position: "absolute" },
-            create: (value: any) => value,
-          },
-        };
-      throw new Error(name);
+        },
+        StyleSheet: {
+          absoluteFill: { position: "absolute" },
+          create: (value: any) => value,
+        },
+      };
+    throw new Error(name);
   };
   runInNewContext(code, { exports, require: requireModule });
   const navigation: any = {};
-  runInNewContext(compile("features/conversation/use-conversation-navigation.ts"), {
-    exports: navigation, require: requireModule,
+  runInNewContext(compile("navigation/use-conversation-back.ts"), {
+    exports: navigation,
+    require: requireModule,
   });
   const render = (id: string, component: any, props: any) => {
     slots = instances.get(id) ?? [];
@@ -112,12 +115,17 @@ function harness() {
   return {
     navigated,
     conversation(isFocused: boolean) {
-      return render("conversation", navigation.useConversationNavigation, {
-        activateConversation: () => undefined,
-        conversationId: "topic",
-        parentConversationId: "parent",
-        isFocused,
-      });
+      return render(
+        "conversation",
+        () =>
+          navigation.useConversationBack(isFocused, () => {
+            router.dismissTo(
+              conversationRoutes.buildConversationHref("parent"),
+            );
+            return true;
+          }),
+        {},
+      );
     },
     back() {
       return [...backListeners].reverse().some((handler) => handler());
@@ -174,12 +182,13 @@ test("incoming call is above an open sheet and menu, including a later menu, wit
 test("Android Back follows overlay priority after background callbacks update", () => {
   const h = harness();
   const closed: string[] = [];
-  const overlay = (id: string, priority: number, modal = false) => h.overlay(id, {
-    children: id,
-    priority,
-    modal,
-    onRequestClose: () => closed.push(id),
-  });
+  const overlay = (id: string, priority: number, modal = false) =>
+    h.overlay(id, {
+      children: id,
+      priority,
+      modal,
+      onRequestClose: () => closed.push(id),
+    });
   h.host();
   assert.equal(h.back(), false, "navigation handles Back without an overlay");
   overlay("sheet", 0);
@@ -220,7 +229,9 @@ test("a refocused topic page yields Back to an unchanged call overlay", () => {
   let minimized = 0;
   const page = { type: "MeetingPage" };
   h.overlay("call", {
-    children: page, priority: 1_000_000, modal: true,
+    children: page,
+    priority: 1_000_000,
+    modal: true,
     onRequestClose: () => minimized++,
   });
   h.host();
@@ -236,9 +247,13 @@ test("a refocused topic page yields Back to an unchanged call overlay", () => {
   h.conversation(false);
   h.conversation(true);
   assert.equal(h.back(), true);
-  assert.deepEqual(h.navigated, [conversationRoutes.buildConversationHref("parent")]);
+  assert.deepEqual(h.navigated, [
+    conversationRoutes.buildConversationHref("parent"),
+  ]);
   h.overlay("call", {
-    children: page, priority: 1_000_000, modal: true,
+    children: page,
+    priority: 1_000_000,
+    modal: true,
     onRequestClose: () => minimized++,
   });
   h.host();
@@ -261,7 +276,12 @@ test("a modal without a dismiss action never forwards Back to hidden overlays", 
   const h = harness();
   h.host();
   let closed = false;
-  h.overlay("menu", { children: "Menu", onRequestClose: () => { closed = true; } });
+  h.overlay("menu", {
+    children: "Menu",
+    onRequestClose: () => {
+      closed = true;
+    },
+  });
   h.overlay("modal", { children: "Busy", priority: 10, modal: true });
   h.host();
   assert.equal(h.back(), true);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { IntegrationClient } from "../../../../sdk/typescript/integrations"
+import type { IntegrationClient } from "../../../../integrations/typescript/integrations"
 import { Button } from "@/components/ui/button"
 import { integrationErrorMessage } from "../../../../shared/integration-error"
 

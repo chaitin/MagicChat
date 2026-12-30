@@ -9,7 +9,7 @@ const server: ServerProfile = {
   url: "https://example.test",
   builtin: false,
 }
-function fixture() {
+function fixture(beforeLeave?: (id: string) => void | Promise<void>) {
   const account = (key: string) => ({
     key,
     serverId: server.id,
@@ -65,6 +65,7 @@ function fixture() {
     },
   }
   const options = {
+    beforeLeave,
     manager,
     servers: () => [server],
     ended: (id: string) => ended.push(id),
@@ -269,4 +270,42 @@ test("正在关闭时不再接受命令，迟到的登录不可发布，错误�
     accountFailure({ code: "unexpected", message: "private" }).message,
     "账号操作未完成，请重试",
   )
+})
+
+for (const operation of ["switch", "close", "logout"] as const) {
+  test(
+    "cancelled integration guard preserves account and recovery selection: " + operation,
+    async () => {
+      let checks = 0
+      const f = fixture(() => {
+        checks++
+        throw Object.assign(Error("cancelled"), { code: "cancelled" })
+      })
+      const connection = await f.login()
+      const original = f.manager.current()
+      const action =
+        operation === "switch"
+          ? f.owner.switchTo({ targetId: connection.targetId, key: "B" })
+          : f.owner.leave(connection.targetId, operation === "logout")
+      await assert.rejects(action, { code: "cancelled" })
+      assert.equal(checks, 1)
+      assert.equal(f.manager.current(), original)
+      assert.equal(await f.options.recovery.read(), "A")
+      assert.equal(f.ended.length, 0)
+      await f.owner.close()
+    },
+  )
+}
+
+test("forced SDK expiry bypasses voluntary leave guard", async () => {
+  let checks = 0
+  const f = fixture(() => {
+    checks++
+    throw Error("cancelled")
+  })
+  await f.login()
+  f.events[0]("expired")
+  assert.equal(checks, 0)
+  assert.equal(f.ended.length, 1)
+  await f.owner.close()
 })

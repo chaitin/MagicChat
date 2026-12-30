@@ -430,7 +430,7 @@ test("原生覆盖层保持录音触摸穿透、层级和退场回调", async ()
     /<XGUIOverlay priority=\{100_000\}>[\s\S]*?pointerEvents="none"/,
   );
   assert.match(picker, /if \(action\) requestAnimationFrame\(action\)/);
-  assert.match(picker, /BackHandler\.addEventListener\("hardwareBackPress"/);
+  assert.match(host, /BackHandler\.addEventListener\(\s*"hardwareBackPress"/);
   assert.match(
     providers,
     /<XGUIOverlayHost key=\{workspace.generation\}>[\s\S]*?\{children\}[\s\S]*?<\/XGUIOverlayHost>/,

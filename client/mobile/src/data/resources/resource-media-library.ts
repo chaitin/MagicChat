@@ -1,5 +1,4 @@
 import * as FileSystem from "expo-file-system/legacy";
-import * as MediaLibrary from "expo-media-library";
 import type { Svg } from "react-native-svg";
 
 import type { ResolvedResource } from "@/core/resource-models";

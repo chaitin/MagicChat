@@ -91,7 +91,3 @@ test("push runtime requires exact account generation and target", () => {
   setActiveRemotePushTarget(null);
   setCurrentPushIdentity(null);
 });
-
-installIntegrationFactory((target, options) =>
-  testIntegrations(target, options.fetcher, options.authenticated),
-);

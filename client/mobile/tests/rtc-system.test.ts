@@ -4,6 +4,7 @@ import test from "node:test";
 import * as audioSubscriptions from "@/domain/rtc/rtc-subscriptions";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import { resolveRTCPushRoute } from "@/adapters/sdk/push";
 import { incomingRTCInvitations } from "@/adapters/sdk/meetings";
 
 const bridgeSource = await readFile(
@@ -152,7 +153,7 @@ function harness(
           Platform: { OS: os },
           AppState: { addEventListener: () => ({ remove() {} }) },
         };
-      if ((name.endsWith("/rtc") || name.endsWith("/sdk/meetings")))
+      if (name.endsWith("/rtc") || name.endsWith("/sdk/meetings"))
         return {
           incomingRTCInvitations,
         };
@@ -1198,3 +1199,103 @@ for (const outgoing of [true, false]) {
     },
   );
 }
+
+for (const os of ["android", "ios"]) {
+  test(
+    os + " consumes a retired push route reported without HTTP status",
+    async () => {
+      let requests = 0;
+      const client = {
+        push: {
+          resolve: async () => {
+            requests++;
+            throw Object.assign(Error("route_not_found"), {
+              code: "route_not_found",
+            });
+          },
+        },
+      } as any;
+      const h = harness(async (event) => {
+        const route = await resolveRTCPushRoute(client, event.routeToken);
+        return route?.rtcSessionId ?? null;
+      }, os);
+      const stop = h.start();
+      h.rawEvent({
+        scope: "",
+        id: "old",
+        action: "answer",
+        eventId: "retired-route",
+        grantId: "retired-grant",
+        routeToken: "opaque",
+        callUUID: "old",
+        expiresAt: String(h.now() + 30000),
+      });
+      await settle();
+      h.update();
+      await settle();
+      assert.deepEqual(h.calls, ["end-native"]);
+      assert.deepEqual(h.consumed, ["retired-route"]);
+      assert.equal(requests, 1);
+      stop();
+    },
+  );
+}
+
+test("push transport errors remain retryable and successful routes retain their identity", async () => {
+  const failure = Object.assign(Error("network"), { code: "network" });
+  const client = {
+    push: {
+      resolve: async () => {
+        throw failure;
+      },
+    },
+  } as any;
+  await assert.rejects(
+    resolveRTCPushRoute(client, "token"),
+    (error) => error === failure,
+  );
+  for (const code of [
+    "unauthorized",
+    "account_mismatch",
+    "forbidden",
+    "not_found",
+  ])
+    assert.equal(
+      await resolveRTCPushRoute(
+        {
+          push: {
+            resolve: async () => {
+              throw Object.assign(Error(code), { code });
+            },
+          },
+        } as any,
+        "token",
+      ),
+      null,
+    );
+  assert.equal(
+    await resolveRTCPushRoute(
+      {
+        push: {
+          resolve: async () => {
+            throw Object.assign(Error("gone"), { status: 410 });
+          },
+        },
+      } as any,
+      "token",
+    ),
+    null,
+  );
+  const route = {
+    conversationId: "conversation",
+    messageId: "",
+    rtcSessionId: "meeting",
+  };
+  assert.equal(
+    await resolveRTCPushRoute(
+      { push: { resolve: async () => route } } as any,
+      "token",
+    ),
+    route,
+  );
+});

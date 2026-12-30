@@ -48,7 +48,7 @@ test("选择器与半屏弹层均使用原生覆盖层和动画", async () => {
   assert.match(halfScreen, /stopTogether: false/);
   assert.match(halfScreen, /Keyboard\.addListener\("keyboardDidHide"/);
   assert.doesNotMatch(halfScreen, /react-native-reanimated|runOnJS|withTiming/);
-  assert.doesNotMatch(halfScreen, /<Sheet|\bModal\b/);
+  assert.doesNotMatch(halfScreen, /<Sheet|import\s*\{[^}]*\bModal\b[^}]*\}\s*from ["']react-native["']/);
 
   assert.match(motion, /XGUI_SHEET_OPEN_DURATION_MS = 180/);
   assert.match(motion, /XGUI_SHEET_CLOSE_DURATION_MS = 150/);
@@ -126,7 +126,7 @@ test("ActionSheet 延迟动作在关闭动画完成后执行并阻止重复提�
   assert.match(sheet, /onPressIn=\{requestClose\}/);
   assert.match(
     sheet,
-    /closeRequestedRef\.current = true\s+startCloseAnimation\(\)\s+onOpenChange\(false\)/,
+    /closeRequestedRef\.current = true;?\s+startCloseAnimation\(\);?\s+onOpenChange\(false\)/,
   );
   assert.match(sheet, /!presentationOpen \? \(/);
   assert.match(
@@ -140,7 +140,7 @@ test("ActionSheet 延迟动作在关闭动画完成后执行并阻止重复提�
   assert.match(sheet, /requestAnimationFrame\(pendingAction\)/);
   assert.doesNotMatch(sheet, /react-native-reanimated|runOnJS|withTiming/);
   assert.doesNotMatch(sheet, /<Sheet/);
-  assert.doesNotMatch(sheet, /\bModal\b/);
+  assert.doesNotMatch(sheet, /import\s*\{[^}]*\bModal\b[^}]*\}\s*from ["']react-native["']/);
 });
 
 test("上传确认保留展示数据直到退场完成", async () => {

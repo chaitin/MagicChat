@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react"
-import type { IntegrationClient } from "../../../../sdk/typescript/integrations"
+import type { IntegrationClient } from "../../../../integrations/typescript/integrations"
 import type { MeetingPresence } from "./meeting-presence-source"
 
 type Launch = { url: string; enabled: boolean }

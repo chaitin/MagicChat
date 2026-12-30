@@ -1,28 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ApiRequestError } from "@/data/api-client";
+import { SDKError } from "../../integrations/typescript/common/types.ts";
 import { rtcErrorCode } from "@/adapters/sdk/meetings";
 
 test("normalizes actual mobile and browser transport errors without losing business codes", () => {
-  assert.equal(
-    rtcErrorCode(new ApiRequestError("连接服务器失败", { kind: "connection" })),
-    "network",
-  );
+  assert.equal(rtcErrorCode(new SDKError("network")), "network");
   assert.equal(rtcErrorCode(new TypeError("Failed to fetch")), "network");
   assert.equal(
     rtcErrorCode(new DOMException("The operation timed out", "TimeoutError")),
     "timeout",
   );
   assert.equal(
-    rtcErrorCode(
-      new ApiRequestError("请稍后再试", { code: "rate_limited", status: 429 }),
-    ),
+    rtcErrorCode(new SDKError("http:429:rate_limited")),
     "rate_limited",
   );
   assert.equal(
-    rtcErrorCode(
-      new ApiRequestError("账号已过期", { code: "unauthorized", status: 401 }),
-    ),
+    rtcErrorCode(new SDKError("http:401:unauthorized")),
     "unauthorized",
   );
   assert.equal(rtcErrorCode(new DOMException("Cancelled", "AbortError")), "");

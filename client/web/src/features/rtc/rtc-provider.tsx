@@ -13,7 +13,7 @@ import {
   type ReactNode,
 } from "react"
 import { MeetingNotificationSettings } from "./meeting-notification-settings"
-import type { IntegrationClient } from "../../../../sdk/typescript/integrations"
+import type { IntegrationClient } from "../../../../integrations/typescript/integrations"
 import { MeetingFrame } from "./meeting-frame"
 import {
   DropdownMenuItem,

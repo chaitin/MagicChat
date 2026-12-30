@@ -1,0 +1,1 @@
+-keep class cloud.baizhi.integrations.Core { *; }

@@ -1,0 +1,17 @@
+{
+  "name": "@magicchat/integrations",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:core": "node scripts/build.mjs",
+    "build": "npm run build:core && tsc",
+    "test": "node --test tests/*.test.mjs",
+    "build:android": "npm run build && sh scripts/build-mobile.sh android",
+    "build:ios": "npm run build && sh scripts/build-mobile.sh ios"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "6.0.3"
+  }
+}

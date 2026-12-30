@@ -5,8 +5,8 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { documentSessionRecoveryScript } from "../../shared/document-session-recovery.ts";
-import { createIntegrations } from "../../sdk/dist/typescript/integrations.js";
-import { desktopIntegrationHost } from "../../sdk/dist/hosts/integration-desktop.js";
+import { createIntegrations } from "../../integrations/dist/typescript/integrations.js";
+import { desktopIntegrationHost } from "../../integrations/dist/hosts/integration-desktop.js";
 import { liveDocumentProvider } from "./document-live-provider.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");

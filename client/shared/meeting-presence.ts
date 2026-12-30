@@ -1,4 +1,4 @@
-import type { RTCSession } from "../sdk/typescript/meeting-media"
+import type { RTCSession } from "../integrations/typescript/meeting-media"
 
 /** The lease belongs to the authenticated account, not to an arbitrary attendee. */
 export function activeAccountMeeting(sessions: RTCSession[]): RTCSession | null {

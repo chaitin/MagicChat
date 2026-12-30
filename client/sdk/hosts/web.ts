@@ -1,4 +1,3 @@
-import { withMeetingMedia } from './meeting-media.js'
 import type { Host } from '../typescript/index.js'
 import { webSpeech } from './web/speech.js'
 import type { Frame } from './runtime.js'
@@ -150,9 +149,6 @@ function runtime(server: Server, workerURL: URL | undefined, singleUse: boolean)
 }
 
 export function webHost(workerURL?: URL): Host {
-  return withMeetingMedia(webTransport(workerURL))
-}
-function webTransport(workerURL?: URL): Host {
   return (target, receive) =>
     runtime({ serverId: target.serverId, serverUrl: target.serverUrl }, workerURL, true).host(target, receive)
 }

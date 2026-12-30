@@ -1,7 +1,9 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import type { AuthenticatedTarget } from "@/core/server-target";
-import { documentSession } from "@/adapters/sdk/document-session";
+import type {
+  DocumentAccess,
+  DocumentLease,
+} from "@/adapters/sdk/document-session";
 import { documentDownloadFile } from "@/domain/document-download";
 import type { WorkspaceExportContext } from "@/domain/document-workspace-export";
 import {
@@ -21,7 +23,7 @@ export class DocumentExportReceiver {
     index: number;
     directory: Directory;
     file: File;
-    boundary: ReturnType<typeof documentSession>;
+    boundary: DocumentLease;
   } | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private starting = false;
@@ -33,7 +35,7 @@ export class DocumentExportReceiver {
       this.failed.delete(this.failed.values().next().value!);
   }
   constructor(
-    private target: AuthenticatedTarget,
+    private access: DocumentAccess,
     private busy: () => boolean,
     private setBusy: (busy: boolean) => void,
   ) {}
@@ -113,7 +115,7 @@ export class DocumentExportReceiver {
         throw new Error("文档导出文件大小无效");
       this.starting = true;
       this.setBusy(true);
-      const boundary = documentSession(this.target);
+      const boundary = this.access.capture();
       if (!context.standalone) {
         const metadata = await boundary.read<{ file_type: string }>(
           context.documentId,

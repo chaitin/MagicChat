@@ -6,6 +6,7 @@ import CameraRotated01Icon from "@hugeicons/core-free-icons/dist/esm/CameraRotat
 import PictureInPictureOnIcon from "@hugeicons/core-free-icons/dist/esm/PictureInPictureOnIcon";
 import { useIntegrations } from "@/providers/integration-provider";
 import type { IntegrationClient } from "@/adapters/sdk/contracts";
+import { resolveRTCPushRoute } from "@/adapters/sdk/push";
 import { createMeetingSession } from "@/infrastructure/rtc/meeting-session";
 
 import * as Notifications from "expo-notifications";
@@ -200,18 +201,7 @@ function ReadyMobileRTCProvider({
         runtime.controller,
         JSON.stringify([session.id, session.url, session.userId, generation]),
         async (event) => {
-          const route = await (await sdk).push
-            .resolve(event.routeToken!)
-            .catch((error) => {
-              if (
-                error &&
-                typeof error === "object" &&
-                "status" in error &&
-                [401, 403, 404, 410].includes(Number(error.status))
-              )
-                return null;
-              throw error;
-            });
+          const route = await resolveRTCPushRoute(await sdk, event.routeToken!);
           if (!route?.rtcSessionId || route.rtcInvitationId !== event.callUUID)
             return null;
           await runtime.controller.refresh();

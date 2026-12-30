@@ -95,7 +95,7 @@ function sdkAssets(): Plugin {
       if (
         !wasm?.includes("previousFollowing") ||
         !wasm.includes("messages.sendWithDraft") ||
-        !wasm.includes("attachments.preview") ||
+        !files.get(base + "typescript/attachments.js")?.includes("attachments.preview") ||
         !files
           .get(base + "typescript/draft-session.js")
           ?.includes("pendingReview") ||

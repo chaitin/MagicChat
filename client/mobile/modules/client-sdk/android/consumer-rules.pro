@@ -1,1 +1,0 @@
--keep class cloud.baizhi.sdk.Core { *; }

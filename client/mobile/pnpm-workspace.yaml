@@ -12,6 +12,7 @@ minimumReleaseAgeExclude:
   - expo-image-manipulator@57.0.5
   - expo-image-picker@57.0.5
 patchedDependencies:
+  livekit-client@2.25.0: patches/livekit-client@2.25.0.patch
   '@livekit/react-native-webrtc@150.2.0': patches/@livekit__react-native-webrtc@150.2.0.patch
   'expo-audio@57.0.2': patches/expo-audio@57.0.2.patch
   react-native-enriched-markdown@1.2.0: patches/react-native-enriched-markdown@1.2.0.patch

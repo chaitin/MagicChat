@@ -1,4 +1,3 @@
-import * as Crypto from "expo-crypto";
 import type { Target } from "@magicchat/client-sdk";
 
 export type SpeechSocket = Pick<
@@ -16,6 +15,7 @@ type Frame = { id: string; frame: string; stream?: string };
 
 export interface SDKModule {
   accountKey(server: string, url: string, user: string): Promise<string>;
+  releaseAppFile?(uri: string): Promise<void>;
   readAppData?(
     id: string,
     operation: string,
@@ -54,7 +54,10 @@ export function createBridge(native: SDKModule) {
   const scope = (target: Target) =>
     JSON.stringify([target.serverId, target.serverUrl, target.userId]);
   return {
+    releaseAppFile: (uri: string) =>
+      native.releaseAppFile?.(uri) ?? Promise.resolve(),
     async pkce() {
+      const Crypto = await import("expo-crypto");
       const verifier =
         Crypto.randomUUID().replaceAll("-", "") +
         Crypto.randomUUID().replaceAll("-", "");
@@ -88,6 +91,12 @@ export function createBridge(native: SDKModule) {
         )
           throw stale();
         if (!native.readAppData) throw Error("native_upgrade_required");
+        if (
+          (operation === "documentDownload" ||
+            operation === "documentOriginal") &&
+          !native.releaseAppFile
+        )
+          throw Error("native_upgrade_required");
         if (signal.aborted) throw Error("cancelled");
         const lifetime = engine.lifetime.signal;
         let cancel!: () => void, changed!: () => void;
@@ -97,18 +106,38 @@ export function createBridge(native: SDKModule) {
           signal.addEventListener("abort", cancel, { once: true });
           lifetime.addEventListener("abort", changed, { once: true });
         });
+        const download =
+          operation === "documentDownload" || operation === "documentOriginal";
+        const pending = native.readAppData(engine.id, operation, value);
+        let delivered = false;
+        let settled = false;
+        let returned: string | undefined;
+        const discard = () => {
+          if (download && returned !== undefined) {
+            const uri = returned;
+            returned = undefined;
+            void native.releaseAppFile?.(uri).catch(() => {});
+          }
+        };
+        void pending.then(
+          (raw) => {
+            returned = raw;
+            if (settled && !delivered) discard();
+          },
+          () => {},
+        );
         try {
-          const raw = await Promise.race([
-            stopped,
-            native.readAppData(engine.id, operation, value),
-          ]);
-          if (engines.get(key) !== engine) throw stale();
+          const raw = await Promise.race([stopped, pending]);
+          if (engines.get(key) !== engine || lifetime.aborted) throw stale();
           if (signal.aborted) throw Error("cancelled");
+          delivered = true;
           return raw;
         } catch {
-          if (engines.get(key) !== engine) throw stale();
+          if (engines.get(key) !== engine || lifetime.aborted) throw stale();
           throw Error(signal.aborted ? "cancelled" : "network");
         } finally {
+          settled = true;
+          if (!delivered) discard();
           signal.removeEventListener("abort", cancel);
           lifetime.removeEventListener("abort", changed);
         }

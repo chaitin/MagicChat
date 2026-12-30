@@ -16,6 +16,7 @@ const compiled = ts.transpileModule(source, {
 async function mount(hasIcon: boolean) {
   const app = Object.assign(new EventEmitter(), {
     getAppPath: () => "test",
+    setBadgeCount: () => {},
     quit: () => actions.push("quit"),
   })
   const powerMonitor = new EventEmitter(),

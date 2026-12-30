@@ -73,6 +73,7 @@ function renderers() {
             };
           if (path === "@/xgui/theme/use-xgui-theme")
             return { useXGUITheme: () => ({ colors: {} }) };
+          if (path === "@/xgui/components/xgui-preview-bar") return { XGUIPreviewBar: "PreviewBar" };
           if (path === "@/components/mi-sans-text") return { Text: "Text" };
           if (
             path === "@/components/icons/integration-icons" ||

@@ -15,23 +15,6 @@ impl Client {
             return Ok(());
         }
         let data = &frame["payload"];
-        if matches!(
-            frame["event"].as_str(),
-            Some(
-                "rtc.invitation.created"
-                    | "rtc.invitation.updated"
-                    | "rtc.invitation.cancelled"
-                    | "rtc.invitation.delivery"
-                    | "rtc.session.updated"
-                    | "rtc.session.ended"
-                    | "rtc.connection.updated"
-                    | "rtc.share.updated"
-            )
-        ) {
-            self.invalidate_call();
-            self.emit("meeting.invalidated", Value::Null);
-            return Ok(());
-        }
         match frame["stream"].as_str() {
             _ if frame["event"] == "contact.directory.updated" && data["scope"] == "apps" => {
                 if let Ok(uid) = contacts::Id::read(&data["app_id"]) {
@@ -52,8 +35,6 @@ impl Client {
                     }
                     self.live.failures.set(0);
                     self.emit("connection.changed", json!("ready"));
-                    self.invalidate_call();
-                    self.emit("meeting.invalidated", Value::Null);
                     self.device_connection();
                     self.resync();
                 }
@@ -146,7 +127,11 @@ impl Client {
                     self.dirty(cid);
                 }
             }
-            _ => {}
+            _ => {
+                if let Some(name) = frame["event"].as_str() {
+                    self.emit("application.event", json!({"event":name,"payload":data}));
+                }
+            }
         }
         Ok(())
     }

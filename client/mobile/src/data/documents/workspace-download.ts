@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import type { AuthenticatedTarget } from "@/core/server-target";
-import { documentSession } from "@/adapters/sdk/document-session";
+import { copyAsync } from "expo-file-system/legacy";
+import type { DocumentAccess } from "@/adapters/sdk/document-session";
 import {
   documentDownloadFile,
   type DownloadDocumentMetadata,
@@ -39,13 +39,14 @@ export function isWorkspaceDownload(
   }
 }
 export async function downloadWorkspaceFile(
-  target: AuthenticatedTarget,
+  access: DocumentAccess,
   raw: string,
   editorOrigin: string | null,
 ) {
+  const target = access.target;
   if (!isWorkspaceDownload(raw, target.url, editorOrigin))
     throw new Error("文件下载地址无效");
-  const boundary = documentSession(target);
+  const boundary = access.capture();
   const url = new URL(raw);
   const document =
     /^\/api\/client\/documents\/([0-9a-f-]+)\/(download|original)$/.exec(
@@ -83,12 +84,16 @@ export async function downloadWorkspaceFile(
   const file = new File(directory, output.name);
   try {
     if (document) {
-      const data = await boundary.download(
+      const transfer = await boundary.download(
         document[1],
         document[2] === "original",
       );
-      file.create();
-      file.write(data, { encoding: "base64" });
+      try {
+        boundary.check();
+        await copyAsync({ from: transfer.uri, to: file.uri });
+      } finally {
+        await transfer.release();
+      }
     } else await File.downloadFileAsync(downloadURL, file, { headers: {} });
     if (!boundary.isCurrent()) throw new Error("账号已切换，已停止导出");
     if (!(await Sharing.isAvailableAsync()))

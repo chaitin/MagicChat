@@ -1,24 +1,29 @@
-import assert from 'node:assert/strict'
-import test from 'node:test'
-import { integrationAccountFence } from '@/data/integration-auth'
-import { AccountAuthRuntime } from '@/data/auth/account-auth-runtime'
-import { installAccountAuthRuntime } from '@/data/auth/account-runtime-registry'
-import { createAccountId } from '@/data/auth/account-store'
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createDocumentAccess } from "../src/adapters/sdk/document-session.ts";
 
-test('integration results stay with the original login generation while credential rotation remains valid', async () => {
-  const target = {id:'server',url:'https://chat.test',userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}
-  const accountId = createAccountId(target.url,target.userId)
-  let token = 'original'
-  const runtime = new AccountAuthRuntime({getCredential:async()=>({status:'valid',credential:{token,expiresAt:'2099-01-01T00:00:00Z'}})})
-  runtime.install({target,accountId,generation:1})
-  installAccountAuthRuntime(runtime)
-  const old = integrationAccountFence(target)
-  await old()
-  token = 'rotated'
-  await old()
-  runtime.install({target,accountId,generation:2})
-  await assert.rejects(old(),/账号已切换/)
-  await integrationAccountFence(target)()
-  runtime.install(null)
-  await assert.rejects(old(),/账号已切换/)
-})
+test("integration results stay with the original login cycle while native credential rotation keeps it valid", async () => {
+  let cycle = 1,
+    active = true;
+  const access = createDocumentAccess(
+    { id: "server", url: "https://chat.example", userId: "alice" },
+    {
+      currentCycle: () => {
+        if (!active) throw Error("account_changed");
+        return cycle;
+      },
+      read: async () =>
+        JSON.stringify({ success: true, data: { file_type: "md" } }),
+      releaseFile: async () => {},
+    },
+  );
+  const original = access.capture();
+  await original.read("document");
+  // Native token rotation does not replace the authenticated SDK instance.
+  await original.read("document");
+  cycle++;
+  await assert.rejects(original.read("document"), /account_changed/);
+  await access.capture().read("document");
+  active = false;
+  await assert.rejects(original.read("document"), /account_changed/);
+});

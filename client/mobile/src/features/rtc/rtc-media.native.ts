@@ -154,6 +154,10 @@ export class MobileRTCMedia implements RTCMediaPort {
     let established = false;
     let ownedFocus: AudioFocusLease | undefined;
     const focus = await audioFocus.acquire("call", async () => {
+      // disconnectMedia clears this.focus before awaiting native teardown.
+      // A replacement owner must still wait for that teardown, including its
+      // global AudioSession stop and iOS policy restoration.
+      await this.disconnecting;
       if (ownedFocus && this.focus === ownedFocus) await this.disconnect();
     });
     ownedFocus = focus;

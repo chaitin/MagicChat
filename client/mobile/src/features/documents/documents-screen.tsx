@@ -1,3 +1,5 @@
+import type { DocumentAccess } from "@/adapters/sdk/document-session";
+import { useDocumentAccess } from "@/providers/integration-provider";
 import RefreshCwData from "@hugeicons/core-free-icons/dist/esm/RefreshCwIcon";
 import { integrationErrorMessage } from "../../../../shared/integration-error";
 import * as Crypto from "expo-crypto";
@@ -31,7 +33,6 @@ import {
   useIntegrationSession as useAuthenticatedSession,
   useIntegrationGeneration,
 } from "@/providers/integration-session";
-import type { AuthenticatedTarget } from "@/core/server-target";
 import {
   downloadWorkspaceFile,
   isWorkspaceDownload,
@@ -119,7 +120,7 @@ function DelayedLoading({ onReveal }: { onReveal?: () => void }) {
   ) : null;
 }
 
-function createDocumentDownloadRuntime(target: AuthenticatedTarget) {
+function createDocumentDownloadRuntime(access: DocumentAccess) {
   let downloading = false;
   const isDownloading = () => downloading;
   const setDownloading = (value: boolean) => {
@@ -129,7 +130,7 @@ function createDocumentDownloadRuntime(target: AuthenticatedTarget) {
     isDownloading,
     setDownloading,
     fileExport: new DocumentExportReceiver(
-      target,
+      access,
       isDownloading,
       setDownloading,
     ),
@@ -143,6 +144,7 @@ function DocumentWorkspaceScreen() {
     integrationId?: string;
     resourceId?: string;
   }>();
+  const access = useDocumentAccess();
   const target = useAuthenticatedSession();
   const router = useRouter();
   const navigation = useNavigation();
@@ -212,8 +214,8 @@ function DocumentWorkspaceScreen() {
     };
   }, [sessionRecovery]);
   const downloads = useMemo(
-    () => createDocumentDownloadRuntime(target),
-    [target],
+    () => createDocumentDownloadRuntime(access),
+    [access],
   );
   const fileExport = downloads.fileExport;
   useEffect(() => () => fileExport.close(), [fileExport]);
@@ -314,7 +316,7 @@ function DocumentWorkspaceScreen() {
     void (async () => {
       if (/^blob:/i.test(url))
         throw new Error("导出通道尚未就绪，请重新打开文档后重试");
-      await downloadWorkspaceFile(target, url, source.editorOrigin);
+      await downloadWorkspaceFile(access, url, source.editorOrigin);
     })()
       .catch((reason) =>
         Alert.alert(

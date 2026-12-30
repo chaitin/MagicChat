@@ -10,7 +10,6 @@ mod drafts;
 mod files;
 mod groups;
 mod history;
-mod integrations;
 mod messages;
 mod migration;
 pub use messages::format_message_summary;

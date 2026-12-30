@@ -1,1 +1,1 @@
-export type { RTCJoinResult } from "../sdk/typescript/meeting-media";
+export type { RTCJoinResult } from "../integrations/typescript/meeting-media";

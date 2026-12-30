@@ -1,3 +1,4 @@
+import { applicationRequest } from "../../../../integrations/hosts/application"
 import { installIntegrations } from "./integrations"
 import {
   app,
@@ -139,7 +140,16 @@ async function start() {
           integrations?.bind(active)
         }
       : undefined,
-    messaging ? projectRoute : undefined,
+    messaging ? (targetId) => integrations?.beforeLeave(targetId) : undefined,
+    messaging
+      ? (input) => {
+          try {
+            return { ...applicationRequest(input), scope: "host" as const }
+          } catch {
+            return projectRoute(input)
+          }
+        }
+      : undefined,
   )
   const writes = createWriteBarrier()
   function handle<T>(channel: string, operation: (input: unknown) => Promise<T>) {
@@ -155,7 +165,21 @@ async function start() {
       }
     })
   }
-  integrations = messaging ? installIntegrations(controller, () => main, handle) : undefined
+  integrations = messaging
+    ? installIntegrations(
+        controller,
+        () => main,
+        handle,
+        join(
+          app.isPackaged
+            ? process.resourcesPath
+            : primary && !isolatedTest
+              ? join(app.getAppPath(), "test-results/sdk-runtime")
+              : app.getAppPath(),
+          "integrations",
+        ),
+      )
+    : undefined
   registerAuthIpc({ auth: controller, handle, getMainWindow: () => main })
   handle(SDK_ACCOUNT_CHANNELS.list, controller.list)
   handle(SDK_ACCOUNT_CHANNELS.switchTo, (input) =>

@@ -7,7 +7,6 @@ export interface Target {
   userId: string
 }
 export type Request = {
-  raw?: boolean
   path: string
   method: string
   body?: unknown
@@ -30,7 +29,6 @@ export type Frame = {
 export interface Platform {
   device?: 'desktop' | 'android' | 'ios'
   serverUrl?: string
-  integration?(request: IntegrationOperation, signal: AbortSignal): Promise<unknown>
   db: Database
   files?: Files
   request(request: Request, signal: AbortSignal): Promise<string>
@@ -60,9 +58,7 @@ export function normalizeTarget(input: Target): Target {
   }
 }
 export async function accountKey(target: Target) {
-  const raw = new TextEncoder().encode(
-    JSON.stringify([target.serverId, target.serverUrl, target.userId]),
-  )
+  const raw = new TextEncoder().encode(JSON.stringify([target.serverId, target.serverUrl, target.userId]))
   const bytes = await crypto.subtle.digest('SHA-256', raw)
   return Array.from(new Uint8Array(bytes), (n) => n.toString(16).padStart(2, '0')).join('')
 }
@@ -74,14 +70,3 @@ export interface Core {
 }
 
 export class TransportError extends Error {}
-
-export type IntegrationOperation = {
-  action: 'chat' | 'external' | 'pkce'
-  url?: string
-  headers?: Record<string, string>
-  form?: boolean
-  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
-  path: string
-  body?: Record<string, unknown> | null
-  raw?: boolean
-}

@@ -1,6 +1,7 @@
 // @refresh reset
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -27,7 +28,7 @@ const Session = createContext<{
   session: SDKSession | null
   generation: number
   applicationCycle?: SessionSignals["applicationCycle"]
-  isCurrent: (candidate: SDKSession) => boolean
+  isCurrent: (candidate: Pick<SDKSession, "client">) => boolean
 } | null>(null)
 const Signals = createContext<SessionSignals | null>(null)
 export type { AccountControls }
@@ -65,7 +66,10 @@ function RecoveryTitle({ children }: PropsWithChildren) {
   return <ConnectionRecovery.Provider value={phase}>{children}</ConnectionRecovery.Provider>
 }
 
-export function SDKWorkspaceProvider({ children, enabled }: PropsWithChildren<{ enabled: boolean }>) {
+export function SDKWorkspaceProvider({
+  children,
+  enabled,
+}: PropsWithChildren<{ enabled: boolean }>) {
   const { servers, isHydrated } = useServers()
   return isHydrated ? (
     <Owner enabled={enabled} servers={servers}>
@@ -118,14 +122,18 @@ function Owner({
     () => (manager && session ? sdkAvatarDetails(manager, session) : null),
     [manager, session],
   )
+  const isCurrent = useCallback(
+    (candidate: Pick<SDKSession, "client">) => manager?.current()?.client === candidate.client,
+    [manager],
+  )
   const scope = useMemo(
     () => ({
       session,
       generation: workspace.generation,
       applicationCycle: workspace.signals?.applicationCycle,
-      isCurrent: (candidate: SDKSession) => manager?.current()?.client === candidate.client,
+      isCurrent,
     }),
-    [session, manager, workspace.generation, workspace.signals],
+    [session, isCurrent, workspace.generation, workspace.signals],
   )
   if (!workspace.ready) return null
   return (

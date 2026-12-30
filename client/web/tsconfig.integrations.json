@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "types": [],
+    "rootDir": "../integrations",
+    "outDir": "node_modules/.tmp/integrations",
+    "tsBuildInfoFile": "node_modules/.tmp/integrations.tsbuildinfo",
+    "allowImportingTsExtensions": true,
+    "emitDeclarationOnly": true
+  },
+  "include": [
+    "../integrations/typescript",
+    "../integrations/hosts/application.ts",
+    "../integrations/hosts/integrations.ts",
+    "../integrations/hosts/integration-network.ts",
+    "../integrations/hosts/meeting-media.ts",
+    "../integrations/hosts/common"
+  ]
+}

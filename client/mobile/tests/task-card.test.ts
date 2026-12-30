@@ -55,6 +55,8 @@ for (const platform of ["ios", "android", "web"])
       parseTaskLink,
       parseContactLink,
       MessageLinkCard: "MessageLinkCard",
+      useRouter: () => ({ push: (value: unknown) => documents.push(value) }),
+      parseDocumentLink: () => null,
       useMessageRendering: () => ({ compactText: false }),
       useXGUITheme: () => ({ colors: {} }),
       useXGUIToast: () => ({ show: (value: any) => messages.push(value) }),

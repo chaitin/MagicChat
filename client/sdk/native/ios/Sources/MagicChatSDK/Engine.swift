@@ -17,7 +17,6 @@ public final class Engine: @unchecked Sendable {
     private var speechOutput: ((String) -> Void)?
     private var speechBytes = 0
     private var generation = 0
-    private var integrationReplies = Set<Int>()
     private var folder: URL?
     private var transfers: [String:Task<Void,Never>] = [:]
     private typealias Object = [String:Any]
@@ -57,12 +56,9 @@ public final class Engine: @unchecked Sendable {
         queue.async { [self] in
             guard !closed else {return}
             guard let f = try? JSONSerialization.jsonObject(with:Data(raw.utf8)) as? Object,
-                  let type=f["t"] as? String,["call","cancel","done","meeting_media"].contains(type) else { fail(); return }
+                  let type=f["t"] as? String,["call","cancel"].contains(type) else { fail(); return }
             if let op=f["op"] as? String, ["start","migration.start"].contains(op),
                (f["args"] as? Object)?["userId"] as? String != user {fail();return}
-            if type == "done" {
-                guard let id = f["id"] as? Int, integrationReplies.remove(id) != nil else { fail(); return }
-            }
             pump(f)
         }
     }
@@ -90,11 +86,33 @@ public final class Engine: @unchecked Sendable {
         }
     }
 
-    public func downloadApplicationDocument(_ id: UUID, original: Bool) async throws -> String {
-        guard let net = queue.sync(execute: { closed || handle == 0 ? nil : transport }) else { throw TransportError("closed") }
-        let data = try await net.downloadDocument(id, original: original)
-        guard queue.sync(execute: { !closed }) else { throw TransportError("closed") }
-        return data
+    /// Trusted application host only; the app owns the operation whitelist.
+    public func requestApplicationJSON(path: String, method: String, body: Data?) async throws -> String {
+        guard path.range(of: #"^(?:/[a-zA-Z0-9_.:-]+)+$"#, options: .regularExpression) != nil,
+              !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+              ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(method),
+              let net = queue.sync(execute: { closed || handle == 0 ? nil : transport }) else { throw TransportError("unavailable") }
+        do {
+            let result = try await net.request(path: path, method: method, body: body)
+            guard queue.sync(execute: { !closed }) else { throw TransportError("closed") }
+            return result
+        } catch let error as TransportError {
+            if error.code == "unauthorized" || error.code == "account_mismatch" { enqueue(["t":"disconnect", "error":error.code]) }
+            throw error
+        }
+    }
+
+    public func downloadApplicationFile(resource: String, itemID: UUID, variant: String, destination: URL, maxBytes: Int64) async throws {
+        guard resource.range(of: #"^[a-z][a-z0-9_-]{0,63}$"#, options: .regularExpression) != nil,
+              variant.range(of: #"^[a-z][a-z0-9_-]{0,63}$"#, options: .regularExpression) != nil,
+              let net = queue.sync(execute: { closed || handle == 0 ? nil : transport }) else { throw TransportError("closed") }
+        do {
+            try await net.downloadApplicationFile(path: "/" + resource + "/" + itemID.uuidString.lowercased() + "/" + variant, destination: destination, maxBytes: maxBytes)
+            guard queue.sync(execute: { !closed }) else { try? FileManager.default.removeItem(at: destination); throw TransportError("closed") }
+        } catch let error as TransportError {
+            if error.code == "unauthorized" || error.code == "account_mismatch" { enqueue(["t":"disconnect", "error":error.code]) }
+            throw error
+        }
     }
     public func setForeground(_ active:Bool){
         enqueue(["t":"call","id":0,"op":"device.lifecycle","args":["foreground":active]])
@@ -164,9 +182,6 @@ public final class Engine: @unchecked Sendable {
             queue.asyncAfter(deadline: .now() + .milliseconds(ms)) { [weak self] in self?.pump(done) }
         case "files":
             try performFile(frame, id: id)
-        case "integration", "meeting_media":
-            integrationReplies.insert(id)
-            output(String(decoding: try JSONSerialization.data(withJSONObject: frame), as: UTF8.self))
         case "http":
             try performHTTP(frame, id: id, net: net)
         case "connect":

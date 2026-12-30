@@ -29,16 +29,16 @@ test("链接与记录使用Desktop同款主色28px图标和两行单行文字", 
     );
     assert.match(
       content,
-      /alignItems: "center", flexDirection: "row", gap: 12, width: "100%"/,
+      /alignItems: "center",\s*flexDirection: "row",\s*gap: 12,\s*width: "100%"/,
     );
     assert.match(content, /flex: 1, minWidth: 0/);
     assert.match(
       content,
-      /numberOfLines=\{1\}[\s\S]*?color: colors\.textPrimary, fontSize: 14, lineHeight: 24/,
+      /numberOfLines=\{1\}[\s\S]*?color: colors\.textPrimary,\s*fontSize: 14,\s*lineHeight: 24/,
     );
     assert.match(
       content,
-      /numberOfLines=\{1\}[\s\S]*?color: colors\.textSecondary, fontSize: 12, lineHeight: 16/,
+      /numberOfLines=\{1\}[\s\S]*?color: colors\.textSecondary,\s*fontSize: 12,\s*lineHeight: 16/,
     );
     assert.doesNotMatch(content, /brand5|numberOfLines=\{[24]\}/);
   }
@@ -58,7 +58,7 @@ test("链接仍外部打开、长按不触发链接，普通卡片保持独立�
   assert.match(link, /accessibilityRole="link"/);
   assert.match(
     link,
-    /if \(didLongPressRef\.current\) \{\s*didLongPressRef\.current = false\s*return\s*\}\s*onPress\(\)/,
+    /if \(didLongPressRef\.current\) \{\s*didLongPressRef\.current = false;?\s*return;?\s*\}\s*onPress\(\)/,
   );
   assert.match(body, /body\.type === "card"[\s\S]*?<MessageLinkCard/);
   assert.match(body, /await Linking\.openURL\(url\)/);
@@ -72,7 +72,7 @@ test("链接标题右侧提供独立复制按钮，复制完整URL并显示结�
   assert.match(link, /await Clipboard\.setStringAsync\(url\)/);
   assert.match(link, /message: "链接已复制"/);
   assert.match(link, /message: "复制链接失败"/);
-  assert.match(link, /lineHeight: 24, paddingRight: 32/);
+  assert.match(link, /lineHeight: 24,\s*paddingRight: 32/);
   assert.match(
     link,
     /<\/Pressable>\s*<Pressable\s*accessibilityLabel="复制链接"/,
@@ -81,7 +81,7 @@ test("链接标题右侧提供独立复制按钮，复制完整URL并显示结�
     link,
     /accessibilityRole="button"\s*hitSlop=\{10\}\s*onPress=\{\(\) => void copyLink\(\)\}/,
   );
-  assert.match(link, /position: "absolute", right: 0, top: 0/);
+  assert.match(link, /position: "absolute",\s*right: 0,\s*top: 0/);
   assert.match(
     link,
     /<MessageContentIcon color=\{colors\.textSecondary\} kind="copy" \/>/,
@@ -163,7 +163,7 @@ test("语音继续互斥播放、自动下载播放和重试，并清理新增�
   );
   assert.match(
     voice,
-    /if \(!resourceUri\) \{\s*playWhenReadyRef\.current = true\s*onResourceRequest\(fileId\)/,
+    /if \(!resourceUri\) \{\s*playWhenReadyRef\.current = true;?\s*onResourceRequest\(fileId\)/,
   );
   assert.match(voice, /onResourceError\(fileId\)/);
   assert.match(voice, /player\.addListener\(\s*"playbackStatusUpdate"/);

@@ -40,7 +40,6 @@ public final class Engine implements AutoCloseable {
     private String speechId;
     private Listener speechListener;
     private long generation;
-    private final java.util.HashSet<Long> integrationReplies = new java.util.HashSet<>();
 
     /** sessionJson 为服务端 mobile_session；传 null 时恢复本账号已保存的凭证。 */
     public Engine(Context context, String serverId, String serverUrl, String userId, String sessionJson,
@@ -110,8 +109,7 @@ public final class Engine implements AutoCloseable {
             try {
                 JSONObject input = new JSONObject(frame);
                 String type = input.getString("t");
-                if (type.equals("done") && !integrationReplies.remove(input.getLong("id"))) throw new JSONException("invalid_reply");
-                if (!type.equals("call") && !type.equals("cancel") && !type.equals("done") && !type.equals("meeting_media"))
+                if (!type.equals("call") && !type.equals("cancel"))
                     throw new JSONException("frame");
                 String op = input.optString("op");
                 if ((op.equals("start") || op.equals("migration.start"))
@@ -145,11 +143,31 @@ public final class Engine implements AutoCloseable {
         }
     }
 
-    public String downloadApplicationDocument(String id, boolean original) throws Exception {
-        if (closed.get() || handle == 0) throw new IOException("closed");
-        String data = transport.downloadDocument(id, original);
-        if (closed.get()) throw new IOException("closed");
-        return data;
+    /** Trusted application host only; the app owns the operation whitelist. */
+    public String requestApplicationJSON(String path, String method, JSONObject body) throws IOException {
+        if (closed.get() || handle == 0 || (!path.matches("(?:/[a-zA-Z0-9_.:-]+)+") || java.util.Arrays.stream(path.split("/")).anyMatch(p -> p.equals(".") || p.equals(".."))) || !java.util.Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE").contains(method)) throw new IOException("unavailable");
+        try {
+            String result = transport.request(obj("path", path, "method", method, "body", body), files);
+            if (closed.get()) throw new IOException("closed");
+            return result;
+        } catch (Transport.InvalidSession error) {
+            transport.clearCredentials();
+            submit(() -> pump(obj("t", "disconnect", "error", "unauthorized")));
+            throw new IOException("unauthorized");
+        } catch (Exception error) { throw new IOException("network"); }
+    }
+
+    public void downloadApplicationFile(String resource, String id, String variant, java.io.File destination, long maxBytes) throws Exception {
+        if (closed.get() || handle == 0 || !resource.matches("[a-z][a-z0-9_-]{0,63}") || !variant.matches("[a-z][a-z0-9_-]{0,63}")) throw new IOException("closed");
+        try {
+            transport.downloadApplicationFile("/" + resource + "/" + UUID.fromString(id) + "/" + variant, destination, maxBytes);
+            if (closed.get()) { destination.delete(); throw new IOException("closed"); }
+        } catch (Transport.InvalidSession error) {
+            destination.delete();
+            transport.clearCredentials();
+            submit(() -> pump(obj("t", "disconnect", "error", "unauthorized")));
+            throw new IOException("unauthorized");
+        }
     }
 
     public void setForeground(boolean active) {
@@ -185,11 +203,6 @@ public final class Engine implements AutoCloseable {
                         break;
                     case "delay":
                         loop.schedule(() -> done(id, null, null), f.getLong("args"), TimeUnit.MILLISECONDS);
-                        break;
-                    case "meeting_media":
-                    case "integration":
-                        integrationReplies.add(id);
-                        listener.onFrame(f.toString());
                         break;
                     case "http":
                         JSONObject args = f.getJSONObject("args");

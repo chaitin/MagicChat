@@ -16,6 +16,7 @@ function fixture(
     shares: any[] = [],
     requests: string[] = [],
     requestTargets: unknown[] = [];
+  let released = 0;
   let current = true,
     cleaned = false,
     switchDuringDownload = false,
@@ -31,7 +32,11 @@ function fixture(
   let latestFile: File;
   class File {
     uri: string;
-    constructor(_directory: unknown, name: string) {
+    constructor(_directory: unknown, name?: string) {
+      if (name === undefined) {
+        this.uri = String(_directory);
+        return;
+      }
       assert.ok(
         Buffer.byteLength(name, "utf8") <= 255,
         "filename exceeds filesystem component limit",
@@ -50,30 +55,14 @@ function fixture(
     }
   }
   const modules: Record<string, unknown> = {
-    "@/adapters/sdk/document-session": {
-      documentSession: (target: { url: string }) => ({
-        isCurrent: () => current,
-        read: async (id: string) => {
-          requestTargets.push(target);
-          requests.push("/api/client/documents/" + id);
-          return metadata;
-        },
-        download: async (id: string, original: boolean) => {
-          downloads.push({
-            url:
-              target.url +
-              "/api/client/documents/" +
-              id +
-              (original ? "/original" : "/download"),
-            file: latestFile!,
-            options: { headers: {} },
-          });
-          if (switchDuringDownload) current = false;
-          return "UEsDBA==";
-        },
-      }),
-    },
     "expo-file-system": { Directory, File, Paths: { cache: "cache" } },
+    "expo-file-system/legacy": {
+      copyAsync: async ({ from, to }: { from: string; to: string }) => {
+        assert.equal(from, "file:///native/download");
+        assert.equal(to, latestFile.uri);
+        downloads[downloads.length - 1].file = latestFile;
+      },
+    },
     "expo-sharing": {
       isAvailableAsync: async () => {
         if (switchBeforeHandoff) current = false;
@@ -125,9 +114,46 @@ function fixture(
     },
   });
   return {
-    download: exports.downloadWorkspaceFile as (
-      ...args: any[]
-    ) => Promise<void>,
+    download: (target: { url: string }, raw: string, origin: string) =>
+      exports.downloadWorkspaceFile(
+        {
+          target,
+          capture: () => ({
+            isCurrent: () => current,
+            check: () => {
+              if (!current) throw Error("账号已切换");
+            },
+            read: async (id: string) => {
+              requestTargets.push(target);
+              requests.push("/api/client/documents/" + id);
+              return metadata;
+            },
+            download: async (id: string, original: boolean) => {
+              downloads.push({
+                url:
+                  target.url +
+                  "/api/client/documents/" +
+                  id +
+                  (original ? "/original" : "/download"),
+                file: latestFile!,
+                options: { headers: {} },
+              });
+              if (switchDuringDownload) current = false;
+              return {
+                uri: "file:///native/download",
+                release: async () => {
+                  released++;
+                },
+              };
+            },
+          }),
+        },
+        raw,
+        origin,
+      ),
+    get released() {
+      return released;
+    },
     downloads,
     shares,
     requests,
@@ -333,6 +359,7 @@ test("account switch during download prevents sharing and cleans the private exp
   );
   assert.equal(f.shares.length, 0);
   assert.equal(f.cleaned, true);
+  assert.equal(f.released, 1);
 });
 
 test("an account switch while checking the native file panel also cancels the export", async () => {

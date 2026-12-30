@@ -19,8 +19,6 @@
     "../sdk/hosts/web",
     "../sdk/hosts/runtime.ts",
     "../sdk/hosts/common",
-    "../sdk/hosts/auth",
-    "../sdk/hosts/integration-network.ts",
-    "../sdk/hosts/meeting-media.ts"
+    "../sdk/hosts/auth"
   ]
 }

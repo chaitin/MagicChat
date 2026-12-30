@@ -50,7 +50,7 @@ test("记录路由只有内存快照ID，不携带消息内容或会话ID", asyn
   assert.ok(route.includes('<LivePageScreen kind="chat-records" />'));
   assert.doesNotMatch(route, /messageIds?|conversationId|\.body/);
   const layout = await source("app/(app)/_layout.tsx");
-  assert.match(layout, /Stack\.Screen name="chat-records\/\[recordId\]"/);
+  assert.match(layout, /Stack\.Screen\s+name="chat-records\/\[recordId\]"/);
   assert.doesNotMatch(layout, /auth-provider|StandardAppStack/);
 });
 
@@ -205,7 +205,7 @@ test("合并气泡点击打开记录，长按不误打开且具有按钮语义",
   assert.match(forward, /accessibilityRole="button"/);
   assert.match(
     forward,
-    /onLongPress=\{\(\) => \{ didLongPressRef\.current = true; onLongPress\(\)/,
+    /onLongPress=\{\(\) => \{\s*didLongPressRef\.current = true;\s*onLongPress\(\)/,
   );
   assert.match(
     forward,
@@ -261,6 +261,7 @@ test("独立会话渲染合并记录不依赖普通路由，点击使用当前�
     useRef: (current: unknown) => ({ current }),
     useXGUITheme: () => ({ colors: {} }),
     useXGUIToast: () => ({}),
+    useRouter: () => ({ push() {} }),
     useMessageRendering: () => ({ compactText: true }),
     useOpenChatRecord: () => assert.fail("独立包不能调用普通聊天记录路由"),
     View: "View",

@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useMemo,
   useState,
+  useRef,
   type ReactNode,
   type Ref,
 } from "react";
@@ -23,6 +24,7 @@ export type XGUIOverlayHostHandle = { requestClose: () => boolean };
 type OverlayContextValue = {
   remove: (id: number) => void;
   upsert: (entry: OverlayEntry) => void;
+  requestClose: () => boolean;
 };
 
 const OverlayContext = createContext<OverlayContextValue | null>(null);
@@ -48,29 +50,38 @@ export function XGUIOverlayHost({
   const remove = useCallback((id: number) => {
     setEntries((current) => current.filter((item) => item.id !== id));
   }, []);
-  const value = useMemo(() => ({ remove, upsert }), [remove, upsert]);
   const sortedEntries = [...entries].sort((a, b) => a.priority - b.priority);
   const modalIndex = sortedEntries.reduce(
     (top, entry, index) => (entry.modal ? index : top),
     -1,
   );
+  const currentEntries = useRef(sortedEntries);
+  useLayoutEffect(() => {
+    currentEntries.current = sortedEntries;
+  }, [sortedEntries]);
+  const requestClose = useCallback(() => {
+    const entries = currentEntries.current;
+    for (let index = entries.length - 1; index >= 0; index--) {
+      const entry = entries[index];
+      if (entry.onRequestClose) {
+        entry.onRequestClose();
+        return true;
+      }
+      if (entry.modal) return true;
+    }
+    return false;
+  }, []);
+  const value = useMemo(
+    () => ({ remove, upsert, requestClose }),
+    [remove, upsert, requestClose],
+  );
   useLayoutEffect(() => {
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
-      () => {
-        for (let index = sortedEntries.length - 1; index >= 0; index--) {
-          const entry = sortedEntries[index];
-          if (entry.onRequestClose) {
-            entry.onRequestClose();
-            return true;
-          }
-          if (entry.modal) return true;
-        }
-        return false;
-      },
+      requestClose,
     );
     return () => subscription.remove();
-  }, [sortedEntries]);
+  }, [requestClose]);
   const closeTop = sortedEntries.at(-1)?.onRequestClose;
   // 原生 Modal 会接管 Android 返回键，交给最上层菜单走与「取消」相同的退场流程。
   useImperativeHandle(
@@ -147,3 +158,11 @@ export function XGUIOverlay({
 }
 
 const styles = StyleSheet.create({ root: { flex: 1 } });
+
+export function useXGUIOverlayBackHandler(fallback: () => boolean) {
+  const context = useContext(OverlayContext);
+  return useCallback(
+    () => context?.requestClose() || fallback(),
+    [context, fallback],
+  );
+}

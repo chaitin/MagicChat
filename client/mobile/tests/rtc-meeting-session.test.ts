@@ -1,5 +1,5 @@
-import { createIntegrations } from "../../sdk/dist/typescript/integrations.js";
-import { desktopIntegrationHost } from "../../sdk/dist/hosts/integration-desktop.js";
+import { createIntegrations } from "../../integrations/dist/typescript/integrations.js";
+import { desktopIntegrationHost } from "../../integrations/dist/hosts/integration-desktop.js";
 const userID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const sessionID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const clients: Promise<{ close(): Promise<void> }>[] = [];

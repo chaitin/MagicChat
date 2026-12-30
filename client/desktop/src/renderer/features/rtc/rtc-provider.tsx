@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { MeetingNotificationSettings } from "./meeting-notification-settings"
 import { watchActiveAccountMeeting } from "../../../../../shared/meeting-presence"
 import { MeetingPresenceBanner } from "./meeting-presence-banner"
-import type { RTCSession } from "../../../../../sdk/typescript/meeting-media"
+import type { RTCSession } from "../../../../../integrations/typescript/meeting-media"
 
 type Launch = { url: string; enabled: boolean; identity_origin?: string }
 const Context = createContext<

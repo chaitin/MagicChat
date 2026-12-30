@@ -1,7 +1,7 @@
 {
   "name": "@magicchat/client-sdk",
   "version": "0.24.0",
-  "description": "独立的跨平台 IM 客户端 SDK",
+  "description": "\u72ec\u7acb\u7684\u8de8\u5e73\u53f0 IM \u5ba2\u6237\u7aef SDK",
   "type": "module",
   "files": [
     "dist/hosts",
@@ -18,14 +18,11 @@
     "./messages": "./dist/typescript/messages/public.js",
     "./preferences": "./dist/typescript/portable/preferences.js",
     "./web/preferences": "./dist/hosts/web/preferences.js",
-    "./core.wasm": "./dist/core.wasm",
-    "./integrations": "./dist/typescript/integrations.js",
-    "./meeting-media": "./dist/hosts/meeting-media-controller.js",
-    "./integration-host": "./dist/hosts/integrations.js"
+    "./core.wasm": "./dist/core.wasm"
   },
   "types": "./dist/typescript/index.d.ts",
   "scripts": {
-    "build:core": "node scripts/cargo.mjs build --locked --target wasm32-unknown-unknown --release && node scripts/copy.mjs",
+    "build:core": "node scripts/build-core.mjs",
     "build": "npm run build:core && tsc",
     "check:api": "node scripts/check-api.mjs",
     "check:consumer": "tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --target es2022 tests/api/consumer.mts tests/api/0.19.mts tests/api/0.20.mts tests/api/0.21.mts tests/api/0.22.mts tests/api/0.23.mts tests/api/0.24.mts",

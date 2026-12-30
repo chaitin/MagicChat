@@ -749,3 +749,52 @@ test("Android registers a background call task whose lifetime belongs to the nat
   const ios = await harness("native", null, "ios")
   assert.equal(ios.backgroundTasks.size, 0)
 })
+
+for (const os of ["android", "ios"]) {
+  test(os + ": a replacement media instance waits for the old room and audio cleanup", async () => {
+    const h = await harness("native", null, os)
+    const result = { ...h.result, snapshot: { ...h.result.snapshot, kind: "meeting", media_mode: "video" } }
+    await h.media.connect(result, () => {})
+    const gate = deferred()
+    h.rooms[0].disconnect = () => gate.promise
+    const closing = h.media.disconnect()
+    const next = new h.media.constructor()
+    let connected = false
+    const opening = next.connect(result, () => {}).then(() => { connected = true })
+    try {
+      await flush()
+      assert.equal(connected, false, "the next owner must not start audio before old teardown")
+      assert.equal(h.rooms.length, 1)
+    } finally {
+      gate.resolve()
+      await Promise.all([closing, opening])
+    }
+    const lastStart = h.events.lastIndexOf("start")
+    assert.ok(lastStart > h.events.indexOf("stop"))
+    assert.equal(h.events.slice(lastStart + 1).some((event) => ["stop", "default-policy", "mute:0"].includes(event)), false)
+    assert.equal(h.focus.callActive(), true)
+    await next.disconnect()
+  })
+}
+
+for (const os of ["android", "ios"]) {
+  test(os + ": a failed old teardown blocks handoff before a safe retry", async () => {
+    const h = await harness("native", null, os)
+    await h.media.connect(h.result, () => {})
+    const gate = deferred()
+    const failure = new Error("old transport close failed")
+    h.rooms[0].disconnect = async () => { await gate.promise; throw failure }
+    const closing = assert.rejects(h.media.disconnect(), (error) => error === failure)
+    const next = new h.media.constructor()
+    const opening = assert.rejects(next.connect(h.result, () => {}), (error) => error === failure)
+    await flush()
+    assert.equal(h.rooms.length, 1)
+    gate.resolve()
+    await Promise.all([closing, opening])
+    assert.equal(h.focus.callActive(), false)
+    await next.connect(h.result, () => {})
+    assert.equal(h.rooms.length, 2)
+    assert.equal(h.focus.callActive(), true)
+    await next.disconnect()
+  })
+}

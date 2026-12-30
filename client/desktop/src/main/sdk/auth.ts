@@ -31,6 +31,7 @@ export async function sdkAccounts(
   localOnly: boolean,
   focusedWriter?: () => boolean,
   onBound?: (session: import("./reminders").DesktopSession) => void,
+  beforeLeave?: (targetId: string) => void | Promise<void>,
   applicationRoute?: import("@magicchat/client-sdk/desktop").AccountOptions["applicationRoute"],
 ) {
   const entry = pathToFileURL(join(resourceRoot, "sdk", "entry.mjs")).href
@@ -69,6 +70,7 @@ export async function sdkAccounts(
     manager,
     focusedWriter,
     onBound,
+    beforeLeave,
     auth,
     servers: () => config.servers,
     ended,

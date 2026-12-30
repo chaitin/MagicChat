@@ -6,7 +6,6 @@ import { projectMessage, type Message } from '../messages/model.js'
 import { SDKError, errorInfo, type Options, type JsonObject, type Event } from './types.js'
 
 export interface Channel {
-  bindMeetingMedia?: (port: import('../meeting-media.js').RTCMediaPort) => () => void
   speech?: import('../portable/speech.js').SpeechTransport
   post(frame: Frame): void
   close(): void | Promise<void>
@@ -185,10 +184,7 @@ export async function openChannel(host: Host, target: Target) {
     if (signal?.aborted) return Promise.reject(new SDKError('cancelled', 'not_started'))
     if (waiting.size >= 2048) return Promise.reject(new SDKError('busy', 'not_started'))
     try {
-      if (
-        !isJsonInput(args) ||
-        (priority !== undefined && !['high', 'normal', 'low'].includes(priority))
-      ) {
+      if (!isJsonInput(args) || (priority !== undefined && !['high', 'normal', 'low'].includes(priority))) {
         return Promise.reject(new SDKError('invalid_arguments', 'not_started'))
       }
     } catch {
@@ -222,10 +218,7 @@ export async function openChannel(host: Host, target: Target) {
                   : op === 'stickers.image'
                     ? call('stickers.release', { id: args.id, lease: args.lease })
                     : op === 'attachments.preview'
-                      ? call('attachments.releasePreview', {
-                          localId: args.localId,
-                          lease: args.lease,
-                        })
+                      ? call('attachments.releasePreview', { localId: args.localId, lease: args.lease })
                       : call('attachments.release', {
                           fileId: args.fileId,
                           lease: args.lease,
@@ -245,9 +238,7 @@ export async function openChannel(host: Host, target: Target) {
         if (reply.error) {
           // 旧宿主只有错误码；在途取消、无回执和无法识别的标记都不得猜测尚未执行。
           const execution =
-            reply.execution === 'not_started' || reply.execution === 'rejected'
-              ? reply.execution
-              : 'unknown'
+            reply.execution === 'not_started' || reply.execution === 'rejected' ? reply.execution : 'unknown'
           reject(new SDKError(reply.error, 'unknown', op !== 'stickers.upload', execution, repeat))
         } else if (expired) reject(new SDKError('unauthorized'))
         else resolve(reply.value as T)
@@ -277,7 +268,7 @@ export async function openChannel(host: Host, target: Target) {
     }
   }
   let reportsDevice = false
-  function shutdown(logout: boolean, finalCommand?: string): Promise<void> {
+  function shutdown(logout: boolean): Promise<void> {
     if (closing) {
       if (logout && !signingOut) return Promise.reject(new SDKError('closed'))
       return !logout && signingOut ? closing.catch(() => {}) : closing
@@ -289,16 +280,11 @@ export async function openChannel(host: Host, target: Target) {
     closing = Promise.resolve()
       .then(async () => {
         const results = canDrain
-          ? await Promise.allSettled([
-              ...accepted,
-              ...drains.map((run) => Promise.resolve().then(run)),
-            ])
+          ? await Promise.allSettled([...accepted, ...drains.map((run) => Promise.resolve().then(run))])
           : []
         // 草稿失败也必须尝试撤销登录、释放宿主，绝不把网络登出重放成普通关闭。
-        if (finalCommand && !closed && !expired) await dispatch<void>(finalCommand).catch(() => {})
         if (logout) await dispatch<void>('logout')
-        else if (reportsDevice && !closed && !expired)
-          await dispatch<void>('device.release').catch(() => {})
+        else if (reportsDevice && !closed && !expired) await dispatch<void>('device.release').catch(() => {})
         const failure = results.find((r) => r.status === 'rejected')
         if (failure) throw failure.reason
       })
@@ -319,10 +305,6 @@ export async function openChannel(host: Host, target: Target) {
   return {
     state,
     call,
-    bindMeetingMedia: (media: import('../meeting-media.js').RTCMediaPort) => {
-      if (!channel.bindMeetingMedia) throw new SDKError('unsupported_media_host')
-      return channel.bindMeetingMedia(media)
-    },
     subscribe,
     shutdown,
     expire() {

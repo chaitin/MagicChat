@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createDocumentWorkspaceSource } from "@/data/documents/workspace-source";
-import { installTestAccountRuntime } from "./auth-runtime-test-helper.ts";
 import { testIntegrations } from "./sdk-test-host.ts";
 const target = {
   id: "server-a",
@@ -10,7 +9,6 @@ const target = {
 };
 
 test("document navigation resolves through the account core without exposing its credential to the WebView", async (t) => {
-  installTestAccountRuntime(target);
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(url, target.url + "/api/client/documents/workspace");
     assert.equal(
@@ -36,11 +34,9 @@ test("document navigation resolves through the account core without exposing its
 });
 
 test("a switched account cannot authenticate an old document request", async (t) => {
-  installTestAccountRuntime({
-    ...target,
-    userId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  const sdk = await testIntegrations(target, fetch, () => {
+    throw Error("account_changed");
   });
-  const sdk = await testIntegrations(target);
   t.after(() => sdk.close());
   await assert.rejects(
     createDocumentWorkspaceSource(target, {}, sdk),
@@ -49,7 +45,6 @@ test("a switched account cannot authenticate an old document request", async (t)
 });
 
 test("resource cards retain the integration and reject unregistered providers in the core", async (t) => {
-  installTestAccountRuntime(target);
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({
       success: true,

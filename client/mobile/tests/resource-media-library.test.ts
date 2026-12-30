@@ -27,6 +27,8 @@ test("Web resource modules load without evaluating the native media library", as
       if (name.startsWith("@hugeicons/core-free-icons/"))
         return { default: name };
       if (name === "react-native") return { Platform: { OS: "web" } };
+      if (name === "expo-file-system/legacy")
+        return { copyAsync: () => assert.fail("native file copy used on Web") };
       if (name === "expo-file-system")
         return {
           File: class {
@@ -39,7 +41,10 @@ test("Web resource modules load without evaluating the native media library", as
     },
   });
   await assert.rejects(
-    exports.saveImageToMediaLibrary({ uri: "blob:web-image" }),
-    /网页端暂不支持保存到系统相册/,
+    exports.saveSDKMedia(
+      { uri: "blob:web-image", mimeType: "image/png" },
+      new AbortController().signal,
+    ),
+    /media_unavailable/,
   );
 });

@@ -101,13 +101,18 @@ final class Transport {
     }
 
     private String fetch(String path, String method, RequestBody content, boolean retry) throws Exception {
-        return fetch(path, method, content, retry, false);
+        return fetch(path, method, content, retry, null, 0);
     }
-    String downloadDocument(String id, boolean original) throws Exception {
-        if (!verified) verify();
-        return fetch("/documents/" + java.util.UUID.fromString(id) + (original ? "/original" : "/download"), "GET", (RequestBody)null, true, true);
+    void downloadApplicationFile(String path, java.io.File destination, long limit) throws Exception {
+        try {
+            verify();
+            fetch(path, "GET", (RequestBody)null, true, destination, limit);
+        } catch (InvalidSession error) {
+            clearCredentials();
+            throw error;
+        }
     }
-    private String fetch(String path, String method, RequestBody content, boolean retry, boolean binary) throws Exception {
+    private String fetch(String path, String method, RequestBody content, boolean retry, java.io.File destination, long limit) throws Exception {
         if (signedOut)
             throw new InvalidSession();
         if (retry)
@@ -133,11 +138,22 @@ final class Transport {
                     throw new IOException();
                 if (res.body() == null)
                     throw new IOException();
-                if (binary) {
-                    if (!res.isSuccessful() || res.body().contentLength() > 50L * 1024 * 1024) throw new IOException();
-                    byte[] data = res.body().bytes();
-                    if (data.length > 50 * 1024 * 1024) throw new IOException();
-                    return android.util.Base64.encodeToString(data, android.util.Base64.NO_WRAP);
+                if (destination != null) {
+                    if (!res.isSuccessful()) throw new IOException(res.code() == 403 ? "forbidden" : res.code() == 404 ? "not_found" : "network");
+                    if (res.body().contentLength() > limit) throw new IOException("request_too_large");
+                    try (java.io.InputStream input = res.body().byteStream(); java.io.OutputStream output = new java.io.FileOutputStream(destination)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        long bytes = 0;
+                        for (int n; (n = input.read(buffer)) != -1;) {
+                            bytes += n;
+                            if (bytes > limit) throw new IOException("request_too_large");
+                            output.write(buffer, 0, n);
+                        }
+                    } catch (Exception error) {
+                        destination.delete();
+                        throw error;
+                    }
+                    return "";
                 }
                 return res.body().string();
             }
@@ -156,7 +172,7 @@ final class Transport {
         if (!retry || path.equals("/auth/logout"))
             throw new InvalidSession();
         renew(used, true);
-        return fetch(path, method, content, false, binary);
+        return fetch(path, method, content, false, destination, limit);
     }
 
     private void renew(JSONObject used, boolean force) throws Exception {

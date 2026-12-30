@@ -317,6 +317,6 @@ test("图片等待页与图库把连接提示放在底栏，不覆盖图片", ()
   assert.match(preview, /<XGUIPreviewBar [^>]+>\{connection\}/);
   assert.match(
     gallery,
-    /<\/GestureDetector>\s*<XGUIPreviewBar [\s\S]*?\{barCenter\}/,
+    /<\/GestureDetector>\s*<XGUIPreviewBar\s+[\s\S]*?\{barCenter\}/,
   );
 });

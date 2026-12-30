@@ -50,3 +50,6 @@ example
 # Source data layer (the repository root ignores generic data/ directories)
 !src/data/
 !src/data/**
+
+# Generated shared application assets
+/public/integrations/

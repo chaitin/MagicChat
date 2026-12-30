@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const directory = await mkdtemp(path.join(tmpdir(), "magicchat-sdk-electron-"))
 const source = path.join(directory, "app")
 try {
-  await cp(path.join(root, "../sdk/dist"), path.join(source, "sdk"), { recursive: true })
+  await cp(path.join(root, "../integrations/dist"), path.join(source, "integrations"), { recursive: true })
   await writeFile(
     path.join(source, "package.json"),
     JSON.stringify({
@@ -25,8 +25,8 @@ try {
     path.join(source, "main.mjs"),
     `
 import {app} from 'electron'
-import {createIntegrations} from './sdk/typescript/integrations.js'
-import {desktopIntegrationHost} from './sdk/hosts/integration-desktop.js'
+import {createIntegrations} from './integrations/typescript/integrations.js'
+import {desktopIntegrationHost} from './integrations/hosts/integration-desktop.js'
 app.whenReady().then(async()=>{
 try {
  const client=await createIntegrations({serverId:'test',serverUrl:'https://chat.test',userId:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',host:desktopIntegrationHost(async()=>({url:'https://docs.test/studio/',origins:['https://docs.test'],identity_origin:'https://chat.test',integrations:['doc']}))})

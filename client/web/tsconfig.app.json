@@ -1,5 +1,5 @@
 {
-  "references": [{ "path": "./tsconfig.sdk.json" }],
+  "references": [{ "path": "./tsconfig.sdk.json" }, { "path": "./tsconfig.integrations.json" }],
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "target": "es2023",

@@ -29,6 +29,7 @@ test("plus menu opens one meeting action then a cancellable video/audio sheet", 
     useXGUITheme: () => ({ colors: {} }),
     useRTCModuleActions: () => enabled ? { openMeetings: (mode: string) => launches.push(mode) } : null,
     AppHeader: "header", XGUIPopoverMenu: "menu", XGUIActionSheet: "sheet",
+    AddCircleIcon: "plus", AppIcon: "AppIcon",
     IconCirclePlus: "plus", IconVideo: "video", IconMessageCircleFilled: "chat", IconUserFilled: "user", IconZoomScanFilled: "scan",
   })
   const render = () => {
