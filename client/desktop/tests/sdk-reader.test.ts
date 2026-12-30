@@ -141,6 +141,9 @@ function fixture() {
       async search() {
         return { items: page("a").messages, nextCursor: null }
       },
+      async searchCloud() {
+        return { items: [] }
+      },
       async locate() {
         return { ...page("a"), targetIndex: 0 }
       },
@@ -660,8 +663,125 @@ function topicFixture(drafts?: Client["drafts"]) {
   const message = () => events.filter((e) => e.type === "page").at(-1)!.page.messages[0]
   const rooms = () => events.filter((e) => e.type === "rooms").at(-1)!.rooms
   send()
-  return { reader, access, topic, parent, list, send, message, rooms, pages, notify, events }
+  return {
+    reader,
+    client,
+    access,
+    topic,
+    parent,
+    list,
+    send,
+    message,
+    rooms,
+    pages,
+    notify,
+    events,
+  }
 }
+
+function cloudHit(cid = "a", seq = 12) {
+  return {
+    conversation: { id: cid, type: "group" as const, name: "旧群名", avatar: "旧头像地址" },
+    message: {
+      id: "m" + seq,
+      conversation_id: cid,
+      seq,
+      sender: { type: "user" as const, id: "peer" },
+      sender_name: "小林",
+      summary: "云端命中",
+      created_at: "2026-12-11T01:02:03Z",
+      body: { type: "text", content: "不能透传的原始正文" },
+    },
+  }
+}
+
+test("云端只按显式关键词搜索，使用当前可见会话投影摘要，不预取历史或触发已读", async (t) => {
+  const { reader, client, list, events } = topicFixture()
+  t.after(() => reader.close())
+  list(room("older", undefined, 15))
+  const count = events.length
+  const hit = cloudHit()
+  const requests: string[] = []
+  client.messages.searchCloud = async (query) => {
+    requests.push(query.keyword)
+    assert.deepEqual(Object.keys(query), ["keyword"])
+    return {
+      items: [
+        hit,
+        cloudHit("missing"),
+        cloudHit("older"),
+        { ...hit, message: { ...hit.message, id: "bad", conversation_id: "b" } },
+        { ...hit, message: { ...hit.message, id: "revoked", revoked_at: "now" } },
+      ],
+    }
+  }
+  for (const bad of ["  ", "林", "😀", "a".repeat(201)]) {
+    await assert.rejects(reader.searchCloud("invalid", bad), { code: "invalid_keyword" })
+  }
+  await assert.rejects(reader.searchCloud("", "有效"), { code: "invalid_request" })
+  await reader.local("云端")
+  assert.equal(requests.length, 0)
+  const result = await reader.searchCloud("first", "  云端 Search  ")
+  assert.deepEqual(requests, ["云端 Search"])
+  assert.deepEqual(result, [
+    {
+      kind: "message",
+      id: "m12",
+      conversationId: "a",
+      conversationName: "a",
+      conversationAvatarType: "group",
+      conversationAvatarId: "a",
+      senderName: "小林",
+      summary: "云端命中",
+      createdAt: hit.message.created_at,
+    },
+  ])
+  assert.equal(events.length, count)
+  await reader.searchCloud("unicode", "😀".repeat(200))
+  assert.equal(requests.length, 2)
+  const readonly = fixture()
+  t.after(() => readonly.reader.close())
+  await assert.rejects(readonly.reader.searchCloud("readonly", "拒绝"), {
+    code: "conversation_unavailable",
+  })
+})
+
+test("云端查询可单独取消，旧请求和旧窗口的迟到响应失效，不影响本地搜索", async (t) => {
+  const { reader, client, notify } = topicFixture()
+  t.after(() => reader.close())
+  const requests: { signal: AbortSignal; reply: () => void }[] = []
+  client.messages.searchCloud = (_query, options) =>
+    new Promise((resolve) => {
+      requests.push({ signal: options!.signal!, reply: () => resolve({ items: [cloudHit()] }) })
+    })
+  const first = reader.searchCloud("first", "第一")
+  const next = reader.searchCloud("second", "第二")
+  assert.ok(requests[0].signal.aborted)
+  reader.cancelCloudSearch("first")
+  requests[0].reply()
+  await assert.rejects(first, { code: "cancelled" })
+  assert.ok((await reader.local("本地")).items.length)
+  assert.equal(requests[1].signal.aborted, false)
+  reader.cancelCloudSearch("second")
+  assert.ok(requests[1].signal.aborted)
+  requests[1].reply()
+  await assert.rejects(next, { code: "cancelled" })
+  const updated = reader.searchCloud("updated", "已撤回")
+  notify({ name: "messages.changed", data: { conversationId: "a", ids: ["m12"] } })
+  requests[2].reply()
+  assert.deepEqual(await updated, [])
+  const lost = reader.searchCloud("lost", "会话失效")
+  notify({ name: "conversations.changed", data: { ids: [], removed: ["a"] } })
+  assert.ok(requests[3].signal.aborted)
+  requests[3].reply()
+  await assert.rejects(lost, { code: "cancelled" })
+  const closed = reader.searchCloud("closed", "旧账号")
+  reader.close()
+  assert.ok(requests[4].signal.aborted)
+  requests[4].reply()
+  await assert.rejects(closed, { code: "cancelled" })
+})
+
 test("三端共享样例：桌面会话快照到列表第二行，发送者和真实提醒位置不丢失", () => {
   const { reader, list, rooms, topic } = topicFixture()
   for (const sample of previewCases) {

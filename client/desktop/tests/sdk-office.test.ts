@@ -134,6 +134,7 @@ function searchFixture() {
     refreshes = 0,
     reads = 0,
     messages = 0
+  const messageQueries: string[] = []
   let sync = async () => {}
   let notify!: Parameters<typeof session.client.subscribe>[0]
   Object.assign(session.client, {
@@ -144,10 +145,12 @@ function searchFixture() {
     },
   })
   Object.assign(session.client.contacts, {
-    async listUsers() {
+    async listUsers({ keyword }: { keyword?: string } = {}) {
       reads++
       if (!initialized) throw { code: "directory_not_ready" }
-      return [{ type: "user", id: user, name: "甲", nickname: "搜索用户" }]
+      return keyword && !"甲 搜索用户".includes(keyword)
+        ? []
+        : [{ type: "user", id: user, name: "甲", nickname: "搜索用户" }]
     },
     async refresh() {
       refreshes++
@@ -162,8 +165,9 @@ function searchFixture() {
   const owner = {
     workspace: () => session,
     reader: () => ({
-      local: async () => {
+      local: async (keyword: string) => {
         messages++
+        messageQueries.push(keyword)
         return { items: [{ kind: "message", id: "message", summary: "本机消息" }], hasMore: false }
       },
     }),
@@ -182,6 +186,7 @@ function searchFixture() {
     directory: (refresh: boolean | "if-missing" = "if-missing") => directory({ targetId, refresh }),
     search: (category: LocalSearchCategory, query = "搜索") =>
       search({ targetId, category, query }),
+    messageQueries,
     counts: () => ({ reads, refreshes, messages }),
     online: (value: boolean) => {
       online = value
@@ -269,6 +274,177 @@ test("冷启动首次搜索按需同步一次，切分类或断网后复用本�
   await f.search("apps")
   assert.equal(f.counts().refreshes, 1)
   assert.equal(f.counts().messages, 1)
+})
+
+test("桌面全局搜索：姓名、昵称、群名和应用名支持全拼、片段与首字母", async () => {
+  const f = searchFixture()
+  await f.directory()
+  f.online(false)
+  f.contacts.listUsers = async (q) =>
+    q?.keyword ? [] : [{ id: user, type: "user", name: "张三", nickname: "小林" }]
+  f.contacts.listGroups = async () => [
+    { id, type: "group", name: "AI 研发群", visibility: "private", joined: true },
+  ]
+  f.contacts.listApps = async () => [
+    { id: app, type: "app", name: "发布助手", description: "仅说明文字" },
+  ]
+  for (const [category, expected, terms] of [
+    ["contacts", user, ["张三", "zhangsan", "ZHANG", "zs", "xiao lin", "XL"]],
+    ["groups", id, ["研发", "AI", "yanfaqun", "ai yfq", "YFQ"]],
+    ["apps", app, ["发布", "fabuzhushou", "zhushou", "FBZS"]],
+  ] as const) {
+    for (const term of terms) {
+      const section = (await f.search(category, term))[category]
+      assert.deepEqual(
+        section.items.map((row) => row.id),
+        [expected],
+        term,
+      )
+    }
+  }
+  assert.equal((await f.search("apps", "jsmwz")).apps.items.length, 0)
+  assert.equal(f.counts().refreshes, 1)
+  assert.equal(f.counts().messages, 0)
+})
+
+test("联系人按邮箱和手机号片段本地匹配，搜索结果不额外暴露联系方式或名单外条目", async () => {
+  const f = searchFixture()
+  await f.directory()
+  f.online(false)
+  const person = { id: user, type: "user" as const, name: "张三", nickname: "小林" }
+  const other = { id: randomUUID(), type: "user" as const, name: "李四" }
+  const outsider = { ...person, id: randomUUID() }
+  const email = "product.team@example.test",
+    phone = "+8613800001234"
+  let currentEmail = email
+  const queries: string[] = []
+  f.contacts.listUsers = async ({ keyword } = {}) => {
+    if (!keyword) return [person, other]
+    queries.push(keyword)
+    return currentEmail.includes(keyword) || phone.includes(keyword) ? [person, outsider] : []
+  }
+  for (const query of [
+    "PRODUCT.TEAM",
+    "@example.test",
+    email,
+    "00001234",
+    "138-0000-1234",
+    "+86 (138) 0000 1234",
+    "１３８００００１２３４",
+  ]) {
+    const { contacts } = await f.search("contacts", query)
+    assert.deepEqual(
+      contacts.items.map((row) => row.id),
+      [user],
+      query,
+    )
+    assert.equal(contacts.items[0].email, "")
+    assert.equal(contacts.items[0].phone, "")
+  }
+  const all = await f.search("all", "138-0000-1234")
+  assert.equal(all.contacts.items[0]?.id, user)
+  assert.deepEqual(f.messageQueries, ["138-0000-1234"])
+  currentEmail = "updated@example.test"
+  assert.deepEqual((await f.search("contacts", "product.team")).contacts.items, [])
+  assert.equal((await f.search("contacts", "updated@")).contacts.items[0]?.id, user)
+  const count = queries.length
+  await f.search("apps", "product.team")
+  await f.search("groups", "product.team")
+  await f.search("messages", "product.team")
+  assert.equal(queries.length, count)
+  assert.equal(f.counts().refreshes, 1)
+})
+
+test("应用描述支持中文和不区分大小写的片段，名称命中在前，改描述后旧词不再命中", async () => {
+  const f = searchFixture()
+  const direct = randomUUID()
+  let description = "项目部署与 CI/CD 通知"
+  f.contacts.listApps = async () => [
+    { id: app, type: "app", name: "小助手", description },
+    { id: direct, type: "app", name: "部署工具", description: "自动部署" },
+  ]
+  const all = await f.search("all", "部署")
+  assert.deepEqual(
+    all.apps.items.map((row) => row.id),
+    [direct, app],
+  )
+  assert.equal((await f.search("apps", "ci/cd")).apps.items[0]?.id, app)
+  description = "项目通知"
+  assert.deepEqual((await f.search("apps", "CI/CD")).apps.items, [])
+})
+
+test("联系方式查询期间撤权或换号，拒绝返回旧目录的命中", async () => {
+  for (const invalidate of ["revokeMembers", "leave"] as const) {
+    const f = searchFixture()
+    f.contacts.listUsers = async ({ keyword } = {}) => {
+      if (keyword) f[invalidate]()
+      return [{ id: user, type: "user", name: "张三" }]
+    }
+    await assert.rejects(
+      f.search("contacts", "@example.test"),
+      invalidate === "leave" ? { name: "AbortError" } : { code: "stale_response" },
+    )
+  }
+})
+
+test("综合搜索只对目录匹配拼音，聊天记录仍只接收原关键词", async () => {
+  const f = searchFixture()
+  f.contacts.listUsers = async (q) =>
+    q?.keyword ? [] : [{ id: user, type: "user", name: "张三", nickname: "周四" }]
+  f.contacts.listGroups = async () => [
+    { id, type: "group", name: "知识群", visibility: "private", joined: true },
+  ]
+  f.contacts.listApps = async () => [{ id: app, type: "app", name: "助手" }]
+  const all = await f.search("all", "zs")
+  assert.deepEqual(
+    all.contacts.items.map((row) => row.id),
+    [user],
+  )
+  assert.equal(all.groups.items[0]?.id, id)
+  assert.equal(all.apps.items[0]?.id, app)
+  assert.deepEqual(f.messageQueries, ["zs"])
+  const reads = f.counts().reads
+  await f.search("messages", "zhang san")
+  assert.deepEqual(f.messageQueries, ["zs", "zhang san"])
+  assert.equal(f.counts().reads, reads)
+})
+
+test("目录搜索保留原文命中优先级，改名和移除后不再命中旧拼音", async () => {
+  const f = searchFixture()
+  const other = randomUUID()
+  f.contacts.listUsers = async (q) =>
+    q?.keyword
+      ? []
+      : [
+          { id: user, type: "user", name: "张三" },
+          { id: other, type: "user", name: "ZS" },
+        ]
+  const ids = async (query: string) =>
+    (await f.search("contacts", query)).contacts.items.map((row) => row.id)
+  assert.deepEqual(await ids("zs"), [other, user])
+  f.contacts.listUsers = async (q) => (q?.keyword ? [] : [{ id: user, type: "user", name: "李四" }])
+  assert.deepEqual(await ids("zs"), [])
+  assert.deepEqual(await ids("ls"), [user])
+  f.contacts.listUsers = async () => []
+  assert.deepEqual(await ids("ls"), [])
+})
+
+test("大名单按当前可见范围分批匹配，截断前优先保留原文，撤权时旧匹配失效", async () => {
+  const f = searchFixture()
+  const users = Array.from({ length: 160 }, (_, i) => ({
+    id: randomUUID(),
+    type: "user" as const,
+    name: "张三" + i,
+  }))
+  users.push({ id: user, type: "user", name: "ZS" })
+  f.contacts.listUsers = async (q) => (q?.keyword ? [] : users)
+  const pending = f.search("contacts", "zs")
+  setImmediate(f.revokeMembers)
+  await assert.rejects(pending, { code: "stale_response" })
+  const { contacts } = await f.search("contacts", "zs")
+  assert.equal(contacts.items.length, 40)
+  assert.ok(contacts.hasMore)
+  assert.equal(contacts.items[0].id, user)
 })
 
 test("仅搜消息不查通讯录；离线空目录和同步失败仍保留本地命中，恢复后可重试", async () => {

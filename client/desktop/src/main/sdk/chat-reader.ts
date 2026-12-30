@@ -1,6 +1,8 @@
 import type { ActiveAccount } from "@magicchat/client-sdk/desktop"
 import { isDeepStrictEqual } from "node:util"
 import { AuthFailure, isRecord } from "../../shared/auth.ts"
+import type { LocalSearchMessageResult } from "../../shared/account-data.ts"
+import { cloudKeywordProblem } from "../../shared/sdk-office.ts"
 import { sdkLastMessage } from "../../../../shared/conversation-preview.ts"
 import { observeDraftPreviews } from "../../../../shared/draft-previews.ts"
 import {
@@ -47,7 +49,7 @@ type Source = {
   contacts?: NameSource
   state: Client["state"]
   conversations: Pick<Client["conversations"], "watch">
-  messages: Pick<Client["messages"], "watch" | "locate" | "search" | "list"> &
+  messages: Pick<Client["messages"], "watch" | "locate" | "search" | "searchCloud" | "list"> &
     Partial<Pick<Client["messages"], "get">>
   subscribe: Client["subscribe"]
 }
@@ -56,6 +58,19 @@ const id = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{1,96}$/.test(value)
 const invalid = () => new AuthFailure("invalid_request", "无效的聊天读取请求")
 const unavailable = () => new AuthFailure("conversation_unavailable", "会话不可用，请重新选择")
+function searchResult(card: ReadRoom, hit: ReadHit): LocalSearchMessageResult {
+  return {
+    kind: "message",
+    id: hit.id,
+    conversationId: card.id,
+    conversationName: card.title,
+    conversationAvatarType: card.entity?.type ?? "group",
+    conversationAvatarId: card.entity?.id ?? card.id,
+    senderName: hit.author,
+    summary: hit.snippet,
+    createdAt: hit.time,
+  }
+}
 function label(row: Room) {
   return (
     (row.type === "topic" && row.topicName) ||
@@ -276,6 +291,7 @@ export function createChatReader(
     let cancelGap: (() => void) | undefined
     let writer: ReturnType<typeof createChatWriter> | undefined
     let search: AbortController | undefined, location: AbortController | undefined
+    let cloud: { requestId: string; controller: AbortController; changed: Set<string> } | undefined
     let revision = 0
     const removedSequences = new Map<string, Set<number>>()
     const active = () => live && current()
@@ -344,6 +360,7 @@ export function createChatReader(
         if (!card || card.floor > previous.floor || (previous.canRead && !card.canRead)) {
           revision++
           search?.abort()
+          cloud?.controller.abort()
           if (selected?.conversationId === key) clearPage()
           emit({ ...scope, type: "invalidated", conversationId: key, lostAccess: true })
         }
@@ -486,6 +503,7 @@ export function createChatReader(
       }
       if (event.name === "messages.changed") {
         revision++
+        if (cloud) for (const key of event.data.ids ?? []) cloud.changed.add(key)
         if (event.data.removedSeqs?.length && rooms.has(event.data.conversationId)) {
           const removed = removedSequences.get(event.data.conversationId) ?? new Set<number>()
           for (const seq of event.data.removedSeqs) removed.add(seq)
@@ -1050,29 +1068,71 @@ export function createChatReader(
       }
       return { hits, nextCursor: result.nextCursor }
     }
+    // 云端结果只作定位入口，不写本地消息库，也不把服务端正文或头像地址交给页面。
+    async function searchCloud(requestId: string, keyword: string) {
+      if (!id(requestId) || typeof keyword !== "string") throw invalid()
+      const problem = cloudKeywordProblem(keyword)
+      if (problem) throw new AuthFailure("invalid_keyword", problem)
+      cloud?.controller.abort()
+      const controller = new AbortController()
+      const changed = new Set<string>()
+      cloud = { requestId, controller, changed }
+      try {
+        const { items } = await client.messages.searchCloud(
+          { keyword: keyword.trim() },
+          { signal: controller.signal },
+        )
+        if (!active() || controller.signal.aborted) throw new AuthFailure("cancelled", "搜索已取消")
+        const hits: LocalSearchMessageResult[] = []
+        for (const { conversation, message } of items) {
+          const card = rooms.get(conversation.id)
+          if (
+            !card?.canRead ||
+            card.kind !== conversation.type ||
+            message.conversation_id !== card.id ||
+            !id(message.id) ||
+            !Number.isSafeInteger(message.seq) ||
+            message.seq < Math.max(card.floor, 1) ||
+            isRevoked(message) ||
+            removedSequences.get(card.id)?.has(message.seq) ||
+            changed.has(message.id)
+          )
+            continue
+          const sender = message.sender
+          hits.push(
+            searchResult(card, {
+              id: message.id,
+              conversationId: card.id,
+              seq: message.seq,
+              author:
+                sender.type === "user" && sender.id === userId
+                  ? "我"
+                  : (participantName(sender.id, message.sender_name) ??
+                    participantFallback(sender.type)),
+              snippet: message.summary.slice(0, 200),
+              time: message.created_at,
+            }),
+          )
+        }
+        return hits
+      } finally {
+        if (cloud?.controller === controller) cloud = undefined
+      }
+    }
     return {
       scope,
       assets,
       extras,
+      searchCloud,
+      cancelCloudSearch(requestId: string) {
+        if (cloud && cloud.requestId === requestId) cloud.controller.abort()
+      },
       async local(keyword: string) {
         const result = await find({ keyword })
         return {
           items: result.hits.flatMap((hit) => {
             const card = rooms.get(hit.conversationId)
-            if (!card) return []
-            return [
-              {
-                kind: "message" as const,
-                id: hit.id,
-                conversationId: hit.conversationId,
-                conversationName: card.title,
-                conversationAvatarType: card.entity?.type ?? "group",
-                conversationAvatarId: card.entity?.id ?? card.id,
-                senderName: hit.author,
-                summary: hit.snippet,
-                createdAt: hit.time,
-              },
-            ]
+            return card ? [searchResult(card, hit)] : []
           }),
           hasMore: !!result.nextCursor,
         }
@@ -1129,6 +1189,7 @@ export function createChatReader(
         assets.close()
         clearPage()
         search?.abort()
+        cloud?.controller.abort()
         stopRooms?.()
         stopState()
         stopEvents()
@@ -1150,6 +1211,15 @@ export function createChatReader(
     async local(keyword: string) {
       if (!access || !view || !current()) throw unavailable()
       return view.local(keyword)
+    },
+    async searchCloud(requestId: string, keyword: string) {
+      if (!access || !view || !current()) throw unavailable()
+      return view.searchCloud(requestId, keyword)
+    },
+    cancelCloudSearch(requestId: string) {
+      if (!id(requestId)) throw invalid()
+      view?.cancelCloudSearch(requestId)
+      return null
     },
     endTyping: () => view?.extras?.endTyping(),
     taskCard(input: ChatTarget, projectId: string, taskId: string) {

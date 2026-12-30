@@ -14,19 +14,28 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia } from "@/components/u
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { formatMentionText, type MentionLabelResolver } from "@/lib/message-mentions"
+import { cloudKeywordProblem } from "../../shared/sdk-office"
 import type {
   LocalSearchCategory,
+  LocalSearchMessageResult,
   LocalSearchResponse,
   LocalSearchResult,
   LocalSearchSection,
 } from "../../shared/account-data"
 
-const SEARCH_CATEGORIES: Array<{ value: LocalSearchCategory; label: string }> = [
+type SearchCategory = LocalSearchCategory | "cloud"
+type SearchOutcome =
+  | { local: LocalSearchResponse }
+  | { cloud: LocalSearchMessageResult[] }
+  | { error: string }
+
+const SEARCH_CATEGORIES: Array<{ value: SearchCategory; label: string }> = [
   { value: "all", label: "综合" },
   { value: "contacts", label: "联系人" },
   { value: "apps", label: "应用" },
   { value: "groups", label: "群聊" },
   { value: "messages", label: "聊天记录" },
+  { value: "cloud", label: "聊天记录（云端）" },
 ]
 
 const RESULT_SECTIONS = [
@@ -55,62 +64,85 @@ export function GlobalSearchDialog({
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const selectedResultRef = useRef(false)
-  const requestRevision = useRef(0)
   const [query, setQuery] = useState("")
   const [debouncedQuery, setDebouncedQuery] = useState("")
-  const [category, setCategory] = useState<LocalSearchCategory>("all")
-  const [results, setResults] = useState<LocalSearchResponse | null>(null)
-  const [searching, setSearching] = useState(false)
-  const [error, setError] = useState("")
+  const [category, setCategory] = useState<SearchCategory>("all")
+  const [outcome, setOutcome] = useState<SearchOutcome>()
+  const keyword = query.trim()
+  const cloud = category === "cloud"
+  const problem = cloud ? cloudKeywordProblem(keyword) : ""
+  const results = outcome && "local" in outcome ? outcome.local : null
 
   useEffect(() => {
     if (!open) {
       setQuery("")
       setDebouncedQuery("")
       setCategory("all")
-      setResults(null)
-      setSearching(false)
-      setError("")
-      requestRevision.current += 1
+      setOutcome(undefined)
       return
     }
-    const normalized = query.trim()
-    requestRevision.current += 1
-    setDebouncedQuery("")
-    setResults(null)
-    setSearching(false)
-    setError("")
-    if (!normalized) return
-    const timer = window.setTimeout(() => setDebouncedQuery(normalized), 500)
+    if (!keyword || debouncedQuery === keyword) return
+    const timer = window.setTimeout(() => setDebouncedQuery(keyword), 500)
     return () => window.clearTimeout(timer)
-  }, [open, query])
+  }, [open, keyword, debouncedQuery])
 
   useEffect(() => {
-    if (!open || !debouncedQuery) return
-    const revision = ++requestRevision.current
-    setResults(null)
-    setSearching(true)
-    setError("")
-    void (async () => {
-      const result = window.desktop
-        ? await window.desktop.accountData.searchLocal({
-            targetId,
-            query: debouncedQuery,
-            category,
-          })
-        : { ok: false as const, error: { code: "bridge", message: "桌面服务暂不可用" } }
-      if (revision !== requestRevision.current) return
-      setSearching(false)
-      if (result.ok) setResults(result.data)
-      else setError(result.error.message)
-    })()
-    return () => {
-      if (revision === requestRevision.current) requestRevision.current += 1
+    if (!open || !debouncedQuery || debouncedQuery !== keyword || problem) return
+    let live = true
+    let cancel: (() => void) | undefined
+    async function search(): Promise<SearchOutcome> {
+      const desktop = window.desktop
+      if (!desktop) return { error: "桌面服务暂不可用" }
+      if (category === "cloud") {
+        const api = desktop.sdkOffice
+        if (!api) return { error: "云端搜索暂不可用" }
+        const request = { targetId, requestId: crypto.randomUUID() }
+        cancel = () => void api.cancelCloudSearch(request).catch(() => {})
+        const reply = await api.searchCloud({ ...request, keyword })
+        if (reply.ok) return { cloud: reply.data }
+        return {
+          error:
+            reply.error.code === "offline" ? "当前离线，无法搜索云端聊天记录" : reply.error.message,
+        }
+      }
+      const reply = await desktop.accountData.searchLocal({ targetId, query: keyword, category })
+      return reply.ok ? { local: reply.data } : { error: reply.error.message }
     }
-  }, [category, debouncedQuery, open, targetId])
+    void search()
+      .then((value) => {
+        cancel = undefined
+        if (live) setOutcome(value)
+      })
+      .catch(() => {
+        if (live)
+          setOutcome({
+            error: category === "cloud" ? "云端搜索失败，请稍后重试" : "本地搜索失败，请重试",
+          })
+      })
+    return () => {
+      live = false
+      cancel?.()
+    }
+  }, [category, debouncedQuery, keyword, open, problem, targetId])
+
+  useEffect(() => {
+    if (!open || !cloud) return
+    return window.desktop?.reader?.onChanged((event) => {
+      if (event.targetId !== targetId || event.type !== "invalidated" || !event.lostAccess) return
+      setOutcome((last) =>
+        last && "cloud" in last
+          ? { cloud: last.cloud.filter((item) => item.conversationId !== event.conversationId) }
+          : last,
+      )
+    })
+  }, [cloud, open, targetId])
 
   function selectCategory(value: string) {
-    setCategory(value as LocalSearchCategory)
+    if (value === category) return
+    setOutcome(undefined)
+    // 切换分类立即使用当前输入，不把上一个防抖周期的关键词发给服务器。
+    setDebouncedQuery(keyword)
+    setCategory(value as SearchCategory)
     window.requestAnimationFrame(() => inputRef.current?.focus())
   }
 
@@ -144,25 +176,40 @@ export function GlobalSearchDialog({
       description="搜索联系人、应用、群聊和聊天记录"
       className="top-1/2! h-[65vh] max-h-[35rem] -translate-y-1/2! sm:max-w-2xl"
     >
-      <Command shouldFilter={false} loop className="rounded-none! p-0">
+      <Command
+        label={cloud ? "搜索云端聊天记录" : "搜索本地内容"}
+        shouldFilter={false}
+        loop
+        className="rounded-none! p-0"
+      >
         <CommandInput
           ref={inputRef}
           value={query}
           autoFocus
-          aria-label="搜索本地内容"
-          placeholder="搜索"
+          placeholder={cloud ? "搜索最近一年的聊天记录" : "搜索"}
           wrapperClassName="border-b p-0!"
           inputGroupClassName="h-11! rounded-none! border-0! bg-transparent! px-3 shadow-none!"
           iconClassName="size-4 opacity-60"
           className="pl-3! text-sm leading-4"
-          onValueChange={setQuery}
+          onValueChange={(value) => {
+            setQuery(value)
+            setDebouncedQuery("")
+            setOutcome(undefined)
+          }}
         />
-        <Tabs value={category} className="gap-0 border-b" onValueChange={selectCategory}>
+        <Tabs
+          value={category}
+          activationMode="manual"
+          className="gap-0 border-b"
+          onValueChange={selectCategory}
+        >
           <TabsList
             variant="line"
-            className="h-9 w-full justify-start gap-1 rounded-none px-3 py-0"
+            className="no-scrollbar h-9 w-full justify-start gap-1 overflow-x-auto rounded-none px-3 py-0"
           >
-            {SEARCH_CATEGORIES.map((item) => (
+            {SEARCH_CATEGORIES.filter(
+              (item) => item.value !== "cloud" || window.desktop?.sdkOffice?.searchCloud,
+            ).map((item) => (
               <TabsTrigger
                 key={item.value}
                 value={item.value}
@@ -173,16 +220,41 @@ export function GlobalSearchDialog({
             ))}
           </TabsList>
         </Tabs>
+        {cloud && (
+          <p className="shrink-0 px-4 pt-3 text-xs text-muted-foreground">
+            关键词将发送至当前服务器，仅搜索最近一年，最多显示 10 条结果。
+          </p>
+        )}
         <ScrollArea
+          key={category}
           className="min-h-0 flex-1"
           viewportClassName="[&>div]:block! [&>div]:h-full! [&>div]:w-full!"
         >
-          {!query.trim() ? (
-            <SearchState icon={Search01Icon} description="输入关键词开始搜索" />
-          ) : !debouncedQuery || searching ? (
-            <SearchState icon={Loading03Icon} description="正在搜索" loading />
-          ) : error ? (
-            <SearchState icon={Search01Icon} description={error} />
+          {!keyword || problem ? (
+            <SearchState icon={Search01Icon} description={problem || "输入关键词开始搜索"} />
+          ) : !outcome ? (
+            <SearchState
+              icon={Loading03Icon}
+              description={cloud ? "正在搜索云端聊天记录" : "正在搜索"}
+              loading
+            />
+          ) : "error" in outcome ? (
+            <SearchState icon={Search01Icon} description={outcome.error} />
+          ) : "cloud" in outcome ? (
+            outcome.cloud.length ? (
+              <CommandList className="max-h-none overflow-visible">
+                <SearchResultSection
+                  definition={{ value: "messages", label: "聊天记录（云端）" }}
+                  section={{ items: outcome.cloud, hasMore: false }}
+                  targetId={targetId}
+                  theme={theme}
+                  mentionLabelResolver={mentionLabelResolver}
+                  onSelect={selectResult}
+                />
+              </CommandList>
+            ) : (
+              <SearchState icon={Search01Icon} description="未找到相关云端聊天记录" />
+            )
           ) : results && resultCount > 0 ? (
             <CommandList className="max-h-none overflow-visible">
               {results.directoryError && (
@@ -193,13 +265,12 @@ export function GlobalSearchDialog({
               {visibleSections.map((definition) => (
                 <SearchResultSection
                   key={definition.value}
-                  category={category}
                   definition={definition}
                   section={results[definition.value]}
                   targetId={targetId}
                   theme={theme}
                   mentionLabelResolver={mentionLabelResolver}
-                  onMore={selectCategory}
+                  onMore={category === "all" ? selectCategory : undefined}
                   onSelect={selectResult}
                 />
               ))}
@@ -219,7 +290,6 @@ export function GlobalSearchDialog({
 }
 
 function SearchResultSection({
-  category,
   definition,
   section,
   targetId,
@@ -228,13 +298,12 @@ function SearchResultSection({
   onMore,
   onSelect,
 }: {
-  category: LocalSearchCategory
-  definition: (typeof RESULT_SECTIONS)[number]
+  definition: { value: Exclude<LocalSearchCategory, "all">; label: string }
   section: LocalSearchSection<LocalSearchResult>
   targetId: string
   theme: "light" | "dark"
   mentionLabelResolver: MentionLabelResolver
-  onMore: (category: string) => void
+  onMore?: (category: string) => void
   onSelect: (result: LocalSearchResult) => void
 }) {
   if (!section.items.length) return null
@@ -253,7 +322,7 @@ function SearchResultSection({
           onSelect={() => onSelect(result)}
         />
       ))}
-      {category === "all" && section.hasMore && (
+      {onMore && section.hasMore && (
         <CommandItem
           value={`more:${definition.value}`}
           className="min-h-7 justify-center py-1! text-xgui-link! data-[selected=true]:bg-xgui-background-0! data-[selected=true]:text-xgui-link! [&>svg:last-child]:hidden"

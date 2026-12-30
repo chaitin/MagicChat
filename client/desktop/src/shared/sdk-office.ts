@@ -3,6 +3,7 @@ import type {
   DesktopClientApp,
   DesktopContactDirectory,
   DesktopProjectSummary,
+  LocalSearchMessageResult,
   SaveClientAppInput,
 } from "./account-data"
 export type OfficeTarget = { targetId: string }
@@ -29,7 +30,20 @@ export type AppEdit =
   | { action: "enable" | "disable" | "delete"; id: string }
 export type OfficeReceipt = { id: string; syncPending: boolean }
 type CoverRequest = OfficeTarget & { key: string; requestId: string }
+type CloudSearchRequest = OfficeTarget & { requestId: string }
+
+export function cloudKeywordProblem(keyword: string) {
+  const length = Array.from(keyword.trim()).length
+  if (length < 2) return "云端搜索至少需要 2 个字符"
+  if (length > 200) return "云端搜索关键词不能超过 200 个字符"
+  return ""
+}
+
 export interface OfficeBridge {
+  searchCloud(
+    input: CloudSearchRequest & { keyword: string },
+  ): Promise<AuthResult<LocalSearchMessageResult[]>>
+  cancelCloudSearch(input: CloudSearchRequest): Promise<AuthResult<null>>
   shareContact(
     input: OfficeTarget & ContactRef & { conversationId: string },
   ): Promise<AuthResult<null>>
@@ -65,6 +79,8 @@ export interface OfficeBridge {
 export type OfficeInput<K extends Exclude<keyof OfficeBridge, "onChanged" | "onPresence">> =
   Parameters<OfficeBridge[K]>[0]
 export const OFFICE = {
+  searchCloud: "desktop-sdk:search-cloud-messages",
+  cancelCloudSearch: "desktop-sdk:cancel-cloud-search",
   shareContact: "desktop-sdk:contact-share",
   projectCover: "desktop-sdk:project-cover",
   cancelCover: "desktop-sdk:project-cover-cancel",

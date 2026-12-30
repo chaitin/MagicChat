@@ -1,12 +1,19 @@
 import type { ActiveAccount, desktopResources } from "@magicchat/client-sdk/desktop"
 import { mkdtemp, writeFile, rm } from "node:fs/promises"
 import { randomUUID } from "node:crypto"
+import { setImmediate } from "node:timers/promises"
 import type { Asset } from "./media-index.ts"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AuthFailure, type AuthUser } from "../../shared/auth.ts"
+import {
+  createUserSearchIndex,
+  matchesUserSearch,
+  type UserSearchIndex,
+} from "../../shared/user-search.ts"
 import type {
   DesktopContactDirectory,
+  LocalSearchCategory,
   DesktopClientApp,
   DesktopConversation,
   UpdateProfileInput,
@@ -123,6 +130,8 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
   let visible = new Set<string>(),
     ownedIds = new Set<string>()
   let epoch = 0
+  // 仅复用当前账号的名称索引。结果始终取自本次授权名单，不缓存目录条目。
+  const nameIndexes = new Map<string, { name: string; nickname: string; index: UserSearchIndex }>()
   const key = (item: ContactRef) => item.type + ":" + uuid(item.id)
   const assertVisible = (item: ContactRef) => {
     check()
@@ -196,6 +205,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
   signal.addEventListener(
     "abort",
     () => {
+      nameIndexes.clear()
       for (const asset of previews) asset.controller.abort()
     },
     { once: true },
@@ -240,6 +250,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
       throw new AuthFailure("stale_response", "通讯录已更新，请刷新后重试")
     }
     visible = new Set([...people, ...groups, ...apps].map(key))
+    for (const k of nameIndexes.keys()) if (!visible.has(k)) nameIndexes.delete(k)
     prunePreviews()
     stopPresence(visible)
     const result: DesktopContactDirectory = {
@@ -286,6 +297,75 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
       .finally(() => {
         pendingRead = undefined
       }))
+  }
+  async function searchNames(category: Exclude<LocalSearchCategory, "messages">, keyword: string) {
+    const book = await ensureDirectory()
+    check()
+    const stamp = epoch
+    function checkSearch() {
+      check()
+      if (stamp !== epoch) throw new AuthFailure("stale_response", "通讯录已更新，请重新搜索")
+    }
+    const term = keyword.normalize("NFKC").toLowerCase()
+    const usePinyin = /[a-z]/.test(term)
+    const includeUsers = category === "all" || category === "contacts"
+    const userHits = new Set<string>()
+    if (includeUsers && book.users.length) {
+      // SDK 在本地资料中匹配邮箱和电话，列表摘要不含这些字段。只用命中 ID 筛选当前名单。
+      const digits = /^[+\d\s().-]+$/.test(term) ? term.replace(/\D/g, "") : ""
+      const hits = await client.contacts.listUsers(
+        { keyword: digits || term, sort: "id" },
+        { signal },
+      )
+      checkSearch()
+      for (const hit of hits) userHits.add(hit.id)
+    }
+    let built = 0
+    async function filter<T extends DesktopContactDirectory[keyof DesktopContactDirectory][number]>(
+      rows: T[],
+    ) {
+      const literal: T[] = [],
+        details: T[] = [],
+        phonetic: T[] = []
+      for (const row of rows) {
+        const { name } = row
+        const nickname = row.avatarType === "user" ? row.nickname : ""
+        const text = nickname ? name + " " + nickname : name
+        if (text.normalize("NFKC").toLowerCase().includes(term)) {
+          literal.push(row)
+          continue
+        }
+        if (
+          (row.avatarType === "user" && userHits.has(row.id)) ||
+          (row.avatarType === "app" &&
+            row.description.normalize("NFKC").toLowerCase().includes(term))
+        ) {
+          details.push(row)
+          continue
+        }
+        if (!usePinyin || !/\p{Script=Han}/u.test(text)) continue
+        const k = row.avatarType + ":" + row.id
+        let cached = nameIndexes.get(k)
+        if (!cached || cached.name !== name || cached.nickname !== nickname) {
+          const index = createUserSearchIndex({ name, nickname, email: "", phone: "" })
+          cached = { name, nickname, index }
+          nameIndexes.set(k, cached)
+          // 大通讯录首次转拼音时分批让出主进程，恢复前重新核对账号与目录版本。
+          if (++built % 128 === 0) {
+            await setImmediate()
+            checkSearch()
+          }
+        }
+        if (matchesUserSearch(cached.index, term)) phonetic.push(row)
+      }
+      // 名称和昵称优先，其次是联系方式或应用描述，最后是拼音。
+      return literal.concat(details, phonetic)
+    }
+    return {
+      users: includeUsers ? await filter(book.users) : [],
+      groups: category === "all" || category === "groups" ? await filter(book.groups) : [],
+      apps: category === "all" || category === "apps" ? await filter(book.apps) : [],
+    }
   }
   async function owned() {
     const rows = await client.apps.listOwned({ signal })
@@ -443,6 +523,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
   return {
     directory,
     ensureDirectory,
+    searchNames,
     async shareContact({ type, id, conversationId }: OfficeInput<"shareContact">) {
       if (type !== "user" && type !== "group" && type !== "app") throw invalid()
       const ref = { type, id: uuid(id) }
@@ -475,6 +556,7 @@ export function createDirectory(session: OfficeSession, io: typeof desktopResour
     assertVisible,
     invalidate(id?: string) {
       epoch++
+      nameIndexes.clear()
       if (id) visible.delete("group:" + id)
       else {
         stopPresence()

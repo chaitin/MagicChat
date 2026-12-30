@@ -407,6 +407,8 @@ if (process.platform === "win32" && process.argv.includes("--sdk-tray-unread")) 
       retryConnection: (input) => ipcRenderer.invoke(CHAT_TOOLS.retryConnection, input),
     }
     sdkOffice = {
+      searchCloud: (input) => ipcRenderer.invoke(OFFICE.searchCloud, input),
+      cancelCloudSearch: (input) => ipcRenderer.invoke(OFFICE.cancelCloudSearch, input),
       shareContact: (input) => write(OFFICE.shareContact, input),
       projectCover: (input) => ipcRenderer.invoke(OFFICE.projectCover, input),
       cancelCover: (input) => ipcRenderer.invoke(OFFICE.cancelCover, input),
