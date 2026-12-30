@@ -11,6 +11,7 @@ import {
 import { ClientAppDialog } from "../contacts/client-app-dialog"
 import { unwrap } from "../contacts/sdk-directory"
 import { ContactsPage } from "../contacts/contacts-page"
+import { observeContactDirectory, type DirectorySnapshot } from "../contacts/contact-directory"
 import { ProjectsPage } from "../projects/projects-page"
 import { ProjectCreateDialog } from "../projects/project-create-dialog"
 import { CreateGroupConversationDialog } from "./components/create-group-conversation-dialog"
@@ -493,6 +494,30 @@ function Workspace(props: ShellProps) {
   const { connection, rail } = props,
     user = connection.user!
   const previous = useRef("")
+  const [contacts, setContacts] = useState<DirectorySnapshot>({ pending: true })
+  const directory = useRef<ReturnType<typeof observeContactDirectory> | null>(null)
+  useEffect(() => {
+    const desktop = window.desktop!
+    const reader = observeContactDirectory(
+      connection.targetId,
+      desktop.accountData,
+      desktop.sdkOffice!,
+      setContacts,
+    )
+    directory.current = reader
+    return () => {
+      directory.current = null
+      reader.close()
+    }
+  }, [connection.targetId])
+  function refreshContacts() {
+    directory.current?.refresh()
+  }
+  function openContacts(ref?: ContactLinkTarget) {
+    selectContact(ref)
+    if (tab !== "contacts") refreshContacts()
+    setTab("contacts")
+  }
   function go(conversationId: string, messageId?: string) {
     setTab("chat")
     setJump({ conversationId, messageId })
@@ -517,6 +542,7 @@ function Workspace(props: ShellProps) {
         activeSection={tab}
         hasUnreadMessages={unread}
         onSectionChange={(next) => {
+          if (next === "contacts") return openContacts()
           selectContact(undefined)
           if (next === "chat" && tab === next) {
             document
@@ -531,12 +557,9 @@ function Workspace(props: ShellProps) {
       />
       <Section
         {...props}
-        {...{ go, tab, jump, setUnread, previous }}
+        {...{ go, tab, jump, setUnread, previous, contacts, refreshContacts }}
         contact={contact}
-        showContact={(ref) => {
-          selectContact(ref)
-          setTab("contacts")
-        }}
+        showContact={openContacts}
         handled={() => setJump(undefined)}
         createdProjectId={project}
         showProject={(id) => {
@@ -561,7 +584,11 @@ function Section({
   showProject,
   contact,
   showContact,
+  contacts,
+  refreshContacts,
 }: ShellProps & {
+  contacts: DirectorySnapshot
+  refreshContacts: () => void
   contact?: ContactLinkTarget
   showContact: (ref: ContactLinkTarget) => void
   tab: AppSection
@@ -596,8 +623,8 @@ function Section({
   const viewport = useRef<HTMLDivElement>(null),
     composer = useRef<SdkComposerHandle>(null)
   const [action, showAction] = useState<"group" | "app" | "project">()
-  const [directory, setDirectory] = useState<DesktopContactDirectory>()
-  const [refresh, reload] = useState(0)
+  const [dialogDirectory, setDialogDirectory] = useState<DesktopContactDirectory>()
+  const directory = dialogDirectory ?? (action === "app" ? undefined : contacts.directory)
   const selected = reader.view?.target.conversationId
   const rooms = reader.rooms ?? []
   const room = rooms.find((r) => r.id === selected)
@@ -631,19 +658,23 @@ function Section({
     handled()
   }, [reader.rooms, reader.select, tab, jump, handled])
   useEffect(() => {
+    if (!action) {
+      setDialogDirectory(undefined)
+      return
+    }
     let live = true
     // 仅通过已绑定目录取得授权。头像请求只使用受控的实体 ID。
     void unwrap(
       api.directory({
         targetId,
-        refresh: action === "app" ? "if-missing" : !!action || refresh > 0,
+        refresh: action === "app" ? "if-missing" : true,
       }),
     )
       .then((book) => {
-        if (live) setDirectory(book)
+        if (live) setDialogDirectory(book)
       })
       .catch(() => {
-        if (live && action) {
+        if (live) {
           if (action === "app") showAction(undefined)
           showToast({ status: "error", title: "无法加载通讯录" })
         }
@@ -651,7 +682,7 @@ function Section({
     return () => {
       live = false
     }
-  }, [action, api, targetId, refresh, showToast])
+  }, [action, api, targetId, showToast])
   useEffect(() => {
     if (selected) previous.current = selected
   }, [selected, previous])
@@ -684,10 +715,7 @@ function Section({
     resolvedTheme: theme,
     mentionLabelResolver: () => undefined,
     onCreateGroup: () => showAction("group"),
-    onCreateApp: () => {
-      setDirectory(undefined)
-      showAction("app")
-    },
+    onCreateApp: () => showAction("app"),
     onCreateProject: () => showAction("project"),
     onSelectSearchResult: found,
     onSearchResultCloseAutoFocus: () => composer.current?.focus(),
@@ -715,7 +743,7 @@ function Section({
               if (id !== selected) reader.select(id)
             }}
             onRefresh={() => {
-              reload((n) => n + 1)
+              refreshContacts()
               reader.retry()
             }}
             onSetPinned={async (conversationId, enabled) => {
@@ -782,8 +810,8 @@ function Section({
           organizationName={connection.info.organizationName || "通讯录"}
           serverUrl={connection.server.url}
           onOpenConversation={go}
-          onRefresh={() => reload((n) => n + 1)}
-          refreshKey={refresh}
+          onRefresh={refreshContacts}
+          snapshot={contacts}
         />
       ) : tab === "projects" ? (
         <ProjectsPage {...actions} createdProjectId={createdProjectId} />
@@ -816,7 +844,7 @@ function Section({
           credentials={null}
           onClose={() => {
             showAction(undefined)
-            reload((n) => n + 1)
+            refreshContacts()
           }}
           onChanged={() => undefined}
           onAvatarChanged={() => undefined}
