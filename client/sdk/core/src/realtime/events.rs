@@ -120,7 +120,31 @@ impl Client {
                     }
                 });
             }
-            Some("conversation_event" | "personal_state") => {
+            // These streams also carry application notifications. Only known IM
+            // events trigger synchronization; all others cross the opaque boundary.
+            Some("conversation_event" | "personal_state")
+                if matches!(
+                    frame["event"].as_str(),
+                    Some(
+                        "message.updated"
+                            | "message.revoked"
+                            | "message.reactions_updated"
+                            | "message.choice_updated"
+                            | "conversation.member_mentioned"
+                            | "conversation.member_choice_received"
+                            | "conversation.mute_updated"
+                            | "conversation.pin_updated"
+                            | "conversation.read_updated"
+                            | "conversation.removed"
+                            | "conversation.restored"
+                            | "topic.created"
+                            | "topic.participated"
+                            | "topic.archived"
+                            | "topic.closed"
+                            | "contact.directory.updated"
+                    )
+                ) =>
+            {
                 if let Ok(cid) =
                     id(&frame, "conversation_id").or_else(|_| id(data, "conversation_id"))
                 {
