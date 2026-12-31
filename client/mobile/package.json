@@ -12,7 +12,7 @@
     "enableCodeHighlight": true,
     "codeHighlightLanguages": ["javascript", "typescript", "json", "python", "go", "bash"]
   },
-  "version": "3.1.1",
+  "version": "3.2.0",
   "engines": {
     "node": ">=22 <26"
   },

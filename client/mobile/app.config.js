@@ -4,7 +4,7 @@ module.exports = ({ config }) => {
   const plugins = config.plugins.filter(plugin => plugin !== "./plugins/with-jpush-vendor-channels")
   if (mode !== "1" && mode !== "product") return { ...config, plugins }
   const product = mode === "product"
-  const candidateBuild = 41
+  const candidateBuild = 45
   const id = product ? "cloud.baizhi.chat.sdkcandidate" : "cloud.baizhi.chat.sdkdebug"
   return {
     ...config,
