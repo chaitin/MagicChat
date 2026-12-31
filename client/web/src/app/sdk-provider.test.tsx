@@ -49,6 +49,8 @@ async function setup() {
     </MemoryRouter>
   )
   await screen.findByText("合成工作区")
+  // 工作区可能先于 useSyncExternalStore 的订阅渲染出来，等监听就绪后再模拟状态变化。
+  await waitFor(() => expect(listeners.size).toBe(1))
   return { change, close, view, listeners, setAuthenticated, client }
 }
 
