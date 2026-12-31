@@ -15,6 +15,7 @@ import {
 import { ClientAppDialog } from "../contacts/client-app-dialog"
 import { unwrap } from "../contacts/sdk-directory"
 import { ContactsPage } from "../contacts/contacts-page"
+import { observeContactDirectory, type DirectorySnapshot } from "../contacts/contact-directory"
 import { ProjectsPage } from "../projects/projects-page"
 import { ProjectCreateDialog } from "../projects/project-create-dialog"
 import { CreateGroupConversationDialog } from "./components/create-group-conversation-dialog"
@@ -23,9 +24,11 @@ import type { ContactLinkTarget } from "../../../../../shared/contact-links"
 import { OpenProject } from "./message-bodies/context"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
 import { SdkConversation } from "./sdk-conversation"
+import { focusVisibleMessage } from "./use-chat-viewport"
 import { conversationRow, displayReply, sidebarConversations } from "./sdk-display-model"
 import { AppRail, SectionPlaceholder, type AppSection } from "./components/app-navigation"
 import { ConversationSidebar } from "./components/conversation-sidebar"
+import { hasUnmutedUnreadConversations } from "./conversation-unread"
 import type { DesktopContactDirectory, LocalSearchResult } from "../../../shared/account-data"
 import ReactMarkdown from "react-markdown"
 import {
@@ -546,6 +549,30 @@ function Workspace(props: ShellProps) {
     return () => window.removeEventListener(openDocumentEvent, open)
   }, [connection.targetId])
   const previous = useRef("")
+  const [contacts, setContacts] = useState<DirectorySnapshot>({ pending: true })
+  const directory = useRef<ReturnType<typeof observeContactDirectory> | null>(null)
+  useEffect(() => {
+    const desktop = window.desktop!
+    const reader = observeContactDirectory(
+      connection.targetId,
+      desktop.accountData,
+      desktop.sdkOffice!,
+      setContacts,
+    )
+    directory.current = reader
+    return () => {
+      directory.current = null
+      reader.close()
+    }
+  }, [connection.targetId])
+  function refreshContacts() {
+    directory.current?.refresh()
+  }
+  function openContacts(ref?: ContactLinkTarget) {
+    selectContact(ref)
+    if (tab !== "contacts") refreshContacts()
+    setTab("contacts")
+  }
   function go(conversationId: string, messageId?: string) {
     setTab("chat")
     setJump({ conversationId, messageId })
@@ -570,6 +597,7 @@ function Workspace(props: ShellProps) {
         activeSection={tab}
         hasUnreadMessages={unread}
         onSectionChange={(next) => {
+          if (next === "contacts") return openContacts()
           selectContact(undefined)
           if (next === "chat" && tab === next) {
             document
@@ -584,12 +612,9 @@ function Workspace(props: ShellProps) {
       />
       <Section
         {...props}
-        {...{ go, tab, jump, setUnread, previous, documentRequest }}
+        {...{ go, tab, jump, setUnread, previous, documentRequest, contacts, refreshContacts }}
         contact={contact}
-        showContact={(ref) => {
-          selectContact(ref)
-          setTab("contacts")
-        }}
+        showContact={openContacts}
         handled={() => setJump(undefined)}
         createdProjectId={project}
         showProject={(id) => {
@@ -615,8 +640,12 @@ function Section({
   contact,
   showContact,
   documentRequest,
+  contacts,
+  refreshContacts,
 }: ShellProps & {
   documentRequest?: OpenDocumentDetail | null
+  contacts: DirectorySnapshot
+  refreshContacts: () => void
   contact?: ContactLinkTarget
   showContact: (ref: ContactLinkTarget) => void
   tab: AppSection
@@ -634,6 +663,18 @@ function Section({
   const api = window.desktop!.sdkOffice!,
     chat = window.desktop!.chatTools!
   const reader = useSdkReader(bridge, targetId, tab === "chat")
+  const scope = reader.scope
+  useEffect(() => {
+    if (!scope) return
+    let last = -Infinity
+    const restored = () => {
+      if (Date.now() - last < 3000) return
+      last = Date.now()
+      void chat.retryConnection(scope).catch(() => {})
+    }
+    window.addEventListener("online", restored)
+    return () => window.removeEventListener("online", restored)
+  }, [chat, scope])
   const [resuming, setResuming] = useState(false)
   async function resumeQueue() {
     if (!reader.scope || resuming) return
@@ -650,12 +691,10 @@ function Section({
   const { showToast } = useAnimatedToast()
   const viewport = useRef<HTMLDivElement>(null),
     composer = useRef<SdkComposerHandle>(null)
-  const [drafts, setDrafts] = useState(new Set<string>())
   const [action, showAction] = useState<"group" | "app" | "project">()
-  const [directory, setDirectory] = useState<DesktopContactDirectory>()
-  const [refresh, reload] = useState(0)
-  const draft = reader.view?.draft,
-    selected = reader.view?.target.conversationId
+  const [dialogDirectory, setDialogDirectory] = useState<DesktopContactDirectory>()
+  const directory = dialogDirectory ?? (action === "app" ? undefined : contacts.directory)
+  const selected = reader.view?.target.conversationId
   const rooms = reader.rooms ?? []
   const room = rooms.find((r) => r.id === selected)
   const conversations = useMemo(() => reader.rooms?.map(conversationRow) ?? [], [reader.rooms])
@@ -677,29 +716,41 @@ function Section({
     }
   }, [nextExpiry, clock])
   useEffect(() => {
-    if (!reader.rooms) return
-    setUnread(reader.rooms.some((r) => !r.muted && r.unread > 0))
-    if (tab !== "chat" || !jump || !reader.rooms.some((r) => r.id === jump.conversationId)) return
-    reader.select(
-      jump.conversationId,
-      jump.messageId ? { mode: "locate", messageId: jump.messageId } : { mode: "latest" },
-    )
-    handled()
-  }, [reader.rooms, reader.select, tab, jump, handled, setUnread])
+    setUnread(hasUnmutedUnreadConversations(conversations, tab === "chat" ? selected : null))
+  }, [conversations, selected, tab, setUnread])
   useEffect(() => {
+    if (tab !== "chat" || !jump || !reader.rooms?.some((r) => r.id === jump.conversationId)) return
+    const visible =
+      jump.messageId &&
+      selected === jump.conversationId &&
+      reader.view?.query.mode === "latest" &&
+      focusVisibleMessage(document.querySelector("[data-chat-history]"), jump.messageId)
+    if (!visible) {
+      reader.select(
+        jump.conversationId,
+        jump.messageId ? { mode: "locate", messageId: jump.messageId } : { mode: "latest" },
+      )
+    }
+    handled()
+  }, [reader.rooms, reader.select, reader.view?.query.mode, selected, tab, jump, handled])
+  useEffect(() => {
+    if (!action) {
+      setDialogDirectory(undefined)
+      return
+    }
     let live = true
     // 仅通过已绑定目录取得授权。头像请求只使用受控的实体 ID。
     void unwrap(
       api.directory({
         targetId,
-        refresh: action === "app" ? "if-missing" : !!action || refresh > 0,
+        refresh: action === "app" ? "if-missing" : true,
       }),
     )
       .then((book) => {
-        if (live) setDirectory(book)
+        if (live) setDialogDirectory(book)
       })
       .catch(() => {
-        if (live && action) {
+        if (live) {
           if (action === "app") showAction(undefined)
           showToast({ status: "error", title: "无法加载通讯录" })
         }
@@ -707,19 +758,10 @@ function Section({
     return () => {
       live = false
     }
-  }, [action, api, targetId, refresh, showToast])
+  }, [action, api, targetId, showToast])
   useEffect(() => {
     if (selected) previous.current = selected
-    if (!selected || !draft || draft.loading) return
-    const dirty = !!(draft.content.text || draft.content.replyTarget || draft.review)
-    setDrafts((last) => {
-      if (last.has(selected) === dirty) return last
-      const next = new Set(last)
-      if (dirty) next.add(selected)
-      else next.delete(selected)
-      return next
-    })
-  }, [selected, draft, previous])
+  }, [selected, previous])
   async function found(result: LocalSearchResult) {
     if (result.kind === "message") {
       go(result.conversationId, result.id)
@@ -749,10 +791,7 @@ function Section({
     resolvedTheme: theme,
     mentionLabelResolver: () => undefined,
     onCreateGroup: () => showAction("group"),
-    onCreateApp: () => {
-      setDirectory(undefined)
-      showAction("app")
-    },
+    onCreateApp: () => showAction("app"),
     onCreateProject: () => showAction("project"),
     onSelectSearchResult: found,
     onSearchResultCloseAutoFocus: () => composer.current?.focus(),
@@ -772,7 +811,7 @@ function Section({
             viewportRef={viewport}
             conversations={visible}
             currentUserId={user.id}
-            draftConversationIds={drafts}
+            draftPreviews={reader.draftPreviews}
             loading={!reader.rooms}
             selectedId={selected ?? null}
             avatarFor={(id) => avatar(rooms.find((r) => r.id === id))}
@@ -780,7 +819,7 @@ function Section({
               if (id !== selected) reader.select(id)
             }}
             onRefresh={() => {
-              reload((n) => n + 1)
+              refreshContacts()
               reader.retry()
             }}
             onSetPinned={async (conversationId, enabled) => {
@@ -847,8 +886,8 @@ function Section({
           organizationName={connection.info.organizationName || "通讯录"}
           serverUrl={connection.server.url}
           onOpenConversation={go}
-          onRefresh={() => reload((n) => n + 1)}
-          refreshKey={refresh}
+          onRefresh={refreshContacts}
+          snapshot={contacts}
         />
       ) : tab === "documents" ? (
         <DocumentsPage targetId={targetId} request={documentRequest} />
@@ -883,7 +922,7 @@ function Section({
           credentials={null}
           onClose={() => {
             showAction(undefined)
-            reload((n) => n + 1)
+            refreshContacts()
           }}
           onChanged={() => undefined}
           onAvatarChanged={() => undefined}

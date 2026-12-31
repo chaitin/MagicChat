@@ -7,6 +7,7 @@ import type { DesktopConversation } from "../src/shared/account-data.ts"
 import { groupConversationList } from "../src/renderer/features/chat/conversation-list-order.ts"
 import { canPinConversation } from "../src/renderer/features/chat/conversation-action-policy.ts"
 import * as unread from "../src/renderer/features/chat/conversation-unread.ts"
+import * as preview from "../src/renderer/features/chat/conversation-list-preview.ts"
 
 type Node = { type: any; props: Record<string, any> }
 type Row = { id: string; unread: boolean }
@@ -88,7 +89,7 @@ function component(path: string, name: string) {
       if (name === "../conversation-list-order") return { groupConversationList }
       if (name === "../conversation-action-policy") return { canPinConversation }
       if (name === "../conversation-unread") return unread
-      if (name === "../conversation-list-preview") return { formatConversationSummary: () => "" }
+      if (name === "../conversation-list-preview") return preview
       if (name.endsWith("animated-toast-provider"))
         return { useAnimatedToast: () => ({ showToast: noop }) }
       if (name === "@/features/rtc/rtc-provider") return { useRTCModuleActions: () => null }
@@ -150,7 +151,7 @@ function sidebar(
       loading,
       currentUserId: "user",
       targetId: "account",
-      draftConversationIds: new Set(),
+      draftPreviews: new Map(),
       resolvedTheme: "light",
       mentionLabelResolver: () => "",
       onSelect: (id: string) => selections.push(id),

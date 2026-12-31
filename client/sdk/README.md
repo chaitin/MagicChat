@@ -369,6 +369,7 @@ stop()
 
 - `current()` 是同步、不可变的只读快照，不触发网络或数据库操作。`lifecycle` 依次表示 `idle`、`starting`、`active`、`closing`、`closed`，认证失效或终止故障分别保留 `expired`、`failed`；终止后不再推送变化。切换账号使用新实例的状态。快照不代替关闭回执。
 - `online` 表示当前实例是否允许联网，`connection` 是 `offline / connecting / ready / disconnected`。套接字临时断开时仍允许 HTTP，主动离线则立即停用。`lastFullSync` 只记录最近一次带 `scope: 'all'` 的完整报告：`null`（尚无）、`complete`（无失败项）、`partial`（有失败项）。不把局部补拉、登录或断线重连当作完成全量同步。
+- 先部署支持 10 秒 Ping、30 秒 Pong 超时和 V2 `system.ping` 的服务端。桌面 25 秒收不到 Ping 或业务数据时终止连接；Web 空闲 10 秒发一次应用探测，15 秒无响应触发断线。Android 仅聊天连接使用 OkHttp 的 10 秒 Ping 间隔，下一周期未收到 Pong 则断开；iOS 使用 URLSession 主动探测。各宿主复用内核的重连和补同步，不以设备前台上报作为连接存活依据。
 - `SDKError.outcome` 仍表示命令有没有交给内部通道。新增 `execution` 说明**这次调用失败时能确认什么**：`not_started` 尚未进入实际操作，`rejected` 有明确拒绝证据，`unknown` 无法确认。旧宿主没有传递证据、提交后取消等待、异常回执或多步骤已有副作用时保守处理。文本草稿只有在确认未受理时才直接恢复，回执丢失仍要核对。
 - `SDKError.recovery` 只提供下一步建议，不自动执行：`none` 不直接重试，`retry` 故障解除后可重试，`retry_with_same_key` 使用原幂等键及相同操作参数（例如转发），`reconcile` 先核对原操作，`reauthenticate` 先重新认证。`retryable` 仍只描述故障的可恢复性。重新认证也不代表允许重放写入。消息发送成功仍只表示**本地受理**，最终投递看原有状态事件；已有本地任务应使用 `messages.retry(localId)`，不要再调一次 `send`。
 - 会话查询和订阅新增 `historyVisibleFromSeq`、`lastEventSeq`、`lastMessageAt`、`lastMentionedSeq`、`lastChoiceSeq`、`topicName`。`lastReadSeq` 是本地有效位置（包括待上报和历史起点约束），`confirmedReadSeq` 只表示服务端已确认位置，不能互换。

@@ -34,18 +34,23 @@ export function mergeWindow(
       messages: state.messages.map((m) => updates.get(m.id) ?? m),
       latestKnownSeq: head,
       pendingLatestMessageCount:
-        state.pendingLatestMessageCount + head - state.latestKnownSeq,
+        state.viewMode === "history"
+          ? state.pendingLatestMessageCount + head - state.latestKnownSeq
+          : head - end,
     }
   }
   if (page.gap && direction !== "latest") return state
   const previous = state.messages.filter((m) => !m.deliveryStatus)
-  if (page.gap && end > 0) {
-    return {
-      ...state,
-      messages: [...previous, ...next.messages.filter((m) => m.deliveryStatus)],
-    }
-  }
-  const incoming = next.messages.filter((m) => !m.deliveryStatus)
+  // WS 可能先交付 [1,2,3,35]。区间未确认时只追加相邻行，不能把补页起点从 3 推到 35。
+  // 完整页由 SDK 校验，允许合法的稀疏序号。
+  let through = end
+  const incoming = next.messages.filter((m) => {
+    if (m.deliveryStatus) return false
+    if (!page.gap || !end || m.seq <= through) return true
+    if (m.seq !== through + 1) return false
+    through = m.seq
+    return true
+  })
   const pending = (
     direction === "latest" ? next.messages : state.messages
   ).filter((m) => m.deliveryStatus)
@@ -56,7 +61,7 @@ export function mergeWindow(
     oldestSeq: merged[0]?.seq ?? 0,
     newestSeq: merged.at(-1)?.seq ?? 0,
   }
-  if (direction === "latest" && page.gap) pageInfo.hasMoreAfter = true
+  if (direction === "latest" && page.gap && !end) pageInfo.hasMoreAfter = true
   if (direction === "before")
     pageInfo.hasMoreAfter = state.page?.hasMoreAfter ?? false
   if (direction === "after" && pageInfo.newestSeq < head)
@@ -84,6 +89,7 @@ export function mergeWindow(
       ...pending.filter((m) => !keys.has(m.clientMessageId)),
     ],
     latestKnownSeq: head,
+    syncPending: direction === "before" ? state.syncPending : page.gap,
     viewMode: history ? "history" : "latest",
     pendingLatestMessageCount: history ? state.pendingLatestMessageCount : 0,
   }

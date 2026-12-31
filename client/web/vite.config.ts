@@ -69,6 +69,7 @@ function sdkAssets(): Plugin {
         "core.wasm",
         "hosts/web.js",
         "hosts/web/client.js",
+        "hosts/common/heartbeat.js",
         "hosts/web/speech.js",
         "typescript/common/state.js",
         "typescript/common/projection.js",

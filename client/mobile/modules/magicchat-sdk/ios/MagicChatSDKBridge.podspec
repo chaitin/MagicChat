@@ -14,5 +14,5 @@ Pod::Spec.new do |s|
   s.source_files = '*.swift', 'sdk/Sources/MagicChatSDK/**/*.swift'
   s.vendored_frameworks = 'sdk/MagicChatCore.xcframework'
   s.libraries = 'sqlite3'
-  s.frameworks = 'Security', 'SystemConfiguration'
+  s.frameworks = 'Security', 'SystemConfiguration', 'Network'
 end

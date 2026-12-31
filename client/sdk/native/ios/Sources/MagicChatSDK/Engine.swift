@@ -12,6 +12,7 @@ public final class Engine: @unchecked Sendable {
     private var transport: Transport?
     private var closed = false
     private var socket: URLSessionWebSocketTask?
+    private var heartbeat: DispatchWorkItem?
     private var speech: URLSessionWebSocketTask?
     private var speechId: String?
     private var speechOutput: ((String) -> Void)?
@@ -277,11 +278,34 @@ public final class Engine: @unchecked Sendable {
                     owner.socket = ws
                     ws.resume()
                     owner.read(ws, epoch)
+                    owner.schedulePing(ws, epoch)
                 }
             } catch {
                 self?.lost(epoch, error)
             }
         }
+    }
+
+    // URLSession 不暴露对端的 Ping。串行队列只保留一次探测或它的超时，旧连接回调不得操作新连接。
+    private func schedulePing(_ ws: URLSessionWebSocketTask, _ epoch: Int) {
+        let ping = DispatchWorkItem { [weak self, weak ws] in
+            guard let self, let ws, self.generation == epoch else { return }
+            let deadline = DispatchWorkItem { [weak self] in
+                self?.lost(epoch, TransportError("timeout"))
+            }
+            self.heartbeat = deadline
+            self.queue.asyncAfter(deadline: .now() + 15, execute: deadline)
+            ws.sendPing { [weak self, weak ws] error in
+                self?.queue.async { [weak self, weak ws] in
+                    guard let self, let ws, self.generation == epoch else { return }
+                    self.heartbeat?.cancel()
+                    if let error { self.lost(epoch, error) }
+                    else { self.schedulePing(ws, epoch) }
+                }
+            }
+        }
+        heartbeat = ping
+        queue.asyncAfter(deadline: .now() + 10, execute: ping)
     }
 
     private func read(_ ws:URLSessionWebSocketTask,_ epoch:Int){
@@ -354,5 +378,12 @@ public final class Engine: @unchecked Sendable {
         speech = nil; speechId = nil; speechBytes = 0
         speechOutput?(""); speechOutput = nil
     }
-    private func stopSocket(){finishSpeech();generation+=1;socket?.cancel(with:.goingAway,reason:nil);socket=nil}
+    private func stopSocket() {
+        heartbeat?.cancel()
+        heartbeat = nil
+        finishSpeech()
+        generation += 1
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+    }
 }

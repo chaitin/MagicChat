@@ -18,10 +18,7 @@ import { getConversationDisplayName } from "@/lib/conversation-avatar-presentati
 import { isBuiltinAssistantConversation } from "@/lib/client-data-state"
 import { createConversationMentionLabelResolver } from "@/lib/conversation-mention-labels"
 import { cn } from "@/lib/utils"
-import {
-  getConversationListDescription,
-  getConversationListPreview,
-} from "./conversation-preview"
+import { getConversationListPreview } from "./conversation-preview"
 
 type ConversationSidebarRowProps = {
   appsById: ReadonlyMap<string, ContactApp>
@@ -65,28 +62,20 @@ export const ConversationSidebarRow = React.memo(
     const lastMessageTime = formatActivityTime(
       conversation.lastMessageAt ?? conversation.createdAt
     )
-    const preview = getConversationListPreview({
-      draftText,
-      hasUnreadMention:
-        conversation.lastMentionedSeq > conversation.lastReadSeq,
-      hasUnreadChoice: conversation.lastChoiceSeq > conversation.lastReadSeq,
-      lastChoiceSeq: conversation.lastChoiceSeq,
-      lastMentionedSeq: conversation.lastMentionedSeq,
-      messageDescription: getConversationListDescription(
-        conversation,
-        lastCachedMessage,
-        createConversationMentionLabelResolver({
-          appsById,
-          contactsById,
-          conversation,
-          currentUser,
-        }),
-        currentUser,
+    const preview = getConversationListPreview(
+      conversation,
+      lastCachedMessage,
+      createConversationMentionLabelResolver({
+        appsById,
         contactsById,
-        appsById
-      ),
-      selected,
-    })
+        conversation,
+        currentUser,
+      }),
+      currentUser,
+      contactsById,
+      appsById,
+      { selected, draftText }
+    )
     return (
       <ConversationListItemMenu
         dismissing={dismissing}

@@ -116,6 +116,15 @@ export function installDirectory(
       send(OFFICE.presence, value),
     ),
   )
+  // 独立于 searchLocal，综合搜索和本地分类都不能触发云端消息查询。
+  route(OFFICE.searchCloud, (_ctx, raw) => {
+    const { targetId, requestId, keyword } = raw as OfficeInput<"searchCloud">
+    return controller.reader(targetId).searchCloud(requestId, keyword)
+  })
+  route(OFFICE.cancelCloudSearch, async (_ctx, raw) => {
+    const { targetId, requestId } = raw as OfficeInput<"cancelCloudSearch">
+    return controller.reader(targetId).cancelCloudSearch(requestId)
+  })
   route(data.searchLocal, async ({ directory, session }, raw): Promise<LocalSearchResponse> => {
     const { targetId, query, category } = raw as LocalSearchInput
     if (
@@ -130,7 +139,7 @@ export function installDirectory(
     const list =
       category === "messages"
         ? null
-        : await directory.ensureDirectory().catch((error) => {
+        : await directory.searchNames(category, keyword).catch((error) => {
             session.check()
             const problem = directoryProblem(error)
             if (category !== "all") throw problem
@@ -148,21 +157,9 @@ export function installDirectory(
     return {
       ...(directoryError && { directoryError }),
       messages,
-      contacts: section(
-        (list?.users ?? [])
-          .filter((u) => (u.name + " " + u.nickname).toLocaleLowerCase().includes(keyword))
-          .map((u) => ({ ...u, kind: "contact" as const })),
-      ),
-      groups: section(
-        (list?.groups ?? [])
-          .filter((g) => g.name.toLocaleLowerCase().includes(keyword))
-          .map((g) => ({ ...g, kind: "group" as const })),
-      ),
-      apps: section(
-        (list?.apps ?? [])
-          .filter((a) => a.name.toLocaleLowerCase().includes(keyword))
-          .map((a) => ({ ...a, kind: "app" as const })),
-      ),
+      contacts: section((list?.users ?? []).map((u) => ({ ...u, kind: "contact" as const }))),
+      groups: section((list?.groups ?? []).map((g) => ({ ...g, kind: "group" as const }))),
+      apps: section((list?.apps ?? []).map((a) => ({ ...a, kind: "app" as const }))),
     }
   })
   route(OFFICE.open, ({ directory }, raw) => directory.open(raw as OfficeInput<"open">))

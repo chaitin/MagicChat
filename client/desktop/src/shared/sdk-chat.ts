@@ -29,6 +29,9 @@ export type ReadRoom = {
   canRead: boolean
   lastRead: number
   lastSeq: number
+  lastChoiceSeq?: number
+  lastMentionedSeq?: number
+  lastMessageSender?: import("./account-data").DesktopConversationLastMessageSender
   summary: string
   time: number | null
 }
@@ -80,7 +83,7 @@ export type ReadPage = {
 export type ReadScope = { targetId: string; viewId: string }
 export type ReadMove = ChatTarget & { direction: "before" | "after" | "latest" }
 export type ReadQuery = { conversationId: string; requestId: string } & (
-  | { mode: "latest" }
+  | { mode: "latest"; focusMessageId?: string }
   | { mode: "before" | "after"; seq: number }
   | { mode: "locate"; messageId: string }
 )
@@ -103,6 +106,7 @@ export type ReadUpdate = ReadScope &
         status: import("./sdk-tools").LiveStatus
       }
     | { type: "rooms"; rooms: ReadRoom[] }
+    | { type: "draftPreviews"; items: [string, string][] }
     | { type: "connection"; state: "ready" | "connecting" | "disconnected" | "offline" }
     | { type: "queueError"; conversationId?: string; message: string }
     | { type: "page"; requestId: string; conversationId: string; page: ReadPage; range?: ReadQuery }

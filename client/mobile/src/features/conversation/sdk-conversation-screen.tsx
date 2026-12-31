@@ -45,6 +45,7 @@ import { SDKComposer, OfflineDraft } from "@/features/conversation/composer/sdk-
 import { ConversationConsent } from "@/features/conversation/composer/conversation-consent"
 
 export function SDKConversation({
+  loading,
   routeActive = true,
   initialMessageId = "",
   session,
@@ -56,6 +57,7 @@ export function SDKConversation({
 }: {
   session: SDKSession
   conversation: ClientConversation
+  loading: React.ReactElement
   onDetails?: () => void
   routeActive?: boolean
   initialMessageId?: string
@@ -225,6 +227,7 @@ export function SDKConversation({
       ) : null}
       <StickerViewport client={session.client} active={inChat && !actions.forward} visible={visible}>
         <ConversationTimeline
+          loading={loading}
           page={history}
           position={position}
           display={{
@@ -319,7 +322,7 @@ export function SDKConversation({
             />
           </View>
         </>
-      ) : actions.selection ? null : (
+      ) : actions.selection || (history.isLoading && !history.error) ? null : (
         <Text style={{ color: colors.textSecondary, textAlign: "center", padding: 12 }}>
           {permissions.read ? "当前会话无法发言" : "当前会话暂不可用"}
         </Text>

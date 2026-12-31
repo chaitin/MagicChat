@@ -35,16 +35,16 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import type { MentionLabelResolver } from "@/lib/message-mentions"
 import { cn } from "@/lib/utils"
 import { groupConversationList } from "../conversation-list-order"
-import { formatConversationSummary } from "../conversation-list-preview"
+import { getConversationPreview } from "../conversation-list-preview"
 import { canPinConversation } from "../conversation-action-policy"
-import { conversationUnreadIndicator, hasUnreadMention } from "../conversation-unread"
+import { conversationUnreadIndicator } from "../conversation-unread"
 
 export const ConversationSidebar = memo(function ConversationSidebar({
   avatarFor,
   viewportRef,
   conversations,
   currentUserId,
-  draftConversationIds,
+  draftPreviews,
   loading,
   selectedId,
   targetId,
@@ -65,7 +65,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
   viewportRef: Ref<HTMLDivElement>
   conversations: DesktopConversation[]
   currentUserId: string
-  draftConversationIds: ReadonlySet<string>
+  draftPreviews: ReadonlyMap<string, string>
   loading: boolean
   selectedId: string | null
   targetId: string
@@ -187,7 +187,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                       avatarFor={avatarFor}
                       conversations={pinned}
                       currentUserId={currentUserId}
-                      draftConversationIds={draftConversationIds}
+                      draftPreviews={draftPreviews}
                       selectedId={selectedId}
                       targetId={targetId}
                       resolvedTheme={resolvedTheme}
@@ -206,7 +206,7 @@ export const ConversationSidebar = memo(function ConversationSidebar({
                       avatarFor={avatarFor}
                       conversations={regular}
                       currentUserId={currentUserId}
-                      draftConversationIds={draftConversationIds}
+                      draftPreviews={draftPreviews}
                       selectedId={selectedId}
                       targetId={targetId}
                       resolvedTheme={resolvedTheme}
@@ -265,7 +265,7 @@ function ConversationGroup({
   avatarFor,
   conversations,
   currentUserId,
-  draftConversationIds,
+  draftPreviews,
   selectedId,
   targetId,
   resolvedTheme,
@@ -279,7 +279,7 @@ function ConversationGroup({
   avatarFor?: (id: string) => ReactNode
   conversations: DesktopConversation[]
   currentUserId: string
-  draftConversationIds: ReadonlySet<string>
+  draftPreviews: ReadonlyMap<string, string>
   selectedId: string | null
   targetId: string
   resolvedTheme: "light" | "dark"
@@ -294,6 +294,13 @@ function ConversationGroup({
     <ItemGroup className="has-data-[size=sm]:gap-1">
       {conversations.map((conversation) => {
         const active = conversation.id === selectedId
+        const preview = getConversationPreview(
+          conversation,
+          mentionLabelResolver,
+          currentUserId,
+          active,
+          draftPreviews.get(conversation.id),
+        )
         const pending = pendingAction?.conversationId === conversation.id
         const pinning = pending && pendingAction.type === "pin"
         const muting = pending && pendingAction.type === "mute"
@@ -345,18 +352,10 @@ function ConversationGroup({
                       </span>
                     </div>
                     <p className="flex min-w-0 items-center gap-0.5 text-left text-xs leading-normal font-normal text-muted-foreground">
-                      {hasUnreadMention(conversation) ? (
-                        <span className="shrink-0 text-destructive">[有人@我]</span>
-                      ) : !active && draftConversationIds.has(conversation.id) ? (
-                        <span className="shrink-0 text-destructive">[草稿]</span>
-                      ) : null}
-                      <span className="min-w-0 flex-1 truncate">
-                        {formatConversationSummary(
-                          conversation,
-                          mentionLabelResolver,
-                          currentUserId,
-                        )}
-                      </span>
+                      {preview.alertLabel && (
+                        <span className="shrink-0 text-destructive">{preview.alertLabel}</span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{preview.description}</span>
                       {conversation.notificationMuted && (
                         <HugeiconsIcon
                           icon={NotificationOff01Icon}

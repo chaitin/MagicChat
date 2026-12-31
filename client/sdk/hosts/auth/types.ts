@@ -19,6 +19,7 @@ export type AuthUser = {
 }
 export type Provider = { key: string; name: string }
 export type AppInfo = {
+  desktopBrowserLogin?: boolean
   authenticated?: boolean
   appName: string
   organizationName: string
@@ -32,10 +33,13 @@ export type AuthWindow = {
   startUrl: string
   callbackUrl: string
   signal: AbortSignal
+  /** 仅支持系统浏览器授权的服务端提供。宿主验证本机回调后用一次性码和 PKCE 校验值完成授权。 */
+  desktopBrowser?: {
+    startUrl: string
+    redeem(code: string, verifier: string): Promise<{ callbackUrl: string; token: string }>
+  }
 }
-export type NativeAuthorize = (
-  request: AuthWindow,
-) => Promise<{ callbackUrl: string; token: string }>
+export type NativeAuthorize = (request: AuthWindow) => Promise<{ callbackUrl: string; token: string }>
 export type WebAuthorize = (request: AuthWindow) => Promise<{ callbackUrl: string }>
 export class AuthError extends TransportError {
   /** 仅标识原生登录失败的步骤，不附带请求参数、响应或凭据。 */

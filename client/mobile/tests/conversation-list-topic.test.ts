@@ -274,8 +274,8 @@ test("builds nested topic rows and omits stale, archived, and orphan topics", ()
   );
 });
 
-test("prefixes senders only for groups and group topics", () => {
-  const now = new Date("2026-07-30T08:00:00Z");
+test("群聊及所有话题展示其他发送者，应用会话不加前缀", () => {
+  const now = new Date("2026-07-30T08:00:00Z")
   const group = conversation({
     id: "group",
     lastMessageSender: sender("user-2", "张三", "小张"),
@@ -333,13 +333,13 @@ test("prefixes senders only for groups and group topics", () => {
     }).map((item) => [item.conversation.id, item.description]),
   );
 
-  assert.equal(descriptions.get("group"), "小张：群聊消息");
-  assert.equal(descriptions.get("group-topic"), "小张：话题回复");
-  assert.equal(descriptions.get("app"), "应用消息");
-  assert.equal(descriptions.get("app-topic"), "应用话题回复");
-});
+  assert.equal(descriptions.get("group"), "小张：群聊消息")
+  assert.equal(descriptions.get("group-topic"), "小张：话题回复")
+  assert.equal(descriptions.get("app"), "应用消息")
+  assert.equal(descriptions.get("app-topic"), "小张：应用话题回复")
+})
 
-test("uses only cached messages for conversation summaries", () => {
+test("没有缓存消息时使用已有的会话摘要", () => {
   const item = buildConversationListItems({
     contacts: EMPTY_CONTACTS,
     conversations: [conversation({ lastMessageSummary: "服务端摘要" })],
@@ -347,8 +347,8 @@ test("uses only cached messages for conversation summaries", () => {
     keyword: "",
   })[0];
 
-  assert.equal(item?.description, "暂无消息");
-});
+  assert.equal(item?.description, "服务端摘要")
+})
 
 function conversation(
   overrides: Partial<ClientConversation> = {},

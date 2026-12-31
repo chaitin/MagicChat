@@ -117,6 +117,7 @@ export function SidebarSearchHeader({
         </DropdownMenu>
       </header>
       <GlobalSearchDialog
+        key={targetId}
         open={searchOpen}
         targetId={targetId}
         theme={theme}

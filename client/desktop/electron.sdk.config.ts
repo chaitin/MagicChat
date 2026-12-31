@@ -8,6 +8,8 @@ export default defineConfig({
   main: {
     define: { __SDK_PRIMARY__: "false" },
     build: {
+      // 隔离验收目录只复制主进程产物，不能依赖开发机上的拼音库。
+      externalizeDeps: { exclude: ["pinyin-pro"] },
       outDir: resolve(out, "main"),
       rollupOptions: {
         preserveEntrySignatures: "strict",

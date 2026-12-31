@@ -191,10 +191,20 @@ export function LoginForm(props: LoginFormProps) {
                         className={providerPending ? "animate-spin" : undefined}
                         aria-hidden
                       />
-                      {providerPending ? "正在登录" : `使用 ${provider.name} 登录`}
+                      {providerPending ? "正在等待授权…" : `使用 ${provider.name} 登录`}
                     </BeButton>
                   )
                 })}
+                {pending === "third-party" && window.desktop?.auth.accounts && (
+                  <BeButton
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void form.cancelThirdParty()}
+                  >
+                    取消登录
+                  </BeButton>
+                )}
               </div>
             </div>
           )}

@@ -5,6 +5,18 @@ import type { ChatTarget } from "../../../shared/sdk-compose"
 type Direction = ReadMove["direction"]
 type Move = { direction: Direction; query: ReadQuery; anchor?: HTMLElement; offset: number }
 
+export function focusVisibleMessage(area: Element | null, messageId: string) {
+  const node = Array.from(area?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find(
+    (item) => item.dataset.messageId === messageId,
+  )
+  if (!node) return false
+  node.scrollIntoView({ block: "center" })
+  node.animate([{ backgroundColor: "var(--muted)" }, { backgroundColor: "transparent" }], {
+    duration: 900,
+  })
+  return true
+}
+
 function scrollToLatest(el: HTMLElement) {
   el.scrollTo({
     top: el.scrollHeight,
@@ -77,8 +89,8 @@ export function useChatViewport(
     const request = pending.current
     if (!initialized.current) {
       initialized.current = true
-      if (query.mode === "locate")
-        el.querySelector("[data-anchor]")?.scrollIntoView({ block: "center" })
+      const anchor = el.querySelector("[data-anchor]")
+      if (anchor) anchor.scrollIntoView({ block: "center" })
       else el.scrollTop = query.mode === "after" ? 0 : el.scrollHeight
     } else if (request && request.query !== query) {
       pending.current = null

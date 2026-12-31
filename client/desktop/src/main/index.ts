@@ -26,7 +26,6 @@ import {
   shell,
   Tray,
   type IpcMainInvokeEvent,
-  type NativeImage,
 } from "electron"
 import { ACCOUNT_DATA_CHANNELS } from "../shared/account-data"
 import { AuthFailure, isAuthenticationFailure, isRecord } from "../shared/auth"
@@ -73,7 +72,7 @@ import { assertTaskWindowAccountRequest, parseTaskWindowChange } from "./task-wi
 import { TaskWindows } from "./task-windows"
 import { isTrustedReleaseUrl } from "./update-service"
 import { UpdateManager, updateCacheDirectory } from "./update-manager"
-import { createUnreadAttention } from "./unread-attention"
+import { createUnreadAttention, windowsTrayImages } from "./unread-attention"
 import { centerWindowWithinWorkArea } from "./window-position"
 
 // WSLg 不会稳定继承 Windows 的 DPI，且硬件视频合成可能只播放声音而显示黑屏。
@@ -271,24 +270,6 @@ function clearUnreadAttention() {
   if (process.platform === "darwin") tray?.setTitle("")
 }
 
-function createDimmedTrayImage(image: NativeImage): NativeImage {
-  const dimmed = nativeImage.createEmpty()
-  const size = image.getSize()
-  for (const scaleFactor of image.getScaleFactors()) {
-    const bitmap = Buffer.from(image.toBitmap({ scaleFactor }))
-    for (let offset = 3; offset < bitmap.length; offset += 4) {
-      bitmap[offset] = Math.round(bitmap[offset] * 0.1)
-    }
-    dimmed.addRepresentation({
-      buffer: bitmap,
-      width: Math.round(size.width * scaleFactor),
-      height: Math.round(size.height * scaleFactor),
-      scaleFactor,
-    })
-  }
-  return dimmed
-}
-
 function createTray() {
   const isMac = process.platform === "darwin"
   const blinkTray = process.platform === "win32"
@@ -299,16 +280,13 @@ function createTray() {
   const source = nativeImage.createFromPath(iconPath)
   if (source.isEmpty()) throw new Error("无法加载托盘图标")
   if (isMac) source.setTemplateImage(true)
-  const trayImage =
-    process.platform === "win32"
-      ? nativeImage.createFromBuffer(source.toPNG({ scaleFactor: 2 }))
-      : source
-  const dimmedImage = blinkTray ? createDimmedTrayImage(trayImage) : null
+  const images = blinkTray ? windowsTrayImages(source, nativeImage) : undefined
+  const trayImage = images?.normal ?? source
   tray = new Tray(trayImage)
   unreadAttention = createUnreadAttention({
     blink: blinkTray,
     showDimmed: (dimmed) => {
-      if (dimmedImage) tray?.setImage(dimmed ? dimmedImage : trayImage)
+      if (images) tray?.setImage(dimmed ? images.dimmed : images.normal)
     },
     setTaskbarAttention: (enabled) => {
       if (process.platform === "win32" && mainWindow && !mainWindow.isDestroyed()) {

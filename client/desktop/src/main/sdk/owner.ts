@@ -255,6 +255,7 @@ export function createAccountOwner({
           manager.current()?.client === session.client &&
           !lifetime.signal.aborted,
         selected: () => binding.reader?.foreground(),
+        resumeMessages: () => binding.reader?.resumeMessages(),
       })
     return connection
   }
@@ -384,6 +385,7 @@ export function createAccountOwner({
     async thirdParty(
       input: ThirdPartySignInInput,
       authorize: (server: ServerProfile, name: string) => NativeAuthorize,
+      signal?: AbortSignal,
     ) {
       const {
         connection: { server, info },
@@ -395,7 +397,7 @@ export function createAccountOwner({
           target(server),
           input.providerKey,
           authorize(server, provider.name),
-          lifetime.signal,
+          signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal,
         ),
       ).catch((error) => loginFailure(error, "third-party"))
     },

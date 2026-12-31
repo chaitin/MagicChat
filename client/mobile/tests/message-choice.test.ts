@@ -16,11 +16,8 @@ import {
   applyMessageChoiceState,
   isMessageChoiceAnswered,
   updateMessageChoiceDraft,
-} from "../src/domain/messages/message-choices.ts";
-import {
-  formatConversationUnreadDescription,
-  getConversationUnreadAlertLabel,
-} from "../src/features/messages/conversation-list-model.ts";
+} from "../src/domain/messages/message-choices.ts"
+import { conversationPreview } from "../../shared/conversation-preview.ts"
 
 const choiceBody: ClientChoiceMessageBody = {
   content: "请选择",
@@ -350,14 +347,15 @@ test("choice unread wins mention ties and removes duplicate choice prefix", () =
     lastChoiceSeq: 5,
     lastMentionedSeq: 5,
     lastReadSeq: 4,
-  };
-  assert.equal(getConversationUnreadAlertLabel(tied), "[选择]");
+  }
+  const row = {
+    ...tied,
+    lastMessageSender: { type: "user", name: "张三", id: "other" },
+    lastMessageSummary: "[选择] 问题",
+  }
+  assert.deepEqual(conversationPreview(row, "me"), { alertLabel: "[选择]", description: "张三：问题" })
   assert.equal(
-    formatConversationUnreadDescription("张三：[选择] 问题", "[选择]"),
-    "张三：问题",
-  );
-  assert.equal(
-    getConversationUnreadAlertLabel({ ...tied, lastMentionedSeq: 6 }),
-    "[有人 @ 我]",
-  );
-});
+    conversationPreview({ ...row, lastMentionedSeq: 6 }, "me").alertLabel,
+    "[有人 @ 我]"
+  )
+})

@@ -98,13 +98,7 @@ export function DesktopOptions() {
           )}
           {status && (
             <section className="grid gap-2 border-t pt-3 text-sm text-muted-foreground">
-              <p>
-                {!status.tray
-                  ? "当前没有可用托盘，关闭主窗口会退出。"
-                  : status.keep
-                    ? "关闭主窗口后保留在托盘，可用托盘菜单退出。"
-                    : "关闭主窗口会退出，可从托盘菜单选择后台运行。"}
-              </p>
+              <p>关闭主窗口会退出。</p>
               <p>
                 {!desktop.sdkPrimary && "候选版不接收正式版自动更新。"}
                 升级前请先核对待发消息和草稿。

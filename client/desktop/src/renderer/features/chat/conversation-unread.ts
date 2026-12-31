@@ -22,11 +22,16 @@ export function hasUnreadMention(
   )
 }
 
+// 当前会话收信后，自动已读的回写可能晚于未读快照。仅在导航红点中排除它。
 export function hasUnmutedUnreadConversations(
-  conversations: ReadonlyArray<Pick<DesktopConversation, "unreadCount" | "notificationMuted">>,
+  conversations: ReadonlyArray<
+    Pick<DesktopConversation, "unreadCount" | "notificationMuted"> & { id?: string }
+  >,
+  selectedId: string | null = null,
 ): boolean {
   return conversations.some(
     (conversation) =>
+      conversation.id !== selectedId &&
       !conversation.notificationMuted &&
       Number.isFinite(conversation.unreadCount) &&
       conversation.unreadCount > 0,

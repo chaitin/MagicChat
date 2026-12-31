@@ -1,9 +1,14 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import type { DesktopConversation } from "../src/shared/account-data.ts"
-import { formatConversationSummary } from "../src/renderer/features/chat/conversation-list-preview.ts"
+import { getConversationPreview } from "../src/renderer/features/chat/conversation-list-preview.ts"
 
 const noMentions = () => undefined
+const formatConversationSummary = (
+  row: DesktopConversation,
+  resolve: Parameters<typeof getConversationPreview>[1],
+  userId: string,
+) => getConversationPreview(row, resolve, userId, false).description
 
 function conversation(overrides: Partial<DesktopConversation> = {}): DesktopConversation {
   return {
@@ -37,14 +42,14 @@ test("群聊摘要展示发送者", () => {
   )
 })
 
-test("自己发送的群消息显示为我", () => {
+test("自己发送的群消息不加前缀，用户 ID 大小写不影响判断", () => {
   assert.equal(
     formatConversationSummary(
       conversation({ lastMessageSender: { id: "USER-1", name: "张三", type: "user" } }),
       noMentions,
       "user-1",
     ),
-    "我：今天的评审推迟到明天",
+    "今天的评审推迟到明天",
   )
 })
 

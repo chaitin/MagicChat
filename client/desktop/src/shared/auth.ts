@@ -80,12 +80,14 @@ export type SignInInput = {
 export type CodeResult = { expiresInSeconds: number; retryAfterSeconds: number }
 export type SignInResult = { user: AuthUser; savedLogin?: SavedLogin; targetId?: string }
 export const SDK_ACCOUNT_CHANNELS = {
+  cancelThirdParty: "desktop-sdk:v1:accounts-cancel-third-party",
   list: "desktop-sdk:v1:accounts-list",
   switchTo: "desktop-sdk:v1:accounts-switch",
   ended: "desktop-sdk:v1:account-ended",
 } as const
 export type AccountSummary = { key: string; name: string; serverName: string; current: boolean }
 export interface AccountBridge {
+  cancelThirdParty(targetId: string): Promise<AuthResult<null>>
   list(): Promise<AuthResult<AccountSummary[]>>
   switchTo(input: { targetId: string | null; key: string }): Promise<AuthResult<Connection>>
   onEnded(callback: (event: { targetId: string; message: string }) => void): () => void

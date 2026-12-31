@@ -31,6 +31,8 @@ export type ClientConversationMessageState = {
   page: ClientMessagePage | null
   pendingLatestMessageCount: number
   sending: boolean
+  /** 推送行已落库，HTTP 尚未确认完整区间；此时可显示但不能越过缺口标读。 */
+  syncPending?: boolean
   viewMode: "latest" | "history"
 }
 

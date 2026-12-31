@@ -35,7 +35,8 @@ import { getClientDataErrorMessage } from "@/lib/client-data-state"
 import { createConversationMentionLabelResolver } from "@/lib/conversation-mention-labels"
 import type { ConversationDrafts } from "@/lib/conversation-drafts"
 import type { DirectorySearchItem } from "@/lib/local-search"
-import { getConversationListDescription } from "@/features/chat/sidebar/conversation-preview"
+import { getConversationListPreview } from "@/features/chat/sidebar/conversation-preview"
+import { draftPreview } from "../../../../shared/conversation-preview"
 import { ConversationSidebarRow } from "@/features/chat/sidebar/conversation-sidebar-row"
 import {
   type ConversationFilter,
@@ -198,7 +199,7 @@ export function ConversationSidebar({
   }
 
   function getSearchConversationDescription(conversation: ClientConversation) {
-    return getConversationListDescription(
+    return getConversationListPreview(
       conversation,
       getLatestCachedMessage(conversation.id),
       createConversationMentionLabelResolver({
@@ -209,8 +210,9 @@ export function ConversationSidebar({
       }),
       currentUser,
       contactsById,
-      appsById
-    )
+      appsById,
+      { selected: true }
+    ).description
   }
 
   const rowActionsRef = React.useRef({
@@ -315,7 +317,7 @@ export function ConversationSidebar({
               draftText={
                 conversation.topic?.archived
                   ? undefined
-                  : drafts[conversation.id]?.text
+                  : draftPreview(drafts[conversation.id])
               }
               key={conversation.id}
               lastCachedMessage={getLatestCachedMessage(conversation.id)}

@@ -34,6 +34,7 @@ import type {
 } from "../../../shared/account-data"
 import { ClientAppDialog } from "./client-app-dialog"
 import { OfficeDialog, useDirectoryPresence } from "./sdk-directory"
+import { observeContactDirectory, type DirectorySnapshot } from "./contact-directory"
 import type { MemberRef } from "../../../shared/sdk-office"
 import {
   CONTACT_ITEM_HEIGHT,
@@ -45,7 +46,7 @@ type Tab = "user" | "app" | "group"
 type Selection = { type: Tab; id: string }
 
 export function ContactsPage({
-  refreshKey = 0,
+  snapshot,
   targetId,
   serverUrl,
   userId,
@@ -75,15 +76,17 @@ export function ContactsPage({
   onSearchResultCloseAutoFocus: () => void
   mentionLabelResolver: MentionLabelResolver
   requestedSelection?: Selection | null
-  refreshKey?: number
+  snapshot?: DirectorySnapshot
 }) {
   const api = window.desktop?.sdkOffice
   const [managing, setManaging] = useState<{ id: string; kind: "group" | "owned" }>()
   const { showToast } = useAnimatedToast()
-  const [directory, setDirectory] = useState<DesktopContactDirectory | null>(null)
-  const activeTargetRef = useRef(targetId)
-  activeTargetRef.current = targetId
-  const [loading, setLoading] = useState(true)
+  // 正式工作区随账号持有快照；兼容入口仍在页面挂载时读取本机通讯录。
+  const [local, setLocal] = useState<DirectorySnapshot>({ pending: true, directory: null })
+  const localReader = useRef<ReturnType<typeof observeContactDirectory> | null>(null)
+  const { directory: book, pending, error } = snapshot ?? local
+  const directory = book ?? null
+  const loading = !directory && pending
   const [expandedSections, setExpandedSections] = useState<Set<string>>(() => new Set())
   const viewportRef = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ scrollTop: 0, height: 0 })
@@ -98,18 +101,16 @@ export function ContactsPage({
     targetId: string
     entity: DesktopContactUser | DesktopContactApp | DesktopContactGroup
   } | null>(null)
-  const detailProfileRef = useRef(detailProfile)
-  useLayoutEffect(() => {
-    detailProfileRef.current = detailProfile
-  }, [detailProfile])
   useEffect(() => {
     if (!requestedSelection || loading || !window.desktop) return
     // 正式入口只展示主进程已授权的目录项，不调用旧版 resolveContact 或自动创建会话。
     if (api) {
       if (openedCard.current === requestedSelection) return
+      // 缓存可能还没有刚收到的名片，等本轮刷新结束再判断它是否可用。
+      const exists = sdkDirectory && entityFor(sdkDirectory, requestedSelection)
+      if (!exists && pending) return
       openedCard.current = requestedSelection
-      if (sdkDirectory && entityFor(sdkDirectory, requestedSelection))
-        setSelection(requestedSelection)
+      if (exists) setSelection(requestedSelection)
       else showToast({ status: "error", title: "该名片当前不可用" })
       return
     }
@@ -133,82 +134,33 @@ export function ContactsPage({
     return () => {
       active = false
     }
-  }, [requestedSelection, targetId, showToast, loading, api, sdkDirectory])
-
-  async function load(refresh = false, background = false) {
-    if (!window.desktop) return
-    if (!refresh && !background) setLoading(true)
-    const result = refresh
-      ? await window.desktop.accountData.refreshContacts(targetId)
-      : await window.desktop.accountData.getContacts(targetId)
-    if (activeTargetRef.current !== targetId) return
-    if (result.ok) {
-      setDirectory(result.data)
-      setSelection((current) =>
-        current &&
-        (entityFor(result.data, current) ||
-          detailEntityFor(detailProfileRef.current, targetId, current))
-          ? current
-          : null,
-      )
-    } else showToast({ title: result.error.message, status: "error" })
-    if (!background) setLoading(false)
-  }
+  }, [requestedSelection, targetId, showToast, loading, api, sdkDirectory, pending])
 
   useEffect(() => {
-    if (!window.desktop) return
-    let disposed = false
-    let reading = false
-    let dirty = false
-    let initial = !!api
-    const read = async () => {
-      if (reading) {
-        dirty = true
-        return
-      }
-      reading = true
-      do {
-        dirty = false
-        try {
-          const result = await (initial
-            ? window.desktop!.accountData.refreshContacts(targetId)
-            : window.desktop!.accountData.getContacts(targetId))
-          initial = false
-          if (!disposed && !dirty && activeTargetRef.current === targetId) {
-            if (result.ok) {
-              setDirectory(result.data)
-              setSelection((current) =>
-                current &&
-                (entityFor(result.data, current) ||
-                  detailEntityFor(detailProfileRef.current, targetId, current))
-                  ? current
-                  : null,
-              )
-            } else showToast({ title: result.error.message, status: "error" })
-            setLoading(false)
-          }
-        } catch {
-          if (!disposed && !dirty && activeTargetRef.current === targetId) {
-            showToast({ title: "无法读取通讯录", status: "error" })
-            setLoading(false)
-          }
-        }
-      } while (!disposed && dirty)
-      reading = false
-    }
-    void read()
-    const unsubscribe = window.desktop.accountData.onChanged((event) => {
-      if (event.targetId === targetId && event.domains.includes("contacts")) void read()
-    })
-    const unsubscribeOffice = api?.onChanged((event) => {
-      if (event.targetId === targetId && !reading) void read()
-    })
+    setSelection((current) =>
+      current &&
+      ((directory && entityFor(directory, current)) ||
+        detailEntityFor(detailProfile, targetId, current))
+        ? current
+        : null,
+    )
+  }, [directory, detailProfile, targetId])
+
+  function refreshDirectory() {
+    if (snapshot) onRefresh()
+    else localReader.current?.refresh()
+  }
+
+  const managed = !!snapshot
+  useEffect(() => {
+    if (!window.desktop || managed) return
+    const reader = observeContactDirectory(targetId, window.desktop.accountData, api, setLocal)
+    localReader.current = reader
     return () => {
-      disposed = true
-      unsubscribeOffice?.()
-      unsubscribe()
+      localReader.current = null
+      reader.close()
     }
-  }, [showToast, targetId, api, refreshKey])
+  }, [targetId, api, managed])
 
   const sections = useMemo(() => {
     if (!directory) return []
@@ -392,9 +344,18 @@ export function ContactsPage({
           viewportRef={viewportRef}
           onViewportScroll={updateViewport}
         >
-          <nav className="flex min-h-full flex-col" aria-label="通讯录列表">
+          <nav className="flex min-h-full flex-col" aria-label="通讯录列表" aria-busy={pending}>
             {loading ? (
-              <p className="p-4 text-center text-sm text-muted-foreground">正在加载通讯录…</p>
+              book === null && (
+                <p className="p-4 text-center text-sm text-muted-foreground">正在加载通讯录…</p>
+              )
+            ) : !directory && error ? (
+              <div className="p-4 text-center text-sm text-muted-foreground">
+                <p role="alert">{error}</p>
+                <BeButton variant="ghost" size="sm" onClick={refreshDirectory}>
+                  重试
+                </BeButton>
+              </div>
             ) : sections.every((section) => section.entries.length === 0) ? (
               <p className="p-4 text-center text-sm text-muted-foreground">暂无通讯录内容</p>
             ) : (
@@ -545,7 +506,7 @@ export function ContactsPage({
                       return false
                     }
                     setSelection(null)
-                    void load(true)
+                    refreshDirectory()
                     showToast({ title: "应用已删除", status: "success" })
                     return true
                   }
@@ -572,7 +533,7 @@ export function ContactsPage({
           id={managing.id}
           close={() => {
             setManaging(undefined)
-            void load(true)
+            refreshDirectory()
           }}
         />
       )}
@@ -590,7 +551,7 @@ export function ContactsPage({
             setAppDialog(null)
             setCredentials(null)
           }}
-          onChanged={() => void load(true)}
+          onChanged={refreshDirectory}
           onAvatarChanged={() => setAvatarRevision((current) => current + 1)}
         />
       )}

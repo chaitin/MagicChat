@@ -2,7 +2,13 @@ import { uiPublicText } from "../../../../sdk/typescript/ui-message.ts"
 import type { ActiveAccount } from "@magicchat/client-sdk/desktop"
 import { isDeepStrictEqual } from "node:util"
 import { AuthFailure, isRecord } from "../../shared/auth.ts"
+import type { LocalSearchMessageResult } from "../../shared/account-data.ts"
+import { cloudKeywordProblem } from "../../shared/sdk-office.ts"
+import { sdkLastMessage } from "../../../../shared/conversation-preview.ts"
+import { observeDraftPreviews } from "../../../../shared/draft-previews.ts"
+import { createMessageTail } from "../../../../shared/message-tail.ts"
 import {
+  conversationActivity,
   displayTime,
   historyFloor,
   isRevoked,
@@ -41,10 +47,12 @@ type Page = Awaited<ReturnType<Client["messages"]["list"]>>
 type Message = Page["messages"][number]
 type Confirmed = Extract<Message, { sendStatus: "sent" }>
 type Source = {
+  drafts?: Pick<Client["drafts"], "list" | "get">
   contacts?: NameSource
   state: Client["state"]
+  sync?: Client["sync"]
   conversations: Pick<Client["conversations"], "watch">
-  messages: Pick<Client["messages"], "watch" | "locate" | "search" | "list"> &
+  messages: Pick<Client["messages"], "watch" | "locate" | "search" | "searchCloud" | "list"> &
     Partial<Pick<Client["messages"], "get">>
   subscribe: Client["subscribe"]
 }
@@ -53,6 +61,19 @@ const id = (value: unknown): value is string =>
   typeof value === "string" && /^[a-zA-Z0-9_-]{1,96}$/.test(value)
 const invalid = () => new AuthFailure("invalid_request", "无效的聊天读取请求")
 const unavailable = () => new AuthFailure("conversation_unavailable", "会话不可用，请重新选择")
+function searchResult(card: ReadRoom, hit: ReadHit): LocalSearchMessageResult {
+  return {
+    kind: "message",
+    id: hit.id,
+    conversationId: card.id,
+    conversationName: card.title,
+    conversationAvatarType: card.entity?.type ?? "group",
+    conversationAvatarId: card.entity?.id ?? card.id,
+    senderName: hit.author,
+    summary: hit.snippet,
+    createdAt: hit.time,
+  }
+}
 function label(row: Room) {
   return (
     (row.type === "topic" && row.topicName) ||
@@ -62,10 +83,12 @@ function label(row: Room) {
     { group: "群聊", app: "应用", topic: "话题", direct: "联系人" }[row.type]
   )
 }
-function room(row: Room): ReadRoom {
+function room(row: Room, withSender: boolean): ReadRoom {
   const last = row.lastMessage
   const floor = historyFloor(row, Infinity)
   const visible = last && last.seq >= floor
+  const { lastMessageSummary, lastMessageSender } = sdkLastMessage(visible ? last : null)
+  const { lastChoiceSeq, lastMentionedSeq } = conversationActivity(row)
   // 话题可能先收到新消息时间，稍后才有摘要。只使用可见历史范围内的活动时间。
   const topicTime = row.type === "topic" && row.lastMessageSeq >= floor ? row.lastMessageAt : null
   return {
@@ -90,7 +113,13 @@ function room(row: Room): ReadRoom {
     canSend: row.canSend === true && (row.type !== "topic" || row.participating === true),
     canModerate: row.canModerateMessages === true,
     lastSeq: row.lastMessageSeq,
-    summary: visible ? (last.revoked ? "消息已撤回" : last.summary) : "",
+    lastChoiceSeq: lastChoiceSeq >= floor ? lastChoiceSeq : 0,
+    lastMentionedSeq: lastMentionedSeq >= floor ? lastMentionedSeq : 0,
+    lastMessageSender:
+      withSender && (row.type === "group" || row.type === "topic") && lastMessageSender
+        ? lastMessageSender
+        : undefined,
+    summary: lastMessageSummary,
     time: visible ? (row.lastMessageAt ?? last.createdAt) : (topicTime ?? row.createdAt),
   }
 }
@@ -271,8 +300,11 @@ export function createChatReader(
     let movePage: ((input: ReadMove) => Promise<null>) | undefined
     let cancelMove: (() => void) | undefined
     let cancelGap: (() => void) | undefined
+    let tail: ReturnType<typeof createMessageTail<Page>> | undefined
+    let checkTail: (() => void) | undefined
     let writer: ReturnType<typeof createChatWriter> | undefined
     let search: AbortController | undefined, location: AbortController | undefined
+    let cloud: { requestId: string; controller: AbortController; changed: Set<string> } | undefined
     let revision = 0
     const removedSequences = new Map<string, Set<number>>()
     const active = () => live && current()
@@ -284,6 +316,23 @@ export function createChatReader(
     const emit = (event: ReadUpdate) => {
       if (active()) send(event)
     }
+    let previews: ReadonlyMap<string, string> = new Map()
+    let displayed: [string, string][] = []
+    function publishDrafts() {
+      if (!active() || (!previews.size && !displayed.length)) return
+      // 只有当前窗口可读会话的单行文字可以跨 IPC，不交付完整草稿、引用或核对标记。
+      const items = [...previews].filter(([id]) => rooms.get(id)?.canRead)
+      if (isDeepStrictEqual(items, displayed)) return
+      displayed = items
+      emit({ ...scope, type: "draftPreviews", items })
+    }
+    const drafts =
+      access &&
+      client.drafts &&
+      observeDraftPreviews(client.drafts, (values) => {
+        previews = values
+        publishDrafts()
+      })
     const extras = access
       ? conversationTools(
           access,
@@ -301,6 +350,9 @@ export function createChatReader(
         )
       : undefined
     function clearPage() {
+      tail?.close()
+      tail = undefined
+      checkTail = undefined
       cancelGap?.()
       cancelGap = undefined
       projectionRequest?.abort()
@@ -324,6 +376,7 @@ export function createChatReader(
         if (!card || card.floor > previous.floor || (previous.canRead && !card.canRead)) {
           revision++
           search?.abort()
+          cloud?.controller.abort()
           if (selected?.conversationId === key) clearPage()
           emit({ ...scope, type: "invalidated", conversationId: key, lostAccess: true })
         }
@@ -337,6 +390,8 @@ export function createChatReader(
       topics.prune(rooms)
       if (selected && rooms.get(selected.conversationId)?.canSend) writer?.attach()
       emit({ ...scope, type: "rooms", rooms: [...rooms.values()] })
+      checkTail?.()
+      publishDrafts()
       updateTopics?.()
     }
     function acceptTopic(link: TopicLink, row?: Room) {
@@ -377,7 +432,7 @@ export function createChatReader(
         publish(next)
       } else if (visible && row && !rooms.has(link.id)) {
         // 单项补读可能早于列表订阅返回。只有 SDK 已校验的会话才可选择。
-        publish(new Map(rooms).set(link.id, room(row)))
+        publish(new Map(rooms).set(link.id, room(row, !!access)))
       } else updateTopics?.()
       return visible
     }
@@ -404,7 +459,7 @@ export function createChatReader(
           const visible = rows.filter(
             (r) => !r.hidden && !r.archived && Number.isFinite(historyFloor(r, Infinity)),
           )
-          const cards = new Map(visible.map((r) => [r.id, room(r)]))
+          const cards = new Map(visible.map((r) => [r.id, room(r, !!access)]))
           for (const row of rows) {
             if (row.type !== "topic") continue
             const parent = row.parentId ? cards.get(row.parentId) : undefined
@@ -430,6 +485,7 @@ export function createChatReader(
     }
     const stopEvents = client.subscribe((event) => {
       if (!active()) return
+      if (event.name === "draft.changed") void drafts?.update(event.data.conversationId)
       if (event.name === "outbox.failed") {
         emit({
           ...scope,
@@ -464,6 +520,7 @@ export function createChatReader(
       }
       if (event.name === "messages.changed") {
         revision++
+        if (cloud) for (const key of event.data.ids ?? []) cloud.changed.add(key)
         if (event.data.removedSeqs?.length && rooms.has(event.data.conversationId)) {
           const removed = removedSequences.get(event.data.conversationId) ?? new Set<number>()
           for (const seq of event.data.removedSeqs) removed.add(seq)
@@ -541,6 +598,25 @@ export function createChatReader(
       let deliveredQuery = query
       let resolvedNames = new Map<string, string>()
       let windowLimit = size
+      checkTail = () => {
+        const card = rooms.get(cid)
+        if (!currentPage() || query.mode !== "latest" || !windowPage || !card || !client.sync) {
+          tail?.close()
+          tail = undefined
+          return
+        }
+        tail ??= createMessageTail<Page>(
+          { state: client.state, messages: client.messages, sync: client.sync },
+          cid,
+          () => windowLimit,
+          accept,
+        )
+        // 有明确缺口时复用下方 checkGap 的单次补拉，不同时发两种网络请求。
+        tail.update(
+          windowPage.gap || card.lastSeq < card.floor ? 0 : card.lastSeq,
+          windowPage.messages.at(-1)?.seq ?? 0,
+        )
+      }
       let gapFailed = false
       let deliverPage: (() => void) | undefined
       function resetGap() {
@@ -582,6 +658,7 @@ export function createChatReader(
         resolvedNames.clear()
         cancelMove?.()
         windowPage = undefined
+        checkTail?.()
         updateTopics = undefined
         checkReplies = undefined
         checkSource = undefined
@@ -726,6 +803,7 @@ export function createChatReader(
           value.checkingGap = !!cancelGap
         }
         windowPage = value
+        checkTail?.()
         updateTopics = undefined
         checkReplies = undefined
         writer?.update(value, page.messages, query.mode === "latest")
@@ -921,6 +999,8 @@ export function createChatReader(
             stopPage?.()
             stopPage = () => stop?.()
             selected = query = next
+            tail?.close()
+            tail = undefined
             windowLimit = size + overlap
             accept(page)
             resolve(null)
@@ -970,7 +1050,31 @@ export function createChatReader(
               !last?.seq
             )
               throw new AuthFailure("message_unavailable", "定位失败")
-            // 固定定位窗口的末端，实时新消息不能将历史阅读位置推回最新页。
+            // 已覆盖尾部的定位不固定上界。离线时先保留定位，补齐后原地恢复实时模式。
+            if (!page.hasMoreAfter) {
+              const follow: ReadQuery = {
+                conversationId: cid,
+                requestId: query.requestId,
+                mode: "latest",
+                focusMessageId: messageId,
+              }
+              if (!page.gap) selected = query = follow
+              stopPage = client.messages.watch(
+                { conversationId: cid, limit: size },
+                (value) => {
+                  if (!currentPage() || (query !== initial && query !== follow)) return
+                  if (query === initial && !value.gap && !value.hasMoreAfter) {
+                    selected = query = follow
+                  }
+                  accept(value)
+                },
+                (error) => {
+                  if (query === initial || query === follow) fail(error)
+                },
+              )
+              return
+            }
+            // 真正的历史窗口保留原上界，不把阅读位置推回最新页。
             stopPage = client.messages.watch(
               { conversationId: cid, beforeSeq: last.seq + 1, limit: page.messages.length },
               receiveInitial,
@@ -1028,35 +1132,80 @@ export function createChatReader(
       }
       return { hits, nextCursor: result.nextCursor }
     }
+    // 云端结果只作定位入口，不写本地消息库，也不把服务端正文或头像地址交给页面。
+    async function searchCloud(requestId: string, keyword: string) {
+      if (!id(requestId) || typeof keyword !== "string") throw invalid()
+      const problem = cloudKeywordProblem(keyword)
+      if (problem) throw new AuthFailure("invalid_keyword", problem)
+      cloud?.controller.abort()
+      const controller = new AbortController()
+      const changed = new Set<string>()
+      cloud = { requestId, controller, changed }
+      try {
+        const { items } = await client.messages.searchCloud(
+          { keyword: keyword.trim() },
+          { signal: controller.signal },
+        )
+        if (!active() || controller.signal.aborted) throw new AuthFailure("cancelled", "搜索已取消")
+        const hits: LocalSearchMessageResult[] = []
+        for (const { conversation, message } of items) {
+          const card = rooms.get(conversation.id)
+          if (
+            !card?.canRead ||
+            card.kind !== conversation.type ||
+            message.conversation_id !== card.id ||
+            !id(message.id) ||
+            !Number.isSafeInteger(message.seq) ||
+            message.seq < Math.max(card.floor, 1) ||
+            isRevoked(message) ||
+            removedSequences.get(card.id)?.has(message.seq) ||
+            changed.has(message.id)
+          )
+            continue
+          const sender = message.sender
+          hits.push(
+            searchResult(card, {
+              id: message.id,
+              conversationId: card.id,
+              seq: message.seq,
+              author:
+                sender.type === "user" && sender.id === userId
+                  ? "我"
+                  : (participantName(sender.id, message.sender_name) ??
+                    participantFallback(sender.type)),
+              snippet: message.summary.slice(0, 200),
+              time: message.created_at,
+            }),
+          )
+        }
+        return hits
+      } finally {
+        if (cloud?.controller === controller) cloud = undefined
+      }
+    }
     return {
       scope,
       assets,
       extras,
+      searchCloud,
+      cancelCloudSearch(requestId: string) {
+        if (cloud && cloud.requestId === requestId) cloud.controller.abort()
+      },
       async local(keyword: string) {
         const result = await find({ keyword })
         return {
           items: result.hits.flatMap((hit) => {
             const card = rooms.get(hit.conversationId)
-            if (!card) return []
-            return [
-              {
-                kind: "message" as const,
-                id: hit.id,
-                conversationId: hit.conversationId,
-                conversationName: card.title,
-                conversationAvatarType: card.entity?.type ?? "group",
-                conversationAvatarId: card.entity?.id ?? card.id,
-                senderName: hit.author,
-                summary: hit.snippet,
-                createdAt: hit.time,
-              },
-            ]
+            return card ? [searchResult(card, hit)] : []
           }),
           hasMore: !!result.nextCursor,
         }
       },
       foreground: () =>
         active() && selected?.mode === "latest" ? selected.conversationId : undefined,
+      resumeMessages() {
+        if (active() && selected?.mode === "latest") tail?.resume()
+      },
       recordingTarget(): ChatTarget | undefined {
         if (
           !active() ||
@@ -1102,10 +1251,12 @@ export function createChatReader(
       find,
       close() {
         live = false
+        drafts?.close()
         extras?.close()
         assets.close()
         clearPage()
         search?.abort()
+        cloud?.controller.abort()
         stopRooms?.()
         stopState()
         stopEvents()
@@ -1128,6 +1279,15 @@ export function createChatReader(
       if (!access || !view || !current()) throw unavailable()
       return view.local(keyword)
     },
+    async searchCloud(requestId: string, keyword: string) {
+      if (!access || !view || !current()) throw unavailable()
+      return view.searchCloud(requestId, keyword)
+    },
+    cancelCloudSearch(requestId: string) {
+      if (!id(requestId)) throw invalid()
+      view?.cancelCloudSearch(requestId)
+      return null
+    },
     endTyping: () => view?.extras?.endTyping(),
     taskCard(input: ChatTarget, projectId: string, taskId: string) {
       const extra = get(input).extras
@@ -1140,6 +1300,7 @@ export function createChatReader(
       return extra.commands
     },
     foreground: () => view?.foreground(),
+    resumeMessages: () => view?.resumeMessages(),
     recordingTarget: () => view?.recordingTarget(),
     start(scope: ReadScope, send: (event: ReadUpdate) => void) {
       if (!id(scope.viewId) || !current()) throw invalid()

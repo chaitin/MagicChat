@@ -21,6 +21,7 @@ type TimelinePage = Pick<
 > & { outbox: ListProps["optimisticMessages"] }
 
 type TimelineProps = {
+  loading: React.ReactElement
   page: TimelinePage
   position: {
     anchor: string
@@ -58,9 +59,10 @@ type TimelineProps = {
   }
 }
 
-export function ConversationTimeline({ page, position, display, events, media, editing }: TimelineProps) {
+export function ConversationTimeline({ loading, page, position, display, events, media, editing }: TimelineProps) {
   const { anchor, locate, showLatest } = position
   if (anchor && page.isLoading) return <ContentState loading message="正在定位消息" />
+  if (page.isLoading && !page.error && !page.messages.length) return loading
   return (
     <SDKHistoryList
       messages={page.messages}

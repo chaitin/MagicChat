@@ -6,6 +6,7 @@ import ts from "typescript"
 import * as history from "../src/features/conversation/history/history.ts"
 import * as source from "../src/features/conversation/history/history-page-source.ts"
 import * as search from "../src/features/conversation/history/message-search.ts"
+import { createMessageTail } from "../../shared/message-tail.ts"
 
 const tick = () => new Promise((resolve) => setImmediate(resolve))
 type Slot = { value?: any; deps?: unknown[]; cleanup?: () => void }
@@ -73,12 +74,16 @@ function fixture(anchor = "") {
         return () => { counts.closed++; listeners.delete(fn) }
       },
       attachments: {},
+      state: { current: () => ({ online: false, lifecycle: "active", connection: "offline" }) },
+      sync: async () => ({ failed: [] }),
       contacts: { getUsers: async () => [], getApps: async () => [] },
     }
   }
-  const input = { client: makeClient(), conversation: { id: "room" }, anchor, active: true }
+  const input = { client: makeClient(), conversation: { id: "room", lastMessageSeq: 120 }, anchor, active: true }
   const dependencies: Record<string, unknown> = {
     react, "expo-image": { Image: {} },
+    "react-native": { AppState: { addEventListener: () => ({ remove() {} }) } },
+    "../../../../../shared/message-tail": { createMessageTail },
     "@/diagnostics/mobile-perf": { measureMobilePerf: (_: string, fn: () => any) => fn() },
     "@/diagnostics/mobile-memory": { trackResource: () => {} },
     "./pending-previews": {
@@ -176,7 +181,7 @@ for (const platform of ["Android", "iOS"]) {
       f.render()
       await tick()
       const changes = [
-        () => { f.input.conversation = { id: "other" } },
+        () => { f.input.conversation = { id: "other", lastMessageSeq: 120 } },
         () => { f.input.anchor = "100" },
         () => { f.input.client = f.makeClient() },
         () => { f.render().onRetry() },
@@ -196,3 +201,26 @@ for (const platform of ["Android", "iOS"]) {
     assert.equal(f.counts.subscribed, f.counts.closed)
   })
 }
+
+test("latest-message recovery reads through the active UI observation window", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1000 })
+  const f = fixture()
+  try {
+    f.render()
+    await tick()
+    const before = f.calls.length
+    f.input.conversation.lastMessageSeq = 140
+    f.render()
+    t.mock.timers.tick(500)
+    await tick()
+    assert.ok(f.calls.length > before, "a newer summary checks the latest local page")
+    assert.ok(f.calls.slice(before).every(call => call.window === 1), "recovery retains choice observation")
+    assert.equal(f.counts.opened, 1)
+    f.input.active = false
+    f.render()
+    const stopped = f.calls.length
+    t.mock.timers.tick(3000)
+    await tick()
+    assert.equal(f.calls.length, stopped, "a blurred route stops recovery reads")
+  } finally { f.dispose() }
+})

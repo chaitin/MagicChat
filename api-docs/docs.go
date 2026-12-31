@@ -11838,6 +11838,9 @@ const docTemplate = `{
                     "type": "boolean",
                     "example": false
                 },
+                "desktop_browser_login": {
+                    "type": "boolean"
+                },
                 "documents_enabled": {
                     "type": "boolean"
                 },

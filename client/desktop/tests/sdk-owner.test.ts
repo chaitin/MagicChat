@@ -104,6 +104,52 @@ function fixture(beforeLeave?: (id: string) => void | Promise<void>) {
   }
 }
 
+test("取消授权或关闭账号管理器会中止系统浏览器登录，不能接收迟到结果", async () => {
+  for (const close of [false, true]) {
+    const { options } = fixture()
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    const owner = createAccountOwner({
+      ...options,
+      manager: {
+        ...options.manager,
+        loginWithThirdParty: async (
+          _server: unknown,
+          _key: string,
+          _open: unknown,
+          signal: AbortSignal,
+        ) => {
+          markStarted()
+          await new Promise<void>((done) =>
+            signal.addEventListener("abort", () => done(), { once: true }),
+          )
+          throw { code: "cancelled" }
+        },
+      },
+      auth: () => ({
+        getInfo: async () => ({ thirdPartyProviders: [{ key: "sso", name: "测试" }] }),
+      }),
+    } as unknown as Parameters<typeof createAccountOwner>[0])
+    const { targetId } = await owner.connect(server)
+    const stop = new AbortController()
+    const job = owner.run(() =>
+      owner.thirdParty(
+        { targetId, providerKey: "sso" },
+        () => async () => assert.fail(),
+        stop.signal,
+      ),
+    )
+    const rejected = assert.rejects(job, { code: "cancelled" })
+    await started
+    if (close) await owner.close()
+    else stop.abort()
+    await rejected
+    await owner.close()
+  }
+})
+
 test("验证码与第三方登录识别宿主固定错误，不透传路径、凭据或未知错误", async () => {
   const { options } = fixture()
   let reason: unknown

@@ -1250,6 +1250,8 @@ definitions:
       authenticated:
         example: false
         type: boolean
+      desktop_browser_login:
+        type: boolean
       documents_enabled:
         type: boolean
       email_code_login_enabled:

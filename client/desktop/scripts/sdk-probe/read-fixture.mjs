@@ -488,6 +488,20 @@ export function readFixture(server, first, peer, access, messaging = false) {
   function handle(req, path, body) {
     if (messaging && identity(req) === first) {
       const base = "/conversations/" + id
+      if (path === "/search/messages") {
+        assert.equal(req.method, "GET")
+        const keyword = new URL(req.url, "http://127.0.0.1").searchParams.get("keyword")
+        const sample = rows[69]
+        if (keyword !== sample.body.content) return { items: [] }
+        return {
+          items: [
+            {
+              conversation: { id, name: "只读联调群", type: "group", avatar: "" },
+              message: { ...sample, summary: keyword },
+            },
+          ],
+        }
+      }
       if (path === base + "/pin") {
         pinned = req.method === "PUT"
         return { pinned }

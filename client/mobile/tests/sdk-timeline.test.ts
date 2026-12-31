@@ -69,4 +69,10 @@ test("时间线撤销授权后保留定位和复制，不再提供任一写回�
   after.onLocateReplyMessage({ replyTo: { id: "被引用消息" } })
   assert.deepEqual(calls, ["复制", "键盘", "附件栏", "被引用消息"])
   assert.equal(render({ ...base, page: { isLoading: true } }).type, "加载")
+  const pending = { ...base, position: { anchor: "" }, loading: { type: "首屏占位" } }
+  const page = { isLoading: true, messages: [] }
+  assert.equal(render({ ...pending, page }), pending.loading)
+  assert.equal(render({ ...pending, page: { ...page, isLoading: false } }).type, "历史")
+  assert.equal(render({ ...pending, page: { ...page, error: Error("失败") } }).type, "历史")
+  assert.equal(render({ ...pending, page: { ...page, messages: [{}] } }).type, "历史")
 })

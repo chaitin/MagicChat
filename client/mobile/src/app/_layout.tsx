@@ -9,6 +9,7 @@ import { AppProviders } from "@/providers/app-providers"
 import { MigrationPreflight } from "@/features/bootstrap/migration-preflight"
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined)
+SplashScreen.setOptions({ duration: 150 })
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({

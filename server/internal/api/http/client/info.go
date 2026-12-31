@@ -17,6 +17,7 @@ type InfoAPI struct {
 }
 
 type infoSettingsResponse struct {
+	DesktopBrowserLogin   bool                               `json:"desktop_browser_login"`
 	DocumentsEnabled      bool                               `json:"documents_enabled"`
 	AppName               string                             `json:"app_name" example:"即应"`
 	Authenticated         *bool                              `json:"authenticated,omitempty" example:"false"`
@@ -88,6 +89,7 @@ func newClientInfoSettingsResponse(info settingsapp.PublicInfo, authenticated bo
 		providers = append(providers, publicThirdPartyProviderResponse{Key: provider.Key, Name: provider.Name})
 	}
 	return infoSettingsResponse{
+		DesktopBrowserLogin:   true,
 		DocumentsEnabled:      info.DocumentsEnabled,
 		AppName:               info.Settings.AppName,
 		Authenticated:         &authenticated,

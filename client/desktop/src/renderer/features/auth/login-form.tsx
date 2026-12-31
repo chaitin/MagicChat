@@ -145,6 +145,8 @@ export function useLoginForm({ connection, onSignedIn, onBusyChange }: LoginForm
         providerKey,
       })
       if (!result.ok) {
+        if (result.error.code === "cancelled" || result.error.code === "third_party_cancelled")
+          return
         fail(result.error)
         return
       }
@@ -156,6 +158,16 @@ export function useLoginForm({ connection, onSignedIn, onBusyChange }: LoginForm
       setPending(null)
       setPendingProvider("")
       onBusyChange(false)
+    }
+  }
+
+  async function cancelThirdParty() {
+    if (pending !== "third-party") return
+    try {
+      const result = await window.desktop?.auth.accounts?.cancelThirdParty(connection.targetId)
+      if (result && !result.ok) fail(result.error)
+    } catch {
+      fail({ code: "bridge", message: "无法取消登录，请稍后重试" })
     }
   }
 
@@ -198,6 +210,7 @@ export function useLoginForm({ connection, onSignedIn, onBusyChange }: LoginForm
     submit,
     operate,
     signInWithThirdParty,
+    cancelThirdParty,
     changeMethod,
     changeEmail,
     changeSecret,

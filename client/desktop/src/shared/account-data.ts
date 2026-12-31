@@ -180,12 +180,15 @@ export type DesktopConversation = {
   lastMessageSeq?: number
   lastReadSeq?: number
   lastMentionedSeq?: number
+  lastChoiceSeq?: number
+  mentioned?: boolean
   topic?: DesktopConversationTopic
 }
 
 export type DesktopConversationLastMessageSender = {
   id: string
   name: string
+  nickname?: string
   type: string
 }
 

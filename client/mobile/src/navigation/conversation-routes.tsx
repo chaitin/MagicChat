@@ -8,6 +8,7 @@ import {
 import type { Href } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useConversationBack } from "./use-conversation-back"
+import { View } from "react-native"
 import { AppHeader } from "@/components/navigation/app-header"
 import { ContentState } from "@/components/feedback/content-state"
 import { MOBILE_PERF_ENABLED, recordConversationNavigation } from "@/diagnostics/mobile-perf"
@@ -122,6 +123,18 @@ export function SDKConversationRoute({
   )
 }
 
+// 读取会话和首屏消息共用同一个截止时间，切换页面内容时不重新等 500ms。
+function ConversationLoading({ startedAt }: { startedAt: number }) {
+  const showAt = startedAt + 500
+  const [visible, setVisible] = useState(() => Date.now() >= showAt)
+  useEffect(() => {
+    if (visible) return
+    const timer = setTimeout(() => setVisible(true), Math.max(0, showAt - Date.now()))
+    return () => clearTimeout(timer)
+  }, [showAt, visible])
+  return visible ? <ContentState loading message="正在读取会话" /> : <View style={{ flex: 1 }} />
+}
+
 function ActiveConversation({
   target,
   report,
@@ -144,6 +157,7 @@ function ActiveConversation({
   const [verified, setVerified] = useState<typeof focus>()
   const backRef = useRef<(() => void) | null>(null)
   const [card, setCard] = useState<ClientConversation | null>()
+  const [startedAt, setStartedAt] = useState(Date.now)
   const [attempt, retry] = useState(0)
   const [failure, setFailure] = useState<"network" | "read">()
   useEffect(() => {
@@ -175,10 +189,14 @@ function ActiveConversation({
       setVerified(next ? focus : undefined)
     })
   }, [session.client, id, parent, focus, attempt])
-  if (!card)
+  const loading = <ConversationLoading startedAt={startedAt} />
+  if (!card) {
+    const header = <AppHeader title={report ? "举报" : details ? "聊天详情" : "聊天"} onBackPress={back} />
+    if (!details && !report && id && card === undefined && !failure)
+      return <>{header}{loading}</>
     return (
       <>
-        <AppHeader title={report ? "举报" : details ? "聊天详情" : "聊天"} onBackPress={back} />
+        {header}
         <ContentState
           loading={!!id && card === undefined}
           tone={failure ? "error" : undefined}
@@ -199,6 +217,7 @@ function ActiveConversation({
               onPress={() => {
                 setFailure(undefined)
                 setCard(undefined)
+                setStartedAt(Date.now())
                 retry((n) => n + 1)
               }}
             >
@@ -208,6 +227,7 @@ function ActiveConversation({
         </ContentState>
       </>
     )
+  }
   if (report) {
     const peer =
       card.type === "direct"
@@ -230,6 +250,7 @@ function ActiveConversation({
     return <DetailRoute session={session} conversation={card} onClose={back} onOpen={open} />
   return (
     <SDKConversation
+      loading={loading}
       initialMessageId={target}
       routeActive={focused && verified === focus}
       backRef={backRef}

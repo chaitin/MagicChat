@@ -83,6 +83,13 @@ func TestSyncV2LastMessageEventsAndMixedSockets(t *testing.T) {
 	}
 	read(v1, 1, "system.ready", "", 0)
 	read(v2, 2, "system.ready", "system", 0)
+	if err := v2.WriteJSON(realtime.Envelope{V: 2, Kind: realtime.KindRequest, Method: "system.ping", ID: "ping-1"}); err != nil {
+		t.Fatal(err)
+	}
+	var ack realtime.Envelope
+	if err := v2.ReadJSON(&ack); err != nil || ack.V != 2 || ack.Kind != realtime.KindResponse || ack.ReplyTo != "ping-1" || ack.OK == nil || !*ack.OK {
+		t.Fatalf("心跳应答不匹配: %+v, %v", ack, err)
+	}
 	path := "/api/client/conversations/" + group.ID + "/messages"
 	resp, data := postJSON(t, server, path, map[string]any{"client_message_id": uuid.NewString(), "body": map[string]string{"type": "text", "content": "你好"}}, cookie)
 	if resp.StatusCode != 200 && resp.StatusCode != 201 {

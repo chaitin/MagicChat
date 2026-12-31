@@ -26,6 +26,8 @@ public final class Engine implements AutoCloseable {
     private final ScheduledThreadPoolExecutor loop = new ScheduledThreadPoolExecutor(1);
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private final OkHttpClient net = Transport.newClient();
+    // 仅聊天长连接主动探活。OkHttp 在下一次 Ping 时仍未收到 Pong 会回调 onFailure。
+    private final OkHttpClient realtime = net.newBuilder().pingInterval(10, TimeUnit.SECONDS).build();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final Listener listener;
     private final String userId;
@@ -347,7 +349,7 @@ public final class Engine implements AutoCloseable {
                 submit(() -> {
                     if (generation != epoch)
                         return;
-                    socket = net.newWebSocket(req, new WebSocketListener() {
+                    socket = realtime.newWebSocket(req, new WebSocketListener() {
                         public void onMessage(WebSocket ws, String raw) {
                             submit(() -> {
                                 if (epoch == generation)

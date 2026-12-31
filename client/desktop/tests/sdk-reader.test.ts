@@ -1,6 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { createChatReader } from "../src/main/sdk/chat-reader.ts"
+import { previewCases } from "../../shared/tests/conversation-preview-cases.ts"
+import { getConversationPreview } from "../src/renderer/features/chat/conversation-list-preview.ts"
 import type { ReadUpdate } from "../src/shared/sdk-chat.ts"
 import {
   conversationRow,
@@ -138,6 +140,9 @@ function fixture() {
       },
       async search() {
         return { items: page("a").messages, nextCursor: null }
+      },
+      async searchCloud() {
+        return { items: [] }
       },
       async locate() {
         return { ...page("a"), targetIndex: 0 }
@@ -599,9 +604,10 @@ test("返回最新抢占未完成的翻页，撤权后不得交付旧窗口", as
   assert.equal(events.length, count)
   reader.close()
 })
-function topicFixture() {
+function topicFixture(drafts?: Client["drafts"]) {
   const { client, reader: old, lists, pages, events } = fixture()
   old.close()
+  client.drafts = drafts
   events.length = 0
   const id = randomUUID()
   const parent = { ...room("a"), pinned: true, canSend: true }
@@ -657,8 +663,184 @@ function topicFixture() {
   const message = () => events.filter((e) => e.type === "page").at(-1)!.page.messages[0]
   const rooms = () => events.filter((e) => e.type === "rooms").at(-1)!.rooms
   send()
-  return { reader, access, topic, parent, list, send, message, rooms, pages, notify, events }
+  return {
+    reader,
+    client,
+    access,
+    topic,
+    parent,
+    list,
+    send,
+    message,
+    rooms,
+    pages,
+    notify,
+    events,
+  }
 }
+
+function cloudHit(cid = "a", seq = 12) {
+  return {
+    conversation: { id: cid, type: "group" as const, name: "旧群名", avatar: "旧头像地址" },
+    message: {
+      id: "m" + seq,
+      conversation_id: cid,
+      seq,
+      sender: { type: "user" as const, id: "peer" },
+      sender_name: "小林",
+      summary: "云端命中",
+      created_at: "2026-12-11T01:02:03Z",
+      body: { type: "text", content: "不能透传的原始正文" },
+    },
+  }
+}
+
+test("云端只按显式关键词搜索，使用当前可见会话投影摘要，不预取历史或触发已读", async (t) => {
+  const { reader, client, list, events } = topicFixture()
+  t.after(() => reader.close())
+  list(room("older", undefined, 15))
+  const count = events.length
+  const hit = cloudHit()
+  const requests: string[] = []
+  client.messages.searchCloud = async (query) => {
+    requests.push(query.keyword)
+    assert.deepEqual(Object.keys(query), ["keyword"])
+    return {
+      items: [
+        hit,
+        cloudHit("missing"),
+        cloudHit("older"),
+        { ...hit, message: { ...hit.message, id: "bad", conversation_id: "b" } },
+        { ...hit, message: { ...hit.message, id: "revoked", revoked_at: "now" } },
+      ],
+    }
+  }
+  for (const bad of ["  ", "林", "😀", "a".repeat(201)]) {
+    await assert.rejects(reader.searchCloud("invalid", bad), { code: "invalid_keyword" })
+  }
+  await assert.rejects(reader.searchCloud("", "有效"), { code: "invalid_request" })
+  await reader.local("云端")
+  assert.equal(requests.length, 0)
+  const result = await reader.searchCloud("first", "  云端 Search  ")
+  assert.deepEqual(requests, ["云端 Search"])
+  assert.deepEqual(result, [
+    {
+      kind: "message",
+      id: "m12",
+      conversationId: "a",
+      conversationName: "a",
+      conversationAvatarType: "group",
+      conversationAvatarId: "a",
+      senderName: "小林",
+      summary: "云端命中",
+      createdAt: hit.message.created_at,
+    },
+  ])
+  assert.equal(events.length, count)
+  await reader.searchCloud("unicode", "😀".repeat(200))
+  assert.equal(requests.length, 2)
+  const readonly = fixture()
+  t.after(() => readonly.reader.close())
+  await assert.rejects(readonly.reader.searchCloud("readonly", "拒绝"), {
+    code: "conversation_unavailable",
+  })
+})
+
+test("云端查询可单独取消，旧请求和旧窗口的迟到响应失效，不影响本地搜索", async (t) => {
+  const { reader, client, notify } = topicFixture()
+  t.after(() => reader.close())
+  const requests: { signal: AbortSignal; reply: () => void }[] = []
+  client.messages.searchCloud = (_query, options) =>
+    new Promise((resolve) => {
+      requests.push({ signal: options!.signal!, reply: () => resolve({ items: [cloudHit()] }) })
+    })
+  const first = reader.searchCloud("first", "第一")
+  const next = reader.searchCloud("second", "第二")
+  assert.ok(requests[0].signal.aborted)
+  reader.cancelCloudSearch("first")
+  requests[0].reply()
+  await assert.rejects(first, { code: "cancelled" })
+  assert.ok((await reader.local("本地")).items.length)
+  assert.equal(requests[1].signal.aborted, false)
+  reader.cancelCloudSearch("second")
+  assert.ok(requests[1].signal.aborted)
+  requests[1].reply()
+  await assert.rejects(next, { code: "cancelled" })
+  const updated = reader.searchCloud("updated", "已撤回")
+  notify({ name: "messages.changed", data: { conversationId: "a", ids: ["m12"] } })
+  requests[2].reply()
+  assert.deepEqual(await updated, [])
+  const lost = reader.searchCloud("lost", "会话失效")
+  notify({ name: "conversations.changed", data: { ids: [], removed: ["a"] } })
+  assert.ok(requests[3].signal.aborted)
+  requests[3].reply()
+  await assert.rejects(lost, { code: "cancelled" })
+  const closed = reader.searchCloud("closed", "旧账号")
+  reader.close()
+  assert.ok(requests[4].signal.aborted)
+  requests[4].reply()
+  await assert.rejects(closed, { code: "cancelled" })
+})
+
+test("三端共享样例：桌面会话快照到列表第二行，发送者和真实提醒位置不丢失", () => {
+  const { reader, list, rooms, topic } = topicFixture()
+  for (const sample of previewCases) {
+    const item = sample.row.type === "topic" ? topic : room("group")
+    list({ ...item, ...sample.row })
+    const conversation = conversationRow(rooms().find((r) => r.id === item.id)!)
+    const actual = getConversationPreview(
+      conversation,
+      () => undefined,
+      "me",
+      !!sample.selected,
+      sample.draft,
+    )
+    assert.deepEqual(actual, { description: sample.text, alertLabel: sample.label ?? null })
+  }
+  reader.close()
+})
+
+test("桌面列表仅交付可见会话的单行草稿；清空、隐藏和关闭后不回填", async () => {
+  let current: { text: string } | null = { text: "新草稿" }
+  const { reader, parent, list, notify, events } = topicFixture({
+    async list() {
+      return {
+        a: { text: "  首行\n下一行 ", replyTarget: { id: "不发送引用" } },
+        b: { text: "不显示", review: "text", following: { text: "下一句" } },
+        hidden: { text: "不可见草稿" },
+      }
+    },
+    async get() {
+      return current
+    },
+  })
+  const tick = () => new Promise<void>((done) => setImmediate(done))
+  const update = (conversationId: string) =>
+    notify({ name: "draft.changed", data: { conversationId } })
+  const last = () => events.filter((e) => e.type === "draftPreviews").at(-1)?.items
+  await tick()
+  assert.deepEqual(last(), [
+    ["a", "首行 下一行"],
+    ["b", "下一句"],
+  ])
+  update("a")
+  await tick()
+  assert.deepEqual(last()?.[0], ["a", "新草稿"])
+  current = null
+  update("b")
+  await tick()
+  assert.deepEqual(last(), [["a", "新草稿"]])
+  parent.hidden = true
+  list()
+  assert.deepEqual(last(), [])
+  assert.doesNotMatch(JSON.stringify(events), /不可见草稿|不发送引用|不显示/)
+  const count = events.length
+  update("a")
+  reader.close()
+  await tick()
+  assert.equal(events.length, count)
+})
+
 test("正式页保留链接、实体卡片和 Markdown 投票，过滤未授权地址和 SDK 额外字段", () => {
   const { reader, pages, message } = topicFixture()
   const id = randomUUID(),
@@ -1482,6 +1664,96 @@ test("翻页、重新挂载和换号都丢弃迟到回调；旧窗口不得关�
   assert.equal(events.length, count + 1)
   assert.equal(stopCount(), 8)
 })
+test("通知定位到末条保留高亮而不固定上界，后续新消息不必等自己发言", async () => {
+  const { reader, client, pages, events } = fixture()
+  const watch = client.messages.watch
+  client.messages.watch = (q, receive, fail) => {
+    assert.deepEqual(q, { conversationId: "a", limit: 40 })
+    return watch(q, receive, fail)
+  }
+  client.messages.locate = async () => ({ ...page("a", 20), targetIndex: 0 })
+  reader.select({ ...latest, mode: "locate", messageId: "m20" })
+  await new Promise((r) => setImmediate(r))
+  pages[0](page("a", 20))
+  const first = events.at(-1)
+  assert.ok(first?.type === "page" && first.range?.mode === "latest")
+  assert.equal(first.range.focusMessageId, "m20")
+  assert.equal(reader.foreground(), "a")
+  pages[0](page("a", 21))
+  const next = events.at(-1)
+  assert.ok(next?.type === "page" && next.page.messages.at(-1)?.seq === 21)
+  reader.close()
+})
+
+test("离线定位末条时有缺口，补齐后自动跟随新消息，切换会话后迟到快照无效", async () => {
+  const { reader, client, pages, events } = fixture()
+  const gap = { ...page("a", 20), gap: true }
+  client.messages.locate = async () => ({ ...gap, targetIndex: 0 })
+  const watch = client.messages.watch
+  const queries: Parameters<Client["messages"]["watch"]>[0][] = []
+  client.messages.watch = (q, fn, fail) => {
+    queries.push(q)
+    return watch(q, fn, fail)
+  }
+  reader.select({ ...latest, mode: "locate", messageId: "m20" })
+  await new Promise((r) => setImmediate(r))
+  pages[0](gap)
+  assert.equal(reader.foreground(), undefined)
+  pages[0](page("a", 20))
+  assert.equal(reader.foreground(), "a")
+  assert.equal(queries.at(-1)?.beforeSeq, undefined)
+  const repaired = events.at(-1)
+  assert.ok(repaired?.type === "page" && repaired.range?.mode === "latest")
+  assert.equal(repaired.range.focusMessageId, "m20")
+  pages[0](page("a", 21))
+  const next = events.at(-1)
+  assert.ok(next?.type === "page" && next.page.messages.at(-1)?.seq === 21)
+  reader.select({ ...latest, conversationId: "b", requestId: "other" })
+  const count = events.length
+  pages[0](page("a", 22))
+  assert.equal(events.length, count)
+  assert.equal(reader.foreground(), "b")
+  reader.close()
+})
+
+test("定位到历史消息仍保留范围，不能让推送移动阅读位置", async () => {
+  const { reader, client, pages } = fixture()
+  const watch = client.messages.watch
+  client.messages.watch = (q, receive, fail) => {
+    assert.equal(q.beforeSeq, 3)
+    return watch(q, receive, fail)
+  }
+  client.messages.locate = async () => ({ ...page("a"), hasMoreAfter: true, targetIndex: 0 })
+  reader.select({ ...latest, mode: "locate", messageId: "m2" })
+  await new Promise((r) => setImmediate(r))
+  assert.equal(pages.length, 1)
+  assert.equal(reader.foreground(), undefined)
+  reader.close()
+})
+
+test("只收到摘要也能补读右侧消息页，正常事件先到不请求网络", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] })
+  const { reader, client, lists, pages, events } = fixture()
+  let calls = 0
+  client.sync = async () => {
+    calls++
+    return { failed: [] }
+  }
+  client.messages.list = async (query) => {
+    assert.equal(query.localOnly, true)
+    return page("a", 21)
+  }
+  reader.select(latest)
+  pages[0](page("a", 20))
+  lists[0]([{ ...room("a"), lastMessageSeq: 21 }])
+  t.mock.timers.tick(500)
+  await new Promise((r) => setImmediate(r))
+  const next = events.at(-1)
+  assert.ok(next?.type === "page" && next.page.messages.at(-1)?.seq === 21)
+  assert.equal(calls, 0)
+  reader.close()
+})
+
 test("定位核对目标身份，历史起点收缩同步清除旧页，原消息不可再次定位", async () => {
   const { reader, lists, pages, events } = fixture()
   reader.select({ ...latest, mode: "locate", messageId: "wrong" })

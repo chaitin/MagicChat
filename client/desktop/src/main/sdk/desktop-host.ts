@@ -10,11 +10,18 @@ import {
 import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { join } from "node:path"
-import { DESKTOP_CHANNELS, type NotificationSettings } from "../../shared/desktop"
+import {
+  DESKTOP_CHANNELS,
+  type NotificationSettings,
+  type ThemePreference,
+} from "../../shared/desktop"
+import type { ReadRoom, ReadScope } from "../../shared/sdk-chat"
 import { watchDesktopAvailability } from "../desktop-availability"
 import { SystemNotificationAvailability } from "../system-notification-availability"
 import { sendToRenderer } from "../renderer-messages"
+import { createUnreadAttention, windowsTrayImages } from "../unread-attention"
 import { bindReminders, type DesktopSession } from "./reminders"
+import { createTrayUnread, type TrayOptions } from "./tray-unread"
 
 async function hasTrayHost() {
   if (process.platform !== "linux") return true
@@ -46,9 +53,9 @@ export async function desktopHost(
   test: boolean,
   interrupt: (blocked: boolean) => void,
   primary = false,
+  trayOptions?: TrayOptions,
 ) {
   let tray: Tray | undefined,
-    keep = false,
     closed = false,
     blocked = false,
     suspended = false
@@ -62,10 +69,25 @@ export async function desktopHost(
     win.focus()
   }
   const title = primary ? "即应" : "即应 · SDK 候选版"
-  const badge = (count: number) => {
+  const windows = !test && process.platform === "win32"
+  let images: ReturnType<typeof windowsTrayImages> | undefined
+  let attention: ReturnType<typeof createUnreadAttention> | undefined
+  let preview: ReturnType<typeof createTrayUnread> | undefined
+  let unreadCount = 0,
+    tooltipHidden = false
+  function tooltip(hidden: boolean) {
+    tooltipHidden = hidden
     if (tray && !tray.isDestroyed())
-      tray.setToolTip(count > 0 ? title + " · " + count + " 条未读" : title)
+      tray.setToolTip(
+        hidden ? "" : unreadCount > 0 ? title + " · " + unreadCount + " 条未读" : title,
+      )
+  }
+  const badge = (count: number) => {
+    unreadCount = blocked || closed ? 0 : count
+    if (!tooltipHidden) tooltip(false)
     if (!test && process.platform === "darwin") app.setBadgeCount(count)
+    if (preview) preview.unread(unreadCount)
+    else attention?.setUnread(unreadCount > 0)
   }
   if (!test && (await hasTrayHost())) {
     try {
@@ -77,7 +99,8 @@ export async function desktopHost(
       )
       if (icon.isEmpty()) throw Error("tray_icon")
       if (process.platform === "darwin") icon.setTemplateImage(true)
-      tray = new Tray(icon)
+      if (windows) images = windowsTrayImages(icon, nativeImage)
+      tray = new Tray(images?.normal ?? icon)
       badge(0)
       tray.setContextMenu(
         Menu.buildFromTemplate([
@@ -100,14 +123,6 @@ export async function desktopHost(
                 },
               ]
             : []),
-          {
-            label: "关闭主窗时保留在托盘（本次运行）",
-            type: "checkbox",
-            checked: false,
-            click: (item) => {
-              keep = item.checked
-            },
-          },
           { type: "separator" },
           { label: primary ? "退出即应" : "退出候选版", click: () => app.quit() },
         ]),
@@ -117,6 +132,46 @@ export async function desktopHost(
     } catch {
       tray?.destroy()
       tray = undefined
+    }
+  }
+  const focused = () => {
+    const w = main()
+    return !!w && !w.isDestroyed() && w.isVisible() && w.isFocused() && !w.isMinimized()
+  }
+  if (windows) {
+    attention = createUnreadAttention({
+      blink: !!tray,
+      showDimmed(dimmed) {
+        if (images && tray && !tray.isDestroyed())
+          tray.setImage(dimmed ? images.dimmed : images.normal)
+      },
+      setTaskbarAttention(enabled) {
+        const win = main()
+        if (win && !win.isDestroyed()) win.flashFrame(enabled)
+      },
+    })
+    if (tray && primary && trayOptions) {
+      preview = createTrayUnread(tray, trayOptions, {
+        tooltip,
+        flash: (enabled) => attention?.setUnread(enabled && !blocked && !closed),
+        open(targetId, conversationId) {
+          if (
+            closed ||
+            blocked ||
+            !account?.current() ||
+            account.signal.aborted ||
+            account.targetId !== targetId
+          )
+            return
+          show()
+          // 沿用主窗口的会话跳转，不定位某条消息，只有进入会话才会标读。
+          sendToRenderer(main()?.webContents, DESKTOP_CHANNELS.openMessageNotification, {
+            targetId,
+            conversationId,
+            messageId: "",
+          })
+        },
+      })
     }
   }
   app.on("activate", show)
@@ -130,6 +185,7 @@ export async function desktopHost(
     test ? () => () => {} : undefined,
   )
   let transition = Promise.resolve()
+  let blurredAt: number | undefined
   function network(online: boolean) {
     const active = account
     if (!active) return
@@ -151,6 +207,7 @@ export async function desktopHost(
   const resume = () => {
     if (suspended) {
       suspended = false
+      blurredAt = undefined
       network(true)
     }
   }
@@ -158,14 +215,15 @@ export async function desktopHost(
   powerMonitor.on("resume", resume)
   return {
     bind(active: DesktopSession) {
+      blurredAt = undefined
       notices?.stop()
+      preview?.reset()
+      // 桌面宿主先于主窗口创建，绑定账号时才读取初始焦点。
+      attention?.setWindowFocused(focused())
       account = active
       const current = bindReminders(active, {
         settings: () => settings,
-        focused: () => {
-          const w = main()
-          return !!w && !w.isDestroyed() && w.isVisible() && w.isFocused() && !w.isMinimized()
-        },
+        focused,
         available: async () =>
           !test && Notification.isSupported() && (await availability.canShow()),
         badge,
@@ -193,6 +251,7 @@ export async function desktopHost(
         "abort",
         () => {
           if (account === active) {
+            preview?.reset()
             account = undefined
             notices = undefined
           }
@@ -202,18 +261,37 @@ export async function desktopHost(
       if (blocked) current.availability(true)
       if (suspended) network(false)
     },
+    rooms(scope: ReadScope, rows: ReadRoom[]) {
+      if (
+        preview &&
+        account?.current() &&
+        !account.signal.aborted &&
+        account.targetId === scope.targetId
+      )
+        preview.rooms(scope, rows)
+    },
+    clearView: (scope?: ReadScope) => preview?.clear(scope),
+    theme: (value: ThemePreference) => preview?.theme(value),
     settings(next: NotificationSettings) {
       settings = next
       notices?.clear()
     },
-    focus: () => notices?.focus(),
-    blocked: () => blocked,
-    status: () => ({ tray: !!tray && !tray.isDestroyed(), keep, blocked, suspended }),
-    hide() {
-      if (closed || !keep || !tray || tray.isDestroyed()) return false
-      main()?.hide()
-      return true
+    focus() {
+      // 选择会话也会调用此入口，不能把后台切换会话当成主窗口聚焦。
+      attention?.setWindowFocused(focused())
+      notices?.focus()
+      if (!focused() || suspended || blurredAt === undefined) return
+      const away = Date.now() - blurredAt
+      blurredAt = undefined
+      const active = account
+      if (away >= 25000 && active?.current() && !active.signal.aborted) active.resumeMessages?.()
     },
+    blur() {
+      blurredAt ??= Date.now()
+      attention?.setWindowFocused(false)
+    },
+    blocked: () => blocked,
+    status: () => ({ tray: !!tray && !tray.isDestroyed(), blocked, suspended }),
     close() {
       closed = true
       stopAvailability()
@@ -221,6 +299,8 @@ export async function desktopHost(
       powerMonitor.off("resume", resume)
       app.off("activate", show)
       notices?.stop()
+      preview?.close()
+      attention?.close()
       tray?.destroy()
       tray = undefined
     },
