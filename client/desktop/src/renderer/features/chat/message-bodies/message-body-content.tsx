@@ -115,7 +115,7 @@ export function MessageBodyContent({
     case "link":
       return <LinkBody title={body.title} url={body.url} flush={flushInteractiveCard} />
     case "card": {
-      if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.title} />
+      if (body.rtc) return <MeetingMessageCard reference={body.rtc} content={body.description} />
       const project = projectIdFromCardURL(body.url)
       return (
         <CardBody

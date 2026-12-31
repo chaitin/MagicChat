@@ -125,7 +125,7 @@ export function meetingCardPresentation(
       : `${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}`;
   return {
     icon: video ? "video" : "phone",
-    tone: ended ? "neutral" : video ? "indigo" : "blue",
+    tone: ended ? "neutral" : "blue",
     label: `${video ? "视频" : "语音"}${call ? "通话" : "会议"}`,
     badge: ended ? "已结束" : call ? "通话邀请" : "会议邀请",
     action: ended ? "查看记录" : call ? "打开通话" : "打开会议",

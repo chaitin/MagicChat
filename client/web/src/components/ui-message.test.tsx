@@ -178,3 +178,72 @@ describe("application UI messages", () => {
     }
   })
 })
+
+describe("choice button interaction", () => {
+  const body = (selection: "single" | "multiple", layout: "row" | "column", submit_mode: "immediate" | "confirm" = "confirm"): UIMessage => ({ type: "ui", version: 1, blocks: [{ type: "choice", title: "选择时段", selection, layout, submit_mode, options: [{ id: "a", label: "上午" }, { id: "b", label: "下午" }] }] })
+  it("submits immediate single choices once during rapid taps without a confirm button", async () => {
+    let finish!: () => void
+    const onSubmit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    render(<UIMessageCard body={body("single", "row", "immediate")} messageId="immediate" choice={{ answer: [], status: "ready" }} onSubmitChoice={onSubmit} />)
+    expect(screen.queryByRole("button", { name: "提交选择" })).toBeNull()
+    const option = screen.getByRole("button", { name: "上午" })
+    fireEvent.click(option)
+    fireEvent.click(screen.getByRole("button", { name: "下午" }))
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledExactlyOnceWith(["a"]))
+    expect(option).toBeDisabled()
+    finish()
+  })
+  it("allows changing a single draft and submits only after confirmation", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(<UIMessageCard body={body("single", "column")} messageId="confirm" choice={{ answer: [], status: "ready" }} onSubmitChoice={onSubmit} />)
+    fireEvent.click(screen.getByRole("radio", { name: "上午" }))
+    fireEvent.click(screen.getByRole("radio", { name: "下午" }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    expect(screen.getByRole("radio", { name: "下午" })).toBeChecked()
+    fireEvent.click(screen.getByRole("button", { name: "提交选择" }))
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledExactlyOnceWith(["b"]))
+  })
+  it("wraps row checkboxes and submits a multiple draft together", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(<UIMessageCard body={body("multiple", "row")} messageId="multiple" choice={{ answer: [], status: "ready" }} onSubmitChoice={onSubmit} />)
+    fireEvent.click(screen.getByRole("checkbox", { name: "上午" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "下午" }))
+    expect(screen.getByRole("checkbox", { name: "上午" }).closest("div")).toHaveStyle({ flexDirection: "row", flexWrap: "wrap" })
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "提交选择" }))
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledExactlyOnceWith(["a", "b"]))
+  })
+  it("keeps pending immediate choices locked and retries only the original answer", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(<UIMessageCard body={body("single", "row", "immediate")} messageId="retry" choice={{ answer: [], pending: ["a"], status: "confirming" }} onSubmitChoice={onSubmit} />)
+    expect(screen.getByRole("button", { name: "下午" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "重试原选择" }))
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledExactlyOnceWith(["a"]))
+  })
+
+  it.each(["single", "multiple"] as const)("emphasizes a colored %s option without selecting it or changing its answer", async (selection) => {
+    const definition = body(selection, "row")
+    const choice = definition.blocks[0]
+    if (choice.type !== "choice") throw new Error("missing choice")
+    choice.options[0].color = "red"
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(<UIMessageCard body={definition} messageId="color" choice={{ answer: [], status: "ready" }} onSubmitChoice={onSubmit} />)
+    const input = screen.getByRole(selection === "single" ? "radio" : "checkbox", { name: "上午" })
+    const option = input.closest("label")!
+    expect(option).toHaveAttribute("data-highlighted", "true")
+    expect(option).toHaveAttribute("data-checked", "false")
+    expect(option.style.getPropertyValue("--choice-ink-light")).toBe("#991b1b")
+    expect(option.style.getPropertyValue("--choice-ink-dark")).toBe("#f3dfe4")
+    const mark = option.querySelector(".ui-choice-mark")
+    expect(mark).not.toBeNull()
+    expect(mark!.nextElementSibling).toHaveClass("ui-choice-label")
+    const before = option.getAttribute("style")
+    fireEvent.click(input)
+    expect(option).toHaveAttribute("data-checked", "true")
+    expect(option.getAttribute("style")).toBe(before)
+    expect(option.querySelector(".ui-choice-mark")).toBe(mark)
+    expect(onSubmit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "提交选择" }))
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledExactlyOnceWith(["a"]))
+  })
+})

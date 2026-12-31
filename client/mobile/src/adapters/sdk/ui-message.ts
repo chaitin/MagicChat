@@ -1,2 +1,2 @@
 export * from "@magicchat/client-sdk/messages"
-export { uiLayout } from "../../../../shared/ui-message"
+export { uiLayout, uiChoicePalette, uiChoiceSurfaces } from "../../../../shared/ui-message"

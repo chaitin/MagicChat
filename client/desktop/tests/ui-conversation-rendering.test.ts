@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm"
 import { fileURLToPath } from "node:url"
 import ts from "typescript"
 import * as ui from "../../sdk/typescript/ui-message.ts"
-import { uiLayout } from "../../shared/ui-message.ts"
+import { uiLayout, uiChoiceWebColors } from "../../shared/ui-message.ts"
 import { participantKey, participantName } from "../src/shared/participant-name.ts"
 import {
   displayMessage,
@@ -167,7 +167,7 @@ function fixture() {
     const dependencies: Record<string, any> = {
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: react.Fragment },
-      "../../../../../shared/ui-message": { uiLayout },
+      "../../../../../shared/ui-message": { uiLayout, uiChoiceWebColors },
       "../../../../../sdk/typescript/ui-message.ts": ui,
       "../../../shared/participant-name": { participantKey, participantName },
       "./sdk-display-model": { displayMessage, displayPending, mergeOutgoing },

@@ -80,6 +80,7 @@ export default function AppStackLayout() {
             />
             <Stack.Screen name="contacts/[category]" />
             <Stack.Screen name="office/projects" />
+            <Stack.Screen name="office/meetings" />
             <Stack.Screen
               name="office/documents"
               options={{ animation: "none" }}

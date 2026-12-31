@@ -45,12 +45,12 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-export type AppSection = "chat" | "contacts" | "projects" | "goals" | "documents" | "drive"
+export type AppSection = "chat" | "contacts" | "projects" | "goals" | "documents" | "meetings" | "drive"
 
 export function SectionPlaceholder({
   section,
 }: {
-  section: Exclude<AppSection, "chat" | "documents">
+  section: Exclude<AppSection, "chat" | "documents" | "meetings">
 }) {
   const label = {
     contacts: "通讯录",
@@ -176,9 +176,7 @@ export function AppRail({
                         item.id === "chat" && hasUnreadMessages ? "聊天，有未读消息" : item.label
                       }
                       aria-current={active ? "page" : undefined}
-                      onClick={() =>
-                        item.id === "meetings" ? meetings?.openMeetings() : onSectionChange(item.id)
-                      }
+                      onClick={() => onSectionChange(item.id)}
                     >
                       <HugeiconsIcon icon={item.icon} aria-hidden />
                       {item.id === "chat" && hasUnreadMessages && (

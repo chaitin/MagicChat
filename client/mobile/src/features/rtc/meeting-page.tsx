@@ -30,6 +30,7 @@ type MeetingPageProps = {
   session?: RTCSession;
   settings?: boolean;
   launchMode?: "audio" | "video";
+  launchAction?: "schedule" | "join";
   launchRevision?: number;
   visible?: boolean;
   mini?: boolean;
@@ -59,6 +60,7 @@ function NativeMeetingPage({
   session,
   settings = false,
   launchMode,
+  launchAction,
   launchRevision = 0,
   visible = true,
   mini = false,
@@ -82,11 +84,12 @@ function NativeMeetingPage({
   const presentation = useRef({
     settings,
     launchMode,
+    launchAction,
     revision: launchRevision,
   });
   useLayoutEffect(() => {
-    presentation.current = { settings, launchMode, revision: launchRevision };
-  }, [settings, launchMode, launchRevision]);
+    presentation.current = { settings, launchMode, launchAction, revision: launchRevision };
+  }, [settings, launchMode, launchAction, launchRevision]);
   const publishPresentation = useCallback(() => {
     view.current?.injectJavaScript(
       `window.dispatchEvent(new MessageEvent("message",{data:${JSON.stringify(JSON.stringify({ v: 1, channel, kind: "presentation", ...presentation.current }))}}));true;`,
@@ -152,7 +155,7 @@ function NativeMeetingPage({
   }, [ready, documentGeneration]);
   useEffect(() => {
     if (ready) publishPresentation();
-  }, [ready, settings, launchMode, launchRevision, publishPresentation]);
+  }, [ready, settings, launchMode, launchAction, launchRevision, publishPresentation]);
   // One document per authenticated account; opening a panel never reloads it.
   const uri = origin + "/embed/native";
   const owns =

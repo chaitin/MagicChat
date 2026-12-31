@@ -10,7 +10,7 @@ export function OfficeScreen() {
 
   function handleEntryPress(key: OfficeEntryKey) {
     if (key === "meetings") {
-      meetings?.openMeetings();
+      if (meetings) router.push("/office/meetings" as Href);
       return;
     }
     if (key === "documents") {

@@ -19,6 +19,8 @@
     },
     { "type": "ui", "version": 1, "style": { "accent": "purple", "density": "compact" }, "blocks": [ {"type":"row","items":[{"type":"text","text":"安排"},{"type":"choice","title":"何时发布？","selection":"single","options":[{"id":"today","label":"今天"},{"id":"tomorrow","label":"明天"}]}]} ] },
     { "type": "ui", "version": 1, "blocks": [{"type":"link","title":"入口","url":"https://example.com/chat"}] },
-    { "type": "ui", "version": 1, "blocks": [{"type":"link","title":"入口","url":"https://example.com/chat","align":"center"}] }
+    { "type": "ui", "version": 1, "blocks": [{"type":"link","title":"入口","url":"https://example.com/chat","align":"center"}] },
+    { "type": "ui", "version": 1, "blocks": [{ "type": "choice", "title": "发布安排", "selection": "single", "layout": "row", "options": [{ "id": "today", "label": "今天（推荐）", "color": "green" }, { "id": "tomorrow", "label": "明天" }, { "id": "later", "label": "稍后", "color": "neutral" }] }] },
+    { "type": "ui", "version": 1, "blocks": [{ "type": "row", "items": [{ "type": "text", "text": "关注内容" }, { "type": "choice", "title": "选择关注项", "selection": "multiple", "layout": "row", "options": [{ "id": "info", "label": "通知", "color": "blue" }, { "id": "feature", "label": "功能", "color": "purple" }, { "id": "warning", "label": "提醒", "color": "amber" }, { "id": "critical", "label": "重要", "color": "red" }] }] }] }
   ]
 }

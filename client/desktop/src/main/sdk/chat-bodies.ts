@@ -1,5 +1,8 @@
 import { parseContactLink } from "../../../../shared/contact-links.ts"
 import { parseTaskLink } from "../../../../shared/task-links.ts"
+import { parseDocumentLink } from "../../../../shared/document-workspace.ts"
+import { normalizeMeetingReference } from "../../../../shared/meeting-reference.ts"
+import { normalizeDocumentCardMetadata } from "../../../../sdk/typescript/document-card.ts"
 import { isSafeWebUrl } from "../../shared/desktop.ts"
 import { normalizeSingleLinkMessageURL, projectIdFromCardURL } from "../../shared/message-link.ts"
 import type { RichBody } from "../../shared/sdk-chat.ts"
@@ -27,13 +30,16 @@ export function richBody(body: RichBody | Link): RichBody | undefined {
       return
     case "card": {
       const { title, description, url } = body
+      const rtc = normalizeMeetingReference(body.rtc)
       if (
         webAddress(url) ||
+        parseDocumentLink(url) ||
+        (rtc && url === `/meetings/${rtc.session_id}`) ||
         parseContactLink(url) ||
         parseTaskLink(url) ||
         projectIdFromCardURL(url)
       )
-        return { type: "card", title, description, url }
+        return { type: "card", title, description, url, ...normalizeDocumentCardMetadata(body), ...(rtc ? { rtc } : {}) }
       return
     }
     case "choice":

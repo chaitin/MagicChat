@@ -1,6 +1,7 @@
 import { PhoneIcon, VideoIcon } from "lucide-react"
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import type { MeetingLaunchRequest } from "../../../../../shared/meeting-page"
+import { meetingActionParams, type MeetingHomeAction } from "../../../../../shared/meeting-home"
 import {
   DropdownMenuItem,
   DropdownMenuSub,
@@ -249,5 +250,5 @@ export function RTCSettingsButton() {
 
 export function useRTCModuleActions() {
   const { enabled, open } = useOpen()
-  return enabled ? { openMeetings: () => open("/") } : null
+  return enabled ? { openMeetings: () => open("/"), openAction: (action: MeetingHomeAction) => open("/", meetingActionParams(action)) } : null
 }

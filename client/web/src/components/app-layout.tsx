@@ -64,6 +64,7 @@ const navItems = [
   { label: "通讯录", to: "/contacts", icon: UserSquare },
   { label: "项目", to: "/projects", icon: FolderClosed },
   { label: "文档", to: "/documents", icon: FileText },
+  { label: "会议", to: "/meetings", icon: VideoIcon },
 ]
 
 const themeItems = [
@@ -116,7 +117,7 @@ export function AppLayout() {
         <nav aria-label="主导航" className="flex flex-1 flex-col gap-2">
           {navItems
             .filter(
-              (item) => item.to !== "/documents" || documentsEnabled === true
+              (item) => (item.to !== "/documents" || documentsEnabled === true) && (item.to !== "/meetings" || meetings.enabled)
             )
             .map((item) => (
               <MainNavItem
@@ -130,18 +131,6 @@ export function AppLayout() {
                 onNotificationAnimationEnd={handleNotificationAnimationEnd}
               />
             ))}
-          {meetings.enabled && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="会议"
-              title="会议"
-              onClick={() => meetings.open("/")}
-            >
-              <VideoIcon className="size-4" aria-hidden="true" />
-            </Button>
-          )}
         </nav>
         <div className="flex flex-col items-center gap-2">
           <HomepageLink />

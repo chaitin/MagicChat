@@ -211,7 +211,7 @@ function project(
         ...base,
         kind: "summary",
         text: body.type === "choice" ? "[投票] " + body.content : body.title,
-        ...(full && sender && sender.type !== "system" ? { rich: richBody(body) } : {}),
+        ...(full && sender && (sender.type !== "system" || (body.type === "card" && body.rtc)) ? { rich: richBody(body) } : {}),
       }
     case "sticker":
       return { ...base, kind: "summary", text: "[表情]", stickerId: body.stickerId }

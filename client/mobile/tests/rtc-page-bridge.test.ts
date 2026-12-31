@@ -277,3 +277,34 @@ test("native layout messages reject unbounded or nonnumeric heights", async () =
   assert.equal(h.messages.at(-1).error, undefined);
   h.bridge.close();
 });
+
+test("native meeting page admits only scheduling and code join routes", () => {
+  assert.equal(allowedMeetingPageRequest("/api/v1/scheduled-meetings", "POST"), true);
+  assert.equal(allowedMeetingPageRequest("/api/v1/join-contexts", "POST"), true);
+  assert.equal(allowedMeetingPageRequest(`/api/v1/join-contexts/${meeting}`, "GET"), true);
+  for (const [path, method] of [["/api/v1/join-contexts", "DELETE"], ["/api/v1/scheduled-meetings", "DELETE"], ["/api/v1/join-contexts/not-an-id", "GET"], ["https://evil.test/api/v1/join-contexts", "POST"]]) {
+    assert.equal(allowedMeetingPageRequest(path, method), false);
+  }
+});
+
+test("code join failures return a bridge error and allow an explicit retry", async () => {
+  const h = harness();
+  let rejected = true;
+  h.controller.joinContext = async (contextId: string) => {
+    h.calls.push(["joinContext", contextId]);
+    if (rejected) throw new Error("meeting_unavailable");
+    return null;
+  };
+  try {
+    await h.receive("joinContext", [incoming]);
+    const failed = h.messages.filter((m) => m.kind === "result").at(-1);
+    assert.match(failed.error, /meeting_unavailable/);
+    assert.equal(failed.value, undefined);
+    rejected = false;
+    await h.receive("joinContext", [incoming]);
+    const retry = h.messages.filter((m) => m.kind === "result").at(-1);
+    assert.equal(retry.error, undefined);
+    assert.equal(retry.value, null);
+    assert.deepEqual(h.calls, [["joinContext", incoming], ["joinContext", incoming]]);
+  } finally { h.bridge.close(); }
+});

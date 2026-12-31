@@ -1,12 +1,15 @@
 import MarkdownIt from 'markdown-it'
-/** Version 1 is immutable. Unknown/invalid bodies remain available on Message.body
+/** Unknown/invalid bodies remain available on Message.body
  * and must be displayed using the server summary, with no active components. */
 export type UIAlign = 'left' | 'center' | 'right'
+export type UIChoiceColor = 'green' | 'blue' | 'purple' | 'amber' | 'red' | 'neutral'
 export type UIChoice = {
   type: 'choice'
   title: string
   selection: 'single' | 'multiple'
-  options: { id: string; label: string }[]
+  layout?: 'row' | 'column'
+  submit_mode?: 'immediate' | 'confirm'
+  options: { id: string; label: string; color?: UIChoiceColor }[]
 }
 export type UIContent =
   | { type: 'text' | 'markdown'; text: string; align?: UIAlign }
@@ -188,9 +191,12 @@ export function readUIMessage(value: unknown): UIMessage | null {
       case 'choice': {
         if (
           ++choices > 1 ||
-          !keys(v, 'type title selection options') ||
+          !keys(v, 'type title selection options layout submit_mode') ||
           !add(v.title, 200) ||
           (v.selection !== 'single' && v.selection !== 'multiple') ||
+          (v.layout !== undefined && v.layout !== 'row' && v.layout !== 'column') ||
+          (v.submit_mode !== undefined && v.submit_mode !== 'immediate' && v.submit_mode !== 'confirm') ||
+          (v.selection === 'multiple' && v.submit_mode === 'immediate') ||
           !Array.isArray(v.options) ||
           v.options.length < 2 ||
           v.options.length > 20
@@ -200,7 +206,8 @@ export function readUIMessage(value: unknown): UIMessage | null {
         return v.options.every((o) => {
           if (
             !record(o) ||
-            !keys(o, 'id label') ||
+            !keys(o, 'id label color') ||
+            (o.color !== undefined && (typeof o.color !== 'string' || !['green', 'blue', 'purple', 'amber', 'red', 'neutral'].includes(o.color))) ||
             typeof o.id !== 'string' ||
             !/^[a-zA-Z0-9_-]{1,64}$/.test(o.id) ||
             ids.has(o.id) ||

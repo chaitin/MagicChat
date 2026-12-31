@@ -134,3 +134,38 @@ test("unknown version or any invalid component produces one inactive fallback", 
   assert.equal(uiLinkTarget("https://example.com/%0a"), null)
   assert.ok(uiLinkTarget("https://例子.测试/path")?.hostname.startsWith("xn--"))
 })
+
+test("choice layout and submission are optional, strictly validated and preserved", () => {
+  for (const selection of ["single", "multiple"]) {
+    for (const layout of [undefined, "row", "column"]) {
+      for (const mode of [undefined, "confirm", "immediate"]) {
+        const choice = { type: "choice", title: "安排", selection, ...(layout ? { layout } : {}), ...(mode ? { submit_mode: mode } : {}), options: [{ id: "a", label: "今天" }, { id: "b", label: "明天" }] }
+        const raw = { type: "ui", version: 1, blocks: [{ type: "row", items: [{ type: "text", text: "正文" }, choice] }] }
+        if (selection === "multiple" && mode === "immediate") assert.equal(readUIMessage(raw), null)
+        else assert.deepEqual(uiChoice(readUIMessage(raw)!), choice)
+      }
+    }
+  }
+  for (const field of ["layout", "submit_mode"]) {
+    for (const value of [null, "", "invalid", 1, false]) {
+      assert.equal(readUIMessage({ type: "ui", version: 1, blocks: [{ type: "choice", title: "安排", selection: "single", [field]: value, options: [{ id: "a", label: "今天" }, { id: "b", label: "明天" }] }] }), null)
+    }
+  }
+})
+
+test("option colors survive parsing and normalization without changing public text", () => {
+  for (const selection of ["single", "multiple"]) {
+    for (const color of [undefined, "green", "blue", "purple", "amber", "red", "neutral"]) {
+      const option = { id: "a", label: "推荐", ...(color ? { color } : {}) }
+      const raw = { type: "ui", version: 1, blocks: [{ type: "choice", title: "安排", selection, options: [option, { id: "b", label: "其他" }] }] }
+      const body = readUIMessage(raw)!
+      assert.ok(body)
+      assert.deepEqual(uiChoice(body)!.options[0], option)
+      assert.equal(readConfirmedBody(raw)!.type, "ui")
+      assert.doesNotMatch(uiPublicText(body), /green|blue|purple|amber|red|neutral/)
+    }
+  }
+  for (const color of [null, "", "pink", "#07c160", true, 1, ["green"], { value: "green" }]) {
+    assert.equal(readUIMessage({ type: "ui", version: 1, blocks: [{ type: "choice", title: "安排", selection: "single", options: [{ id: "a", label: "推荐", color }, { id: "b", label: "其他" }] }] }), null)
+  }
+})

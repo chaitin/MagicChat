@@ -38,6 +38,7 @@ type Style struct {
 type Option struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+	Color string `json:"color,omitempty"`
 }
 type Block struct {
 	Type       string   `json:"type"`
@@ -52,6 +53,8 @@ type Block struct {
 	Width      int      `json:"width,omitempty"`
 	Height     int      `json:"height,omitempty"`
 	Selection  string   `json:"selection,omitempty"`
+	Layout     string   `json:"layout,omitempty"`
+	SubmitMode string   `json:"submit_mode,omitempty"`
 	Options    []Option `json:"options,omitempty"`
 	Items      []Block  `json:"items,omitempty"`
 }
@@ -209,13 +212,19 @@ func validateBlock(raw json.RawMessage, b *Block, path string, inRow, stored boo
 			}
 		}
 	case "choice":
-		allowed += " title selection options"
+		allowed += " title selection options layout submit_mode"
 		budget.choices++
 		if err := displayText(b.Title, path+".title", 200, false, budget); err != nil {
 			return err
 		}
 		if !oneOf(b.Selection, "single", "multiple") {
 			return invalid(path+".selection", "必须是 single 或 multiple")
+		}
+		if (fields["layout"] != nil && b.Layout == "") || !oneOf(b.Layout, "", "row", "column") {
+			return invalid(path+".layout", "必须是 row 或 column")
+		}
+		if (fields["submit_mode"] != nil && b.SubmitMode == "") || !oneOf(b.SubmitMode, "", "immediate", "confirm") || (b.Selection == "multiple" && b.SubmitMode == "immediate") {
+			return invalid(path+".submit_mode", "必须是 confirm，单选也可使用 immediate")
 		}
 		if len(b.Options) < 2 || len(b.Options) > 20 {
 			return invalid(path+".options", "必须包含 2 到 20 项")
@@ -225,8 +234,11 @@ func validateBlock(raw json.RawMessage, b *Block, path string, inRow, stored boo
 		seen := map[string]bool{}
 		for i, option := range b.Options {
 			p := fmt.Sprintf("%s.options[%d]", path, i)
-			if err := checkFields(options[i], "id label", p); err != nil {
+			if err := checkFields(options[i], "id label color", p); err != nil {
 				return err
+			}
+			if (options[i]["color"] != nil && option.Color == "") || !oneOf(option.Color, "", "green", "blue", "purple", "amber", "red", "neutral") {
+				return invalid(p+".color", "必须是 green、blue、purple、amber、red 或 neutral")
 			}
 			if !validOptionID(option.ID) || seen[option.ID] {
 				return invalid(p+".id", "格式错误或重复")

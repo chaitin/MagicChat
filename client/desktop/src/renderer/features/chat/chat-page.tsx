@@ -1,4 +1,5 @@
 import { DocumentsPage } from "../documents/documents-page"
+import { MeetingsHome } from "../rtc/meetings-home"
 import { useDocumentModule } from "../documents/use-document-module"
 import {
   useCallback,
@@ -1140,6 +1141,8 @@ export function ChatPage({
         />
       ) : activeSection === "documents" ? (
         <DocumentsPage key={targetId} targetId={targetId} />
+      ) : activeSection === "meetings" ? (
+        <MeetingsHome key={`meetings:${targetId}`} />
       ) : activeSection === "projects" ? (
         <ProjectsPage
           key={`projects:${targetId}`}

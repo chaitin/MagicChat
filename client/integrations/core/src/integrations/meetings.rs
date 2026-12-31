@@ -83,6 +83,9 @@ fn route(path: &str, method: &str) -> Result<String> {
                 })
         }
         ["api", "v1", "conversations", "direct"] => method == "POST" && parsed.query().is_none(),
+        ["api", "v1", "scheduled-meetings"] => matches!(method, "GET" | "POST") && parsed.query().is_none(),
+        ["api", "v1", "join-contexts"] => method == "POST" && parsed.query().is_none(),
+        ["api", "v1", "join-contexts", context] if valid(context) => get && parsed.query().is_none(),
         ["api", "v1", "meetings", session, "share-link"] if valid(session) => {
             matches!(method, "GET" | "POST" | "PATCH" | "DELETE") && parsed.query().is_none()
         }

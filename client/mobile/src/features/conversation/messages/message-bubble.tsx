@@ -203,9 +203,10 @@ export const MessageBubble = memo(function MessageBubble({
     message.body.type === "forward_bundle" ||
     message.body.type === "link" ||
     message.body.type === "card" ||
+    message.body.type === "ui" ||
     message.body.type === "choice";
   const structuredBubbleWidth =
-    message.body.type === "chart"
+    message.body.type === "chart" || message.body.type === "ui"
       ? "82%"
       : usesStructuredBubbleWidth
         ? "66%"

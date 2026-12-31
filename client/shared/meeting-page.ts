@@ -39,6 +39,7 @@ export function meetingPageURL(
         (key === "account_id" && path === "/calls/new")) &&
         /^[a-f0-9-]{36}$/i.test(value)) ||
       (key === "media_mode" && ["audio", "video"].includes(value)) ||
+      (key === "action" && path === "/" && ["schedule", "join"].includes(value)) ||
       (key === "settings" && value === "1")
     )
       target.searchParams.set(key, value);

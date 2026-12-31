@@ -149,6 +149,10 @@ export function createMeetingPageBridge(options: {
         case "join":
           result = await controller.join(selected());
           break;
+        case "joinContext":
+          if (typeof args[0] !== "string" || !idPattern.test(args[0])) throw new Error("无效会议加入凭据");
+          result = await controller.joinContext(args[0]);
+          break;
         case "accept":
           result = await controller.accept(selected());
           break;

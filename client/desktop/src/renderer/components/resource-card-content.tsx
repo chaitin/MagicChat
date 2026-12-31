@@ -39,7 +39,7 @@ export function ResourceCardContent({
 }) {
   const Icon = icons[presentation.icon]
   return (
-    <span className="grid w-72 max-w-full gap-3 text-left" data-resource-card={presentation.icon}>
+    <span className="grid w-72 max-w-full gap-3 rounded-xl border border-border bg-card p-3 text-left shadow-sm" data-resource-card={presentation.icon}>
       <span className="flex min-w-0 items-start gap-3">
         <span
           className={`flex size-12 shrink-0 items-center justify-center rounded-xl ${tones[presentation.tone]}`}

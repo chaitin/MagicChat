@@ -39,7 +39,7 @@ export function ResourceCardContent({
         : colors[presentation.tone];
   const Icon = icons[presentation.icon];
   return (
-    <View style={{ width: "100%", gap: 12 }}>
+    <View style={{ width: "100%", gap: 12, padding: 12, borderWidth: 1, borderColor: colors.separator, borderRadius: 12, backgroundColor: colors.background2 }}>
       <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
         <View
           style={{

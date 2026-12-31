@@ -1,4 +1,7 @@
 import { UIMessageCard } from "./ui-message"
+import { MessageBodyContent } from "./message-bodies/message-body-content"
+import { SdkBubbleTarget } from "./message-bodies/context"
+import { MeetingsHome } from "../rtc/meetings-home"
 import { openDocumentEvent, type OpenDocumentDetail } from "../documents/document-navigation"
 import { DocumentsPage } from "../documents/documents-page"
 import { DesktopRTC } from "../rtc/desktop-rtc"
@@ -213,6 +216,8 @@ function RecordContent({
       />
     )
   const chart = row.rich?.type === "chart" ? row.rich : undefined
+  if (row.rich?.type === "card" || row.rich?.type === "link")
+    return <SdkBubbleTarget.Provider value={scope}><MessageBodyContent body={row.rich} targetId={scope.targetId} /></SdkBubbleTarget.Provider>
   if (row.bundle?.length) {
     const preview = row.bundle[0]
     return (
@@ -891,6 +896,8 @@ function Section({
         />
       ) : tab === "documents" ? (
         <DocumentsPage targetId={targetId} request={documentRequest} />
+      ) : tab === "meetings" ? (
+        <MeetingsHome key={`meetings:${targetId}`} />
       ) : tab === "projects" ? (
         <ProjectsPage {...actions} createdProjectId={createdProjectId} />
       ) : (

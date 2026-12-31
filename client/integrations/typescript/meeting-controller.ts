@@ -155,6 +155,9 @@ export class RTCController {
   join = async (session: RTCSession) => {
     await (await this.control()).join(session.id)
   }
+  joinContext = async (contextId: string) => {
+    await (await this.control()).joinContext(contextId)
+  }
   takeover = async () => {
     await (await this.control()).takeover()
   }

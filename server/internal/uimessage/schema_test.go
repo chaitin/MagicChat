@@ -235,3 +235,108 @@ func TestSharedURLEscapeRules(t *testing.T) {
 		})
 	}
 }
+
+func TestChoiceLayoutAndSubmission(t *testing.T) {
+	for _, selection := range []string{"single", "multiple"} {
+		for _, layout := range []string{"", "row", "column"} {
+			for _, mode := range []string{"", "confirm", "immediate"} {
+				choice := map[string]any{"type": "choice", "title": "安排", "selection": selection, "options": []Option{{ID: "a", Label: "今天"}, {ID: "b", Label: "明天"}}}
+				if layout != "" {
+					choice["layout"] = layout
+				}
+				if mode != "" {
+					choice["submit_mode"] = mode
+				}
+				raw, _ := json.Marshal(map[string]any{"type": "ui", "blocks": []any{choice}})
+				body, err := ParseSend(raw)
+				if selection == "multiple" && mode == "immediate" {
+					if err == nil || !strings.Contains(err.Error(), "submit_mode") {
+						t.Fatalf("invalid combination: %s %v", raw, err)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatalf("%s: %v", raw, err)
+				}
+				stored, err := body.MarshalStored()
+				if err != nil {
+					t.Fatal(err)
+				}
+				parsed, err := ParseStored(stored)
+				if err != nil || parsed.Blocks[0].Layout != layout || parsed.Blocks[0].SubmitMode != mode {
+					t.Fatalf("lost choice parameters: %s %v", stored, err)
+				}
+				copy, err := parsed.StaticCopy()
+				if err != nil {
+					t.Fatal(err)
+				}
+				encoded, _ := copy.MarshalStored()
+				if strings.Contains(string(encoded), "submit_mode") || strings.Contains(string(encoded), `"layout"`) {
+					t.Fatalf("static copy retained controls: %s", encoded)
+				}
+			}
+		}
+	}
+	for _, field := range []string{"layout", "submit_mode"} {
+		for _, value := range []any{nil, "", "unknown", false, 1} {
+			choice := map[string]any{"type": "choice", "title": "安排", "selection": "single", "options": []Option{{ID: "a", Label: "今天"}, {ID: "b", Label: "明天"}}, field: value}
+			raw, _ := json.Marshal(map[string]any{"type": "ui", "blocks": []any{choice}})
+			if _, err := ParseSend(raw); err == nil {
+				t.Fatalf("accepted invalid %s: %s", field, raw)
+			}
+		}
+	}
+}
+
+func TestChoiceOptionColors(t *testing.T) {
+	for _, color := range []string{"", "green", "blue", "purple", "amber", "red", "neutral"} {
+		for _, selection := range []string{"single", "multiple"} {
+			raw, _ := json.Marshal(Body{Type: "ui", Blocks: []Block{{Type: "choice", Title: "安排", Selection: selection, Options: []Option{{ID: "a", Label: "今天", Color: color}, {ID: "b", Label: "明天"}}}}})
+			body, err := ParseSend(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			summary, _ := body.Summary()
+			stored, err := body.MarshalStored()
+			if err != nil {
+				t.Fatal(err)
+			}
+			parsed, err := ParseStored(stored)
+			if err != nil || parsed.Choice().Options[0].Color != color {
+				t.Fatalf("lost option color: %s %v", stored, err)
+			}
+			body.Blocks[0].Options[0].Color = ""
+			plainSummary, _ := body.Summary()
+			if summary != plainSummary {
+				t.Fatal("color changed summary")
+			}
+			copy, err := parsed.StaticCopy()
+			if err != nil {
+				t.Fatal(err)
+			}
+			encoded, _ := copy.MarshalStored()
+			if strings.Contains(string(encoded), `"color"`) || strings.Contains(string(encoded), `"choice"`) {
+				t.Fatalf("static copy retained option styling: %s", encoded)
+			}
+		}
+	}
+	for _, value := range []any{nil, "", "unknown", "#00ff00", 1, false, []string{"green"}, map[string]string{"color": "green"}} {
+		choice := map[string]any{"type": "choice", "title": "安排", "selection": "single", "options": []any{map[string]any{"id": "a", "label": "今天", "color": value}, map[string]any{"id": "b", "label": "明天"}}}
+		for _, stored := range []bool{false, true} {
+			body := map[string]any{"type": "ui", "blocks": []any{map[string]any{"type": "row", "items": []any{map[string]any{"type": "text", "text": "安排"}, choice}}}}
+			if stored {
+				body["version"] = 1
+			}
+			raw, _ := json.Marshal(body)
+			var err error
+			if stored {
+				_, err = ParseStored(raw)
+			} else {
+				_, err = ParseSend(raw)
+			}
+			if err == nil {
+				t.Fatalf("accepted invalid option color: %s", raw)
+			}
+		}
+	}
+}

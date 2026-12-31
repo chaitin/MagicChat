@@ -1,4 +1,5 @@
 import { DocumentsPage } from "@/pages/documents-page"
+import { MeetingsHome } from "@/features/rtc/meetings-home"
 import { DocumentModuleGate } from "@/components/document-module-gate"
 import { IntegrationProvider } from "@/components/integration-provider"
 import { WebRTC } from "@/features/rtc/web-rtc"
@@ -90,6 +91,7 @@ export function App() {
               </DocumentModuleGate>
             }
           />
+          <Route path="/meetings" element={<MeetingsHome />} />
           <Route
             path="/documents/open/:integrationId/:resourceId"
             element={

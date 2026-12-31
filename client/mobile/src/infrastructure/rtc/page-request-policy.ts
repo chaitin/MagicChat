@@ -18,6 +18,12 @@ export function allowedMeetingPageRequest(
     return method === "GET"
   if (url.pathname === "/api/v1/conversations/direct")
     return method === "POST" && !url.search
+  if (url.pathname === "/api/v1/scheduled-meetings")
+    return ["GET", "POST"].includes(method) && !url.search
+  if (url.pathname === "/api/v1/join-contexts")
+    return method === "POST" && !url.search
+  if (/^\/api\/v1\/join-contexts\/[a-f0-9-]{36}$/i.test(url.pathname))
+    return method === "GET" && !url.search
   if (/^\/api\/v1\/meetings\/[a-f0-9-]{36}\/share-link$/i.test(url.pathname))
     return ["GET", "POST", "PATCH", "DELETE"].includes(method) && !url.search
   return (

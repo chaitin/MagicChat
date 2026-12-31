@@ -56,6 +56,7 @@ pub(super) struct Controller {
     configuration: RefCell<Value>,
     configuration_dirty: Cell<bool>,
     observed_mute: RefCell<Option<(String, u64)>>,
+    join_context: RefCell<Option<(String, String)>>,
 }
 impl Default for Controller {
     fn default() -> Self {
@@ -90,6 +91,7 @@ impl Default for Controller {
             configuration: RefCell::new(Value::Null),
             configuration_dirty: Cell::new(true),
             observed_mute: RefCell::new(None),
+            join_context: RefCell::new(None),
         }
     }
 }
@@ -248,6 +250,7 @@ impl Client {
         let had = c.connection.borrow_mut().take().is_some();
         c.recovery_at.set(None);
         if !preserve {
+            *c.join_context.borrow_mut() = None;
             *c.history.borrow_mut() = None;
             *c.takeover.borrow_mut() = None;
             *c.recovery.borrow_mut() = None;
@@ -528,6 +531,13 @@ impl Client {
             };
             match found {
                 Ok(s) => selected = s,
+                // A code holder may not read the meeting until admission succeeds.
+                // Keep its context and idempotent write across recovery refreshes.
+                Err(e)
+                    if matches!(reason(&e), "forbidden" | "not_found")
+                        && c.joining.get()
+                        && c.join_context.borrow().as_ref()
+                            .is_some_and(|(id, _)| selected["id"] == *id) => {}
                 Err(e) if matches!(reason(&e), "forbidden" | "not_found" | "session_ended") => {
                     selected = Value::Null
                 }
@@ -841,7 +851,13 @@ impl Client {
                     .unwrap_or_else(|| s["room_id"].clone());
                 json!({"intent":"rejoin","room_id":room,"generation":previous["generation"]})
             } else {
-                json!({"intent":"initial"})
+                let mut body = json!({"intent":"initial"});
+                if let Some((session, context)) = c.join_context.borrow().as_ref() {
+                    if s["id"] == *session {
+                        body["join_context_id"] = json!(context);
+                    }
+                }
+                body
             };
             let requested = self.now.get();
             let result = self.call_write(&path, "POST", body).await?;
@@ -855,6 +871,7 @@ impl Client {
                 c.offset.set(server - self.now.get());
             }
             self.call_publish(json!({"selected":result["snapshot"]}));
+            *c.join_context.borrow_mut() = None;
             if result["credential_status"] == "unavailable" {
                 return Ok(());
             }
@@ -913,9 +930,10 @@ impl Client {
             Ok::<(), String>(())
         }
         .await;
-        if let Err(code) = result {
+        let mut terminal_error = None;
+        if let Err(error) = result {
             if self.call_current(epoch) {
-                let code = reason(&code);
+                let code = reason(&error);
                 if matches!(
                     code,
                     "media_retry"
@@ -947,13 +965,16 @@ impl Client {
                     self.call_drop_media(false).await?;
                     self.call_publish(json!({"error":code}));
                     self.call_attention();
+                    terminal_error = Some(error);
                 }
             }
         }
         if c.connect_id.get() == connect_id {
             c.connecting.set(false);
         }
-        Ok(())
+        // Release the connection attempt before reporting a terminal failure,
+        // so context-based joins can reject and the panel can retry explicitly.
+        terminal_error.map_or(Ok(()), Err)
     }
     async fn resolve_call_acceptance(&self) -> Result<()> {
         let c = self.controller();
@@ -1083,6 +1104,28 @@ impl Client {
                 c.joining.set(true);
                 self.call_publish(json!({"selected":s}));
                 self.call_attention();
+                self.refresh_call().await?;
+            }
+            "joinContext" => {
+                let context = id(a, "contextId")?;
+                let summary = self.call_read(&format!("/api/v1/join-contexts/{context}")).await?;
+                let session_id = id(&summary["context"], "meeting_id")?;
+                if summary["context"]["id"] != context || summary["can_join"] != true
+                    || summary["waiting_for_host"] == true
+                    || !matches!(summary["media_mode"].as_str(), Some("audio" | "video"))
+                    || instant(&summary["context"]["expires_at"]).is_none_or(|t| t <= self.now.get() + c.offset.get()) {
+                    return Err("meeting_unavailable".into());
+                }
+                if !self.call_current(epoch) || !self.prepare_call_join().await? {
+                    return Ok(Value::Null);
+                }
+                let session = json!({"id":session_id,"version":0,"status":summary["status"],"media_mode":summary["media_mode"],"participants":[],"allowed_actions":["join"]});
+                *c.join_context.borrow_mut() = Some((session_id, context));
+                self.remember_join(&session);
+                c.joining.set(true);
+                self.call_publish(json!({"selected":session}));
+                self.call_attention();
+                self.join_call_media(&session).await?;
                 self.refresh_call().await?;
             }
             "open" | "select" => {
@@ -1519,6 +1562,7 @@ impl Client {
                 *c.history.borrow_mut() = None;
                 *c.takeover.borrow_mut() = None;
                 *c.observed_mute.borrow_mut() = None;
+                *c.join_context.borrow_mut() = None;
                 c.recovery_at.set(None);
                 c.connecting.set(false);
                 c.connect_id.set(c.connect_id.get() + 1);
@@ -1599,6 +1643,9 @@ impl Client {
         c.operation.set(operation);
         self.call_publish(json!({"busy":true,"leaving":preempt,"error":""}));
         let result = self.run_call_command(name, a).await;
+        // The code-entry panel must retain its context on failure instead of
+        // treating an error published to room controls as a successful join.
+        let join_error = if name == "joinContext" { result.as_ref().err().cloned() } else { None };
         let result = match result {
             Ok(v) => v,
             Err(e) => {
@@ -1622,6 +1669,7 @@ impl Client {
             self.call_publish(json!({"busy":false,"leaving":false}));
             self.call_schedule();
         }
+        if let Some(error) = join_error { return Err(error); }
         Ok(result)
     }
 }

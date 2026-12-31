@@ -161,6 +161,7 @@ fn meeting_url(config: &Value, a: &Value) -> Result<String> {
                     uuid(value)?;
                 }
                 "media_mode" if matches!(value, "audio" | "video") => {}
+                "action" if path == "/" && matches!(value, "schedule" | "join") => {}
                 "settings" if value == "1" => {}
                 _ => return Err("invalid_meeting_params".into()),
             }

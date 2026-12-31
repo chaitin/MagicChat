@@ -767,3 +767,210 @@ test('private audio entry requires one conversation and never launches the meeti
   await assert.rejects(client.meetings.open({path: '/calls/new'}), /invalid_meeting_params/)
   await assert.rejects(client.meetings.open({path: '/calls/new', params: {...params, media_mode: 'video'}}), /invalid_meeting_params/)
 })
+
+test('meeting home actions and native scheduling use bounded account-scoped routes', async (t) => {
+  const { client, calls } = await fixture(t)
+  for (const action of ['schedule', 'join']) {
+    assert.equal((await client.meetings.open({ params: { action } })).url, `https://meet.test/?action=${action}`)
+  }
+  await assert.rejects(client.meetings.open({ params: { action: 'arbitrary' } }), /invalid/)
+  await assert.rejects(client.meetings.open({ path: '/calls/new', params: { conversation_id: userId, action: 'join' } }), /invalid/)
+  await client.meetings.configureNative({ deviceId: 'runtime', ringDeviceId: 'installation' })
+  await client.meetings.request('/api/v1/scheduled-meetings', 'POST', { title: '预约会议' })
+  await client.meetings.request('/api/v1/join-contexts', 'POST', { meeting_code: '123456789' })
+  await client.meetings.request('/api/v1/join-contexts/' + sessionId)
+  for (const path of ['/api/v1/scheduled-meetings', '/api/v1/join-contexts']) {
+    const request = calls.find(op => op.url === 'https://meet.test' + path)
+    assert.equal(request.headers.Authorization, 'Bearer meeting-only-token')
+  }
+  await assert.rejects(client.meetings.request('/api/v1/join-contexts/not-an-id'), /invalid_meeting_path/)
+})
+
+test('native code join verifies its server context before media admission', async (t) => {
+  const contextId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+  let expired = true
+  let permissions = 0
+  let admitted = false
+  const snapshot = { id: sessionId, version: 1, kind: 'meeting', status: 'active', media_mode: 'video', participants: [], invitations: [], connections: [], allowed_actions: ['join'], server_time: new Date().toISOString() }
+  const { client, calls } = await fixture(t, op => {
+    if (op.url?.endsWith('/capabilities')) return { enabled: true, available: true }
+    if (op.url?.includes('/meetings/active')) return { sessions: admitted ? [snapshot] : [], next_offset: 0 }
+    if (op.url?.endsWith('/join-contexts/' + contextId)) return { context: { id: contextId, meeting_id: sessionId, expires_at: new Date(Date.now() + (expired ? -60000 : 60000)).toISOString() }, can_join: true, media_mode: 'video', status: 'active' }
+    if (op.url?.endsWith('/meetings/' + sessionId + '/join')) { admitted = true; return { credential_status: 'unavailable', snapshot } }
+    if (op.url?.endsWith('/meetings/' + sessionId)) return snapshot
+  })
+  const release = client.meetings.attachMedia({
+    requestPermissions: async () => { permissions++ },
+    connect: async () => { assert.fail('an unavailable credential must not connect media') },
+    disconnect: async () => {},
+    microphone: async () => false,
+    camera: async () => false,
+    screen: async () => false,
+    screenAudioAllowed: async () => {},
+  })
+  t.after(release)
+  await client.meetings.configureNative({ deviceId: 'runtime', ringDeviceId: 'installation' })
+  await client.meetings.control.start()
+  await assert.rejects(client.meetings.control.joinContext(contextId), /meeting_unavailable/)
+  assert.equal(permissions, 0)
+  expired = false
+  await client.meetings.control.joinContext(contextId)
+  assert.equal(permissions, 1)
+  const admission = calls.find(op => op.url?.endsWith('/meetings/' + sessionId + '/join'))
+  assert.equal(admission.body.join_context_id, contextId)
+  assert.equal((await client.meetings.control.get()).selected.id, sessionId)
+})
+
+for (const code of ['meeting_unavailable', 'forbidden']) {
+  test(`native code join propagates terminal admission failure: ${code}`, async (t) => {
+    const contextId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    let rejectAdmission = true
+    let permissions = 0
+    let connections = 0
+    let snapshot = {
+      id: sessionId, version: 1, kind: 'meeting', status: 'active', media_mode: 'video',
+      participants: [], invitations: [], connections: [], allowed_actions: ['join'],
+      server_time: new Date().toISOString(),
+    }
+    const { client, calls } = await fixture(t, op => {
+      if (op.url?.endsWith('/capabilities')) return { enabled: true, available: true }
+      if (op.url?.includes('/meetings/active')) return { sessions: [], next_offset: 0 }
+      if (op.url?.endsWith('/join-contexts/' + contextId)) return {
+        context: { id: contextId, meeting_id: sessionId, expires_at: new Date(Date.now() + 60000).toISOString() },
+        can_join: true, media_mode: 'video', status: 'active',
+      }
+      if (op.url?.endsWith('/meetings/' + sessionId + '/join')) {
+        if (rejectAdmission) throw Object.assign(new Error(code), { code, status: 403 })
+        const connection = {
+          id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', user_id: userId, generation: 1,
+          status: 'active', connection_phase: 'connected',
+          phase_deadline: new Date(Date.now() + 20000).toISOString(),
+        }
+        snapshot = { ...snapshot, connection, connections: [connection], server_time: new Date().toISOString() }
+        return {
+          credential_status: 'issued', snapshot, connection_id: connection.id,
+          token: 'test-media-token', expires_at: connection.phase_deadline,
+        }
+      }
+      if (op.url?.endsWith('/meetings/' + sessionId)) return snapshot
+    })
+    const release = client.meetings.attachMedia({
+      requestPermissions: async () => { permissions++ },
+      connect: async () => { assert.equal(rejectAdmission, false); connections++ },
+      disconnect: async () => {},
+      microphone: async () => false,
+      camera: async () => false,
+      screen: async () => false,
+      screenAudioAllowed: async () => {},
+    })
+    t.after(release)
+    await client.meetings.configureNative({ deviceId: 'runtime', ringDeviceId: 'installation' })
+    await client.meetings.control.start()
+    await assert.rejects(client.meetings.control.joinContext(contextId), new RegExp(code))
+    const failed = await client.meetings.control.get()
+    assert.equal(failed.error, code)
+    assert.equal(failed.busy, false)
+    assert.equal(failed.recovering, false)
+    assert.equal(failed.mediaActive, false)
+    assert.equal(connections, 0)
+    await client.meetings.control.refresh()
+    assert.equal(calls.filter(op => op.url?.endsWith('/join')).length, 1, 'terminal errors do not retry automatically')
+
+    // The failed attempt releases its lock, so the retained panel can try again.
+    rejectAdmission = false
+    await client.meetings.control.joinContext(contextId)
+    const admissions = calls.filter(op => op.url?.endsWith('/join'))
+    assert.equal(admissions.length, 2)
+    assert.ok(admissions.every(op => op.body.join_context_id === contextId))
+    assert.equal(permissions, 2)
+    assert.equal(connections, 1)
+    assert.equal((await client.meetings.control.get()).error, '')
+  })
+}
+
+for (const lookupError of ['forbidden', 'not_found']) {
+  test(`pending code join survives pre-admission ${lookupError} refreshes`, { timeout: 5000 }, async (t) => {
+    const contextId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+    const connected = deferred()
+    let attempts = 0
+    let admitted = false
+    let readable = true
+    let lookups = 0
+    let disconnected = 0
+    let snapshot = {
+      id: sessionId, version: 1, kind: 'meeting', status: 'active', media_mode: 'video',
+      participants: [], invitations: [], connections: [], allowed_actions: ['join'],
+      server_time: new Date().toISOString(),
+    }
+    const { client, calls } = await fixture(t, op => {
+      if (op.url?.endsWith('/capabilities')) return { enabled: true, available: true }
+      if (op.url?.includes('/meetings/active')) return { sessions: admitted && readable ? [snapshot] : [], next_offset: 0 }
+      if (op.url?.endsWith('/join-contexts/' + contextId)) return {
+        context: { id: contextId, meeting_id: sessionId, expires_at: new Date(Date.now() + 60000).toISOString() },
+        can_join: true, media_mode: 'video', status: 'active',
+      }
+      if (op.url?.endsWith('/meetings/' + sessionId + '/join')) {
+        if (++attempts === 1) throw Object.assign(new Error('lost admission response'), { code: 'network' })
+        admitted = true
+        const connection = {
+          id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', user_id: userId, generation: 1,
+          status: 'active', connection_phase: 'connected',
+          phase_deadline: new Date(Date.now() + 20000).toISOString(),
+        }
+        snapshot = { ...snapshot, connection, connections: [connection], server_time: new Date().toISOString() }
+        return {
+          credential_status: 'issued', snapshot, connection_id: connection.id,
+          token: 'test-media-token', expires_at: connection.phase_deadline,
+        }
+      }
+      if (op.url?.endsWith('/meetings/' + sessionId)) {
+        lookups++
+        if (!admitted || !readable) throw Object.assign(new Error(lookupError), { code: lookupError, status: lookupError === 'forbidden' ? 403 : 404 })
+        return snapshot
+      }
+    })
+    const release = client.meetings.attachMedia({
+      requestPermissions: async () => {},
+      connect: async () => { connected.resolve() },
+      disconnect: async () => { disconnected++ },
+      microphone: async () => false,
+      camera: async () => false,
+      screen: async () => false,
+      screenAudioAllowed: async () => {},
+    })
+    t.after(release)
+    await client.meetings.configureNative({ deviceId: 'runtime', ringDeviceId: 'installation' })
+    await client.meetings.control.start()
+    await client.meetings.control.joinContext(contextId)
+    await client.meetings.control.refresh()
+    const pending = await client.meetings.control.get()
+    assert.equal(pending.recovering, true)
+    assert.equal(pending.joining, true)
+    assert.equal(pending.selected?.id, sessionId)
+    assert.equal(pending.error, '')
+    assert.equal(pending.busy, false)
+    assert.ok(lookups >= 2)
+
+    // Let Core's scheduled recovery retry; no second join command is issued.
+    await connected.promise
+    await client.meetings.control.refresh()
+    const ready = await client.meetings.control.get()
+    assert.equal(ready.mediaActive, true)
+    assert.equal(ready.recovering, false)
+    const admissions = calls.filter(op => op.url?.endsWith('/join'))
+    assert.equal(admissions.length, 2)
+    assert.deepEqual(admissions[1].body, admissions[0].body)
+    assert.equal(admissions[1].body.join_context_id, contextId)
+    assert.equal(admissions[1].headers['Idempotency-Key'], admissions[0].headers['Idempotency-Key'])
+
+    // Once admitted, the same lookup denial must still clear an inaccessible meeting.
+    readable = false
+    await client.meetings.control.refresh()
+    const revoked = await client.meetings.control.get()
+    assert.equal(revoked.selected, null)
+    assert.equal(revoked.mediaActive, false)
+    assert.equal(revoked.recovering, false)
+    assert.equal(disconnected, 1)
+    assert.equal(attempts, 2)
+  })
+}

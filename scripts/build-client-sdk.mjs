@@ -12,6 +12,15 @@ if (!existsSync(path.join(sdk, 'node_modules/typescript'))) run('npm', ['ci', '-
 // Remove retired interface modules while retaining independently built native libraries.
 for (const part of ['hosts', 'typescript']) rmSync(path.join(sdk, 'dist', part), { recursive: true, force: true })
 run('npm', ['run', 'build'])
+// Prepared native apps resolve SDK JavaScript from this generated runtime.
+// Refresh it alongside the web assets so contract changes reach both platforms.
+const nativeSDK = path.join(root, 'client/mobile/modules/magicchat-sdk')
+if (existsSync(path.join(nativeSDK, 'debug-runtime.native.ts'))) {
+  for (const part of ['hosts', 'typescript']) {
+    rmSync(path.join(nativeSDK, 'runtime', part), { recursive: true, force: true })
+    cpSync(path.join(sdk, 'dist', part), path.join(nativeSDK, 'runtime', part), { recursive: true })
+  }
+}
 // Expo Web serves module workers verbatim. Native builds embed the same WASM
 // in the Rust host; no engine is evaluated on the React Native JS thread.
 const mobileAssets = path.join(root, 'client/mobile/public/sdk')

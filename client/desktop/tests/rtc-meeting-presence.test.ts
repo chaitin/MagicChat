@@ -1,3 +1,4 @@
+import * as meetingHome from "../../shared/meeting-home.ts"
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
@@ -88,6 +89,7 @@ function harness() {
       },
     },
     require(name: string) {
+        if (name.endsWith("/meeting-home")) return meetingHome
       if (name === "react")
         return {
           createContext: () => ({ Provider: "Provider" }),

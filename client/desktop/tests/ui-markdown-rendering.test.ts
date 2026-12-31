@@ -1,4 +1,4 @@
-import { uiLayout } from "../../shared/ui-message.ts"
+import { uiLayout, uiChoiceWebColors } from "../../shared/ui-message.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -24,7 +24,7 @@ const output = ts.transpileModule(source, {
   },
 }).outputText
 const overrides: Record<string, unknown> = {
-  "../../../../../shared/ui-message": { uiLayout },
+  "../../../../../shared/ui-message": { uiLayout, uiChoiceWebColors },
   "react-markdown": { __esModule: true, default: ReactMarkdown },
   "remark-gfm": { __esModule: true, default: remarkGfm },
   "../../../../../sdk/typescript/ui-message.ts": messages,

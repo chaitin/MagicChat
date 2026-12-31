@@ -149,6 +149,7 @@ export function meetingControlAPI(call: Awaited<ReturnType<typeof openChannel>>[
       command<'accepted' | 'pending' | 'failed' | 'ignored'>('accept', { sessionId }),
     reject: (sessionId: string) => command('reject', { sessionId }),
     join: (sessionId: string) => command('join', { sessionId }),
+    joinContext: (contextId: string) => command('joinContext', { contextId }),
     leave: (end = false) => command('leave', { end }),
     takeover: () => command('takeover'),
     rejoin: () => command('rejoin'),

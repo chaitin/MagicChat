@@ -1,6 +1,6 @@
-import { uiLayout } from "../../../shared/ui-message"
+import { uiLayout, uiChoiceWebColors } from "../../../shared/ui-message"
 import { useAttachmentUrl } from "@/sdk/use-attachment-url"
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import ReactMarkdown from "react-markdown"
 import remarkGfm from "remark-gfm"
 import {
@@ -9,6 +9,7 @@ import {
   type UIMessage,
   type UIContent,
   type UIChoice,
+  type UIChoiceColor,
   type UIChoiceView,
 } from "../../../sdk/typescript/ui-message.ts"
 import {
@@ -199,12 +200,13 @@ export function UIMessageCard({
       case "choice":
         return (
           <UIChoiceControl
-            key={`${targetId}/${currentUserId}/${key}`}
+            key={`${targetId}/${currentUserId}/${messageId}/${key}`}
             definition={b}
             view={choice}
             onSubmit={onSubmitChoice}
             messageId={messageId}
             accent={accent}
+            accentName={valid.style?.accent ?? "green"}
             canRespond={canRespond}
           />
         )
@@ -214,7 +216,7 @@ export function UIMessageCard({
     <section
       aria-label="应用消息"
       data-slot="ui-message"
-      className="max-w-full min-w-0 rounded-lg bg-background text-foreground"
+      className="max-w-full min-w-0 rounded-xl border border-border bg-background text-foreground shadow-sm"
       style={{
         width: uiLayout.maxWidth,
         boxSizing: "border-box",
@@ -337,6 +339,7 @@ function UIChoiceControl({
   onSubmit,
   messageId,
   accent,
+  accentName,
   canRespond,
 }: {
   canRespond: boolean
@@ -345,85 +348,91 @@ function UIChoiceControl({
   onSubmit?: (optionIds: string[]) => Promise<unknown>
   messageId?: string
   accent: string
+  accentName: UIChoiceColor
 }) {
   const [submitting, setSubmitting] = useState(false)
+  const inFlight = useRef(false)
   const [error, setError] = useState("")
   const [draft, setDraft] = useState<string[]>([])
+  const single = definition.selection === "single"
+  const immediate = single && definition.submit_mode === "immediate"
+  const horizontal = definition.layout === "row"
   const selected = view.answer.length ? view.answer : (view.pending ?? draft)
-  const locked =
-    !canRespond ||
-    !onSubmit ||
-    !messageId ||
-    submitting ||
-    view.status !== "ready" ||
-    view.answer.length > 0
+  const locked = !canRespond || !onSubmit || !messageId || submitting ||
+    view.status !== "ready" || view.answer.length > 0
+  const submit = (ids: string[]) => {
+    if (inFlight.current || !onSubmit || !messageId || !canRespond ||
+      view.answer.length || !ids.length ||
+      (view.status !== "ready" && view.status !== "confirming")) return
+    inFlight.current = true
+    setDraft(ids)
+    setSubmitting(true)
+    setError("")
+    void Promise.resolve().then(() => onSubmit(ids))
+      .catch(() => setError("提交未完成，请按当前选择状态重试"))
+      .finally(() => { inFlight.current = false; setSubmitting(false) })
+  }
+  const submitDisabled = !canRespond || submitting || !selected.length || (view.status !== "ready" && view.status !== "confirming")
+  const status = view.answer.length ? "已提交选择" : submitting ? "提交中…" : view.status === "confirming" ? "正在确认" : view.status === "unavailable" ? "选择不可用" : view.status === "loading" ? "正在同步选择…" : ""
   return (
     <fieldset className="m-0 min-w-0 border-0 p-0">
       <legend className="mb-2 font-semibold">{definition.title}</legend>
-      {definition.options.map((o) => (
-        <label
-          key={o.id}
-          className="flex min-h-11 cursor-pointer items-start gap-2 py-2"
-        >
-          <input
-            className="mt-1 shrink-0"
-            style={{ accentColor: accent }}
-            disabled={locked}
-            type={definition.selection === "single" ? "radio" : "checkbox"}
-            name={`ui-choice-${messageId}`}
-            checked={selected.includes(o.id)}
-            onChange={() =>
-              setDraft(
-                definition.selection === "single"
-                  ? [o.id]
-                  : selected.includes(o.id)
-                    ? selected.filter((id) => id !== o.id)
-                    : [...selected, o.id]
-              )
-            }
-          />
-          <span className="break-words">{o.label}</span>
-        </label>
-      ))}
-      <p role="status">
-        {view.answer.length
-          ? "已提交选择"
-          : view.status === "confirming"
-            ? "正在确认"
-            : submitting
-              ? "提交中…"
-              : view.status === "unavailable"
-                ? "选择不可用"
-                : view.status === "loading"
-                  ? "正在同步选择…"
-                  : ""}
-      </p>
-      {error && <p role="alert">{error}</p>}
-      {!view.answer.length &&
-      onSubmit &&
-      messageId &&
-      view.status !== "unavailable" ? (
-        <button
-          type="button"
-          disabled={
-            !canRespond ||
-            view.status === "loading" ||
-            submitting ||
-            !selected.length
+      {immediate && !view.answer.length && <p className="mb-2 text-xs text-muted-foreground">点击选项即提交</p>}
+      <div
+        role={single && !immediate ? "radiogroup" : "group"}
+        aria-label={definition.title}
+        style={{ display: "flex", flexDirection: horizontal ? "row" : "column", flexWrap: "wrap", alignItems: "stretch", gap: 8, minWidth: 0 }}
+      >
+        {definition.options.map((o) => {
+          const checked = selected.includes(o.id)
+          const style: CSSProperties = {
+            ...uiChoiceWebColors(o.color ?? accentName),
+            width: horizontal ? undefined : "100%",
           }
-          className="mt-2 min-h-11 rounded-md px-4 text-white disabled:opacity-50"
-          style={{ background: accent }}
-          onClick={() => {
-            setSubmitting(true)
-            setError("")
-            void onSubmit(selected)
-              .catch(() => setError("提交结果未确认，请重试原选择"))
-              .finally(() => setSubmitting(false))
-          }}
-        >
+          const mark = (
+            <span className="ui-choice-mark" aria-hidden="true">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" style={{ visibility: checked ? "visible" : "hidden" }}>
+                <path d="m3.5 8 3 3 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </span>
+          )
+          const label = <>
+            {mark}
+            <span className="ui-choice-label">{o.label}</span>
+          </>
+          const optionProps = {
+            className: "ui-choice-option",
+            style,
+            "data-single": single,
+            "data-checked": checked,
+            "data-highlighted": o.color !== undefined,
+            "data-locked": locked,
+          }
+          return immediate ? (
+            <button key={o.id} type="button" disabled={locked} aria-pressed={checked}
+              {...optionProps} onClick={() => { if (!locked) submit([o.id]) }}>
+              {label}
+            </button>
+          ) : (
+            <label key={o.id} {...optionProps}>
+              <input type={single ? "radio" : "checkbox"} name={`ui-choice-${messageId}`}
+                disabled={locked} checked={checked} className="sr-only"
+                onChange={() => { if (!locked) setDraft(single ? [o.id] : checked ? selected.filter((id) => id !== o.id) : [...selected, o.id]) }} />
+              {label}
+            </label>
+          )
+        })}
+      </div>
+      <p role="status" className={status ? "mt-2 text-xs text-muted-foreground" : "sr-only"}>{status}</p>
+      {error && <p role="alert" className="mt-2 text-sm">{error}</p>}
+      {!view.answer.length && onSubmit && messageId && view.status !== "unavailable" &&
+        (!immediate || view.status === "confirming") && (
+        <button type="button" disabled={submitDisabled}
+          className="mt-3 min-h-11 rounded-xl px-5 text-sm font-medium text-white disabled:cursor-default"
+          style={{ background: submitDisabled ? "var(--choice-disabled)" : accent, color: submitDisabled ? "var(--choice-disabled-text)" : "white" }} onClick={() => submit(selected)}>
           {view.status === "confirming" ? "重试原选择" : "提交选择"}
         </button>
-      ) : null}
+      )}
     </fieldset>
   )
 }

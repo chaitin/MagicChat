@@ -106,7 +106,7 @@ export function OfficeView({ onEntry, projectsOnly = false, meetingsEnabled = fa
 function getEntryColor(key: OfficeEntryKey, colors: XGUIColors) {
   if (key === "projects") return colors.brand
   if (key === "documents") return colors.blue
-  if (key === "meetings") return colors.brand
+  if (key === "meetings") return colors.blue
   if (key === "tasks") return colors.indigo
   if (key === "calendar") return colors.yellow
   return colors.destructive

@@ -92,8 +92,11 @@ describe("AppLayout", () => {
     )
     const navigation = screen.getByRole("navigation", { name: "主导航" })
     expect(within(navigation).getByRole("link", { name: "文档" })).toBeVisible()
-    await user.click(within(navigation).getByRole("button", { name: "会议" }))
-    expect(open).toHaveBeenCalledWith("/", undefined)
+    const entry = within(navigation).getByRole("link", { name: "会议" })
+    expect(entry).toHaveAttribute("href", "/meetings")
+    await user.click(entry)
+    expect(open).not.toHaveBeenCalled()
+    expect(entry).toHaveAttribute("aria-current", "page")
   })
 
   it("opens the document list inside the app and keeps navigation back to chat", async () => {

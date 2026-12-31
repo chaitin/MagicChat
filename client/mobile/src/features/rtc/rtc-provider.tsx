@@ -75,6 +75,7 @@ import {
 } from "@/infrastructure/rtc/device-id";
 import { FloatingMeetingSurface } from "./floating-meeting-surface";
 import { MeetingPage } from "./meeting-page";
+import type { MeetingHomeAction } from "../../../../shared/meeting-home";
 import { PrivateCallPage } from "./private-call-page";
 import { participantMatches } from "@/domain/rtc/participant";
 import type { AuthenticatedTarget } from "@/core/server-target";
@@ -88,8 +89,9 @@ const Context = createContext<{
   settings: boolean;
   moduleOpen: boolean;
   launchMode?: "audio" | "video";
+  launchAction?: "schedule" | "join";
   launchRevision: number;
-  openMeetings: (mode?: "audio" | "video") => void;
+  openMeetings: (mode?: "audio" | "video", action?: "schedule" | "join") => void;
   scope: string;
   setSettings: (value: boolean) => void;
 } | null>(null);
@@ -158,6 +160,7 @@ function ReadyMobileRTCProvider({
     runtime: ReturnType<typeof createMeetingRuntime>;
     settings: boolean;
     launchMode?: "audio" | "video";
+    launchAction?: "schedule" | "join";
     revision: number;
   } | null>(null);
   const runtime = useMemo(
@@ -242,8 +245,9 @@ function ReadyMobileRTCProvider({
         settings,
         moduleOpen,
         launchMode: moduleOpen ? pageRuntime.launchMode : undefined,
+        launchAction: moduleOpen ? pageRuntime.launchAction : undefined,
         launchRevision: moduleOpen ? pageRuntime.revision : 0,
-        openMeetings: (mode) => {
+        openMeetings: (mode, action) => {
           const current = runtime.controller.getSnapshot();
           if (!current.mediaActive && !current.recovering && !current.joining)
             runtime.controller.close();
@@ -251,6 +255,7 @@ function ReadyMobileRTCProvider({
             runtime,
             settings: false,
             launchMode: mode,
+            launchAction: action,
             revision: ++pageSequence.current,
           });
           runtime.controller.restore();
@@ -733,7 +738,7 @@ function CallHost({
                         ? runtime.launchMode === "audio"
                           ? "发起语音会议"
                           : "发起视频会议"
-                        : "会议"
+                        : runtime.launchAction === "schedule" ? "预约会议" : runtime.launchAction === "join" ? "加入会议" : "会议"
                 }
                 onBackPress={dismiss}
                 safeArea={false}
@@ -758,6 +763,7 @@ function CallHost({
               session={session ?? undefined}
               settings={runtime.settings}
               launchMode={runtime.launchMode}
+              launchAction={runtime.launchAction}
               launchRevision={runtime.launchRevision}
               visible={
                 presented &&
@@ -945,6 +951,7 @@ export function useRTCModuleActions() {
   return runtime?.moduleEnabled
     ? {
         openMeetings: runtime.openMeetings,
+        openAction: (action: MeetingHomeAction) => action === "audio" || action === "video" ? runtime.openMeetings(action) : runtime.openMeetings(undefined, action),
         openSettings: () => runtime.setSettings(true),
       }
     : null;

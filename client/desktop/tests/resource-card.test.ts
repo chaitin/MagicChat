@@ -96,3 +96,13 @@ test("private call cards open calls while meeting cards keep their meeting actio
     "查看记录",
   )
 })
+
+test("SDK rich projection preserves document and meeting card metadata", async () => {
+  const { richBody } = await import("../src/main/sdk/chat-bodies.ts")
+  const document = { type: "card" as const, title: "预算", description: "在线表格", url: "/documents/external/docs/budget", format: "xlsx" as const, source: "native" as const }
+  assert.deepEqual(richBody(document), document)
+  const rtc = { session_id: "11111111-1111-4111-8111-111111111111", purpose: "meeting_started", version: 1, kind: "meeting", media_mode: "video" }
+  const meeting = { type: "card" as const, title: "视频会议", description: "会议邀请", url: `/meetings/${rtc.session_id}`, rtc }
+  assert.deepEqual(richBody(meeting as any), meeting)
+  assert.equal(richBody({ type: "card", title: "拒绝", description: "", url: "/untrusted/path" }), undefined)
+})

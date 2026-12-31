@@ -6,6 +6,7 @@
 
 - [应用组合消息设计](clients/app-message-design.md)：组件协议、选择隐私、资源权限、转发与兼容规则。
 - [应用组合消息接入说明](clients/app-message-integration.md)：模块分工、观察与分页生命周期、缓存升级和资源配额。
+- [会议工作台与消息卡片](clients/meeting-workbench-design.md)：模块导航、创建与参会窗口、跨端布局及结构化卡片展示。
 - [共享 SDK 设计](client-sdk-design.md)：Rust/WASM、Interface、Host、同步和可靠发送边界。
 - [文档、会议与推送接入](clients/integrations.md)：共享内核、现有账号接入、平台承载、构建及迁移兼容。
 
