@@ -221,10 +221,16 @@ func externalAuthTestProvider(t *testing.T, db *gorm.DB) identityprovider.Provid
 
 func openExternalAuthTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:external-auth-%p?mode=memory&cache=shared", t)), &gorm.Config{})
+	// 测试对象的地址可能复用，内存库只在本次调用的连接池内共享。
+	db, err := gorm.Open(sqlite.Open(fmt.Sprintf("file:external-auth-%s?mode=memory&cache=shared", uuid.NewString())), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatalf("get database connection pool: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(
 		&store.User{}, &store.ThirdPartyLoginProvider{}, &store.ThirdPartyLoginState{},
 		&store.ThirdPartyAccount{}, &store.UserSession{}, &store.Project{},
