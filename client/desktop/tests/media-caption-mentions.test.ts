@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import test from "node:test"
 import ts from "typescript"
 import type { DesktopConversation } from "../src/shared/account-data.ts"
+import { messageLengthError } from "../src/shared/message-mentions.ts"
 import {
   createDraftMentionTemplate,
   createMentionCandidates,
@@ -93,9 +94,12 @@ function harness(initial = "@") {
     },
   }
   function scope(): Record<string, unknown> {
+    const encoded = createDraftMentionTemplate(caption, captionMentions)
     return {
       caption,
       captionMentions,
+      encoded,
+      lengthError: messageLengthError(encoded),
       mentionTrigger,
       selectedMentionIndex,
       sending,
@@ -107,7 +111,6 @@ function harness(initial = "@") {
       filterMentionCandidates,
       insertDraftMention,
       syncDraftMentions,
-      createDraftMentionTemplate,
       onCaptionChange: (value: string) => {
         caption = value
       },
@@ -205,6 +208,19 @@ test("上下键循环选择，Enter先插入提及，再次Enter才发送；Tab�
   assert.deepEqual(tab.key("Tab"), { prevented: true, stopped: true })
   assert.equal(tab.caption, "@李四 ")
   assert.deepEqual(tab.confirmed, [])
+})
+
+test("媒体说明按展开后的提及标记计数，超长时拦截，删减到 5000 字符后可发送", () => {
+  const h = harness()
+  h.call("insertCandidate", candidates[1])
+  const token = `{(@user/${aliceId})}`
+  const prefix = "字".repeat(5000 - token.length)
+  h.call("changeCaption", "多" + prefix + h.caption)
+  h.key("Enter")
+  assert.deepEqual(h.confirmed, [])
+  h.call("changeCaption", h.caption.slice(1))
+  h.key("Enter")
+  assert.deepEqual(h.confirmed, [prefix + token + " "])
 })
 
 test("IME确认和229键码不会选择成员或发送，发送中不接受编辑", () => {

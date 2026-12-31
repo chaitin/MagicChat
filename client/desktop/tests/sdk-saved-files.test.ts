@@ -7,6 +7,7 @@ import {
   writeFile,
   readFile,
   readdir,
+  realpath,
   rm,
   symlink,
   unlink,
@@ -17,7 +18,7 @@ import { join } from "node:path"
 import { SavedFileManager } from "../src/main/sdk/saved-file-manager.ts"
 
 async function fixture(t: TestContext) {
-  const base = await mkdtemp(join(tmpdir(), "jiying-saved-"))
+  const base = await mkdtemp(join(await realpath(tmpdir()), "jiying-saved-"))
   const root = join(base, "独立数据"),
     folder = join(base, "下载目录")
   await Promise.all([mkdir(root), mkdir(folder)])
