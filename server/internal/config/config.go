@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	UIMessages         UIMessagesConfig
 	MagicMeet          MagicMeetConfig
 	Server             ServerConfig
 	Database           DatabaseConfig
@@ -121,6 +122,9 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.MagicMeet = meet
+	if cfg.UIMessages, err = loadUIMessagesConfig(); err != nil {
+		return Config{}, err
+	}
 
 	database, err := loadDatabaseConfig()
 	if err != nil {

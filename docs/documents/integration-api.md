@@ -143,7 +143,7 @@ POST /integrations/v1/relationships/check 使用服务 Token 及 directory.relat
 
 集成状态和幂等回执复用 oidc_records。升级需应用现有数据库迁移，包括 00070 的模块配置字段和 00071 的批量查询索引；无需另建通知 ACL 表。过期速率记录与项目候选在请求时清理；候选到期后不可再使用。通知回执不按 Token 到期时间清理。
 
-实现验证覆盖 SQLite 下的权限、目录隔离、分页、批量范围、退群/退出失效、幂等冲突和事务回滚，以及实际消息服务的操作者审计和提交后投递。环境、复测命令及实测结果见[契约与性能验证](magicdoc-contract-verification.md)。
+实现验证覆盖 SQLite 下的权限、目录隔离、分页、批量范围、退群/退出失效、幂等冲突和事务回滚，以及实际消息服务的操作者审计和提交后投递。容量验证方法及执行命令见[验证指南](magicdoc-contract-verification.md)。
 
 ## 原生无交互登录
 

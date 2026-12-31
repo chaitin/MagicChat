@@ -1,3 +1,4 @@
+import { messageContentVersion } from "../../../../shared/message-content-version"
 import { ClientDataRequestError } from "./core"
 import { readConfirmedBody } from "@/sdk/message-body"
 import type {
@@ -75,6 +76,7 @@ export function normalizeProjectedMessage(
     conversationId: message.conversation_id,
     createdAt: message.created_at,
     id: message.id,
+    ...(messageContentVersion(message.content_version) ? { contentVersion: messageContentVersion(message.content_version) } : {}),
     reactionVersion: normalizeReactionVersion(message.reaction_version),
     reactions: normalizeMessageReactions(message.reactions),
     sender: {
@@ -86,6 +88,13 @@ export function normalizeProjectedMessage(
   if (message.virtual_type === "topic_source") {
     normalized.virtualType = "topic_source"
   }
+  if (
+    normalized.body.type === "unsupported" &&
+    typeof message.summary === "string"
+  ) {
+    normalized.body = { ...normalized.body, summary: message.summary }
+  }
+  if (normalized.body.type === "ui") normalized.summary = message.summary
   if (normalized.body.type === "sticker") {
     normalized.summary =
       typeof message.summary === "string" && message.summary.trim()

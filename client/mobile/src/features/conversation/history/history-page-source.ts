@@ -13,7 +13,7 @@ type Slot = {
 }
 
 // 整个历史窗口只订阅一次。SDK 的通用 watch 按会话失效，直接每页 watch 会重读所有旧页。
-export function historyPageSource(client: Reader, conversationId: string, parentId?: string): HistorySource {
+export function historyPageSource(client: Reader, conversationId: string, parentId?: string): HistorySource & { refresh(): void } {
   const pages = new Set<Slot>()
   let stop: (() => void) | undefined
   function changed(change: SDKEvent) {
@@ -43,6 +43,9 @@ export function historyPageSource(client: Reader, conversationId: string, parent
     if (ids.size) head.refresh()
   }
   return {
+    refresh() {
+      for (const page of pages) page.refresh()
+    },
     watch(query, receive, fail) {
       const controller = new AbortController()
       const { signal } = controller

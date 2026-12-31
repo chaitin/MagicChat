@@ -322,5 +322,5 @@ test("资源交互无真实会话图库查询，保留复制和语音文件资�
   assert.match(screen, /readOnlyCopy/);
   assert.match(screen, /onVoiceResourcePress=\{media\.open\}/);
   assert.match(screen, /onResourceError=\{media\.invalidate\}/);
-  assert.match(screen, /useAttachmentResources\(session\.client, refs\)/);
+  assert.match(screen, /useSDKAttachments\(session\.client, messages, visible,/);
 });

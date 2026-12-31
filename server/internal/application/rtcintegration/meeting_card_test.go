@@ -80,8 +80,8 @@ func TestMeetingEndUpdatesOriginalCardWithoutAddingUnreadOrMovingMessages(t *tes
 			if err := db.First(&before, "id=?", original.ConversationID).Error; err != nil {
 				t.Fatal(err)
 			}
-			ended := event("session_ended", 2)
-			for _, next := range []contracts.Event{ended, ended, event("session_ended", 2), event("meeting_started", 1)} {
+			ended := event("session_ended", 42)
+			for _, next := range []contracts.Event{ended, ended, event("session_ended", 42), event("meeting_started", 1)} {
 				if err := receiver.Receive(t.Context(), next); err != nil {
 					t.Fatal(err)
 				}
@@ -96,6 +96,9 @@ func TestMeetingEndUpdatesOriginalCardWithoutAddingUnreadOrMovingMessages(t *tes
 			}
 			if len(rows) != want || rows[0].ID != original.ID || rows[0].Seq != original.Seq || !rows[0].CreatedAt.Equal(original.CreatedAt) {
 				t.Fatalf("card moved or duplicated: %+v", rows)
+			}
+			if rows[0].ContentVersion != original.ContentVersion+1 {
+				t.Fatalf("content version did not advance exactly once: before=%d after=%d", original.ContentVersion, rows[0].ContentVersion)
 			}
 			var body struct {
 				RTC contracts.Reference `json:"rtc"`
@@ -130,7 +133,7 @@ func TestMeetingEndUpdatesOriginalCardWithoutAddingUnreadOrMovingMessages(t *tes
 			if err := db.Find(&changes).Error; err != nil {
 				t.Fatal(err)
 			}
-			if len(changes) != 1 || changes[0].EventType != store.EventMessageUpdated || changes[0].MessageSeq != original.Seq {
+			if len(changes) != 1 || changes[0].EventType != store.EventMessageUpdated || changes[0].MessageSeq != original.Seq || changes[0].Revision == nil || *changes[0].Revision != rows[0].ContentVersion {
 				t.Fatalf("missing durable card update: %+v", changes)
 			}
 		})
@@ -189,7 +192,7 @@ func TestMeetingCardUpdateAndSyncEventRollbackTogether(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ended := event("session_ended", 2)
+	ended := event("session_ended", 42)
 	if err := receiver.Receive(t.Context(), ended); err == nil {
 		t.Fatal("card update committed without its sync event")
 	}
@@ -233,7 +236,7 @@ func TestMeetingCardKeepsOriginalAuthorWhenDestinationInviterChanges(t *testing.
 	if err := db.Model(&store.RTCIntegrationTarget{}).Where("conversation_id=?", original.ConversationID).Update("inviter_id", actor).Error; err != nil {
 		t.Fatal(err)
 	}
-	ended := event("session_ended", 2)
+	ended := event("session_ended", 42)
 	var payload map[string]any
 	if err := json.Unmarshal(ended.Payload, &payload); err != nil {
 		t.Fatal(err)
@@ -265,7 +268,7 @@ func TestMeetingCardCannotBeClaimedByAnotherIntegration(t *testing.T) {
 	if err := db.Create(&target).Error; err != nil {
 		t.Fatal(err)
 	}
-	ended := event("session_ended", 2)
+	ended := event("session_ended", 42)
 	ended.IntegrationID = target.IntegrationID
 	receiver.IntegrationID = target.IntegrationID
 	if err := receiver.Receive(t.Context(), ended); err == nil {

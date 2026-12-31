@@ -42,8 +42,8 @@ func TestPostgresMeetingCardUpdatesPartitionAndRegistryInPlace(t *testing.T) {
 		}
 		return result
 	}
-	started := write("meeting_started", 1)
-	ended := write("session_ended", 2)
+	started := write("meeting_started", 10)
+	ended := write("session_ended", 20)
 	if !started.Created || ended.Created || started.Message.ID != ended.Message.ID || ended.Change.Seq != 1 {
 		t.Fatalf("unexpected card result: %+v %+v", started, ended)
 	}
@@ -58,10 +58,10 @@ func TestPostgresMeetingCardUpdatesPartitionAndRegistryInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Summary != "session_ended" || !stored.CreatedAt.Equal(started.Message.CreatedAt) {
+	if stored.Summary != "session_ended" || !stored.CreatedAt.Equal(started.Message.CreatedAt) || stored.ContentVersion != 2 || ended.Message.ContentVersion != 2 || ended.Change.Revision == nil || *ended.Change.Revision != 2 {
 		t.Fatalf("partition not updated: %+v", stored)
 	}
-	if duplicate := write("session_ended", 2); duplicate.Created || duplicate.Change.Seq != 0 {
+	if duplicate := write("session_ended", 20); duplicate.Created || duplicate.Change.Seq != 0 {
 		t.Fatal("duplicate end changed the card")
 	}
 }

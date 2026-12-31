@@ -1,3 +1,4 @@
+import { uiPublicText, uiAttachmentIds, type UIMessage } from "../../../../sdk/typescript/ui-message.ts"
 import { randomUUID } from "node:crypto"
 import type { ActiveAccount } from "@magicchat/client-sdk/desktop"
 import { AuthFailure } from "../../shared/auth.ts"
@@ -33,17 +34,22 @@ function forwardItems(
   path: string,
   attach: (key: string, body: RemoteBody) => MediaItem,
   mention?: (id: string) => string | undefined,
+  uiAssets?: (key: string, body: UIMessage) => Record<string, MediaItem>,
 ): ForwardItem[] {
   const format = (s: string) => formatMentionText(s, (target) => mention?.(target.id))
   return bundle.items.map(({ senderName, sentAt, body }, index): ForwardItem => {
     const key = path + ":" + index
     const base = { author: senderName, time: sentAt, kind: "summary" as const }
     switch (body.type) {
+      case "unsupported":
+        return { ...base, text: body.summary }
+      case "ui":
+        return { ...base, text: uiPublicText(body), rich: body, uiAssets: uiAssets?.(key, body) }
       case "forward_bundle":
         return {
           ...base,
           text: "[合并转发] " + body.itemCount + " 条消息",
-          bundle: forwardItems(body, key, attach, mention),
+          bundle: forwardItems(body, key, attach, mention, uiAssets),
         }
       case "markdown":
       case "text":
@@ -189,6 +195,14 @@ export function mediaIndex(active: () => boolean) {
           source: ref,
         })
       }
+      function uiAssets(key: string, body: UIMessage) {
+        return Object.fromEntries(
+          uiAttachmentIds(body).map((fileId) => [
+            fileId,
+            attach(key + ":ui:" + fileId, { type: "image", fileId }, { type: "remote", fileId }),
+          ]),
+        )
+      }
       for (const row of source ? [...rows, source] : rows) {
         const root = row === source ? page.source : undefined
         if (row === source) {
@@ -251,7 +265,13 @@ export function mediaIndex(active: () => boolean) {
               prefix + "bundle:" + row.id,
               (key, child) => attach(key, child, { type: "remote", fileId: child.fileId }),
               mention,
+              uiAssets,
             )
+          continue
+        }
+        if (row.sendStatus === "sent" && body?.type === "ui") {
+          const target = root ?? page.messages.find((m) => m.id === row.id && m.kind !== "revoked")
+          if (target) target.uiAssets = uiAssets(prefix + row.id, body)
           continue
         }
         if (

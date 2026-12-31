@@ -78,6 +78,7 @@ actor Transport {
         r.httpMethod = method
         r.setValue("Bearer " + token,forHTTPHeaderField:"Authorization")
         r.setValue("2",forHTTPHeaderField:"X-MagicChat-Native-Session")
+        r.setValue("1",forHTTPHeaderField:"X-MagicChat-UI-Version")
         r.setValue("application/json",forHTTPHeaderField:"Content-Type")
         r.httpBody = body
         return r

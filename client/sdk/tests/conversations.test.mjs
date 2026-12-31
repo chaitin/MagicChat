@@ -1,16 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fixture, uid, group } from './fixture.mjs'
+import { fixture, uid, group, message } from './fixture.mjs'
 
 test('未打开群聊及离线重启都从末条系统事件生成摘要，不请求历史消息', async (t) => {
   const id = uid()
   const row = group({
     id,
     last_message: {
-      id: uid(), conversation_id: id, seq: 10, sender: { type: 'system' },
+      id: uid(),
+      conversation_id: id,
+      seq: 10,
+      sender: { type: 'system' },
       body: {
-        type: 'system_event', event: 'group_members_invited',
-        inviter: { display_name: '张三' }, invitees: [{ display_name: '李四' }],
+        type: 'system_event',
+        event: 'group_members_invited',
+        inviter: { display_name: '张三' },
+        invitees: [{ display_name: '李四' }],
       },
     },
   })
@@ -22,50 +27,118 @@ test('未打开群聊及离线重启都从末条系统事件生成摘要，不�
   await online.close()
   const offline = await start(false)
   assert.equal((await offline.conversations.get(id)).lastMessage.summary, card.lastMessage.summary)
-  assert.deepEqual(requests.map((r) => r.path), ['/v2/sync/state'])
+  assert.deepEqual(
+    requests.map((r) => r.path),
+    ['/v2/sync/state'],
+  )
+})
+
+test('UI conversation previews preserve literal mention tokens online and after offline restart', async (t) => {
+  for (const token of ['{(@user/all)}', `{(@user/${uid()})}`, `{{@app/${uid()}}}`]) {
+    const chat = group(),
+      summary = `Literal ${token}`
+    chat.last_message = {
+      ...message(chat.id, chat.last_message_seq),
+      summary,
+      body: { type: 'ui', version: 1, blocks: [{ type: 'text', text: summary }] },
+    }
+    const f = await fixture(t, ({ path }) => {
+      if (path === '/v2/sync/state') return { conversations: [chat] }
+    })
+    const c = await f.start()
+    const card = await c.conversations.get(chat.id, { refresh: true })
+    assert.equal(card.lastMessage.summary, summary)
+    assert.equal(card.lastMessage.mentionIds, undefined)
+    assert.equal(card.summary, summary)
+    const mentionId = token.match(/[0-9a-f-]{36}/)?.[0]
+    // Sender profiles may resolve normally; literal text must not enroll its IDs.
+    assert.equal(
+      f.requests.some((r) =>
+        r.path.startsWith('/v2/resolve/') && r.body.items.some((item) => item.id === mentionId),
+      ),
+      false,
+    )
+    await c.close()
+    const before = f.requests.length
+    const offline = await f.start(false)
+    assert.equal((await offline.conversations.get(chat.id)).lastMessage.summary, summary)
+    assert.equal(f.requests.length, before)
+  }
 })
 
 test('末条摘要只用本账号现有资料展开多个提及，补齐和改名时重读，离线仍可展示', async (t) => {
-  const user = uid(), app = uid(), sender = uid(), other = uid()
+  const user = uid(),
+    app = uid(),
+    sender = uid(),
+    other = uid()
   const chat = group()
   const content = [
-    '**请**', '{(@user/' + user.toUpperCase() + ')}', '{(@app/' + app + ')}',
-    '{(@user/all)}', '{(@user/' + user + ')}', '{(@app/' + other + ')}', '确认时间',
+    '**请**',
+    '{(@user/' + user.toUpperCase() + ')}',
+    '{(@app/' + app + ')}',
+    '{(@user/all)}',
+    '{(@user/' + user + ')}',
+    '{(@app/' + other + ')}',
+    '确认时间',
   ].join(' ')
   chat.last_message = {
-    id: uid(), seq: 10, conversation_id: chat.id, sender: { type: 'user', id: sender },
+    id: uid(),
+    seq: 10,
+    conversation_id: chat.id,
+    sender: { type: 'user', id: sender },
     body: { type: 'markdown', content },
   }
   let version = 1
   const { start, requests } = await fixture(t, ({ path, body }) => {
     if (path === '/v2/sync/state') return { conversations: [chat] }
-    if (path === '/v2/resolve/users') return {
-      users: body.items.map(({ id }) => ({
-        id, version, name: '姓名', nickname: id === sender ? '发送人' : version === 1 ? '小林' : '新昵称',
-      })),
-      unchanged: [], removed: [], deferred: [],
-    }
-    if (path === '/v2/resolve/apps') return {
-      apps: [{ id: app, version: 1, name: '助手', creator_user_id: null }],
-      unchanged: [], removed: [], deferred: [],
-    }
+    if (path === '/v2/resolve/users')
+      return {
+        users: body.items.map(({ id }) => ({
+          id,
+          version,
+          name: '姓名',
+          nickname: id === sender ? '发送人' : version === 1 ? '小林' : '新昵称',
+        })),
+        unchanged: [],
+        removed: [],
+        deferred: [],
+      }
+    if (path === '/v2/resolve/apps')
+      return {
+        apps: [{ id: app, version: 1, name: '助手', creator_user_id: null }],
+        unchanged: [],
+        removed: [],
+        deferred: [],
+      }
   })
   const c = await start()
   await c.contacts.getUser(sender)
   await c.contacts.getApp(app)
   const before = requests.length
-  const initial = Promise.withResolvers(), known = Promise.withResolvers(), renamed = Promise.withResolvers()
-  const stop = c.conversations.watch({}, ([row]) => {
-    initial.resolve(row)
-    if (row.lastMessage.summary.includes('@小林')) known.resolve(row)
-    if (row.lastMessage.summary.includes('@新昵称')) renamed.resolve(row)
-  }, initial.reject)
+  const initial = Promise.withResolvers(),
+    known = Promise.withResolvers(),
+    renamed = Promise.withResolvers()
+  const stop = c.conversations.watch(
+    {},
+    ([row]) => {
+      initial.resolve(row)
+      if (row.lastMessage.summary.includes('@小林')) known.resolve(row)
+      if (row.lastMessage.summary.includes('@新昵称')) renamed.resolve(row)
+    },
+    initial.reject,
+  )
   const row = await initial.promise
   assert.equal(row.lastMessage.summary, '请 @用户 @助手 @所有人 @用户 @应用 确认时间')
-  assert.deepEqual(requests.slice(before).map((x) => x.path), ['/v2/sync/state'])
+  assert.deepEqual(
+    requests.slice(before).map((x) => x.path),
+    ['/v2/sync/state'],
+  )
   assert.equal(row.lastMessage.body, undefined)
   await c.contacts.getUser(user)
-  assert.equal((await known.promise).lastMessage.summary, '请 @小林 @助手 @所有人 @小林 @应用 确认时间')
+  assert.equal(
+    (await known.promise).lastMessage.summary,
+    '请 @小林 @助手 @所有人 @小林 @应用 确认时间',
+  )
   version++
   await c.contacts.getUser(user, { refresh: true })
   const updated = await renamed.promise
@@ -74,7 +147,10 @@ test('末条摘要只用本账号现有资料展开多个提及，补齐和改�
   await c.close()
   const count = requests.length
   const offline = await start(false)
-  assert.equal((await offline.conversations.get(chat.id)).lastMessage.summary, updated.lastMessage.summary)
+  assert.equal(
+    (await offline.conversations.get(chat.id)).lastMessage.summary,
+    updated.lastMessage.summary,
+  )
   assert.equal(requests.length, count)
 })
 
@@ -89,7 +165,8 @@ test('订阅读取失败时业务错误回调抛出或拒绝，下一次事件�
     serverUrl: 'http://127.0.0.1',
     userId: uid(),
     host: async (_, receive) => {
-      emit = () => receive({ t: 'event', name: 'conversations.changed', data: { ids: [], removed: [] } })
+      emit = () =>
+        receive({ t: 'event', name: 'conversations.changed', data: { ids: [], removed: [] } })
       return {
         post: ({ op, id }) =>
           receive(
@@ -213,7 +290,12 @@ test('会话原始名称、头像和末条发送人不被关联资料覆盖，�
         deferred: [],
       }
     if (path.endsWith('/reactions/users'))
-      return { conversation_id: chat.id, message_id: mid, text: '赞', users: [{ id: peer, type: 'user' }] }
+      return {
+        conversation_id: chat.id,
+        message_id: mid,
+        text: '赞',
+        users: [{ id: peer, type: 'user' }],
+      }
   })
   const c = await start()
   const check = (card) => {
@@ -310,7 +392,12 @@ test('冷启动批量装配末条和轻量群资料，话题跟随父会话、�
         deferred: [],
       }
     if (path.endsWith('/users'))
-      return { users: [{ id: sender, version: 1, name: '甲' }], removed: [], unchanged: [], deferred: [] }
+      return {
+        users: [{ id: sender, version: 1, name: '甲' }],
+        removed: [],
+        unchanged: [],
+        deferred: [],
+      }
   })
   const c = await start()
   const list = await c.conversations.list()
@@ -330,7 +417,10 @@ test('冷启动批量装配末条和轻量群资料，话题跟随父会话、�
     (await c.conversations.list({ parentId: id })).map((row) => row.id),
     [topic.id, inactive.id, archived.id, unjoined.id],
   )
-  assert.equal(requests.find((x) => x.path.endsWith('/state')).params.get('include_last_message'), 'true')
+  assert.equal(
+    requests.find((x) => x.path.endsWith('/state')).params.get('include_last_message'),
+    'true',
+  )
   assert.equal(requests.filter((x) => x.path.endsWith('/groups')).length, 1)
   assert.equal((await c.contacts.getGroup(id)).members.user.owner[0], member)
   assert.equal(requests.filter((x) => x.path.endsWith('/groups')).length, 2)

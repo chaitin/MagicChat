@@ -28,7 +28,8 @@ for (const host of ["desktop"]) {
       effects: any[] = [],
       opened: string[] = []
     const listeners = new Map<string, () => void>()
-    const timers: (() => void)[] = []
+    let configurationChanged: ((event: any) => void) | undefined
+    const emitConfiguration = () => configurationChanged?.({ targetId: "target", meetingConfiguration: launch })
     const jsx = (type: any, props: any, key?: string) => ({ type, props, key })
     const exports: any = {}
     const launchContextSource = ts.transpileModule(
@@ -45,10 +46,8 @@ for (const host of ["desktop"]) {
       URLSearchParams,
       JSON,
       window: {
-        setInterval(fn: () => void, delay: number) {
-          assert.equal(delay, 30000)
-          timers.push(fn)
-          return timers.length
+        setInterval() {
+          assert.fail("Configuration polling belongs to the Rust core")
         },
         clearInterval() {},
         addEventListener(name: string, fn: () => void) {
@@ -61,6 +60,12 @@ for (const host of ["desktop"]) {
           opened.push(url)
         },
         desktop: {
+          accountData: {
+            onChanged(callback: (event: any) => void) {
+              configurationChanged = callback
+              return () => { configurationChanged = undefined }
+            },
+          },
           openMeeting: async (input: any) => {
             opened.push("https://meet.example" + input.path)
             return { ok: true }
@@ -68,7 +73,6 @@ for (const host of ["desktop"]) {
         },
       },
       require(name: string) {
-        if (name.endsWith("/meeting-presence")) return { watchActiveAccountMeeting: () => ({ refresh() {}, stop() {} }) }
         if (name === "./meeting-presence-banner") return { MeetingPresenceBanner: "MeetingPresenceBanner" }
         if (name === "./rtc-launch-context") {
           if (!launchContext.MeetingLaunchContext)
@@ -156,7 +160,7 @@ for (const host of ["desktop"]) {
     checkEntries(true)
     const settings = exports.RTCNotificationSettings()
     launch = { ...launch, url: "https://new-meet.example" }
-    await timers[0]()
+    emitConfiguration()
     render()
     const newServiceSettings = exports.RTCNotificationSettings()
     assert.notEqual(
@@ -166,7 +170,7 @@ for (const host of ["desktop"]) {
     )
     assert.equal(newServiceSettings.props.targetId, settings.props.targetId)
     launch = { ...launch, identity_origin: "https://new-chat.example" }
-    await timers[0]()
+    emitConfiguration()
     render()
     assert.notEqual(
       exports.RTCNotificationSettings().key,
@@ -174,10 +178,10 @@ for (const host of ["desktop"]) {
       "an identity provider change must reload preferences",
     )
     launch = { ...launch, url: "https://meet.example" }
-    await timers[0]()
+    emitConfiguration()
     render()
     unavailable = true
-    await timers[0]()
+    await listeners.get("focus")!()
     render()
     checkEntries(true) // A temporary failure must not erase confirmed entries.
     unavailable = false
@@ -192,10 +196,11 @@ for (const host of ["desktop"]) {
     checkEntries(false) // Never show the previous account's meeting address.
     render()
     launch = { ...launch, url: "", enabled: false }
-    await timers[0]()
+    emitConfiguration()
     render()
     checkEntries(false)
     cleanup()
+    assert.equal(configurationChanged, undefined)
     assert.equal(listeners.size, 0)
   })
 }

@@ -91,6 +91,7 @@ final class Transport {
         return new Request.Builder()
                 .url(base + path)
                 .header("X-MagicChat-Native-Session", "2")
+                .header("X-MagicChat-UI-Version", "1")
                 .header("Authorization", "Bearer " + credential.getString("token"));
     }
 

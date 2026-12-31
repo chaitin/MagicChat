@@ -1,4 +1,5 @@
-import { normalizeDocumentCardMetadata } from "../../../../shared/resource-card.ts"
+import { uiPublicText } from "../../../../sdk/typescript/ui-message.ts"
+import { normalizeDocumentCardMetadata } from "../../../../sdk/typescript/document-card.ts"
 import { readConfirmedBody } from "../../../../sdk/typescript/portable/message-body.ts"
 import type {
   DesktopMessage,
@@ -128,6 +129,8 @@ export function normalizeDesktopMessageChoiceState(
 // 摘要口径需要与 client/web 的 formatClientMessageBodySummary 保持一致。
 export function summarizeDesktopMessageBody(body: DesktopMessageBody): string {
   switch (body.type) {
+    case "ui":
+      return uiPublicText(body)
     case "sticker":
       return "[表情]"
     case "text":

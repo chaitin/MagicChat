@@ -21,7 +21,7 @@ export interface Core {
   output_len(): number
 }
 export type IntegrationOperation = {
-  action: 'chat' | 'external' | 'pkce'
+  action: 'chat' | 'external' | 'pkce' | 'browser'
   url?: string
   headers?: Record<string, string>
   form?: boolean

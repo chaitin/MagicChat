@@ -154,6 +154,15 @@ func (s *Service) CreateAsApp(ctx context.Context, cmd CreateAsAppCommand) (Crea
 		if err := store.AppendMessagesTx(tx, &conversation, &message); err != nil {
 			return err
 		}
+		if cmd.UIRequestLeaseID != "" {
+			update := tx.Model(&store.AppUISendRequest{}).Where("app_id=? AND request_id=? AND status='running' AND lease_id=? AND lease_until>?", cmd.AppID, cmd.ClientMessageID, cmd.UIRequestLeaseID, time.Now().UTC()).Updates(map[string]any{"status": "succeeded", "conversation_id": message.ConversationID, "message_id": message.ID, "lease_id": ""})
+			if update.Error != nil {
+				return update.Error
+			}
+			if update.RowsAffected != 1 {
+				return errors.New("ui send execution lease expired")
+			}
+		}
 		mentionedUserIDs, err = updateConversationMentionedSeq(tx, access, message.Seq, finalBody, now)
 		if err != nil {
 			return err

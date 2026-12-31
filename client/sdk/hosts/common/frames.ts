@@ -8,7 +8,13 @@ import type { Priority, JsonObject, ErrorExecution } from '../../typescript/comm
 export type ClientCommand =
   | { t: 'call'; id: number; op: string; args: JsonObject; priority?: Priority }
   | { t: 'cancel'; id: number }
-export type Reply = { t: 'reply'; id: number; value?: unknown; error?: string; execution?: ErrorExecution }
+export type Reply = {
+  t: 'reply'
+  id: number
+  value?: unknown
+  error?: string
+  execution?: ErrorExecution
+}
 export type ClientOutput = Reply | ({ t: 'event' } & Event) | { t: 'fatal'; error: string }
 export type WorkerOutput =
   | ClientOutput
@@ -26,6 +32,8 @@ interface Operations {
     avatars: string
     stickers: string
     stickerVariants: string
+    uiSearch: string
+    uiResources: string
   }
   db: { statements: Statement[]; write: boolean }
   files: FileOperation

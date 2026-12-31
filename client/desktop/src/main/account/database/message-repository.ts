@@ -2,8 +2,6 @@ import type { DatabaseSync } from "node:sqlite"
 import type { DesktopLocalAttachment, DesktopMessage } from "../../../shared/account-data"
 import { normalizeDesktopMessageDetails } from "../message-normalizer.ts"
 import { OutgoingMessageRepository } from "./outgoing-message-repository.ts"
-import { preserveMeetingCardBody } from "../../../../../shared/meeting-card-state.ts"
-import { normalizeMeetingCard } from "../../../../../shared/meeting-reference.ts"
 
 export type StoredMessage = DesktopMessage & { payload: unknown }
 
@@ -54,7 +52,7 @@ export class MessageRepository {
     return { items, nextOffset: rows.length > 50 ? offset + 50 : null }
   }
 
-  upsertMessages(messages: StoredMessage[], sync?: { conversationId: string; seq?: number; eventSeq?: number; removedSeqs?: number[]; existingOnly?: boolean }) {
+  upsertMessages(messages: StoredMessage[], sync?: { conversationId: string; seq: number }) {
     const statement = this.database.prepare(`
       INSERT INTO messages (
         conversation_id, id, seq, created_at, sender_id, sender_type, sender_name,
@@ -73,37 +71,7 @@ export class MessageRepository {
         payload_json = excluded.payload_json
     `)
     this.transaction(() => {
-      for (const seq of sync?.removedSeqs ?? []) {
-        this.database.prepare("DELETE FROM messages WHERE conversation_id=? AND seq=?").run(sync!.conversationId, seq)
-        this.database.prepare("DELETE FROM message_update_watermarks WHERE conversation_id=? AND seq=?").run(sync!.conversationId, seq)
-      }
-      const read = this.database.prepare("SELECT payload_json, body_type, content FROM messages WHERE conversation_id=? AND id=?")
-      const readWatermark = this.database.prepare("SELECT payload_json, body_type, content FROM message_update_watermarks WHERE conversation_id=? AND id=?")
-      const writeWatermark = this.database.prepare(`
-        INSERT INTO message_update_watermarks(conversation_id,id,seq,body_type,content,payload_json)
-        VALUES(?,?,?,?,?,?) ON CONFLICT(conversation_id,id) DO UPDATE SET
-          seq=excluded.seq,body_type=excluded.body_type,content=excluded.content,payload_json=excluded.payload_json
-      `)
-      for (const incoming of messages) {
-        let message = incoming
-        const row = (sync?.existingOnly || message.bodyType === "card" ? read.get(message.conversationId, message.id) : undefined) as Record<string, unknown> | undefined
-        const watermark = readWatermark.get(message.conversationId, message.id) as Record<string, unknown> | undefined
-        for (const source of [row, watermark]) {
-          const previous = parsePayload(source) as { body?: unknown; revoked_at?: unknown } | undefined
-          const payload = message.payload as { body?: unknown; revoked_at?: unknown } | undefined
-          if (previous?.revoked_at && !payload?.revoked_at) {
-            message = { ...message, bodyType: String(source!.body_type), content: String(source!.content), payload: previous }
-          } else if (!payload?.revoked_at && preserveMeetingCardBody(previous?.body, payload?.body)) {
-            message = { ...message, bodyType: String(source!.body_type), content: String(source!.content),
-              payload: { ...payload, body: previous!.body } }
-          }
-        }
-        // Retain replayed versions independently of continuous history, in the cursor transaction.
-        const payload = message.payload as { body?: unknown } | undefined
-        if (watermark || (sync?.existingOnly && normalizeMeetingCard(payload?.body))) {
-          writeWatermark.run(message.conversationId, message.id, message.seq, message.bodyType, message.content, JSON.stringify(message.payload))
-        }
-        if (sync?.existingOnly && !row) continue
+      for (const message of messages) {
         if (message.clientMessageId && !message.deliveryStatus) {
           this.database
             .prepare(
@@ -127,16 +95,12 @@ export class MessageRepository {
           JSON.stringify(message.payload),
         )
       }
-      if (sync && (sync.seq ?? 0) > 0) {
+      if (sync && sync.seq > 0) {
         this.database
           .prepare(
             "INSERT INTO metadata (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = CAST(MAX(CAST(value AS INTEGER), CAST(excluded.value AS INTEGER)) AS TEXT)",
           )
           .run(`message_sync:${sync.conversationId}`, String(sync.seq))
-      }
-      if (sync?.eventSeq !== undefined) {
-        this.database.prepare("INSERT INTO metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=CAST(MAX(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER)) AS TEXT)")
-          .run(`message_events:${sync.conversationId}`, String(sync.eventSeq))
       }
     })
   }

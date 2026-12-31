@@ -32,7 +32,7 @@ function fixture() {
         applicationCycle: () => cycle,
       }),
     },
-    "../../../modules/magicchat-sdk": { getSDKBridge: () => bridge },
+    "@/adapters/sdk/native-bridge": { getSDKBridge: () => bridge },
     "./accounts": { needsVerification: () => verification },
   };
   const output: Record<string, any> = {};

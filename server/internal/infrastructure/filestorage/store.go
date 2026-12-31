@@ -149,3 +149,11 @@ func (s *Store) GetTemporary(ctx context.Context, key string) (io.ReadCloser, er
 	}
 	return client.GetTemporaryObject(ctx, key)
 }
+
+func (s *Store) DeleteTemporary(ctx context.Context, key string) error {
+	client, err := s.client(ctx)
+	if err != nil {
+		return err
+	}
+	return client.DeleteTemporaryObject(ctx, key)
+}

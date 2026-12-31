@@ -4,7 +4,7 @@ import type {
   MessageReactionSnapshot,
 } from "@/core/models"
 import { preserveNewerMessageChoiceState } from "@/domain/messages/message-choices"
-import { preserveMeetingCardBody } from "../../../../shared/meeting-card-state"
+import { preserveNewerMessageContent } from "../../../../shared/message-content-version"
 
 export type ReactionUpdateResult = {
   message: ClientMessage
@@ -24,8 +24,10 @@ export function preserveNewerMessageState(
     return { ...incoming, choice: undefined, reactions: [] }
   }
 
-  const candidate = current.id === incoming.id && current.conversationId === incoming.conversationId &&
-    preserveMeetingCardBody(current.body, incoming.body) ? { ...incoming, body: current.body } : incoming
+  const candidate =
+    current.id === incoming.id && current.conversationId === incoming.conversationId
+      ? preserveNewerMessageContent(current, incoming)
+      : incoming
   const message = current.reactionVersion > incoming.reactionVersion
     ? {
         ...candidate,

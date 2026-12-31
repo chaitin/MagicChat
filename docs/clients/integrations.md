@@ -1,23 +1,25 @@
 # 客户端文档、会议与推送接入
 
-客户端通过 `client/sdk` 的 Rust/WASM Core、纯 TypeScript Interface 和平台 Host 接入文档及会议能力。三个平台使用同一份 WASM；页面只发出意图并消费类型化结果，窗口、WebView、媒体设备及系统来电由各端实现。
+客户端通过 `client/integrations` 的 Rust/WASM Core、纯 TypeScript Interface 和平台 Host 接入文档及会议能力。IM 能力由独立的 `client/sdk` 提供，各模块的三个平台分别复用同一份 WASM；页面只发出意图并消费类型化结果，窗口、WebView、媒体设备及系统来电由各端实现。
 
 ## 分层与账号边界
 
 | 层 | 代码 | 职责 |
 | --- | --- | --- |
-| Core | `client/sdk/core/src/integrations` | 配置、资源和入口校验，OIDC/PKCE 事务，会议设备会话、通话状态机、刷新调度、恢复期限、请求白名单、幂等键、快照版本与偏好竞态，推送注册及通知路由 |
-| Interface | `client/sdk/typescript/integrations.ts` | `modules`、`documents`、`meetings`、`identity`、`push` 的异步 API、类型和订阅；消息扩展由统一读取接口投影 |
-| Host | `client/sdk/hosts`、移动端 `modules/client-sdk` | 字节传递、后台执行、网络与加密原语；媒体执行器执行 Core 指令，连接权限、轨道和设备生命周期；既有实时连接只向 Core 提交失效信号，对外发布类型化事件 |
+| Core | `client/integrations/core/src/integrations` | 配置、资源和入口校验，OIDC/PKCE 事务，会议设备会话、通话状态机、刷新调度、恢复期限、请求白名单、幂等键、快照版本与偏好竞态，推送注册及通知路由 |
+| Interface | `client/integrations/typescript/integrations.ts` | `modules`、`documents`、`meetings`、`identity`、`push` 的异步 API、类型和订阅；消息扩展由统一读取接口投影 |
+| Host | `client/integrations/hosts`、移动端 `modules/integrations` | 字节传递、后台执行、网络与加密原语；媒体执行器执行 Core 指令，连接权限、轨道和设备生命周期；既有实时连接只向 Core 提交失效信号，对外发布类型化事件 |
 | UI | Web、Electron Renderer、移动端 `features` | 文档和会议容器、卡片、最小化、布局、错误展示、保存确认和平台交互 |
 
 一个实例绑定不可变的服务器 ID、地址和用户 ID，外部请求还绑定创建实例时的登录代次，同一用户重新登录也不能接收旧结果。账号或登录代次变化时，宿主关闭旧实例及原生资源；旧请求不得交付给新账号。关闭会拒绝等待者并使 Core 的旧代次失效，会议登录晚到时尽力清理对应会话；父登录撤销仍是权威边界。
 
-现有客户端使用 `createIntegrations` 接入共享内核，Host 继续复用现有账号认证边界。此模式不打开 IM 数据库、不创建第二条聊天 WebSocket，也不建立第二个刷新凭据持有者。既有聊天数据、草稿和待发队列保留原生命周期。完整 `Client` 也提供同一套接入 API，后续移交整个 IM 账号时应整体切换认证与数据所有权。
+现有客户端使用 `createIntegrations` 接入共享内核，Host 继续复用现有账号认证边界。此模式不打开 IM 数据库、不创建第二条聊天 WebSocket，也不建立第二个刷新凭据持有者。既有聊天数据、草稿和待发队列保留原生命周期。IM `Client` 不暴露应用集成 API。应用通过各平台的会话适配层创建独立的集成实例，两者共享不可变账号身份与认证传输，分别管理 IM 数据和应用集成状态。
 
 ## 配置、文档和身份
 
-`modules.watch()` 在前台约每 30 秒刷新模块配置，发布 `integrations.changed`；宿主在前后台或窗口焦点变化时调用 `setForeground()`。配置读取失败与模块停用相互区分，模块停用不删除数据，也不代替文档或会议服务的权限判断。
+`modules.watch()` 由 Rust Core 在前台约每 30 秒刷新模块配置，发布 `integrations.changed`；桌面主进程通过 IPC 转发快照，renderer 订阅结果。宿主在前后台或窗口焦点变化时调用 `setForeground()`。配置读取失败与模块停用相互区分，模块停用不删除数据，也不代替文档或会议服务的权限判断。
+
+桌面进行中会议使用 `meetings.presence` 订阅。Rust Core 管理分页、前台刷新、30 秒未确认失效和配置代次；Host 只执行指定配置下的浏览器读取，不在每页请求前重新读取模块配置。renderer 接收最小的会议标识与媒体模式，不另设轮询。
 
 `documents.open()` 校验登记的集成及资源标识，返回工作台或 `/studio/docs/{resource_id}`。浏览器保留列表嵌入、具体文档新标签打开；桌面保留账号隔离的视图与资源窗口；原生手机保留 WebView、文件导出和系统分享。
 
@@ -54,12 +56,20 @@ node scripts/build-client-sdk.mjs
 
 构建生成匹配版本的 WASM、Interface、Host 和移动 Web Worker。Web、桌面和移动开发命令自动执行共享构建；Android/iOS 还需对应 Rust target、NDK 或 Xcode。移动端原生模块在专用后台执行器中解释 WASM，不依赖 Hermes 的 WebAssembly 支持。生成文件和测试原始产物不入库。
 
-两条分支曾独立使用服务端迁移编号 `00047`。合并保留旧推送迁移历史，`00048` 在必要时补齐推送撤销结构，`00081` 补齐会话事件结构；从 main 升级时已有事件及分区保留。空库、main 的 47、分支的 49 和 80 均覆盖真实 PostgreSQL 升级及重复启动检查。
+服务端升级需兼容独立使用过的迁移编号 `00047`。合并保留旧推送迁移历史，`00048` 在必要时补齐推送撤销结构，`00081` 补齐会话事件结构；从 main 升级时已有事件及分区保留。升级检查应覆盖空库及迁移版本 47、49、80，并验证重复启动的幂等性。
+
+## 消息更新边界
+
+消息正文通过通用 `content_version` 表达修订顺序。服务端在正文变更事务内递增版本并生成会话事件；会议结束和资源版本校验由应用层处理。IM Core 只比较正文版本，独立合并回应和本人选择状态，不解释会议生命周期。历史查询、实时通知、缓存和会话预览保留同一版本，迟到的旧正文不能覆盖较新内容，撤回始终优先。
+
+消息事件分页、快照补拉、持久化和游标推进统一由 IM SDK 的 Rust Core 执行。应用与 UI 不维护另一套消息事件游标。
+
+服务端应用组合消息由 `internal/application/uimessages` 管理持久化幂等、执行租约、资源配额、重放鉴权和资源准备；`internal/infrastructure/uimedia` 执行受限下载与图片转换。传输入口负责请求解码、目标格式归一化和错误响应映射。受保护附件由文件应用服务根据访问者身份、当前消息状态和会话权限授权后签名；未绑定身份的签名入口拒绝受保护资源，HTTP 不注入可选鉴权策略。
+
+移动端经 `src/adapters/sdk` 读取消息协议和原生桥。共享展示模块只保存布局、展示规则和结构输入，不再转导出 SDK 解析器；架构检查同时追踪 shared 转导出和类型引用。
 
 ## 验证范围
 
-Web、桌面、移动端的既有自动测试分别为 719、853、1083 项；共享 SDK 的 145 项自动测试通过，覆盖配置、登录、幂等、关闭、消息扩展以及无 UI 控制器参与的通话和媒体凭据隔离。Chromium Worker 与 Electron ASAR 包内的真实 WASM 调用通过。新增原生模块已完成 Android Kotlin/JNI 和 iOS Simulator 目标编译，Android API 35 模拟器执行嵌入 WASM 的文档解析、会议控制及关闭句柄检查。服务端全量 Go 测试与 PostgreSQL 升级检查通过。
+共享内核、平台桥接与消息展示分别运行各模块的自动测试；Android 和 iOS 共用业务代码，但平台能力仍需分别在模拟器验证。自动测试、编译和模拟器运行是不同的验证范围，不互相替代。
 
-iOS 本机 CoreSimulator 与 Xcode 组件版本不匹配，本次完成模拟器目标编译，未完成 iOS 模拟器运行验收；不将模拟验证等同于真机测试。实际服务的完整编辑、协作、会议媒体及系统来电联调仍应按各模块验收文档执行。
-
-SDK 接口与运行环境见[接入指南](../../client/sdk/README.md)，设计基线见[客户端 SDK 设计](../client-sdk-design.md)。
+SDK 接口与运行环境见[接入指南](../../client/sdk/README.md)，集成模块见[模块说明](../../client/integrations/README.md)，设计基线见[客户端 SDK 设计](../client-sdk-design.md)。

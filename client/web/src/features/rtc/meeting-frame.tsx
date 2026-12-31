@@ -615,6 +615,7 @@ export function MeetingFrame({
             aria-label={closing ? "正在离开…" : "关闭会议页"}
             disabled={closing}
             onClick={() => {
+              if (!window.confirm("确定离开会议并关闭窗口？")) return
               beginClosing()
               setError("")
               frame.current?.contentWindow?.postMessage(

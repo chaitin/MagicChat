@@ -1,4 +1,5 @@
 import type { ClientConversation } from "@/core/models"
+import { uiChoice } from "@/core/ui-message"
 import type { PresentedMessage } from "./message-presenter"
 
 export type ConversationGrant = "none" | "limited" | "full"
@@ -58,7 +59,7 @@ export function allowsMessageAction(
     case "removeReaction":
       return row.body.type !== "sticker" && row.body.type !== "forward_bundle"
     case "copy":
-      return row.body.type === "text" || row.body.type === "markdown"
+      return row.body.type === "text" || row.body.type === "markdown" || row.body.type === "ui"
     case "favorite":
       return row.body.type === "sticker" && !!row.body.stickerId.trim()
     case "revoke":
@@ -66,7 +67,7 @@ export function allowsMessageAction(
     case "createTopic":
       return !row.topic
     case "vote":
-      return row.body.type === "choice"
+      return row.body.type === "choice" || (row.body.type === "ui" && !!uiChoice(row.body))
     default:
       return true
   }

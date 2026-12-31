@@ -9,6 +9,7 @@ export type ConversationPanelMessage = {
   avatar: string
   body: ClientMessage["body"]
   summary?: string
+  uiChoice?: ClientMessage["uiChoice"]
   choice?: ClientMessage["choice"]
   canRevoke: boolean
   createdAt: string

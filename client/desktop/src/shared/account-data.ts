@@ -107,6 +107,8 @@ export type MessageSendFailure = {
   message: string
 }
 export type AccountDataChangedEvent = {
+  meetingPresence?: import("../../../integrations/typescript/integrations").MeetingPresence | null
+  meetingConfiguration?: import("../../../shared/meeting-page").MeetingLaunch
   rtc?: boolean
   targetId: string
   revision: number
@@ -337,6 +339,7 @@ export type DesktopLocalAttachment = {
 }
 
 export type DesktopMessageBody =
+  | import("../../../sdk/typescript/ui-message.ts").UIMessage
   | { type: "text" | "markdown"; content: string }
   | { type: "sticker"; stickerId: string }
   | {
@@ -389,6 +392,7 @@ export type DesktopMessageBody =
         senderType: string
         sentAt: string
         summary: string
+        uiAssets?: Record<string, import("./sdk-media").MediaItem>
         body: DesktopMessageBody
       }>
     }
@@ -397,7 +401,7 @@ export type DesktopMessageBody =
       type: "revoked"
       editableBody?: { type: "text" | "markdown"; content: string }
     }
-  | { type: "unsupported" }
+  | { type: "unsupported"; summary?: string }
 
 export type DesktopMessageReplyTarget = {
   id: string
@@ -429,6 +433,8 @@ export type DesktopMessage = {
     users: DesktopMessageReactionUser[]
   }>
   choice?: DesktopMessageChoiceState
+  uiChoice?: import("../../../sdk/typescript/ui-message.ts").UIChoiceView
+  uiAssets?: Record<string, import("./sdk-media").MediaItem>
   topic?: {
     conversationId: string
     archived: boolean

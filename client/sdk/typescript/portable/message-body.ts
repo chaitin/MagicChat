@@ -1,3 +1,4 @@
+import { readUIMessage, type UIMessage } from '../ui-message.ts'
 import { normalizeMeetingCard, type MeetingReference } from '../meeting-reference.ts'
 import { normalizeDocumentCardMetadata, type DocumentCardMetadata } from '../document-card.ts'
 import { normalizeChartMessageBody, type ClientChartMessageBody } from './chart.ts'
@@ -79,6 +80,8 @@ export type ClientVoiceMessageBody = {
 }
 
 export type ClientForwardableMessageBody =
+  | { type: 'unsupported'; summary: string }
+  | UIMessage
   | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
@@ -352,6 +355,19 @@ function normalizeMessageBody(
     return { content, type }
   }
 
+  if (type === 'ui') {
+    const ui = readUIMessage(body)
+    if (ui) return ui
+    // A future UI item falls back individually without hiding its siblings.
+    if (forwardBundleDepth > 0)
+      return {
+        type: 'unsupported',
+        summary:
+          typeof body.summary === 'string' ? body.summary : '暂不支持查看该消息，请升级客户端',
+      }
+    throw new Error('invalid_ui_message')
+  }
+
   if (type === 'choice') {
     const content = asString(body.content)
     const contentType = asString(body.content_type)
@@ -450,7 +466,14 @@ function normalizeForwardBundle(
       const senderType = asString(item?.sender_type)
       const sentAt = asString(item?.sent_at)
       const summary = asString(item?.summary)
-      const itemBody = normalizeMessageBody(item?.body, depth + 1, budget, stickers)
+      const itemBody = normalizeMessageBody(
+        asRecord(item?.body)?.type === 'ui' && !readUIMessage(item?.body)
+          ? { ...asRecord(item?.body), summary }
+          : item?.body,
+        depth + 1,
+        budget,
+        stickers,
+      )
 
       if (
         !item ||

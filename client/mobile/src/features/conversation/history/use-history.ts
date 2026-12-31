@@ -36,7 +36,7 @@ type ProfileScope = {
 }
 export type HistoryScope = ProfileScope & {
   client: Pick<SDKClient, "subscribe" | "attachments"> & {
-    messages: Pick<SDKClient["messages"], "list" | "locate">
+    messages: Pick<SDKClient["messages"], "list" | "locate" | "observeUIWindow">
   }
 }
 
@@ -44,6 +44,7 @@ export function useSDKHistory(
   { client, account }: HistoryScope,
   conversation: ClientConversation,
   anchor = "",
+  active = true,
 ) {
   const [page, setPage] = useState<{ anchor: string; snapshot: HistorySnapshot; window?: LocatedWindow }>()
   const snapshot = page?.anchor === anchor ? page.snapshot : null
@@ -80,10 +81,30 @@ export function useSDKHistory(
   const [attempt, setAttempt] = useState(0)
   const reader = useRef<ReturnType<typeof observeHistory> | null>(null)
   const located = useRef<ReturnType<typeof observeLocated> | null>(null)
+  const uiWindow = useRef<ReturnType<NonNullable<SDKClient["messages"]["observeUIWindow"]>> | undefined>(undefined)
+  const refresh = useRef<(() => void) | undefined>(undefined)
   const parent = conversation.topic?.parentConversationId
+  // 路由预览失焦时只释放选择观察，历史读取器继续供预览翻页和接收权限变更。
   useEffect(() => {
+    if (!active) return
+    const window = client.messages.observeUIWindow?.(conversation.id)
+    uiWindow.current = window
+    refresh.current?.()
+    return () => {
+      uiWindow.current = undefined
+      window?.()
+    }
+  }, [client, account.userId, conversation.id, parent, anchor, attempt, active])
+  useEffect(() => {
+    const scoped = { ...client, messages: {
+      ...client.messages,
+      list: (...args: Parameters<SDKClient["messages"]["list"]>) =>
+        (uiWindow.current?.list ?? client.messages.list)(...args),
+      locate: (...args: Parameters<SDKClient["messages"]["locate"]>) =>
+        (uiWindow.current?.locate ?? client.messages.locate)(...args),
+    } }
     if (anchor) {
-      const sub = observeLocated(client, conversation.id, parent, anchor, (value) => {
+      const sub = observeLocated(scoped, conversation.id, parent, anchor, (value) => {
         if (value === undefined) {
           setPage(undefined)
           return
@@ -104,18 +125,22 @@ export function useSDKHistory(
         })
       })
       located.current = sub
+      refresh.current = sub.refresh
       return () => {
         located.current = null
+        refresh.current = undefined
         sub.close()
       }
     }
-    const source = historyPageSource(client, conversation.id, parent)
+    const source = historyPageSource(scoped, conversation.id, parent)
     const subscription = observeHistory(source, conversation.id, account.userId, (snapshot) => {
       setPage({ anchor, snapshot })
     })
     reader.current = subscription
+    refresh.current = source.refresh
     return () => {
       reader.current = null
+      refresh.current = undefined
       subscription.close()
     }
   }, [client, account.userId, conversation.id, parent, anchor, attempt])

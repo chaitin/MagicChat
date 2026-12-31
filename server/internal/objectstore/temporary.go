@@ -86,3 +86,11 @@ func (c *Client) PresignTemporaryReadURL(ctx context.Context, key string, ttl ti
 
 	return request.URL, expiresAt, nil
 }
+
+func (c *Client) DeleteTemporaryObject(ctx context.Context, key string) error {
+	if !strings.HasPrefix(key, "temporary-files/") {
+		return errors.New("invalid temporary object key")
+	}
+	_, err := c.s3.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(c.cfg.Buckets.Temporary), Key: aws.String(key)})
+	return err
+}

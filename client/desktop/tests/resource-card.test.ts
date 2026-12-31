@@ -1,8 +1,8 @@
+import { normalizeDocumentCardMetadata } from "../../sdk/typescript/document-card.ts"
 import assert from "node:assert/strict"
 import test from "node:test"
 import {
   documentCardPresentation,
-  normalizeDocumentCardMetadata,
   meetingCardPresentation,
 } from "../../shared/resource-card.ts"
 import { normalizeDesktopMessageDetails } from "../src/main/account/message-normalizer.ts"

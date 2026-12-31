@@ -2,7 +2,7 @@ import { useRef } from "react"
 import { Pressable } from "react-native"
 import { ResourceCardContent } from "@/components/resource-card-content"
 import { meetingCardPresentation } from "../../../../shared/resource-card"
-import type { MeetingReference } from "../../../../shared/meeting-reference"
+import type { MeetingReference } from "@/core/message-contracts"
 import { useRTCRecordAction } from "./rtc-provider"
 export function MeetingMessageCard({
   reference,

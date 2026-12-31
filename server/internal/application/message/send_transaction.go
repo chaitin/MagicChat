@@ -32,7 +32,7 @@ func (s *Service) runSendTransaction(ctx context.Context, key linkSendKey, body 
 	}
 	finish := func() (json.RawMessage, string, error) { return body.finalize(ctx, body.raw) }
 	var header struct{ Type string }
-	if json.Unmarshal(body.raw, &header) != nil || strings.TrimSpace(header.Type) != "link" {
+	if json.Unmarshal(body.raw, &header) != nil || (strings.TrimSpace(header.Type) != "link" && strings.TrimSpace(header.Type) != "ui") {
 		return db.Transaction(func(tx *gorm.DB) error { return send(tx, finish) })
 	}
 	// Serialize only identical send keys, outside all transactions. Wait through

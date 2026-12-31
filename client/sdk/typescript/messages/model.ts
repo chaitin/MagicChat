@@ -1,3 +1,4 @@
+import { uiChoiceView, type UIChoiceView } from '../ui-message.ts'
 import type { JsonObject } from '../common/types.js'
 import { serverTime } from '../common/projection.js'
 import type { PendingAttachmentRef } from '../attachments.js'
@@ -18,6 +19,9 @@ export function readMessageBody(body: JsonObject | undefined): MessageBody | und
 }
 
 type MessageBase = JsonObject & {
+  /** Monotonic revision of public content, independent of reactions and choices. */
+  content_version?: number
+  uiChoice?: UIChoiceView
   localId: number
   conversationId: string
   conversation_id: string
@@ -67,17 +71,23 @@ export function projectMessage(row: Message): Message {
     createdAt: row.sendStatus === 'sent' ? serverTime(row.created_at) : null,
     senderId: typeof sender?.id === 'string' ? sender.id : undefined,
     senderType:
-      senderType === 'user' || senderType === 'app' || senderType === 'system' ? senderType : undefined,
+      senderType === 'user' || senderType === 'app' || senderType === 'system'
+        ? senderType
+        : undefined,
     senderName: typeof row.sender_name === 'string' ? row.sender_name : undefined,
-    replyToMessageId: typeof row.reply_to_message_id === 'string' ? row.reply_to_message_id : undefined,
+    replyToMessageId:
+      typeof row.reply_to_message_id === 'string' ? row.reply_to_message_id : undefined,
     revoked,
     revokedAt: serverTime(row.revoked_at),
   } as const
   if (row.sendStatus === 'sent') {
-    if (!row.id || !Number.isSafeInteger(row.seq) || row.seq <= 0) throw new Error('bad_message_identity')
+    if (!row.id || !Number.isSafeInteger(row.seq) || row.seq <= 0)
+      throw new Error('bad_message_identity')
     const parsedBody =
-      body && !revoked ? (readConfirmedBody(body) ?? { type: 'unknown' as const, raw: body }) : undefined
-    return { ...row, ...fields, parsedBody }
+      body && !revoked
+        ? (readConfirmedBody(body) ?? { type: 'unknown' as const, raw: body })
+        : undefined
+    return { ...row, ...fields, parsedBody, uiChoice: revoked ? undefined : uiChoiceView(row) }
   }
   return { ...row, ...fields, parsedBody: readMessageBody(body) }
 }

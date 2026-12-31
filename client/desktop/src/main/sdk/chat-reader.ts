@@ -1,3 +1,4 @@
+import { uiPublicText } from "../../../../sdk/typescript/ui-message.ts"
 import type { ActiveAccount } from "@magicchat/client-sdk/desktop"
 import { isDeepStrictEqual } from "node:util"
 import { AuthFailure, isRecord } from "../../shared/auth.ts"
@@ -153,6 +154,14 @@ function project(
     }
   let summary = item.summary
   switch (body?.type) {
+    case "ui":
+      return {
+        ...base,
+        kind: "summary",
+        text: uiPublicText(body),
+        rich: body,
+        uiChoice: item.uiChoice,
+      }
     case "file":
       summary = "[文件] " + body.name
       break

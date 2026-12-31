@@ -825,6 +825,9 @@ void app.whenReady().then(async () => {
     }),
   )
   registerMediaIpc({ handle: handleIpc, auth, mediaPreview })
+  auth.setMeetingPresenceReader((targetId, configuration, offset) =>
+    meetingSettings.activeMeetings({ ...auth.documentWorkspaceCredentials(targetId), launch: async () => configuration }, offset),
+  )
   registerAccountDataIpc({
     handle: handleIpc,
     auth,

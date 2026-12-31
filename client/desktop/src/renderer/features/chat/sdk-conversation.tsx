@@ -443,6 +443,7 @@ export function SdkConversation({
                   topic: !m.topic && !!info?.canStartTopic,
                   revoke: !!info?.canRevoke,
                   react: !!info?.canReact,
+                  vote: !!info && room.canRead && room.canSend,
                 }
               },
             }}
@@ -480,6 +481,15 @@ export function SdkConversation({
                 }}
                 onSetReaction={react}
                 onSubmitChoice={async (m, optionIds) => {
+                  if (
+                    !room.canRead ||
+                    !room.canSend ||
+                    !byId.has(m.id) ||
+                    m.virtualType ||
+                    m.deliveryStatus ||
+                    m.seq <= 0
+                  )
+                    throw Error("当前消息不可提交选择")
                   await unwrap(writer.vote({ ...target, messageId: m.id, optionIds }))
                 }}
                 onOpenTopic={(id) => {

@@ -86,6 +86,7 @@ func newMessage(message store.Message) Message {
 		delegatedBy = &MessageIdentity{ID: *message.DelegatedByID, Name: message.DelegatedByName, Type: *message.DelegatedByType}
 	}
 	return Message{
+		ContentVersion:  max(1, message.ContentVersion),
 		ClientMessageID: clientMessageID, Body: message.Body, ConversationID: message.ConversationID,
 		CreatedAt: message.CreatedAt, DelegatedBy: delegatedBy, ID: message.ID,
 		ReplyToMessageID: replyToMessageID, RevokedAt: message.RevokedAt,

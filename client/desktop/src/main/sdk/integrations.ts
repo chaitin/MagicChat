@@ -49,6 +49,18 @@ export function installIntegrations(
             // account has detached. This capability never reaches chat routes.
             if (context?.cleanup && op.action === "external") return integrationNetwork(op, signal)
             scope.check()
+            if (op.action === "browser") {
+              const configuration = op.body?.configuration as import("../../../../shared/meeting-page").MeetingLaunch | undefined
+              const match = /^\/api\/v1\/meetings\/active\?offset=(\d+)$/.exec(op.path)
+              if (!configuration || !match || op.method !== "GET" || op.url !== configuration.url + op.path)
+                throw new AuthFailure("invalid_request", "会议读取请求无效")
+              const value = await preferences.activeMeetings(
+                { ...credentials(targetId), launch: async () => configuration }, Number(match[1]),
+              )
+              scope.check()
+              if (signal.aborted) throw new AuthFailure("cancelled", "请求已取消")
+              return value
+            }
             if (op.action !== "chat") return integrationNetwork(op, signal)
             const request = applicationRequest(op)
             const raw = await accounts.requestApplicationJSON(
@@ -105,16 +117,19 @@ export function installIntegrations(
     const scope = accounts.workspace(targetId)
     if (method !== "GET") throw new AuthFailure("invalid_request", "会议入口只支持读取")
     if (path === "/rtc/launch") {
-      const configuration = await (await integration(targetId)).meetings.launch()
+      const snapshot = await (await integration(targetId)).modules.get()
+      if (snapshot.meetingError || !snapshot.meetings)
+        throw new AuthFailure("unavailable", "会议配置暂时不可用")
+      const configuration = snapshot.meetings
       scope.check()
       meetings.rememberConfiguration(targetId, configuration)
       return configuration
     }
-    if (/^\/rtc\/sessions\/active(?:\?offset=\d+)?$/.test(path)) {
-      return preferences.activeMeetings(
-        credentials(targetId),
-        Number(new URL(path, "https://meeting.local").searchParams.get("offset") ?? 0),
-      )
+    if (path === "/rtc/presence") {
+      const client = await integration(targetId)
+      const value = await client.meetings.presence.watch()
+      scope.check()
+      return value
     }
     throw new AuthFailure("invalid_request", "会议入口无效")
   })
@@ -164,6 +179,7 @@ export function installIntegrations(
   })
   let stop: (() => void) | undefined
   let binding = 0
+  let boundClient: Promise<IntegrationClient> | undefined
   const detach = () => {
     documents.closeAll()
     meetings.closeAll()
@@ -182,30 +198,62 @@ export function installIntegrations(
       )
         throw new AuthFailure("cancelled", "已取消账号交接")
     },
+    setForeground(active: boolean) {
+      void boundClient?.then(async (client) => {
+        await client.modules.setForeground(active)
+        if (active) await client.meetings.presence.refresh()
+      }).catch(() => {})
+    },
     bind(session: import("./reminders").DesktopSession) {
       const generation = ++binding
       stop?.()
       detach()
       const pending = integration(session.targetId)
+      boundClient = pending
       void pending
         .then(async (client) => {
           if (generation !== binding || !session.current()) return
           const stopModules = client.subscribe((event) => {
-            if (event.name === "integrations.changed" && !event.data.documentsEnabled)
-              documents.closeAll()
+            if (!session.current()) return
+            if (event.name === "meeting.presence") {
+              const window = main()
+              if (window && !window.isDestroyed())
+                window.webContents.send(ACCOUNT_DATA_CHANNELS.changed, {
+                  targetId: session.targetId, revision: 0, domains: [], conversationIds: [],
+                  meetingPresence: event.data,
+                })
+              return
+            }
+            if (event.name !== "integrations.changed") return
+            if (!event.data.documentsEnabled) documents.closeAll()
+            if (!event.data.meetingError && event.data.meetings) {
+              meetings.rememberConfiguration(session.targetId, event.data.meetings)
+              const window = main()
+              if (window && !window.isDestroyed())
+                window.webContents.send(ACCOUNT_DATA_CHANNELS.changed, {
+                  targetId: session.targetId,
+                  revision: 0,
+                  domains: [],
+                  conversationIds: [],
+                  meetingConfiguration: event.data.meetings,
+                })
+            }
           })
           const stopRealtime = session.client.subscribe((event) => {
             if (
               (event.name === "application.event" && event.data.event.startsWith("rtc.")) ||
               (event.name === "connection.changed" && event.data === "ready")
-            )
+            ) {
               void client.meetings.invalidate().catch(() => {})
+              void client.meetings.presence.refresh().catch(() => {})
+            }
           })
           stop = () => {
             stopModules()
             stopRealtime()
             void client.close().catch(() => {})
           }
+          await client.meetings.presence.watch()
           await client.modules.watch()
         })
         .catch(() => {})
@@ -215,6 +263,7 @@ export function installIntegrations(
           if (generation !== binding) return
           stop?.()
           stop = undefined
+          boundClient = undefined
           detach()
         },
         { once: true },
@@ -222,6 +271,7 @@ export function installIntegrations(
     },
     close() {
       binding++
+      boundClient = undefined
       stop?.()
       detach()
       app.off("before-quit", beforeQuit)

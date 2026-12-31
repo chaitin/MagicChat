@@ -12,7 +12,7 @@ export function useChatWindow(
   resetInput: () => void,
 ) {
   const [anchor, setAnchor] = useState(initialMessageId)
-  const history = useSDKHistory(session, conversation, anchor)
+  const history = useSDKHistory(session, conversation, anchor, routeActive)
   const [location, setLocation] = useState({ id: initialMessageId, request: 0 })
   function showLatest() {
     if (!anchor) return

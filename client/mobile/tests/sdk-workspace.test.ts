@@ -57,7 +57,7 @@ test("应用读取跟随本次联网周期：模拟离线不派发，恢复后�
   >("application/session/use-application-access.ts", {
     "@/providers/sdk-workspace": { useSessionScope: () => scope },
     "@/adapters/sdk/target": { sdkAvatarServer: () => ({}) },
-    "../../../modules/magicchat-sdk": {
+    "@/adapters/sdk/native-bridge": {
       getSDKBridge: () => ({ appReader: () => async () => (++calls === 1 ? pending.promise : "新数据") }),
     },
     "./accounts": { needsVerification: () => local },

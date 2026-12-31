@@ -6,6 +6,10 @@
 
 **0.24.0 同版本重建提示：** `client.request` 不再提供项目、任务、群与项目关联、文档路由和筛选。通过该入口调用旧路由时，不会联网，返回 `request_not_allowed`。桌面项目封面读取方法已移至应用层。请重新构建并配套替换 JS、Worker、WASM、声明及移动端原生库；不要混用旧版同号包。聊天里的实体名片仍按消息协议解析，不加载对应业务数据。
 
+当前账号数据库为 SQLite v9，升级保留既有消息和草稿，升级后的账号库不能用旧内核打开。JS、Worker、WASM、声明和移动端原生包须配套更新；下文历史版本说明仅描述对应版本的升级要求。
+
+公开消息联合类型新增 UI 正文及转发子项的摘要回退分支，消费方的穷尽匹配需增加相应处理。
+
 ## 1. 发行包与运行环境
 
 构建的 `magicchat-client-sdk-0.24.0.tgz` 包含内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 需分别重建。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包。
@@ -385,7 +389,7 @@ stop()
 | 在线状态 | `presence.get(kind, id)`、`presence.watch(kind, id, handler)` | `kind` 为 `user` 或 `app`，未知时 `online: null`。资料和列表不包含在线状态 |
 | 会话 | `conversations.list`、`get`、`create`、`markRead`、`pin`、`mute`、`dismiss`、`restore` | 默认完整轻量数组；可选 offset、limit、includeHidden、parentId 和 refresh |
 | 会话订阅 | `conversations.watch(query, handler, onError?)`、`getUnreadSummary()`、`watchUnreadSummary(handler, onError?)` | 先读初值，后续自动更新，返回取消函数 |
-| 聊天记录 | `messages.list({conversationId, limit, beforeSeq?, afterSeq?, refresh?, localOnly?})` | 两个序号互斥，分别查严格早于或晚于该位置的记录。正序返回，带 hasMoreBefore、hasMoreAfter 和 gap。话题源消息单独返回 sourceMessage。localOnly 为 true 时仅读本地，不触发补拉；仅供 list，watch 自行管理刷新。 |
+| 聊天记录 | `messages.list({conversationId, limit, beforeSeq?, afterSeq?, refresh?, localOnly?})` | 两个序号互斥，分别查严格早于或晚于该位置的记录。正序返回，带 hasMoreBefore、hasMoreAfter 和 gap。话题源消息单独返回 sourceMessage。localOnly 为 true 时仅读本地历史，不补拉消息；活动窗口中新显示的选择仍会后台校准。仅供 list，watch 自行管理刷新。 |
 | 查询 | `messages.locate`、`search`、`listAttachments`、`listReactionUsers` | 定位可联网补齐；搜索与附件记录仅覆盖已同步内容；回应人员需联网 |
 | 在线查询 | `messages.searchCloud`、`messages.listCloudAttachments` | 查询服务端可见的消息或文件记录，不要求本地已有历史 |
 | 转发 | `messages.forward` | 逐条或合并，按目标返回 sent / failed；不进入离线发送队列 |
@@ -398,6 +402,14 @@ stop()
 | 话题 | `topics.list`、`get`、`create`、`participate`、`archive` | 列表和详情只读；参与、归档必须显式操作 |
 | 同步 | `sync()`、`sync([conversationId])` | 全量状态校准只主动追赶已打开并建立进度的会话。可指定会话触发定向校准，不自动下载全部历史 |
 | 订阅 | `subscribe`、`messages.subscribe`、`messages.watch` | 前两者只收变化；watch 先建立监听，再读取首个消息窗口，有并发变化时合并重读。均返回取消函数 |
+
+`messages.watch` 自动管理 UI 选择观察。自行组合读取和订阅时，调用 `const window = messages.observeUIWindow(conversationId)`，通过 `window.list(query)`、`window.locate(query)` 读取各页，页面关闭或失焦时调用 `window()` 释放；再次展示时创建新句柄并重读展示页。同一会话的多个窗口分别使用各自句柄。
+
+UI 选择先返回缓存状态并在后台校准，`uiChoice.status` 为 `loading` 时禁用提交，通过 `messages.changed` 通知重读。`localOnly` 不补拉历史；绑定活动窗口时，新显示的选择仍会后台校准，没有窗口绑定时不联网。普通查询不建立持续观察。
+
+UI 消息记录完整保留服务器摘要，未知正文使用摘要回退；会话和通知预览独立截短。
+
+UI 选择提交期间禁止改选和重复提交。首次明确拒绝后可重新选择；结果未知时 SDK 持久化原选项，仅允许重试同一答案，后续重试被拒绝仍须等待状态确认。
 
 ```typescript
 const stop = client.messages.watch(

@@ -2,7 +2,7 @@ import { useMemo } from "react"
 import type { SDKSession } from "@/adapters/sdk/contracts"
 import { sdkAvatarServer } from "@/adapters/sdk/target"
 import { useSessionScope } from "@/providers/sdk-workspace"
-import { getSDKBridge } from "../../../modules/magicchat-sdk"
+import { getSDKBridge } from "@/adapters/sdk/native-bridge"
 import { needsVerification } from "./accounts"
 
 // Transport belongs to the immutable Client and login generation. Profile

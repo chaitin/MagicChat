@@ -113,6 +113,14 @@ impl Client {
             self.stop_typing(None);
         }
         let previous = d.foreground.replace(Some(active));
+        if active && previous == Some(false) {
+            let c = self.clone();
+            self.spawn(async move {
+                if let Err(code) = c.at(LOW).reconcile_loaded_ui_availability(LOW).await {
+                    c.emit("sync.failed", json!({"code":code}));
+                }
+            });
+        }
         if previous == Some(active) && (d.running.get() || d.last.get() == Some(active)) {
             return;
         }

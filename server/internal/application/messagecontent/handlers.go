@@ -28,12 +28,14 @@ const (
 func (s *Service) handlers() map[string]bodyHandler {
 	return map[string]bodyHandler{
 		TypeText: textHandler{}, TypeMarkdown: markdownHandler{}, TypeLink: linkHandler{fetchTitle: s.fetchLinkTitle},
-		TypeCard: cardHandler{}, TypeChart: chartHandler{}, TypeChoice: choiceHandler{},
+		TypeCard: cardHandler{}, TypeChart: chartHandler{}, TypeChoice: choiceHandler{}, TypeUI: uiHandler{},
 	}
 }
 
 func (s *Service) Prepare(ctx context.Context, accountID string, raw json.RawMessage) (json.RawMessage, error) {
 	switch bodyType(raw) {
+	case TypeUI:
+		return nil, messageapp.InvalidRequestError("ui 仅允许认证应用主动发送", nil)
 	case TypeSticker:
 		return s.prepareSticker(ctx, raw)
 	case TypeEntityCard:

@@ -1004,6 +1004,13 @@ func buildChoiceResponseAgentContent(rawBody json.RawMessage, optionIDs []string
 	if err := json.Unmarshal(rawBody, &choice); err != nil {
 		return "", nil, fmt.Errorf("parse choice message body: %w", err)
 	}
+	if choice.Type == "ui" {
+		extracted, err := uiChoiceDefinition(rawBody)
+		if err != nil {
+			return "", nil, err
+		}
+		choice = extracted
+	}
 	if choice.Type != "choice" || (choice.ContentType != "text" && choice.ContentType != "markdown") || strings.TrimSpace(choice.Content) == "" {
 		return "", nil, errors.New("choice message body is invalid")
 	}
@@ -1527,4 +1534,59 @@ func newRequestID() string {
 	}
 
 	return "assistant-" + hex.EncodeToString(value[:])
+}
+
+// UI choices have no component identity: the protocol permits exactly one
+// definition in blocks or one level of row.items, regardless of its position.
+func uiChoiceDefinition(raw json.RawMessage) (choiceMessageBody, error) {
+	type block struct {
+		Type      string                       `json:"type"`
+		Title     string                       `json:"title"`
+		Selection string                       `json:"selection"`
+		Options   []choiceMessageOptionPayload `json:"options"`
+		Items     []json.RawMessage            `json:"items"`
+	}
+	var body struct {
+		Version int               `json:"version"`
+		Blocks  []json.RawMessage `json:"blocks"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil || body.Version != 1 || len(body.Blocks) > 20 {
+		return choiceMessageBody{}, errors.New("unsupported UI choice message")
+	}
+	var result choiceMessageBody
+	count, components := 0, 0
+	var visit func(json.RawMessage, bool) error
+	visit = func(raw json.RawMessage, inRow bool) error {
+		var b block
+		if err := json.Unmarshal(raw, &b); err != nil {
+			return err
+		}
+		components++
+		if components > 20 {
+			return errors.New("UI component limit exceeded")
+		}
+		if b.Type == "row" {
+			if inRow || len(b.Items) < 2 || len(b.Items) > 3 {
+				return errors.New("invalid UI row")
+			}
+			for _, item := range b.Items {
+				if err := visit(item, true); err != nil {
+					return err
+				}
+			}
+		} else if b.Type == "choice" {
+			count++
+			result = choiceMessageBody{Type: "choice", Content: b.Title, ContentType: "text", Selection: b.Selection, Options: b.Options}
+		}
+		return nil
+	}
+	for _, b := range body.Blocks {
+		if err := visit(b, false); err != nil {
+			return choiceMessageBody{}, err
+		}
+	}
+	if count != 1 {
+		return choiceMessageBody{}, errors.New("UI must contain exactly one choice")
+	}
+	return result, nil
 }

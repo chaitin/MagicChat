@@ -1,3 +1,4 @@
+import { UIMessageCard } from "./ui-message"
 import { openDocumentEvent, type OpenDocumentDetail } from "../documents/document-navigation"
 import { DocumentsPage } from "../documents/documents-page"
 import { RTCProvider } from "../rtc/rtc-provider"
@@ -176,7 +177,38 @@ function RoomRow({
     </button>
   )
 }
-function RecordContent({ row, scope }: { row: ReadMessage | ForwardItem; scope: ChatTarget }) {
+function RecordContent({
+  row,
+  scope,
+  tools,
+}: {
+  row: ReadMessage | ForwardItem
+  scope: ChatTarget
+  tools?: Tools
+}) {
+  if (row.rich?.type === "ui")
+    return (
+      <UIMessageCard
+        body={row.rich}
+        scope={scope}
+        assets={row.uiAssets}
+        choice={"uiChoice" in row ? row.uiChoice : undefined}
+        messageId={"id" in row ? row.id : undefined}
+        canRespond={Boolean(tools?.room.canSend)}
+        onSubmitChoice={
+          tools && "id" in row
+            ? async (optionIds) => {
+                const result = await tools.writer.vote({
+                  ...tools.target,
+                  messageId: row.id,
+                  optionIds,
+                })
+                if (!result.ok) throw Error(result.error.message)
+              }
+            : undefined
+        }
+      />
+    )
   const chart = row.rich?.type === "chart" ? row.rich : undefined
   if (row.bundle?.length) {
     const preview = row.bundle[0]
@@ -307,7 +339,7 @@ function Bubble({
             {preview.author}：{preview.summary}
           </p>
         )}
-        <RecordContent row={row} scope={scope} />
+        <RecordContent row={row} scope={scope} tools={tools} />
         {tools && row.details?.choice && (
           <Poll vote={row.details.choice} tools={tools} messageId={row.id} />
         )}

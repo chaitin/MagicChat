@@ -125,9 +125,11 @@ test('旧库升级保留草稿，离线批量查状态不联网；文件变短�
   await assert.rejects(c.attachments.getState('../x'), { code: 'invalid_id' })
   await c.close()
   const db2 = new DatabaseSync(join(root, 'client.db'))
-  assert.equal(db2.prepare('PRAGMA user_version').get().user_version, 7)
+  assert.equal(db2.prepare('PRAGMA user_version').get().user_version, 9)
   db2
-    .prepare('INSERT INTO attachments(file_id,size_bytes,created_at,last_accessed_at) VALUES(?,4,0,0)')
+    .prepare(
+      'INSERT INTO attachments(file_id,size_bytes,created_at,last_accessed_at) VALUES(?,4,0,0)',
+    )
     .run(fileId)
   db2.close()
   const path = join(root, 'attachments', fileId)
@@ -192,7 +194,9 @@ async function filesFixture(t, options = {}) {
     }
     if (req.url === '/api/client/v2/sync/messages' && messages.length) {
       return respond({
-        conversations: [{ id: messages[0].conversation_id, messages, page: { has_more_before: false } }],
+        conversations: [
+          { id: messages[0].conversation_id, messages, page: { has_more_before: false } },
+        ],
       })
     }
     if (req.url.endsWith('/read-urls')) {
@@ -225,7 +229,8 @@ async function filesFixture(t, options = {}) {
         res.end(JSON.stringify({ success: false, error: { code: 'invalid_request' } }))
         return
       }
-      if (req.url.endsWith('/temporary-files')) return respond({ file: { id, size_bytes: bytes.length } })
+      if (req.url.endsWith('/temporary-files'))
+        return respond({ file: { id, size_bytes: bytes.length } })
       const cid = req.url.split('/')[4]
       return respond({
         message: {
@@ -307,15 +312,34 @@ test('存储按账号和实际文件统计，定向清理跳过草稿、待发�
     for (const c of clients) await c.close()
     rmSync(directory, { recursive: true })
   })
-  const cid = uid(), image = uid(), held = uid(), draft = uid(), pending = uid(), video = uid(),
-    voice = uid(), file = uid(), other = uid()
-  const items = [[image, 'image'], [held, 'image'], [draft, 'image'], [pending, 'image'],
-    [video, 'video'], [voice, 'voice'], [file, 'file'], [other, null]]
+  const cid = uid(),
+    image = uid(),
+    held = uid(),
+    draft = uid(),
+    pending = uid(),
+    video = uid(),
+    voice = uid(),
+    file = uid(),
+    other = uid()
+  const items = [
+    [image, 'image'],
+    [held, 'image'],
+    [draft, 'image'],
+    [pending, 'image'],
+    [video, 'video'],
+    [voice, 'voice'],
+    [file, 'file'],
+    [other, null],
+  ]
   const account = async () => {
     const target = { serverId: 'local', serverUrl: 'http://127.0.0.1', userId: uid() }
     const dir = join(directory, await accountKey(target))
     const open = async () => {
-      const c = await createClient({ ...target, online: false, host: desktopHost({ directory, session: { token: 'fixture' } }) })
+      const c = await createClient({
+        ...target,
+        online: false,
+        host: desktopHost({ directory, session: { token: 'fixture' } }),
+      })
       clients.push(c)
       await c.start()
       return c
@@ -323,8 +347,11 @@ test('存储按账号和实际文件统计，定向清理跳过草稿、待发�
     const init = await open()
     await init.close()
     const db = new DatabaseSync(join(dir, 'client.db'))
-    const insert = db.prepare("INSERT INTO messages(conversation_id,seq,sender_type,data,created) VALUES(?,?,'user',?,0)")
-    let count = 0, sizeBytes = 0
+    const insert = db.prepare(
+      "INSERT INTO messages(conversation_id,seq,sender_type,data,created) VALUES(?,?,'user',?,0)",
+    )
+    let count = 0,
+      sizeBytes = 0
     function message(body) {
       const data = JSON.stringify({ body })
       insert.run(Buffer.from(cid.replaceAll('-', ''), 'hex'), ++count, data)
@@ -343,14 +370,18 @@ test('存储按账号和实际文件统计，定向清理跳过草稿、待发�
     db.close()
     return { client: await open(), usage: { count, sizeBytes } }
   }
-  const { client: a, usage } = await account(), { client: b } = await account()
+  const { client: a, usage } = await account(),
+    { client: b } = await account()
   const lease = await a.attachments.acquire(held)
   await a.drafts.save(cid, { file_id: draft })
-  const queued = await a.messages.send({ conversationId: cid, body: { type: 'text', content: pending } })
+  const queued = await a.messages.send({
+    conversationId: cid,
+    body: { type: 'text', content: pending },
+  })
   const summary = await a.storage.getUsage()
   assert.deepEqual(summary.history, usage)
   assert.deepEqual(summary.attachments.image, { count: 4, sizeBytes: 20 })
-  for (const kind of ['video','voice','file','other'])
+  for (const kind of ['video', 'voice', 'file', 'other'])
     assert.deepEqual(summary.attachments[kind], { count: 1, sizeBytes: 5 })
   assert.deepEqual(summary.avatars, { count: 0, sizeBytes: 0 })
   assert.deepEqual(summary.stickers, { count: 0, sizeBytes: 0 })
@@ -408,47 +439,62 @@ test('传输取消后不保留半个附件', async (t) => {
 })
 
 for (const remove of [false, true]) {
-  test('旧图片原键重试保留说明、引用和原件，重启后' + (remove ? '删除两份暂存' : '投递转换副本'), { timeout: 8000 }, async (t) => {
-    const { start, directory, uploads } = await filesFixture(t, { rejectImages: remove ? 2 : 1 })
-    const original = join(directory, '旧图片.jpg'), source = join(directory, '成品.webp')
-    writeFileSync(original, 'original')
-    writeFileSync(source, 'converted')
-    const conversationId = uid(), replyToMessageId = uid()
-    let c = await start()
-    const status = (value) => waitFor(c, 'message.send_status_changed', (m) => m.status === value)
-    const failed = status('failed')
-    const row = await c.messages.sendImage({
-      conversationId, source: original, contentType: 'image/jpeg', caption: '说明', replyToMessageId,
-    })
-    await failed
-    await c.setOnline(false)
-    const args = { conversationId, localId: row.localId, clientMessageId: row.clientMessageId }
-    await assert.rejects(c.messages.retryImage({ ...args, clientMessageId: uid(), source }), { code: 'not_failed' })
-    await assert.rejects(c.messages.retryImage({ ...args, source: join(directory, '不存在') }))
-    assert.equal((await c.messages.pending())[0].sendStatus, 'failed')
-    await c.messages.retryImage({ ...args, source })
-    await assert.rejects(c.messages.retryImage({ ...args, source }), { code: 'not_failed' })
-    rmSync(source)
-    await c.close()
-    c = await start(false)
-    const preview = await c.attachments.acquire(row.attachmentRef)
-    assert.equal(readFileSync(new URL(preview.localUri), 'utf8'), 'original')
-    await preview.release()
-    const done = status(remove ? 'failed' : 'sent')
-    await c.setOnline(true)
-    assert.equal((await done).localId, row.localId)
-    assert.equal(uploads.length, 2)
-    const { form, bytes } = uploads[1]
-    assert.equal(bytes.toString(), 'converted')
-    assert.equal(form.get('image').type, 'image/webp')
-    assert.equal(form.get('client_message_id'), row.clientMessageId)
-    assert.equal(form.get('reply_to_message_id'), replyToMessageId)
-    assert.equal(form.get('caption'), '说明')
-    if (remove) await c.messages.deleteFailed(args)
-    assert.equal(readFileSync(original, 'utf8'), 'original')
-    assert.deepEqual(await c.messages.pending(), [])
-    assert.deepEqual(readdirSync(directory, { recursive: true }).filter((f) => f.endsWith('.upload')), [])
-  })
+  test(
+    '旧图片原键重试保留说明、引用和原件，重启后' + (remove ? '删除两份暂存' : '投递转换副本'),
+    { timeout: 8000 },
+    async (t) => {
+      const { start, directory, uploads } = await filesFixture(t, { rejectImages: remove ? 2 : 1 })
+      const original = join(directory, '旧图片.jpg'),
+        source = join(directory, '成品.webp')
+      writeFileSync(original, 'original')
+      writeFileSync(source, 'converted')
+      const conversationId = uid(),
+        replyToMessageId = uid()
+      let c = await start()
+      const status = (value) => waitFor(c, 'message.send_status_changed', (m) => m.status === value)
+      const failed = status('failed')
+      const row = await c.messages.sendImage({
+        conversationId,
+        source: original,
+        contentType: 'image/jpeg',
+        caption: '说明',
+        replyToMessageId,
+      })
+      await failed
+      await c.setOnline(false)
+      const args = { conversationId, localId: row.localId, clientMessageId: row.clientMessageId }
+      await assert.rejects(c.messages.retryImage({ ...args, clientMessageId: uid(), source }), {
+        code: 'not_failed',
+      })
+      await assert.rejects(c.messages.retryImage({ ...args, source: join(directory, '不存在') }))
+      assert.equal((await c.messages.pending())[0].sendStatus, 'failed')
+      await c.messages.retryImage({ ...args, source })
+      await assert.rejects(c.messages.retryImage({ ...args, source }), { code: 'not_failed' })
+      rmSync(source)
+      await c.close()
+      c = await start(false)
+      const preview = await c.attachments.acquire(row.attachmentRef)
+      assert.equal(readFileSync(new URL(preview.localUri), 'utf8'), 'original')
+      await preview.release()
+      const done = status(remove ? 'failed' : 'sent')
+      await c.setOnline(true)
+      assert.equal((await done).localId, row.localId)
+      assert.equal(uploads.length, 2)
+      const { form, bytes } = uploads[1]
+      assert.equal(bytes.toString(), 'converted')
+      assert.equal(form.get('image').type, 'image/webp')
+      assert.equal(form.get('client_message_id'), row.clientMessageId)
+      assert.equal(form.get('reply_to_message_id'), replyToMessageId)
+      assert.equal(form.get('caption'), '说明')
+      if (remove) await c.messages.deleteFailed(args)
+      assert.equal(readFileSync(original, 'utf8'), 'original')
+      assert.deepEqual(await c.messages.pending(), [])
+      assert.deepEqual(
+        readdirSync(directory, { recursive: true }).filter((f) => f.endsWith('.upload')),
+        [],
+      )
+    },
+  )
 }
 
 test('单独上传后直接打开；离线发送四类附件，重启后保留原内容与幂等键', async (t) => {
@@ -532,7 +578,10 @@ test('多条消息共用同一文件，最后一条引用撤回才失效，新�
     row.revoked_at = '2026-12-16T00:00:00Z'
     delete row.body
     await c.messages.list(query)
-    assert.equal((await c.attachments.getState(fileId)).status, index === 0 ? 'downloaded' : 'expired')
+    assert.equal(
+      (await c.attachments.getState(fileId)).status,
+      index === 0 ? 'downloaded' : 'expired',
+    )
   }
   assert.equal(existsSync(fileURLToPath(local.localUri)), false)
   await assert.rejects(c.attachments.get(fileId), { code: 'attachment_unavailable' })
@@ -554,7 +603,11 @@ test('超过软预算只淘汰可重新获取的旧文件，使用中的附件�
   await c.attachments.get(d)
   const evicted = Promise.withResolvers()
   const stop = c.subscribe((e) => {
-    if (e.name === 'attachment.changed' && e.data.fileId === d && e.data.status === 'not_downloaded')
+    if (
+      e.name === 'attachment.changed' &&
+      e.data.fileId === d &&
+      e.data.status === 'not_downloaded'
+    )
       evicted.resolve()
   })
   await c.attachments.get(e)

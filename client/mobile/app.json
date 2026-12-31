@@ -119,7 +119,9 @@
       "expo-status-bar",
       "expo-video",
       "expo-image",
-      "./plugins/with-meeting-picture-in-picture"
+      "./plugins/with-meeting-picture-in-picture",
+      "./plugins/with-ios-scenes",
+      "./plugins/with-android-debug-host"
     ],
     "experiments": {
       "typedRoutes": true,

@@ -1,3 +1,5 @@
+import { messageContentVersion } from "../../../../shared/message-content-version";
+import { uiChoiceView } from "@/core/ui-message";
 import { ApiRequestError } from "@/data/api-error";
 import { readConfirmedBody } from "@/adapters/sdk/message-body";
 import type { ConfirmedMessage } from "@/adapters/sdk/contracts";
@@ -51,6 +53,7 @@ export function normalizeClientMessage(
     conversationId,
     createdAt,
     id,
+    ...(messageContentVersion(message.content_version) ? { contentVersion: messageContentVersion(message.content_version) } : {}),
     reactionVersion: normalizeReactionVersion(message.reaction_version),
     reactions: normalizeMessageReactions(message.reactions),
     sender: {
@@ -59,9 +62,11 @@ export function normalizeClientMessage(
     },
     seq,
   };
+  if (normalized.body.type === "unsupported" && asString(message.summary)) normalized.body.summary = asString(message.summary);
   if (message.virtual_type === "topic_source") {
     normalized.virtualType = "topic_source";
   }
+  if (normalized.body.type === "ui") normalized.uiChoice = uiChoiceView(message);
   if (normalized.body.type === "sticker") {
     const summary = asString(message.summary)?.trim();
     if (summary?.startsWith("[表情]"))

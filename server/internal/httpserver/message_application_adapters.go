@@ -76,6 +76,16 @@ func (s *Server) PublishMessageChoiceUpdated(_ context.Context, userIDs []string
 	if len(userIDs) == 0 {
 		return
 	}
+	if event.MyChoiceVersion != nil {
+		// This is a private hint: never attach a public conversation event sequence,
+		// answer IDs, actor identity or public response counts.
+		s.realtime.SendToUsers(userIDs, realtime.NewEvent("message.ui_choice_updated", struct {
+			ConversationID  string `json:"conversation_id"`
+			MessageID       string `json:"message_id"`
+			MyChoiceVersion int64  `json:"my_choice_version"`
+		}{event.ConversationID, event.MessageID, *event.MyChoiceVersion}))
+		return
+	}
 	s.realtime.SendToUsers(userIDs, withConversationChange(realtimeMessageChoiceUpdatedEvent(event), event.Change))
 }
 
@@ -115,7 +125,8 @@ func legacyMessageResponse(value messageapp.Message) messageResponse {
 		}
 	}
 	response := messageResponse{
-		Summary:          value.StickerSummary(),
+		ContentVersion:   max(1, value.ContentVersion),
+		Summary:          value.Summary,
 		ClientMessageID:  value.ClientMessageID,
 		Body:             value.Body,
 		ConversationID:   value.ConversationID,
@@ -129,6 +140,9 @@ func legacyMessageResponse(value messageapp.Message) messageResponse {
 		RevokedByUserID:  value.RevokedByUserID,
 		Sender:           messageSenderResponse{ID: value.Sender.ID, Type: value.Sender.Type},
 		Seq:              value.Seq,
+	}
+	if value.RevokedAt != nil {
+		response.Summary = ""
 	}
 	if value.Choice != nil {
 		choice := newRealtimeMessageChoiceState(*value.Choice)

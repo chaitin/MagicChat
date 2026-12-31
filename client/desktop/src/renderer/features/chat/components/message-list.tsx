@@ -55,6 +55,7 @@ export const MessagePresentation = createContext<{
     topic: boolean
     revoke: boolean
     react: boolean
+    vote?: boolean
   }
   reeditable: ReadonlySet<string>
   status: (message: DesktopMessage) => string | undefined
@@ -635,6 +636,8 @@ function MessageRow({
               initialExpanded={initialExpanded}
               onExpand={onExpand}
               choice={message.choice}
+              uiChoice={message.uiChoice}
+              uiAssets={message.uiAssets}
               showChoiceResponseCounts={showChoiceResponseCounts && !!message.choice}
               onReeditRevoked={
                 getDesktopMessageEditableBody(message) || presentation?.reeditable.has(message.id)
@@ -642,7 +645,12 @@ function MessageRow({
                   : undefined
               }
               onChoiceRespond={
-                message.virtualType === "topic_source" || message.deliveryStatus || !message.choice
+                message.virtualType ||
+                message.deliveryStatus ||
+                message.seq <= 0 ||
+                selectionActive ||
+                rights?.vote === false ||
+                (!message.choice && !message.uiChoice)
                   ? undefined
                   : (optionIds) => onSubmitChoice(message, optionIds)
               }

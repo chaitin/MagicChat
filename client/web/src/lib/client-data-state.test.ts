@@ -621,8 +621,8 @@ function createAppMember(id: string) {
 
 it("meeting cards keep their terminal body when a delayed page arrives, while merging newer metadata", () => {
   const reference = { session_id: "11111111-1111-4111-8111-111111111111", purpose: "session_ended", version: 2, kind: "meeting" as const, media_mode: "video" as const, duration_seconds: 125 }
-  const ended: ClientMessage = { ...createMessage("meeting", 1), body: { type: "card", title: "会议", description: "已结束", url: "/meetings/" + reference.session_id, rtc: reference } }
-  const started: ClientMessage = { ...ended, reactionVersion: 3, body: { ...ended.body as Extract<ClientMessage["body"], { type: "card" }>, rtc: { ...reference, purpose: "meeting_started", version: 1 } } }
+  const ended: ClientMessage = { contentVersion: 2, ...createMessage("meeting", 1), body: { type: "card", title: "会议", description: "已结束", url: "/meetings/" + reference.session_id, rtc: reference } }
+  const started: ClientMessage = { ...ended, contentVersion: 1, reactionVersion: 3, body: { ...ended.body as Extract<ClientMessage["body"], { type: "card" }>, rtc: { ...reference, purpose: "meeting_started", version: 1 } } }
   const merged = mergeConversationMessages([ended], [started])[0]
   expect(merged.body).toEqual(ended.body)
   expect(merged.reactionVersion).toBe(3)

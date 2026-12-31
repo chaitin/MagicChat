@@ -162,6 +162,7 @@ test('meeting card updates synchronize in place and remain ended after reopening
   const state = group()
   const rows = [1, 2, 3].map((n) => message(state.id, n))
   const sessionId = uid()
+  rows[1].content_version = 1
   rows[1].body = {
     type: 'card',
     title: '视频会议',
@@ -208,6 +209,7 @@ test('meeting card updates synchronize in place and remain ended after reopening
     description: '会议已结束',
     rtc: { ...rows[1].body.rtc, purpose: 'session_ended', version: 2, duration_seconds: 125 },
   }
+  rows[1].content_version = 2
   state.last_event_seq = 1
   assert.deepEqual((await client.sync()).failed, [])
   const updated = await client.messages.list({ ...query, refresh: false })
@@ -220,6 +222,7 @@ test('meeting card updates synchronize in place and remain ended after reopening
   assert.equal((await client.conversations.get(state.id)).last_message_seq, 3)
   // An older HTTP page completing after the update cannot reopen the card.
   rows[1].body = original.body
+  rows[1].content_version = 1
   const stale = await client.messages.list({ ...query, refresh: true })
   assert.equal(stale.messages[1].body.rtc.purpose, 'session_ended')
   assert.equal(stale.messages[1].body.rtc.duration_seconds, 125)
@@ -228,4 +231,31 @@ test('meeting card updates synchronize in place and remain ended after reopening
   const offline = await client.messages.list(query)
   assert.equal(offline.messages.length, 3)
   assert.equal(offline.messages[1].body.rtc.purpose, 'session_ended')
+})
+
+test('generic content versions keep body, summary and previews monotonic independently of reactions', async (t) => {
+  const state = group()
+  const rows = [1, 2, 3].map((n) => message(state.id, n))
+  const { start } = await fixture(t, ({ path, body }) =>
+    path.endsWith('state') ? { conversations: [state] } : page(rows, body.conversations[0]),
+  )
+  let client = await start()
+  const query = { conversationId: state.id, refresh: true }
+  rows[2] = { ...rows[2], content_version: 4, body: { type: 'text', content: 'current' }, summary: 'current', reaction_version: 1, reactions: [] }
+  await client.messages.list(query)
+  rows[2] = { ...rows[2], content_version: 2, body: { type: 'text', content: 'stale' }, summary: 'stale', reaction_version: 2, reactions: [] }
+  const latest = (await client.messages.list(query)).messages[2]
+  assert.equal(latest.body.content, 'current')
+  assert.equal(latest.summary, 'current')
+  assert.equal(latest.content_version, 4)
+  assert.equal(latest.reaction_version, 2)
+  assert.equal((await client.conversations.get(state.id)).lastMessage.summary, 'current')
+  await client.close()
+  client = await start(false)
+  assert.equal((await client.messages.list({ conversationId: state.id })).messages[2].content_version, 4)
+  await client.setOnline(true)
+  rows[2] = { ...rows[2], revoked_at: '2026-12-01T01:00:00Z' }
+  const revoked = (await client.messages.list(query)).messages[2]
+  assert.equal(revoked.revoked, true)
+  assert.equal(revoked.body, undefined)
 })

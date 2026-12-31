@@ -62,7 +62,10 @@ export function network(
         throw err
       }
     } catch (err) {
-      if (issued || (err instanceof AuthError && ['unauthorized', 'bad_response'].includes(err.code)))
+      if (
+        issued ||
+        (err instanceof AuthError && ['unauthorized', 'bad_response'].includes(err.code))
+      )
         await clear()
       throw err
     }
@@ -119,7 +122,10 @@ export function network(
   }
   function send(req: Request, signal: AbortSignal) {
     check()
-    const headers: Record<string, string> = req.form ? {} : { 'Content-Type': 'application/json' }
+    const headers: Record<string, string> = {
+      'X-MagicChat-UI-Version': '1',
+      ...(req.form ? {} : { 'Content-Type': 'application/json' }),
+    }
     if (session) Object.assign(headers, capability, { Authorization: 'Bearer ' + session.token })
     return fetch(base + req.path, {
       method: req.method,
@@ -168,7 +174,10 @@ export function network(
       async function sendChecked() {
         const response = await send(req, signal)
         if (response.status === 401 && req.path === '/me/deactivation') {
-          const error = await response.clone().json().catch(() => null)
+          const error = await response
+            .clone()
+            .json()
+            .catch(() => null)
           if (error?.success === false && error.error?.code === 'invalid_code') {
             await response.body?.cancel()
             throw new TransportError('invalid_code')
@@ -191,7 +200,12 @@ export function network(
       if (response.status === 429 || response.status >= 500) throw new TransportError('network')
       const result = await response.text()
       // 成功注销会清除 Cookie。只接受该操作的空回执，不返回未经复核的其他账号数据。
-      if (!session && req.method === 'POST' && req.path === '/me/deactivation' && response.status === 200) {
+      if (
+        !session &&
+        req.method === 'POST' &&
+        req.path === '/me/deactivation' &&
+        response.status === 200
+      ) {
         const envelope = JSON.parse(result)
         if (envelope?.success === true) {
           check()
@@ -220,7 +234,7 @@ export function network(
       void ensure(abort.signal)
         .then(() => {
           if (abort.signal.aborted) return
-          ws = socket(base.replace(/^http/, 'ws') + '/v2/ws', session?.token)
+          ws = socket(base.replace(/^http/, 'ws') + '/v2/ws?ui_version=1', session?.token)
           current = ws
           // 握手前后各校验一次；建立之后连接身份不随 Cookie 变化。
           let accepted = Promise.resolve()

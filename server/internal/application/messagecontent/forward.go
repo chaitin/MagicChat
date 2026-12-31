@@ -13,6 +13,7 @@ import (
 	"app/internal/application/sticker"
 	"app/internal/messageformat"
 	"app/internal/store"
+	"app/internal/uimessage"
 )
 
 const (
@@ -60,6 +61,22 @@ func (s *Service) sanitizeForwardBody(
 	}
 	leaf := messageapp.ForwardBodyMetrics{LeafCount: 1}
 	switch strings.TrimSpace(value.Type) {
+	case TypeUI:
+		body, err := uimessage.ParseStored(raw)
+		if err != nil {
+			return nil, "", leaf, messageapp.ErrForwardUnsupportedMessage
+		}
+		body, err = body.StaticCopy()
+		if err != nil {
+			return nil, "", leaf, err
+		}
+		encoded, err := body.MarshalStored()
+		if err != nil {
+			return nil, "", leaf, err
+		}
+		summary, err := body.Summary()
+		return encoded, summary, leaf, err
+
 	case TypeText:
 		var body textBody
 		if json.Unmarshal(raw, &body) != nil {

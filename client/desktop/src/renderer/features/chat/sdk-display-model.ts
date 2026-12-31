@@ -100,6 +100,7 @@ function displayBody(row: ReadMessage | ForwardItem): DesktopMessageBody {
         senderType: "",
         sentAt: item.time,
         summary: item.text,
+        uiAssets: item.uiAssets,
         body: displayBody(item),
       })),
     }
@@ -153,6 +154,7 @@ export function displayMessage(
     content: row.text,
     clientMessageId: "",
     body,
+    ...(body.type === "ui" ? { uiChoice: row.uiChoice, uiAssets: row.uiAssets } : {}),
     replyTo: displayReply(row, quote),
     reactions:
       row.details?.reactions.map((r) => ({

@@ -1,7 +1,7 @@
 {
   "name": "@magicchat/client-sdk",
   "version": "0.24.0",
-  "description": "\u72ec\u7acb\u7684\u8de8\u5e73\u53f0 IM \u5ba2\u6237\u7aef SDK",
+  "description": "独立的跨平台 IM 客户端 SDK",
   "type": "module",
   "files": [
     "dist/hosts",
@@ -23,7 +23,7 @@
   "types": "./dist/typescript/index.d.ts",
   "scripts": {
     "build:core": "node scripts/build-core.mjs",
-    "build": "npm run build:core && tsc",
+    "build": "npm run build:core && tsc && node scripts/build-portable.mjs",
     "check:api": "node scripts/check-api.mjs",
     "check:consumer": "tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --target es2022 tests/api/consumer.mts tests/api/0.19.mts tests/api/0.20.mts tests/api/0.21.mts tests/api/0.22.mts tests/api/0.23.mts tests/api/0.24.mts",
     "test:electron": "node --test tests/electron-package.mjs",
@@ -39,11 +39,14 @@
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "markdown-it": "14.4.1",
     "ws": "^8.21.0"
   },
   "devDependencies": {
+    "@types/markdown-it": "14.2.0",
     "@types/node": "^24.10.0",
     "@types/ws": "^8.18.0",
+    "esbuild": "0.27.4",
     "playwright-core": "^1.58.0",
     "prettier": "3.6.2",
     "typescript": "6.0.3"

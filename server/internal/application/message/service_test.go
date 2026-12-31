@@ -1129,7 +1129,7 @@ func openMessageTestDB(t *testing.T) *gorm.DB {
 		&store.ConversationTopic{}, &store.ConversationTopicParticipant{},
 		&store.MessageReaction{}, &store.MessageAppReaction{}, &store.MessageReactionState{},
 		&store.ConversationEvent{},
-		&store.MessageChoiceResponse{},
+		&store.MessageChoiceResponse{}, &store.MessageUIChoiceVersion{}, &store.MessageUISearch{}, &store.MessageUIAsset{}, &store.MessageUIAttachment{}, &store.AppUISendRequest{}, &store.UIIngestBucket{}, &store.UIIngestLease{},
 		&store.Project{}, &store.ProjectGroup{},
 	); err != nil {
 		t.Fatalf("migrate database: %v", err)

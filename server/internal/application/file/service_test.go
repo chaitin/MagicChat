@@ -296,8 +296,91 @@ func openFileTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	if err := db.AutoMigrate(&store.TemporaryFile{}); err != nil {
+	if err := db.AutoMigrate(&store.TemporaryFile{}, &store.MessageUIAsset{}, &store.MessageUIAttachment{}); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}
 	return db
+}
+
+type attachmentPolicy struct {
+	allowed       bool
+	userID, appID string
+}
+
+func (p *attachmentPolicy) CanReadMessageAttachment(_ context.Context, userID, _ string, _ int64) (bool, error) {
+	p.userID = userID
+	return p.allowed, nil
+}
+func (p *attachmentPolicy) CanReadAppMessageAttachment(_ context.Context, appID, _ string, _ int64) (bool, error) {
+	p.appID = appID
+	return p.allowed, nil
+}
+
+func TestProtectedSigningRequiresApplicationActorAndLiveMessage(t *testing.T) {
+	db := openFileTestDB(t)
+	if err := db.Exec("CREATE TABLE messages (id text primary key, conversation_id text, seq integer, created_at datetime, revoked_at datetime, deleted_at datetime)").Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	storage := &recordingBlobStorage{presignNow: now}
+	policy := &attachmentPolicy{}
+	service := NewService(Dependencies{DB: db, Storage: storage, MessageAccess: policy})
+	uploaded, err := service.UploadTemporary(t.Context(), UploadTemporaryCommand{Content: strings.NewReader("x"), ContentType: "image/webp", SizeBytes: 1, UIProtected: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mid := uuid.NewString()
+	if err := db.Exec("INSERT INTO messages(id,conversation_id,seq,created_at) VALUES(?,?,?,?)", mid, "conversation", 5, now).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&store.MessageUIAttachment{MessageID: mid, FileID: uploaded.ID}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResolveTemporaryURL(t.Context(), uploaded.ID); ErrorCodeOf(err) != CodeNotFound {
+		t.Fatalf("unscoped signer issued protected URL: %v", err)
+	}
+	if _, err := service.ResolveTemporaryURLsForUser(t.Context(), "outsider", []string{uploaded.ID}); ErrorCodeOf(err) != CodeNotFound {
+		t.Fatalf("unauthorized actor: %v", err)
+	}
+	if storage.presignTTL != 0 {
+		t.Fatal("signature allocated before authorization")
+	}
+	policy.allowed = true
+	if _, err := service.ResolveTemporaryURLsForUser(t.Context(), "reader", []string{uploaded.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if policy.userID != "reader" {
+		t.Fatal("actor identity was not passed to policy")
+	}
+	if _, err := service.ResolveTemporaryURLsForApp(t.Context(), "app", "wrong-message", []string{uploaded.ID}); ErrorCodeOf(err) != CodeNotFound {
+		t.Fatalf("app bypassed referenced message: %v", err)
+	}
+	if _, err := service.ResolveTemporaryURLsForApp(t.Context(), "app", mid, []string{uploaded.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if policy.appID != "app" {
+		t.Fatal("app policy not applied")
+	}
+	if err := db.Exec("UPDATE messages SET revoked_at=? WHERE id=?", now, mid).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResolveTemporaryURLsForUser(t.Context(), "reader", []string{uploaded.ID}); ErrorCodeOf(err) != CodeNotFound {
+		t.Fatalf("revoked reference remained readable: %v", err)
+	}
+}
+
+func TestProtectedSigningFailsClosedWhenAccessDependencyIsMissing(t *testing.T) {
+	db := openFileTestDB(t)
+	storage := &recordingBlobStorage{}
+	service := NewService(Dependencies{DB: db, Storage: storage})
+	file, err := service.UploadTemporary(t.Context(), UploadTemporaryCommand{Content: strings.NewReader("x"), ContentType: "image/webp", SizeBytes: 1, UIProtected: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResolveTemporaryURLsForUser(t.Context(), "reader", []string{file.ID}); ErrorCodeOf(err) != CodeNotFound {
+		t.Fatalf("missing policy allowed UI asset: %v", err)
+	}
+	if storage.presignTTL != 0 {
+		t.Fatal("signature issued without policy")
+	}
 }

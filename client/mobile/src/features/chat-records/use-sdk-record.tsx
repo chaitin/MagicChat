@@ -6,7 +6,6 @@ import { XGUIOverlayHost, type XGUIOverlayHostHandle } from "@/xgui/components/x
 import { useReadOnlyActions } from "@/features/conversation/messages/use-read-only-actions"
 import { StickerViewport } from "@/features/conversation/stickers/sticker-message"
 import {
-  collectMessageResources,
   type MessageMentionLabelResolver,
   type PresentedMessage,
 } from "@/domain/messages/message-presenter"
@@ -16,7 +15,7 @@ import { useXGUITheme } from "@/xgui"
 import type { SDKSession } from "@/adapters/sdk/contracts"
 import { sdkAvatarServer } from "@/adapters/sdk/target"
 import { AttachmentPreview } from "@/features/conversation/attachments/attachment-preview"
-import { useAttachmentResources } from "@/features/conversation/attachments/use-attachments"
+import { useSDKAttachments } from "@/features/conversation/attachments/use-attachments"
 import { LivePage } from "@/navigation/session-page"
 
 // 只保留源消息 ID。撤回、失权和页面关闭后不再持有可打开的独立记录快照。
@@ -83,11 +82,8 @@ function SDKRecord({
   )
   const overlay = useRef<XGUIOverlayHostHandle>(null)
   const nested = nestedId ? items.find((row) => row.message.id === nestedId)?.message.body : undefined
-  const refs = useMemo(
-    () => new Map(collectMessageResources(items.map((item) => item.message)).map((ref) => [ref.fileId, ref])),
-    [items],
-  )
-  const media = useAttachmentResources(session.client, refs)
+  const messages = useMemo(() => items.map((item) => item.message), [items])
+  const media = useSDKAttachments(session.client, messages, visible, nested?.type !== "forward_bundle")
   const view = (
     <XGUIOverlayHost ref={overlay}>
       <StickerViewport client={session.client} active={!nested && !media.preview} visible={visible}>

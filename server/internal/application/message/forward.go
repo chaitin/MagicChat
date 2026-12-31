@@ -1,6 +1,7 @@
 package message
 
 import (
+	"app/internal/uimessage"
 	"context"
 	"encoding/json"
 	"errors"
@@ -273,7 +274,11 @@ func (s *Service) prepareForwardSources(ctx context.Context, messages []store.Me
 	}
 	sources := make([]preparedForwardSource, 0, len(messages))
 	for _, message := range messages {
-		body, summary, metrics, err := s.forwardBodies.SanitizeForwardBody(message.Body, mentionLabels, 0)
+		prepared, err := s.prepareUIForwardResources(ctx, message.Body, 0)
+		if err != nil {
+			return nil, err
+		}
+		body, summary, metrics, err := s.forwardBodies.SanitizeForwardBody(prepared, mentionLabels, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -287,6 +292,7 @@ func (s *Service) prepareForwardSources(ctx context.Context, messages []store.Me
 		if err != nil {
 			return nil, err
 		}
+
 		sources = append(sources, preparedForwardSource{
 			Body: body, MessageID: message.ID, Metrics: metrics, SenderName: senderName,
 			SenderType: message.SenderType, SentAt: message.CreatedAt, Summary: summary,
@@ -415,6 +421,21 @@ func collectForwardTemporaryFileIDs(raw json.RawMessage, fileIDs map[string]stru
 		return
 	}
 	switch envelope.Type {
+	case "ui":
+		body, err := uimessage.ParseStored(raw)
+		if err != nil {
+			return
+		}
+		_ = body.Walk(func(b *uimessage.Block) error {
+			if b.FileID != "" {
+				fileIDs[b.FileID] = struct{}{}
+			}
+			if b.IconFileID != "" {
+				fileIDs[b.IconFileID] = struct{}{}
+			}
+			return nil
+		})
+
 	case "file", "image", "video", "voice":
 		var body forwardTemporaryFileBody
 		if json.Unmarshal(raw, &body) == nil && body.FileID != "" {
@@ -437,6 +458,19 @@ func buildForwardMessageDrafts(cmd normalizedForwardCommand, sources []preparedF
 	if cmd.Mode == ForwardModeSeparate {
 		drafts := make([]forwardMessageDraft, 0, len(sources))
 		for _, source := range sources {
+			// Attribution belongs to the existing forward envelope, outside UI
+			// component/character budgets, including a separate single-message copy.
+			if source.SenderType == store.MessageSenderTypeApp && isUIMessageBody(source.Body) {
+				merged := cmd
+				merged.Mode = ForwardModeMerged
+				copies, err := buildForwardMessageDrafts(merged, []preparedForwardSource{source})
+				if err != nil {
+					return nil, err
+				}
+				copies[0].ClientMessageID = "forward:" + cmd.ClientForwardID + ":" + source.MessageID
+				drafts = append(drafts, copies[0])
+				continue
+			}
 			if source.Metrics.BundleDepth > 0 && len(source.Body) > maxForwardBundleBytes {
 				return nil, fmt.Errorf("单条合并转发内容不能超过 1 MiB")
 			}

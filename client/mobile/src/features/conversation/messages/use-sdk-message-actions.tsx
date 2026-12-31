@@ -1,3 +1,4 @@
+import { uiChoice } from "@/core/ui-message"
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { AppState, Keyboard, ScrollView } from "react-native"
 import { addMessageSelectionActionListener, type MessageSelectionAction } from "@/native/message-selection-actions"
@@ -217,8 +218,9 @@ export function useMessageActions(
   }
   function vote(id: string, optionIds: string[]) {
     return perform(id, "vote", async (row) => {
-      const body = row.body
-      if (body.type !== "choice" || !row.choice || isMessageChoiceAnswered(row.choice)) return
+      const body = row.body.type === "ui" ? uiChoice(row.body) : row.body
+      if (!body || body.type !== "choice") return
+      if (row.body.type !== "ui" && (!row.choice || isMessageChoiceAnswered(row.choice))) return
       const choices = new Set(optionIds)
       const valid = body.options.map((item) => item.id).filter((key) => choices.has(key))
       if (

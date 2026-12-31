@@ -1,4 +1,4 @@
-import type { RTCJoinResult } from "../../../../shared/meeting-protocol";
+import type { RTCJoinResult } from "@/core/message-contracts";
 
 export type RTCMediaEvent = "reconnecting" | "reconnected";
 

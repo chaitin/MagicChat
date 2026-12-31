@@ -62,16 +62,6 @@ export function initializeAccountSchema(database: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS messages_conversation_seq
       ON messages(conversation_id, seq);
 
-    CREATE TABLE IF NOT EXISTS message_update_watermarks (
-      conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-      id TEXT NOT NULL,
-      seq INTEGER NOT NULL,
-      body_type TEXT NOT NULL,
-      content TEXT NOT NULL,
-      payload_json TEXT NOT NULL,
-      PRIMARY KEY (conversation_id, id)
-    );
-
     CREATE TABLE IF NOT EXISTS contact_users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,

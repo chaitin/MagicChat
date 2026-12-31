@@ -71,33 +71,21 @@ MagicDoc 没有通用、可靠的跨域 dirty 状态桥。原生客户端对识�
 
 ## 验证边界
 
-本机已验证桌面单元测试、Electron 原生视图和登录往返、移动端导出桥及类型检查。移动端验收使用模拟环境，未宣称 iOS/Android 真机文件面板验证。实际服务的协作持久化、ACL、断网和已打开编辑器撤权须与 MagicDoc 联调。
+桌面单元测试、Electron 原生视图、登录往返及移动端导出桥分别检查各自边界。Android 和 iOS 的文件面板需独立运行验收，实际服务的协作持久化、ACL、断网和已打开编辑器撤权须端到端联调。
 
-文档自动认证已完成以下服务联调。各场景仅清除测试浏览器的提供方会话 Cookie，保留主账号登录；创建的测试文档验收后移入回收站。
+认证恢复验证应保留主账号登录，仅使提供方会话失效，核对恢复过程中编辑器保留、输入未丢失，以及保存后重新打开的正文一致。主账号变化、主动退出、取消、重试上限、超时和晚到结果均需分别检查；SDK 层核对受信回调、state、登记客户端和关闭边界。
 
-| 环境                          | 自动认证 | 编辑器保留 | 失效期间输入保存并重新打开核对 |
-| ----------------------------- | -------- | ---------- | ------------------------------ |
-| macOS Electron 原生文档工作区 | 一次恢复 | 通过       | 通过                           |
-| iOS 18 模拟器 WKWebView       | 一次恢复 | 通过       | 通过                           |
-| Android 35 模拟器 WebView     | 一次恢复 | 通过       | 通过                           |
+桌面、Android 和 iOS 分别从工作台与聊天卡片打开文档。打开耗时以列表或编辑器实际可见为终点，区分冷启动与预热；工作台预热不能消除卡片打开时的权限校验和编辑器初始化成本。
 
-上表的移动端会话失效场景使用独立原生测试容器加载真实编辑器，复用产品的恢复脚本与共享 Rust SDK；SDK 由本机 worker 宿主执行。该测试验证 Cookie 共享、OIDC 回调和真实内容持久化，不覆盖完整安装包中的自然过期恢复。
-
-正常登录后的打开流程另用 iOS、Android 模拟器上的完整发布构建及 macOS 客户端验证，分别从工作台和聊天卡片进入。计时以目标列表或编辑器实际可见为终点，区分冷启动和预热后的点击。工作台预热不能消除卡片打开时的权限校验、页面加载和编辑器初始化耗时。尚未覆盖移动真机及 Windows/Linux 桌面。
-
-模拟提供方测试另覆盖账号变化、主动退出、重试上限、超时清理、取消及晚到结果丢弃。SDK 集成测试覆盖受信回调、state、登记客户端和关闭边界。
-
-可复测原生 WebView 恢复行为（需要已启动的测试模拟器）：
+基础自动检查在各客户端目录执行类型检查与测试；桌面原生视图另运行：
 
 ```sh
 (cd client/desktop && pnpm test:documents:electron)
-(cd client/mobile && DOCUMENT_IOS_DEVICE=<模拟器UDID> pnpm test:documents:ios)
-(cd client/mobile && ANDROID_HOME=<AndroidSDK路径> ANDROID_SERIAL=<emulator编号> pnpm test:documents:android)
 ```
 
-真实服务复测沿用手机端命令，并设置 `DOCUMENT_LIVE_AUTH=<主账号登录响应JSON文件>`、`DOCUMENT_CHAT_ORIGIN=<身份源HTTPS地址>`，可选 `DOCUMENT_RESULT_FILE=<结果JSON路径>`。认证文件需包含 `user.id` 和 `mobile_session.token`，仅由本机宿主读取；文档地址从当前服务配置获取。测试容器仅对明确配置的局域网服务信任自签名证书，生产客户端的证书策略不受影响。
+页面夹具与独立原生容器用于检查恢复策略、Cookie 共享和回调处理。完整安装包还须在对应平台验证自然过期恢复、文件面板及内容持久化，不能以夹具结果替代产品运行验收。联调产物和逐次执行结果不写入本文。
 
-配置见 [接入指南](integration.md)，协议见 [集成 API](integration-api.md)，测试环境及实测结果见 [契约与性能验证](magicdoc-contract-verification.md)。
+配置见 [接入指南](integration.md)，协议见 [集成 API](integration-api.md)，契约及容量验证方法见 [验证指南](magicdoc-contract-verification.md)。
 
 ## 从聊天打开文档
 

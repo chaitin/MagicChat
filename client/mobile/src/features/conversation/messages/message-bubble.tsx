@@ -1,3 +1,4 @@
+import { UIMessageCard } from "./ui-message";
 import { MeetingMessageCard } from "@/features/rtc/meeting-message-card";
 import AlertCircleIcon from "@hugeicons/core-free-icons/dist/esm/AlertCircleIcon";
 import { AppIcon } from "@/components/icons/app-icon";
@@ -444,6 +445,8 @@ export const MessageBubble = memo(function MessageBubble({
                     : undefined
                 }
               />
+            ) : message.body.type === "ui" ? (
+              <UIMessageCard body={message.body} messageId={message.id} currentUserId={currentUserId} server={server} resourceStates={resourceStates} onResourceError={onResourceError} onImagePress={(fileId) => onImagePress(fileId, message.id)} onLongPress={() => onMessageLongPress(message)} choice={message.uiChoice} canRespond={canRespondToChoice && Boolean(onRespondChoice)} onSubmitChoice={onRespondChoice ? (ids) => onRespondChoice(message.id, ids) : undefined} />
             ) : message.body.type === "choice" ? (
               <MessageChoice
                 body={message.body}

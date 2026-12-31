@@ -48,6 +48,7 @@ export function toMessage(retry: RetryMessage, row: Message): ClientMessage {
         ? { type: "unsupported" }
         : projected
   )
+  message.uiChoice = row.uiChoice
   if (row.summary && message.body.type !== "revoked")
     message.summary = row.summary
   if (pending) {

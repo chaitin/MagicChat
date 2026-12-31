@@ -64,7 +64,7 @@ MagicChat 已实现核心集成接口、批量通知。部署的 MagicDoc 是否
 
 ## 验证与发布
 
-具体客户端行为见 [文档工作区](clients.md)，接口符合性、实测数据及复测命令见 [契约与性能验证](magicdoc-contract-verification.md)。本机主要检查：
+具体客户端行为见 [文档工作区](clients.md)，接口约束、容量场景及执行命令见 [契约与容量验证指南](magicdoc-contract-verification.md)。基础检查命令：
 
 ```sh
 (cd server && go test ./internal/application/oidcprovider ./internal/api/http/oidc ./internal/application/message ./internal/application/settings ./internal/api/http/client ./internal/config ./internal/store)
@@ -85,4 +85,4 @@ MagicChat 已实现核心集成接口、批量通知。部署的 MagicDoc 是否
 | 原生视图 | 保守保存确认、重连取消、账号隔离、主题、会议浮层与移动端导出清理 |
 | 迁移 | 正文/附件/归属/权限核对、重复执行、断点恢复、已编辑远端资源保护；不以旧链接兼容作为成功条件 |
 
-本机采用 Electron、浏览器及移动端模拟测试，未完成 iOS/Android 真机文件面板验收。真实编辑器十秒撤权目标仍需共同联调；测试通过的范围和部署限制应一并记录。
+Electron、浏览器、Android 和 iOS 分别验证登录、文件操作与系统交互。真实编辑器的十秒撤权目标需端到端验收；自动测试或模拟环境不能证明目标服务的持续鉴权已生效。

@@ -9,9 +9,7 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-type FileAPI struct {
-	files fileapp.ClientService
-}
+type FileAPI struct{ files fileapp.UserFileService }
 
 type temporaryFileResponse struct {
 	ID        string    `json:"id" example:"7f8d8b84-6d2c-4b12-9a8a-019a7e2787d4"`
@@ -38,9 +36,7 @@ type readTemporaryFileURLsResponse struct {
 	URLs []temporaryFileReadURLResponse `json:"urls"`
 }
 
-func NewFileAPI(files fileapp.ClientService) *FileAPI {
-	return &FileAPI{files: files}
-}
+func NewFileAPI(files fileapp.UserFileService) *FileAPI { return &FileAPI{files: files} }
 
 func (a *FileAPI) RegisterRoutes(group *echo.Group) {
 	group.POST("/temporary-files", a.createTemporaryFile)
@@ -118,7 +114,11 @@ func (a *FileAPI) readTemporaryFileURLs(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return writeFailure(c, http.StatusBadRequest, string(fileapp.CodeInvalidRequest), "请求格式错误")
 	}
-	values, err := a.files.ResolveTemporaryURLs(c.Request().Context(), req.FileIDs)
+	current, ok := CurrentAccount(c)
+	if !ok {
+		return writeFailure(c, http.StatusUnauthorized, "unauthorized", "请先登录")
+	}
+	values, err := a.files.ResolveTemporaryURLsForUser(c.Request().Context(), current.ID, req.FileIDs)
 	if err != nil {
 		return writeFileError(c, err)
 	}
@@ -140,10 +140,15 @@ func (a *FileAPI) readTemporaryFileURLs(c echo.Context) error {
 // @Security CookieAuth
 // @Router /api/client/temporary-files/{file_id}/content [get]
 func (a *FileAPI) redirectTemporaryFileContent(c echo.Context) error {
-	value, err := a.files.ResolveTemporaryURL(c.Request().Context(), c.Param("file_id"))
+	current, ok := CurrentAccount(c)
+	if !ok {
+		return writeFailure(c, http.StatusUnauthorized, "unauthorized", "请先登录")
+	}
+	values, err := a.files.ResolveTemporaryURLsForUser(c.Request().Context(), current.ID, []string{c.Param("file_id")})
 	if err != nil {
 		return writeFileError(c, err)
 	}
+	value := values[0]
 	return c.Redirect(http.StatusTemporaryRedirect, value.URL)
 }
 

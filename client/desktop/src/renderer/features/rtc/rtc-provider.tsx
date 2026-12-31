@@ -9,16 +9,15 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Button } from "@/components/ui/button"
 import { MeetingNotificationSettings } from "./meeting-notification-settings"
-import { watchActiveAccountMeeting } from "../../../../../shared/meeting-presence"
 import { MeetingPresenceBanner } from "./meeting-presence-banner"
-import type { RTCSession } from "../../../../../integrations/typescript/meeting-media"
+import type { MeetingPresence } from "../../../../../integrations/typescript/integrations"
 
 type Launch = { url: string; enabled: boolean; identity_origin?: string }
 const Context = createContext<
   | (Launch & {
       reportError: (message: string) => void
       targetId: string
-      ongoing: RTCSession | null
+      ongoing: MeetingPresence | null
     })
   | null
 >(null)
@@ -49,24 +48,22 @@ export function RTCProvider({
   )
   const [presence, setPresence] = useState<{
     scope: typeof presenceScope
-    meeting: RTCSession | null
+    meeting: MeetingPresence | null
   } | null>(null)
   useEffect(() => {
     if (!launch?.enabled) return
-    const watch = watchActiveAccountMeeting(
-      request,
-      (meeting) => setPresence({ scope: presenceScope, meeting }),
-      { maxStaleMs: 30000 },
-    )
+    let cancelled = false
+    let revision = 0
     const stop = window.desktop?.accountData.onChanged((event) => {
-      if (event.targetId === targetId && event.rtc) watch.refresh()
+      if (event.targetId !== targetId || !("meetingPresence" in event)) return
+      revision++
+      setPresence({ scope: presenceScope, meeting: event.meetingPresence ?? null })
     })
-    window.addEventListener("focus", watch.refresh)
-    return () => {
-      watch.stop()
-      stop?.()
-      window.removeEventListener("focus", watch.refresh)
-    }
+    const version = revision
+    void request<MeetingPresence | null>("/rtc/presence").then((meeting) => {
+      if (!cancelled && revision === version) setPresence({ scope: presenceScope, meeting })
+    }).catch(() => {})
+    return () => { cancelled = true; stop?.() }
   }, [request, targetId, launch?.enabled, presenceScope])
   useEffect(() => {
     if (!launch?.enabled || !launch.url) return
@@ -76,29 +73,30 @@ export function RTCProvider({
   }, [targetId, launch?.enabled, launch?.url, launch?.identity_origin])
   useEffect(() => {
     let cancelled = false
-    let loading = false
+    let revision = 0
+    const stop = window.desktop?.accountData?.onChanged((event) => {
+      if (event.targetId !== targetId || !event.meetingConfiguration || cancelled) return
+      revision++
+      setConfiguration({ request, launch: event.meetingConfiguration })
+    })
     const refresh = async () => {
-      if (loading) return
-      loading = true
+      const version = ++revision
       try {
         const value = await request<Launch>("/rtc/launch")
-        if (!cancelled) setConfiguration({ request, launch: value })
+        if (!cancelled && revision === version) setConfiguration({ request, launch: value })
       } catch {
-        // A failed refresh is not a module disable. Keep this account's last
-        // confirmed launcher until an explicit configuration update arrives.
-      } finally {
-        loading = false
+        // Core owns configuration and refresh scheduling; a failed read has no snapshot.
       }
     }
     void refresh()
-    const timer = window.setInterval(refresh, 30000)
     window.addEventListener("focus", refresh)
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      stop?.()
       window.removeEventListener("focus", refresh)
     }
-  }, [request])
+  }, [request, targetId])
+
   return (
     <Context.Provider
       value={

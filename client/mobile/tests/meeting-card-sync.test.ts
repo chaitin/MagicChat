@@ -31,6 +31,7 @@ for (const mode of [
       },
     };
     rows[1].body = started;
+    rows[1].content_version = 1;
     const eventPositions: number[] = [];
     const f = await fixture(t, ({ path, body }: any) => {
       if (path.endsWith("state")) return { conversations: [state] };
@@ -93,6 +94,7 @@ for (const mode of [
         duration_seconds: 125,
       },
     };
+    rows[1].content_version = 2;
     state.last_event_seq = 1;
     assert.deepEqual((await client.sync()).failed, []);
     const previousReads = f.requests.filter((request: any) =>
@@ -127,6 +129,7 @@ for (const mode of [
     }
     if (mode === "late-page") {
       rows[1].body = started;
+      rows[1].content_version = 1;
       const late = await client.messages.list({ ...query, refresh: true });
       assert.equal(late.messages[1].body.rtc.version, 2);
     }

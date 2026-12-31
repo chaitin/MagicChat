@@ -317,6 +317,7 @@ func (ConversationUserPreference) TableName() string {
 }
 
 type Message struct {
+	ContentVersion   int64           `gorm:"not null;default:1"`
 	ID               string          `gorm:"type:uuid;primaryKey"`
 	ConversationID   string          `gorm:"type:uuid;not null;uniqueIndex:messages_conversation_seq_unique,priority:1;uniqueIndex:messages_client_message_unique,priority:1;index:messages_conversation_seq_index,priority:1"`
 	Conversation     Conversation    `gorm:"constraint:OnDelete:CASCADE;"`

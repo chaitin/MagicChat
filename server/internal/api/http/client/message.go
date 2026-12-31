@@ -50,6 +50,7 @@ type messageChoiceOptionStateResponse struct {
 }
 
 type messageChoiceStateResponse struct {
+	Private       bool                               `json:"-"`
 	MyOptionIDs   []string                           `json:"my_option_ids"`
 	Options       []messageChoiceOptionStateResponse `json:"options"`
 	ResponseCount int64                              `json:"response_count"`
@@ -63,11 +64,12 @@ type choiceResponseResponse struct {
 }
 
 type submitChoiceResponseResponse struct {
-	Choice         messageChoiceStateResponse `json:"choice"`
-	ConversationID string                     `json:"conversation_id"`
-	Created        bool                       `json:"created"`
-	MessageID      string                     `json:"message_id"`
-	Response       choiceResponseResponse     `json:"response"`
+	MyChoiceVersion *int64                     `json:"my_choice_version,omitempty"`
+	Choice          messageChoiceStateResponse `json:"choice"`
+	ConversationID  string                     `json:"conversation_id"`
+	Created         bool                       `json:"created"`
+	MessageID       string                     `json:"message_id"`
+	Response        choiceResponseResponse     `json:"response"`
 }
 
 type messageChoiceSnapshotResponse struct {
@@ -77,8 +79,9 @@ type messageChoiceSnapshotResponse struct {
 }
 
 type listChoiceSnapshotsResponse struct {
-	ConversationID string                          `json:"conversation_id"`
-	Snapshots      []messageChoiceSnapshotResponse `json:"snapshots"`
+	MyChoiceVersion int64                           `json:"my_choice_version"`
+	ConversationID  string                          `json:"conversation_id"`
+	Snapshots       []messageChoiceSnapshotResponse `json:"snapshots"`
 }
 
 type messageReactionUserResponse struct {
@@ -144,6 +147,7 @@ type messageReplyToResponse struct {
 }
 
 type messageResponse struct {
+	ContentVersion   int64                       `json:"content_version"`
 	Summary          string                      `json:"summary,omitempty" example:"[表情] 🥳"`
 	ClientMessageID  string                      `json:"client_message_id" example:"9c08f2dd-0af6-4e99-b486-2f0c841822be"`
 	Body             json.RawMessage             `json:"body,omitempty" swaggertype:"object"`
@@ -397,13 +401,17 @@ func (a *MessageAPI) create(c echo.Context) error {
 func newClientMessageResponse(value messageapp.Message) messageResponse {
 	reactions := newMessageReactionResponses(value.Reactions)
 	result := messageResponse{
-		Summary:         value.StickerSummary(),
+		ContentVersion:  max(1, value.ContentVersion),
+		Summary:         value.Summary,
 		ClientMessageID: value.ClientMessageID, Body: value.Body, ConversationID: value.ConversationID,
 		CreatedAt: value.CreatedAt, EditableBody: value.EditableBody, ID: value.ID, ReplyToMessageID: value.ReplyToMessageID,
 		ReactionVersion: value.ReactionVersion, Reactions: reactions,
 		RevokedAt: value.RevokedAt, RevokedByUserID: value.RevokedByUserID,
 		Sender: messageSenderResponse{ID: value.Sender.ID, Type: value.Sender.Type}, Seq: value.Seq,
 		VirtualType: value.VirtualType,
+	}
+	if value.RevokedAt != nil {
+		result.Summary = ""
 	}
 	if value.Choice != nil {
 		choice := newMessageChoiceStateResponse(*value.Choice)
@@ -447,7 +455,7 @@ func newMessageChoiceStateResponse(value messageapp.ChoiceState) messageChoiceSt
 	myOptionIDs := make([]string, len(value.MyOptionIDs))
 	copy(myOptionIDs, value.MyOptionIDs)
 	return messageChoiceStateResponse{
-		MyOptionIDs: myOptionIDs, Options: options, ResponseCount: value.ResponseCount,
+		Private: value.Private, MyOptionIDs: myOptionIDs, Options: options, ResponseCount: value.ResponseCount,
 	}
 }
 
@@ -548,6 +556,9 @@ func (a *MessageAPI) submitChoiceResponse(c echo.Context) error {
 	if !ok {
 		return writeFailure(c, http.StatusInternalServerError, string(messageapp.CodeInternal), "服务端错误")
 	}
+	if expected := c.Request().Header.Get("X-MagicChat-User-ID"); expected != "" && expected != current.ID {
+		return writeFailure(c, http.StatusConflict, "account_mismatch", "账号已变化，请重新登录")
+	}
 	conversationID, err := normalizeMessageConversationID(c.Param("conversation_id"))
 	if err != nil {
 		return writeFailure(c, http.StatusBadRequest, string(messageapp.CodeInvalidRequest), err.Error())
@@ -575,7 +586,7 @@ func (a *MessageAPI) submitChoiceResponse(c echo.Context) error {
 		status = http.StatusCreated
 	}
 	return writeSuccess(c, status, submitChoiceResponseResponse{
-		Choice: newMessageChoiceStateResponse(result.Choice), ConversationID: result.ConversationID,
+		MyChoiceVersion: result.MyChoiceVersion, Choice: newMessageChoiceStateResponse(result.Choice), ConversationID: result.ConversationID,
 		Created: result.Created, MessageID: result.MessageID,
 		Response: choiceResponseResponse{
 			CreatedAt: result.Response.CreatedAt, ID: result.Response.ID,
@@ -599,6 +610,9 @@ func (a *MessageAPI) listChoiceSnapshots(c echo.Context) error {
 	current, ok := CurrentAccount(c)
 	if !ok {
 		return writeFailure(c, http.StatusInternalServerError, string(messageapp.CodeInternal), "服务端错误")
+	}
+	if expected := c.Request().Header.Get("X-MagicChat-User-ID"); expected != "" && expected != current.ID {
+		return writeFailure(c, http.StatusConflict, "account_mismatch", "账号已变化，请重新登录")
 	}
 	conversationID, err := normalizeMessageConversationID(c.Param("conversation_id"))
 	if err != nil {
@@ -629,7 +643,7 @@ func (a *MessageAPI) listChoiceSnapshots(c echo.Context) error {
 		}
 	}
 	return writeSuccess(c, http.StatusOK, listChoiceSnapshotsResponse{
-		ConversationID: result.ConversationID, Snapshots: snapshots,
+		MyChoiceVersion: result.MyChoiceVersion, ConversationID: result.ConversationID, Snapshots: snapshots,
 	})
 }
 
@@ -809,4 +823,14 @@ func writeMessageError(c echo.Context, err error) error {
 		status = http.StatusRequestEntityTooLarge
 	}
 	return writeFailure(c, status, string(messageapp.ErrorCodeOf(err)), messageapp.ErrorMessage(err))
+}
+
+func (v messageChoiceStateResponse) MarshalJSON() ([]byte, error) {
+	if v.Private {
+		return json.Marshal(struct {
+			MyOptionIDs []string `json:"my_option_ids"`
+		}{MyOptionIDs: v.MyOptionIDs})
+	}
+	type public messageChoiceStateResponse
+	return json.Marshal(public(v))
 }

@@ -267,6 +267,7 @@ export async function createDirectConversation(
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      "X-MagicChat-UI-Version": "1",
     },
     method: "POST",
   })
@@ -298,6 +299,7 @@ export async function openAppConversation(
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      "X-MagicChat-UI-Version": "1",
     },
     method: "POST",
   })

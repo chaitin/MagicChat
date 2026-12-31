@@ -84,6 +84,10 @@ impl Client {
                     if let Err(code) = c.at(LOW).synchronize(vec![], LOW).await {
                         c.emit("sync.failed", json!({"code":code}));
                     }
+                } else if c.live.device.foreground.get() != Some(false) {
+                    if let Err(code) = c.at(LOW).reconcile_loaded_ui(LOW).await {
+                        c.emit("sync.failed", json!({"code":code}));
+                    }
                 }
                 interval = 30000;
             }

@@ -1,3 +1,4 @@
+import { uiPublicText } from "@magicchat/client-sdk/messages"
 import { ClientDataRequestError, createRequestError, readJson } from "./core"
 import type {
   ClientDataFetch,
@@ -112,6 +113,7 @@ export async function readTemporaryFileURLs(
     credentials: "include",
     headers: {
       "Content-Type": "application/json",
+      "X-MagicChat-UI-Version": "1",
     },
     method: "POST",
   })
@@ -187,6 +189,7 @@ export function normalizeConversationRemovedEventPayload(payload: unknown) {
 }
 
 export function formatClientMessageBodySummary(body: ClientMessageBody) {
+  if (body.type === "ui") return uiPublicText(body)
   if (body.type === "text") {
     return body.content
   }

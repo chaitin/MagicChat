@@ -211,6 +211,7 @@ export function MeetingWebFrame({
           size="mini"
           disabled={closing}
           onPress={() => {
+            if (!window.confirm("确定离开会议并关闭窗口？")) return;
             beginClosing();
             frame.current?.contentWindow?.postMessage(
               { kind: "magicmeet:close" },

@@ -54,9 +54,10 @@ func (s *Service) updateMeetingCard(ctx context.Context, tx *gorm.DB, cmd Integr
 	if err != nil {
 		return existing, store.ConversationEvent{}, err
 	}
+	version := max(1, existing.ContentVersion) + 1
 	now := time.Now().UTC()
 	if err := tx.Model(&store.Message{}).Where("id=? AND conversation_id=? AND created_at=?", existing.ID, existing.ConversationID, existing.CreatedAt).
-		Updates(map[string]any{"body": body, "summary": summary, "updated_at": now}).Error; err != nil {
+		Updates(map[string]any{"body": body, "summary": summary, "updated_at": now, "content_version": version}).Error; err != nil {
 		return existing, store.ConversationEvent{}, err
 	}
 	// Updating an older card must not reorder the conversation or replace the
@@ -66,10 +67,10 @@ func (s *Service) updateMeetingCard(ctx context.Context, tx *gorm.DB, cmd Integr
 		return existing, store.ConversationEvent{}, err
 	}
 	change := store.ConversationEvent{ConversationID: existing.ConversationID, MessageID: existing.ID, MessageSeq: existing.Seq,
-		EventType: store.EventMessageUpdated, Revision: &incoming.RTC.Version}
+		EventType: store.EventMessageUpdated, Revision: &version}
 	if err := store.AppendConversationEventTx(tx, &change); err != nil {
 		return existing, store.ConversationEvent{}, err
 	}
-	existing.Body, existing.Summary, existing.UpdatedAt = body, summary, now
+	existing.Body, existing.Summary, existing.UpdatedAt, existing.ContentVersion = body, summary, now, version
 	return existing, change, nil
 }

@@ -193,6 +193,39 @@ function incoming(ws, cid, seq, sender, body, fields = {}, extra = {}) {
   push(ws, 'message', 'message.created', { message, ...extra }, { conversation_id: cid, seq })
   return message
 }
+
+test(
+  'UI notifications use the server summary without expanding or detecting mentions',
+  { timeout: 5000 },
+  async (t) => {
+    const { c, ws, group, app, userId } = await setup(t)
+    for (const summary of [
+      'Literal {(@user/all)}',
+      `Literal {(@user/${userId})}`,
+      `Literal {{@app/${app.entity.id}}}`,
+    ]) {
+      const next = wait(c, 'notification.incoming', (event) => event.conversationId === group.id)
+      const m = incoming(
+        ws,
+        group.id,
+        ++group.last_message_seq,
+        app.entity,
+        {
+          type: 'ui',
+          version: 1,
+          blocks: [{ type: 'text', text: 'Body content differs from the server summary' }],
+        },
+        { summary },
+      )
+      const notification = await next
+      assert.equal(notification.messageId, m.id)
+      assert.equal(notification.summary, summary)
+      assert.equal(notification.mentioned, false)
+      assert.equal((await c.messages.get(m.id)).summary, summary)
+    }
+  },
+)
+
 test('只提醒已落盘的新消息，不依赖前台页面；保留本人、重复、系统、撤回和免打扰筛选', async (t) => {
   const { c, ws, peer, userId, chat } = await setup(t, ({ path, body }) => {
     if (path.endsWith('/users'))
@@ -235,7 +268,13 @@ test('只提醒已落盘的新消息，不依赖前台页面；保留本人、�
   assert.equal(notices[0].summary, '你好 @我 @所有人')
   assert.equal(notices[0].mentioned, true)
   const dup = wait(c, 'messages.changed', (e) => e.ids.includes(first.id))
-  push(ws, 'message', 'message.created', { message: first }, { conversation_id: chat.id, seq: first.seq })
+  push(
+    ws,
+    'message',
+    'message.created',
+    { message: first },
+    { conversation_id: chat.id, seq: first.seq },
+  )
   await dup
   await send({ id: userId, type: 'user' }, text)
   await send({ type: 'system' }, { type: 'system_event' })
@@ -281,7 +320,13 @@ test('隐藏后第一条实时消息按最新可见性提醒，仍隐藏、已�
       last_read_seq: mode === '已读' || mode === '仍隐藏' ? 1 : 0,
     })
     const next = wait(c, 'sync.completed')
-    const msg = incoming(ws, chat.id, 1, { type: 'user', id: peer }, { type: 'text', content: '第一条' })
+    const msg = incoming(
+      ws,
+      chat.id,
+      1,
+      { type: 'user', id: peer },
+      { type: 'text', content: '第一条' },
+    )
     await next
     assert.equal((await c.messages.get(msg.id)).id, msg.id)
     assert.deepEqual(notices, mode === '可见' ? [msg.id] : [], mode)
@@ -313,7 +358,13 @@ test('隐藏会话校准失败时消息照常落盘，不泄露正文，之后�
   const saved = wait(c, 'messages.changed', (v) => v.conversationId === chat.id)
   const synced = wait(c, 'sync.completed')
   Object.assign(chat, { hidden: false, last_message_seq: 1 })
-  const msg = incoming(ws, chat.id, 1, { type: 'user', id: peer }, { type: 'text', content: '未确认可见' })
+  const msg = incoming(
+    ws,
+    chat.id,
+    1,
+    { type: 'user', id: peer },
+    { type: 'text', content: '未确认可见' },
+  )
   await Promise.all([failed, saved, synced])
   assert.equal((await c.messages.get(msg.id)).id, msg.id)
   assert.deepEqual(notices, [])
@@ -371,7 +422,9 @@ test('输入状态走现有 V2 连接，校验响应、会话与断线，不补�
     frames.push(f)
     ack(ws, f.id, f.payload.conversation_id === app.id ? 'forbidden' : null)
   })
-  await assert.rejects(c.typing.start(group.id, '编辑中'), { code: 'unsupported_conversation_status' })
+  await assert.rejects(c.typing.start(group.id, '编辑中'), {
+    code: 'unsupported_conversation_status',
+  })
   for (const value of [undefined, '  ', '字'.repeat(33)])
     await assert.rejects(c.typing.start(chat.id, value), { code: 'invalid_status' })
   await c.typing.start(chat.id, '  正在录音  ')

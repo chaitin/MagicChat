@@ -1,3 +1,4 @@
+import { uiAttachmentIds, uiContents, uiPublicText } from "@/core/ui-message"
 import type {
   ClientContacts,
   ClientConversation,
@@ -41,6 +42,7 @@ export function collectMessageUserIds(messages: ClientMessage[]) {
 }
 
 export type PresentedMessage = {
+  uiChoice?: import("@/core/ui-message").UIChoiceView
   author: string
   avatar: string
   body: ClientMessageBody
@@ -71,6 +73,9 @@ export type PresentedMessage = {
   }
   virtualType?: "topic_source"
 }
+
+// Record viewers have local row identities and ordering, without IM sequence numbers.
+export type MessageResourceSource = Pick<ClientMessage, "id" | "body"> & { seq?: number }
 
 const messageTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
   hour: "2-digit",
@@ -149,6 +154,7 @@ function presentMessages(
         message.virtualType !== "topic_source" &&
         canRevokeMessage(message, conversation, currentUser.id),
       choice: message.choice,
+      uiChoice: message.uiChoice,
       createdAt: message.createdAt,
       delegatedByName: message.delegatedBy?.name ?? "",
       id: message.id,
@@ -394,6 +400,7 @@ export function formatClientMessageBodySummary(
   body: ClientMessageBody,
   resolveMentionLabel: MessageMentionLabelResolver
 ): string {
+  if (body.type === "ui") return uiPublicText(body)
   if (body.type === "text") {
     return formatMentionTemplateText(body.content, resolveMentionLabel)
   }
@@ -536,10 +543,25 @@ export function formatVoiceDuration(durationMs: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
 }
 
+export function getMessageImageFileIds(body: ClientMessageBody): string[] {
+  if (body.type === "image") return body.fileId ? [body.fileId] : []
+  if (body.type === "ui") return uiContents(body).flatMap(block => block.type === "image" ? [block.file_id] : [])
+  return []
+}
+
+// Icons use the same attachment lifecycle as images, but are not gallery entries.
+export function getMessageImageResourceIds(body: ClientMessageBody): string[] {
+  return body.type === "ui" ? uiAttachmentIds(body) : getMessageImageFileIds(body)
+}
+
 function collectBodyResources(
   body: ClientMessageBody,
   resources: Map<string, AttachmentResourceReference>
 ) {
+  if (body.type === "ui") {
+    for (const fileId of uiAttachmentIds(body)) resources.set(fileId, { fileId, fileName: "image.webp", kind: "image", type: "attachment" })
+    return
+  }
   if ("fileId" in body && !body.fileId) return
   if (body.type === "file") {
     resources.set(body.fileId, {

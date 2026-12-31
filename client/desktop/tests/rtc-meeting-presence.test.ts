@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises"
 import test from "node:test"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
-import { watchActiveAccountMeeting } from "../../shared/meeting-presence.ts"
 
 const code = ts.transpileModule(
   await readFile(new URL("../src/renderer/features/rtc/rtc-provider.tsx", import.meta.url), "utf8"),
@@ -32,46 +31,7 @@ const meeting = (id: string) => ({
   lease: { session_id: id, connection_id: "other-device" },
   connections: [{ id: "other-device", status: "connected", connection_phase: "connected" }],
 })
-const page = (id: string) => ({ sessions: [meeting(id)] })
-
-test("desktop expires unconfirmed presence during an outage and restores it from a fresh report", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 0 })
-  const changes: unknown[] = []
-  let unavailable = false
-  let response: unknown = page("active")
-  const watch = watchActiveAccountMeeting(
-    async <T>() => {
-      if (unavailable) throw new Error("offline")
-      return response as T
-    },
-    (meeting) => changes.push(meeting),
-    { maxStaleMs: 30000 },
-  )
-  const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
-  try {
-    await flush()
-    assert.equal((changes.at(-1) as any).id, "active")
-    unavailable = true
-    t.mock.timers.tick(25000)
-    await flush()
-    assert.equal((changes.at(-1) as any).id, "active", "short outages keep the confirmed report")
-    t.mock.timers.tick(5000)
-    await flush()
-    assert.equal(changes.at(-1), null)
-    unavailable = false
-    response = page("current")
-    watch.refresh()
-    await flush()
-    assert.equal((changes.at(-1) as any).id, "current")
-    response = { sessions: [] }
-    watch.refresh()
-    await flush()
-    assert.equal(changes.at(-1), null, "a confirmed end removes the banner immediately")
-  } finally {
-    watch.stop()
-    t.mock.timers.reset()
-  }
-})
+const page = (id: string) => ({ id, media_mode: meeting(id).media_mode })
 
 function harness() {
   const states: any[] = [],
@@ -82,7 +42,8 @@ function harness() {
     effectIndex = 0,
     context: any
   let pending: (() => void)[] = []
-  let refreshConfiguration!: () => Promise<void>
+  const accountListeners = new Set<(value: any) => void>()
+  const emit = (value: any) => accountListeners.forEach((fn) => fn({ targetId: "account", ...value }))
   const listeners = new Map<string, Set<() => void>>()
   const opened: any[] = []
   const exports: any = {}
@@ -108,10 +69,7 @@ function harness() {
     URL,
     URLSearchParams,
     window: {
-      setInterval(fn: typeof refreshConfiguration) {
-        refreshConfiguration = fn
-        return 1
-      },
+      setInterval() { assert.fail("renderer must not schedule presence or configuration") },
       clearInterval() {},
       addEventListener(name: string, fn: () => void) {
         if (!listeners.has(name)) listeners.set(name, new Set())
@@ -121,7 +79,7 @@ function harness() {
         listeners.get(name)?.delete(fn)
       },
       desktop: {
-        accountData: { onChanged: () => () => {} },
+        accountData: { onChanged: (fn: (value: any) => void) => { accountListeners.add(fn); return () => { accountListeners.delete(fn) } } },
         meetingPreferences: async () => ({}),
         openMeeting: async (value: unknown) => {
           opened.push(value)
@@ -162,7 +120,6 @@ function harness() {
           },
         }
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx }
-      if (name.endsWith("/meeting-presence")) return { watchActiveAccountMeeting }
       if (name === "./meeting-presence-banner")
         return { MeetingPresenceBanner: "MeetingPresenceBanner" }
       if (name === "./meeting-notification-settings")
@@ -200,13 +157,14 @@ function harness() {
     },
     async configure(change: Partial<typeof launch> = {}) {
       launch = { ...launch, ...change }
-      await refreshConfiguration()
+      emit({ meetingConfiguration: { ...launch } })
       render()
     },
     async failConfiguration() {
       unavailable = true
       try {
-        await refreshConfiguration()
+        listeners.get("focus")?.forEach((fn) => fn())
+        await new Promise<void>((resolve) => setImmediate(resolve))
         render()
       } finally {
         unavailable = false
@@ -228,7 +186,8 @@ test("desktop removes cached presence on disable and requires a fresh report aft
     assert.equal(h.ongoing.id, "old-meeting")
     const stale = deferred<ReturnType<typeof page>>()
     h.nextRead(stale.promise)
-    h.focus()
+    // A previous read can still finish after a service configuration change.
+    await h.configure({ url: "https://pending-meet.example" })
     await h.settle()
     await h.configure({ enabled: false })
     assert.equal(h.ongoing, null)

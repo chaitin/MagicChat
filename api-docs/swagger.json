@@ -12267,6 +12267,9 @@
                     "type": "string",
                     "example": "9c08f2dd-0af6-4e99-b486-2f0c841822be"
                 },
+                "content_version": {
+                    "type": "integer"
+                },
                 "conversation_id": {
                     "type": "string",
                     "example": "7f8d8b84-6d2c-4b12-9a8a-019a7e2787d4"

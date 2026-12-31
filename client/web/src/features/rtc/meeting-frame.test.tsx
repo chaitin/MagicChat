@@ -1,6 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { MeetingFrame } from "./meeting-frame"
+
+beforeEach(() => {
+  vi.spyOn(window, "confirm").mockReturnValue(true)
+})
 
 afterEach(() => {
   cleanup()
@@ -819,3 +823,15 @@ it.each(["小窗播放", "最小化"])(
     expect(f.shell.style.left).toBe("180px")
   }
 )
+
+
+it("keeps the meeting running when window-close confirmation is cancelled", () => {
+  const f = windowFixture()
+  const post = vi.spyOn(f.iframe.contentWindow!, "postMessage")
+  post.mockClear()
+  vi.mocked(window.confirm).mockReturnValue(false)
+  fireEvent.click(screen.getByRole("button", { name: "关闭会议页" }))
+  expect(post).not.toHaveBeenCalled()
+  expect(screen.queryByText("正在离开…")).toBeNull()
+  expect(screen.getByTitle("MagicMeet 会议")).toBe(f.iframe)
+})

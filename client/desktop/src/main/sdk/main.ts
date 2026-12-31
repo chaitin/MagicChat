@@ -542,7 +542,11 @@ async function start() {
       }
     }
   })
-  win.on("focus", () => desktop?.focus())
+  win.on("focus", () => { desktop?.focus(); integrations?.setForeground(true) })
+  win.on("show", () => integrations?.setForeground(true))
+  win.on("restore", () => integrations?.setForeground(true))
+  win.on("minimize", () => integrations?.setForeground(false))
+  win.on("hide", () => integrations?.setForeground(false))
   win.on("blur", controller.stopTyping)
   win.on("hide", controller.stopTyping)
   if (messaging)

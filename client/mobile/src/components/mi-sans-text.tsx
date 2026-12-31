@@ -18,15 +18,19 @@ export const Text = forwardRef<NativeText, TextProps>(function Text({ children, 
   )
 })
 
-function renderEmojiChildren(children: ReactNode): ReactNode {
+export const ScalableText = forwardRef<NativeText, TextProps>(function ScalableText({ children, style, ...props }, ref) {
+  return <NativeText ref={ref} {...props} allowFontScaling style={style}>{renderEmojiChildren(children, true)}</NativeText>
+})
+
+function renderEmojiChildren(children: ReactNode, scalable = false): ReactNode {
   return Children.map(children, (child) => {
     if (typeof child === "string") {
       return splitEmojiText(child).map((run, index) => run.emoji ? (
-        <NativeText allowFontScaling={false} key={index} style={styles.emoji}>{run.text}</NativeText>
+        <NativeText allowFontScaling={scalable} key={index} style={styles.emoji}>{run.text}</NativeText>
       ) : run.text)
     }
     if (isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment) {
-      return cloneElement(child, undefined, renderEmojiChildren(child.props.children))
+      return cloneElement(child, undefined, renderEmojiChildren(child.props.children, scalable))
     }
     return child
   })

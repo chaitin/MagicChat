@@ -60,7 +60,7 @@ function fixture() {
         url: account.serverUrl,
       }),
     },
-    "../../../modules/magicchat-sdk": {
+    "@/adapters/sdk/native-bridge": {
       getSDKBridge: () => ({
         appReader: (target: any) => {
           boundTargets.push(target);

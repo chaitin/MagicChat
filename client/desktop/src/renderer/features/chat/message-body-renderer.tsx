@@ -1,4 +1,8 @@
-import type { DesktopMessageBody, DesktopMessageChoiceState } from "../../../shared/account-data"
+import type {
+  DesktopMessage,
+  DesktopMessageBody,
+  DesktopMessageChoiceState,
+} from "../../../shared/account-data"
 import type { MentionLabelResolver } from "@/lib/message-mentions"
 import { MediaContext, MentionContext } from "./message-bodies/context"
 import { MessageBodyContent } from "./message-bodies/message-body-content"
@@ -11,6 +15,8 @@ export function MessageBodyRenderer({
   conversationName,
   messageId,
   choice,
+  uiChoice,
+  uiAssets,
   showChoiceResponseCounts = false,
   onChoiceRespond,
   onReeditRevoked,
@@ -26,6 +32,8 @@ export function MessageBodyRenderer({
   conversationName: string
   messageId?: string
   choice?: DesktopMessageChoiceState
+  uiChoice?: DesktopMessage["uiChoice"]
+  uiAssets?: DesktopMessage["uiAssets"]
   showChoiceResponseCounts?: boolean
   onChoiceRespond?: (optionIds: string[]) => Promise<void>
   onReeditRevoked?: () => void
@@ -42,6 +50,8 @@ export function MessageBodyRenderer({
           targetId={targetId}
           messageId={messageId}
           choice={choice}
+          uiChoice={uiChoice}
+          uiAssets={uiAssets}
           showChoiceResponseCounts={showChoiceResponseCounts}
           onChoiceRespond={onChoiceRespond}
           onReeditRevoked={onReeditRevoked}

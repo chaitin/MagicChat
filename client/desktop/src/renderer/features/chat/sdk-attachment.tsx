@@ -392,3 +392,32 @@ export function Attachment({
     </div>
   )
 }
+
+export function useSdkAssetUrl(scope?: ReadScope, item?: MediaItem) {
+  const [url, setUrl] = useState<string>()
+  const targetId = scope?.targetId,
+    viewId = scope?.viewId,
+    key = item?.key
+  useEffect(() => {
+    setUrl(undefined)
+    const api = window.desktop?.sdkMedia
+    if (!api || !targetId || !viewId || !key) return
+    let live = true
+    const request = mediaRequest({ targetId, viewId }, key)
+    void api
+      .acquire(request)
+      .then((result) => {
+        if (!live) {
+          if (result.ok) release(api, request)
+          return
+        }
+        if (result.ok) setUrl(result.data.url)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+      release(api, request)
+    }
+  }, [targetId, viewId, key])
+  return url
+}

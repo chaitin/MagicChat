@@ -430,13 +430,15 @@ func newMessage(value store.Message) Message {
 		delegatedBy = &Identity{ID: *value.DelegatedByID, Name: value.DelegatedByName, Type: *value.DelegatedByType}
 	}
 	result := Message{
+		ContentVersion:  max(1, value.ContentVersion),
 		ClientMessageID: clientMessageID, ConversationID: value.ConversationID,
 		CreatedAt: value.CreatedAt, DelegatedBy: delegatedBy, ID: value.ID,
 		ReplyToMessageID: replyToMessageID, RevokedAt: value.RevokedAt,
 		RevokedByUserID: revokedByUserID, Sender: Identity{ID: senderID, Type: value.SenderType},
-		Seq: value.Seq, Summary: value.Summary,
+		Seq: value.Seq,
 	}
 	if value.RevokedAt == nil {
+		result.Summary = value.Summary
 		result.Body = value.Body
 		result.Choice = emptyChoiceState(value.Body)
 	}

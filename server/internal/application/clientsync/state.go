@@ -24,6 +24,7 @@ func (s *Service) Read(ctx context.Context, fn func(*gorm.DB) error) error {
 }
 
 type State struct {
+	MyChoiceVersion       int64              `json:"my_choice_version"`
 	ID                    string             `json:"id"`
 	Type                  string             `json:"type"`
 	Entity                *entitysync.Entity `gorm:"-" json:"entity,omitempty"`
@@ -68,6 +69,7 @@ func States(tx *gorm.DB, userID string, f Filter) ([]State, error) {
 		Joins("LEFT JOIN conversations p ON p.id=t.parent_conversation_id").
 		Joins("JOIN conversation_members m ON m.conversation_id=COALESCE(t.parent_conversation_id,c.id) AND m.member_type='user' AND m.member_id=? AND m.left_at IS NULL", userID).
 		Joins("LEFT JOIN conversation_topic_participants tp ON tp.conversation_id=t.conversation_id AND tp.participant_type='user' AND tp.participant_id=m.member_id").
+		Joins("LEFT JOIN message_ui_choice_versions ucv ON ucv.conversation_id=c.id AND ucv.user_id=m.member_id").
 		Joins("LEFT JOIN conversation_user_preferences pref ON pref.conversation_id=c.id AND pref.user_id=m.member_id").
 		Where("c.status='active' AND (c.kind <> 'topic' OR (p.status='active' AND t.source_message_seq >= CASE WHEN m.history_visible_from_seq < 1 THEN 1 ELSE m.history_visible_from_seq END))")
 	if len(f.IDs) > 0 {
@@ -82,7 +84,7 @@ func States(tx *gorm.DB, userID string, f Filter) ([]State, error) {
 	assistant := conversation.BuiltinAssistantConversationID(userID)
 	q = q.Where("c.id <> ? OR EXISTS (SELECT 1 FROM app_conversations a JOIN apps ap ON ap.id=a.app_id WHERE a.conversation_id=c.id AND ap.enabled AND ap.deleted_at IS NULL)", assistant)
 	var rows []State
-	err := q.Select(`c.id,c.kind AS type,c.last_message_seq,c.last_event_seq,c.last_message_at,c.created_at,
+	err := q.Select(`c.id,COALESCE(ucv.version,0) AS my_choice_version,c.kind AS type,c.last_message_seq,c.last_event_seq,c.last_message_at,c.created_at,
         CASE WHEN c.kind='topic' THEN c.name ELSE '' END AS topic_name,
         COALESCE(p.kind,c.kind) AS effective_kind,
         (c.posting_policy='open' AND (p.id IS NULL OR p.posting_policy='open') AND t.archived_at IS NULL) AS can_send,

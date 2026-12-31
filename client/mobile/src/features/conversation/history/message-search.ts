@@ -95,6 +95,7 @@ export function observeLocated(
     publish(null)
   }
   async function load() {
+    if (closed) return
     controller.abort()
     controller = new AbortController()
     const { signal } = controller
@@ -180,6 +181,7 @@ export function observeLocated(
   void load()
   return {
     more,
+    refresh: load,
     close() {
       closed = true
       controller.abort()

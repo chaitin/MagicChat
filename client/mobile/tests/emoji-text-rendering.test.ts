@@ -1,3 +1,4 @@
+import * as uiMessages from "../src/adapters/sdk/ui-message.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -19,7 +20,10 @@ function flatten(style: unknown): Record<string, unknown> {
   return style && typeof style === "object" ? style as Record<string, unknown> : {}
 }
 
-function NativeText({ style, children, onPress }: { style?: unknown; children?: React.ReactNode; onPress?: unknown }) {
+const renderedTexts: { allowFontScaling?: boolean }[] = []
+function NativeText(props: { style?: unknown; children?: React.ReactNode; onPress?: unknown; allowFontScaling?: boolean }) {
+  renderedTexts.push(props)
+  const { style, children, onPress } = props
   const font = flatten(style)
   return React.createElement("span", {
     "data-font": font.fontFamily,
@@ -39,12 +43,14 @@ function loadComponent(path: string, overrides: Record<string, unknown>) {
   } }).outputText
   const module = { exports: {} as Record<string, React.ElementType> }
   const run = new vm.Script(`(function(require, exports, module) {${output}\n})`, { filename: path }).runInThisContext()
-  run((name: string) => name in overrides ? overrides[name] : require(name), module.exports, module)
+  run((name: string) => name === "@/core/ui-message" ? uiMessages : name in overrides ? overrides[name] : require(name), module.exports, module)
   return module.exports
 }
 
 const host = ({ children }: { children?: React.ReactNode }) => React.createElement("div", null, children)
+let fontScale = 0.85
 const native = {
+  Platform: { OS: "android" },
   Text: NativeText,
   TextInput: NativeText,
   View: host,
@@ -52,7 +58,7 @@ const native = {
   ScrollView: host,
   Image: host,
   Linking: { openURL: () => Promise.resolve() },
-  useWindowDimensions: () => ({ width: 360, scale: 3, fontScale: 0.85 }),
+  useWindowDimensions: () => ({ width: 360, scale: 3, fontScale }),
   StyleSheet: { flatten, create: (value: unknown) => value, hairlineWidth: 1 },
 }
 const theme = { useXGUITheme: () => ({ colors: { textPrimary: "black", textSecondary: "gray", link: "blue", orange: "orange" } }) }
@@ -78,7 +84,57 @@ const markdown = loadComponent("features/conversation/messages/markdown-fallback
   "@/navigation/image-preview": { buildUrlImagePreviewHref: () => "" },
   "@/xgui": theme,
 })
+const markdownMessage = loadComponent("features/conversation/messages/markdown-message.tsx", {
+  "./markdown-fallback": markdown,
+  "@/components/mi-sans-text": textModule,
+  "@/xgui": theme,
+})
+const uiCard = loadComponent("features/conversation/messages/ui-message.tsx", {
+  "react-native": native,
+  "@/components/mi-sans-text": textModule,
+  "@/xgui": theme,
+  "./markdown-message": markdownMessage,
+})
 const mentionProps = { currentUserId: "", onMentionPress() {}, resolveMentionLabel: () => "测试🙂" }
+
+for (const platform of ["android", "ios"]) {
+  test(`${platform}: UI card and every Markdown text run support accessibility font scaling`, () => {
+    native.Platform.OS = platform
+    try {
+      for (const scale of [1, 2]) {
+        fontScale = scale
+        renderedTexts.length = 0
+        const fileId = "11111111-1111-4111-8111-111111111111"
+        const content = "# 标题🙂\n\n正文 **粗体** *斜体* ~~删除~~ [链接](https://example.com) `代码`\n\n> 引用\n\n1. 有序列表\n\n- 无序列表\n\n```text\n代码块🙂\n```\n\n| 表头 |\n| --- |\n| 单元格 |"
+        assert.ok(uiMessages.validateUIMarkdown(content))
+        const html = renderToStaticMarkup(React.createElement(uiCard.UIMessageCard, {
+          body: { type: "ui", version: 1, blocks: [
+            { type: "text", text: "卡片正文🙂" }, { type: "markdown", text: content },
+            { type: "link", title: "入口", url: "https://example.com", icon_file_id: fileId },
+            { type: "button", title: "按钮", url: "https://example.com" },
+            { type: "image", file_id: fileId, width: 100, height: 100, alt: "图片替代文字" },
+            { type: "choice", title: "选择问题", selection: "single", options: [{ id: "a", label: "选项🙂" }, { id: "b", label: "其他选项" }] },
+          ] },
+          currentUserId: "me", messageId: "message", server: { id: "server", url: "https://example.com" },
+          resourceStates: new Map(), onImagePress() {}, onSubmitChoice: async () => {},
+          choice: { answer: [], status: "loading" },
+        }))
+        for (const text of ["卡片正文", "标题", "单元格", "代码块", "入口", "按钮", "图片替代文字", "选择问题", "选项", "正在同步选择", "提交选择"]) assert.ok(html.includes(text), text)
+        assert.ok(renderedTexts.length > 20)
+        assert.ok(renderedTexts.every(props => props.allowFontScaling === true), `fontScale=${scale}: UI content or a nested text run disabled scaling`)
+        renderedTexts.length = 0
+        renderToStaticMarkup(React.createElement(uiCard.UIMessageCard, {
+          body: { type: "ui", version: 99, summary: "升级摘要", blocks: [] }, currentUserId: "me",
+          server: { id: "server", url: "https://example.com" }, resourceStates: new Map(), onImagePress() {},
+        }))
+        assert.ok(renderedTexts.length > 0 && renderedTexts.every(props => props.allowFontScaling === true))
+      }
+    } finally {
+      fontScale = 0.85
+      native.Platform.OS = "android"
+    }
+  })
+}
 
 function assertEmojiFonts(html: string, values: string[]) {
   for (const value of values) assert.ok(html.includes(`data-font="JiyingEmoji" data-weight="normal">${value}</span>`), `Emoji ${value} missed its font: ${html}`)

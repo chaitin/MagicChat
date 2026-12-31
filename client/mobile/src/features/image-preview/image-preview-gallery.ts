@@ -1,4 +1,4 @@
-import type { ClientMessage } from "@/core/models"
+import { getMessageImageFileIds, type MessageResourceSource } from "@/domain/messages/message-presenter"
 
 export type ImagePreviewGalleryItem = {
   fileId: string
@@ -7,17 +7,16 @@ export type ImagePreviewGalleryItem = {
 }
 
 export function buildImagePreviewGallery(
-  messages: ClientMessage[]
+  messages: readonly MessageResourceSource[]
 ): ImagePreviewGalleryItem[] {
   const imagesByMessageId = new Map<string, ImagePreviewGalleryItem>()
 
-  for (const message of messages) {
-    if (message.body.type !== "image" || !message.body.fileId) continue
-    imagesByMessageId.set(message.id, {
-      fileId: message.body.fileId,
-      messageId: message.id,
-      seq: message.seq,
-    })
+  for (const [position, message] of messages.entries()) {
+    const ids = getMessageImageFileIds(message.body)
+    for (const [index, fileId] of ids.entries()) {
+      // Forwarded record rows keep their document order; this is only a gallery sort key.
+      if (fileId) imagesByMessageId.set(message.id + ":" + index, { fileId, messageId: message.id, seq: message.seq ?? position })
+    }
   }
 
   return Array.from(imagesByMessageId.values()).sort(

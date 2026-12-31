@@ -1,5 +1,6 @@
 export type Options = { signal?: AbortSignal; priority?: 'high' | 'normal' | 'low' }
 export type Event =
+  | { name: 'meeting.presence'; data: import('../integrations.ts').MeetingPresence | null }
   | { name: 'integrations.changed'; data: import('../integrations.ts').ModuleSnapshot }
   | { name: 'meeting.state'; data: import('../meeting-media.ts').RTCCoreState }
   | { name: 'meeting.attention' | 'meeting.minimize'; data: unknown }

@@ -15,6 +15,7 @@ const (
 	TypeCard          = "card"
 	TypeChart         = "chart"
 	TypeChoice        = "choice"
+	TypeUI            = "ui"
 	TypeEntityCard    = "entity_card"
 	TypeFile          = "file"
 	TypeImage         = "image"

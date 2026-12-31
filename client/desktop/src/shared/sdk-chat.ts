@@ -3,7 +3,10 @@ import type { DesktopMessageBody } from "./account-data"
 import type { ChatTarget, DraftProjection, OutgoingRow } from "./sdk-compose"
 
 // 仅含可直接展示的正文。附件、表情和合并转发仍使用各自的授权与投影。
-export type RichBody = Extract<DesktopMessageBody, { type: "link" | "card" | "chart" | "choice" }>
+export type RichBody = Extract<
+  DesktopMessageBody,
+  { type: "link" | "card" | "chart" | "choice" | "ui" }
+>
 
 // 只交付显示字段。文件路径、原始帧、SDK 实例和写命令都不跨窗口。
 export type ReadRoom = {
@@ -30,6 +33,7 @@ export type ReadRoom = {
   time: number | null
 }
 export type ForwardItem = {
+  uiAssets?: Record<string, import("./sdk-media").MediaItem>
   author: string
   time: string
   text: string
@@ -40,6 +44,8 @@ export type ForwardItem = {
   bundle?: ForwardItem[]
 }
 export type ReadMessage = {
+  uiChoice?: import("../../../sdk/typescript/ui-message.ts").UIChoiceView
+  uiAssets?: Record<string, import("./sdk-media").MediaItem>
   localId?: number
   senderId?: string
   senderAvatarKey?: string

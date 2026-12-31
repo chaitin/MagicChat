@@ -16,6 +16,7 @@ export type MeetingLaunch = {
   url: string
   identity_origin: string
 }
+export type MeetingPresence = { id: string; media_mode: 'audio' | 'video' }
 export type MeetingTarget = { path?: string; params?: Record<string, string> }
 export type ModuleSnapshot = {
   documentsEnabled: boolean
@@ -67,6 +68,11 @@ export function integrationsAPI(
         ),
     },
     meetings: {
+      presence: {
+        watch: () => call<MeetingPresence | null>('integrations.meetings.presence.watch'),
+        refresh: () => call<MeetingPresence | null>('integrations.meetings.presence.refresh'),
+        stop: () => call<void>('integrations.meetings.presence.stop'),
+      },
       attachMedia: (media: import('./meeting-media.ts').RTCMediaPort) => {
         if (!bindMedia) throw new Error('unsupported_media_host')
         return bindMedia(media)
@@ -101,7 +107,7 @@ export function integrationsAPI(
 }
 
 /** Adopt integrations with an existing authenticated Host. This creates no
- * database, IM socket or credential refresh owner. The same API is on Client. */
+ * database, IM socket or credential refresh owner. IM Client exposes no integration API. */
 export async function createIntegrations(config: Target & { host: Host }) {
   const { serverId, serverUrl, userId, host } = config
   const channel = await openChannel(host, { serverId, serverUrl, userId })

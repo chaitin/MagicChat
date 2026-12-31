@@ -289,8 +289,8 @@ export type ClientLinkMessageBody = {
   url: string
 }
 
-export type ClientCardMessageBody = import("../../../shared/resource-card").DocumentCardMetadata & {
-  rtc?: import("../../../shared/meeting-reference").MeetingReference
+export type ClientCardMessageBody = import("@/core/message-contracts").DocumentCardMetadata & {
+  rtc?: import("@/core/message-contracts").MeetingReference
   description: string
   title: string
   type: "card"
@@ -402,6 +402,8 @@ export type ClientVoiceMessageBody = {
 export type ClientStickerMessageBody = { type: "sticker"; stickerId: string; summary?: string }
 
 export type ClientForwardableMessageBody =
+  | { type: "unsupported"; summary?: string }
+  | import("@/core/ui-message").UIMessage
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
   | ClientLinkMessageBody
@@ -489,9 +491,11 @@ export type ClientMessageBody =
   | ClientChoiceMessageBody
   | ClientSystemEventMessageBody
   | { type: "revoked" }
-  | { type: "unsupported" }
+  | { type: "unsupported"; summary?: string }
 
 export type ClientMessage = {
+  contentVersion?: number
+  uiChoice?: import("@/core/ui-message").UIChoiceView
   body: ClientMessageBody
   clientMessageId: string
   choice?: ClientMessageChoiceState

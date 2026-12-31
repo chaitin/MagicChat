@@ -172,9 +172,8 @@ function deduplicateAndSortMessages(messages: ClientMessage[]) {
       existing?.topic && !message.topic
         ? { ...message, topic: existing.topic }
         : message
-    if (existing && existing.conversationId === message.conversationId &&
-      preserveMeetingCardBody(existing.body, message.body)) {
-      mergedMessage = { ...mergedMessage, body: existing.body }
+    if (existing && existing.conversationId === message.conversationId && message.body.type !== "revoked") {
+      mergedMessage = preserveNewerMessageContent(existing, mergedMessage)
     }
     // A send confirmation can arrive after a newer realtime reaction update.
     if (
@@ -447,4 +446,4 @@ export function getClientDataErrorMessage(
 
   return fallbackMessage
 }
-import { preserveMeetingCardBody } from "../../../shared/meeting-card-state"
+import { preserveNewerMessageContent } from "../../../shared/message-content-version"

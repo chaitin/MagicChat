@@ -1,17 +1,16 @@
 import { parseDocumentLink } from "./document-workspace.ts";
-import type { MeetingReference } from "./meeting-reference";
-
-import {
-  normalizeDocumentCardMetadata,
-  type DocumentFormat,
-  type DocumentCardMetadata,
-} from "../sdk/typescript/document-card.ts";
-export {
-  normalizeDocumentCardMetadata,
-  type DocumentFormat,
-  type DocumentSource,
-  type DocumentCardMetadata,
-} from "../sdk/typescript/document-card.ts";
+// Presentation consumes normalized public shapes without importing a protocol parser.
+export type DocumentFormat =
+  | "document" | "rich" | "spreadsheet" | "presentation" | "markdown"
+  | "docx" | "xlsx" | "pptx" | "md" | "pdf" | "diagram";
+export type DocumentSource = "native" | "upload";
+export type DocumentCardMetadata = { format?: DocumentFormat; source?: DocumentSource };
+type MeetingReference = {
+  purpose: string;
+  kind?: string;
+  media_mode?: string;
+  duration_seconds?: number;
+};
 export type ResourceCardPresentation = {
   icon:
     | "document"
@@ -51,7 +50,7 @@ const catalog = {
 export function documentCardPresentation(
   card: { url: string; description: string } & DocumentCardMetadata,
 ): ResourceCardPresentation | undefined {
-  let format = normalizeDocumentCardMetadata(card).format;
+  let format = card.format && Object.hasOwn(catalog, card.format) ? card.format : undefined;
   if (!format && parseDocumentLink(card.url)) {
     const byLabel = Object.entries(catalog).find(
       ([, data]) => data[2] === card.description.trim(),

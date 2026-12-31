@@ -18,6 +18,9 @@ func TestConversationApplicationMessageResponseUsesEmptyReactionArray(t *testing
 		ConversationID: "conversation-id", ID: "message-id",
 		Sender: conversationapp.MessageIdentity{Type: "system"},
 	})
+	if response.ContentVersion != 1 {
+		t.Fatalf("initial content version = %d", response.ContentVersion)
+	}
 	encoded, err := json.Marshal(response)
 	if err != nil {
 		t.Fatalf("marshal response: %v", err)

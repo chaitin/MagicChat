@@ -1,3 +1,4 @@
+import { UIMessageCard } from "@/components/ui-message"
 import { cn } from "@/lib/utils"
 import { MessageReactionChips } from "@/components/conversation/message-reactions"
 import type { MessageBubbleProps } from "./message-equality"
@@ -51,7 +52,23 @@ export function BubbleContent({
         />
       )}
       {message.pendingImageId && message.body.type === "text" ? (
-        <PendingImage localId={message.pendingImageId} fallback={message.body.content} />
+        <PendingImage
+          localId={message.pendingImageId}
+          fallback={message.body.content}
+        />
+      ) : message.body.type === "ui" ? (
+        <UIMessageCard
+          body={message.body}
+          messageId={message.id}
+          currentUserId={currentUserId}
+          choice={message.uiChoice}
+          canRespond={canReply && !selectionMode && Boolean(onRespondToChoice)}
+          onSubmitChoice={
+            onRespondToChoice
+              ? (ids) => onRespondToChoice(message, ids)
+              : undefined
+          }
+        />
       ) : message.body.type === "choice" ? (
         <MessageChoiceBody
           align={fromMe ? "end" : "start"}

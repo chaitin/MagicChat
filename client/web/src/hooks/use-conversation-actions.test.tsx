@@ -4,6 +4,69 @@ import { SdkContext } from "@/sdk/context"
 import type { Session } from "@/sdk/runtime"
 import { useConversationActions } from "./use-conversation-actions"
 
+it.each(["direct", "app"] as const)(
+  "独立工作区打开 %s 会话时声明 UI 消息能力，无需打开聊天 SDK",
+  async (type) => {
+    const setConversations = vi.fn()
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (_url, init) => {
+        if (new Headers(init?.headers).get("X-MagicChat-UI-Version") !== "1") {
+          return Response.json(
+            { success: false, error: { code: "client_upgrade_required" } },
+            { status: 426 }
+          )
+        }
+        return Response.json({
+          success: true,
+          data: {
+            conversation: {
+              id: "conversation",
+              type,
+              name: "会话",
+              created_at: "2026-01-01T00:00:00Z",
+            },
+          },
+        })
+      })
+    try {
+      const { result } = renderHook(() =>
+        useConversationActions({
+          workspace: true,
+          handleError: (error) => {
+            throw error
+          },
+          navigate: vi.fn(),
+          setConversationMessageStates: vi.fn(),
+          setConversations,
+        })
+      )
+      const request =
+        type === "direct"
+          ? result.current.openDirectConversation("user-1")
+          : result.current.openAppConversation("app-1")
+      await expect(request).resolves.toMatchObject({ id: "conversation", type })
+      expect(fetch).toHaveBeenCalledExactlyOnceWith(
+        `/api/client/conversations/${type === "direct" ? "direct" : "apps"}`,
+        expect.objectContaining({
+          method: "POST",
+          credentials: "include",
+          body: JSON.stringify(
+            type === "direct" ? { user_id: "user-1" } : { app_id: "app-1" }
+          ),
+          headers: expect.objectContaining({
+            "Content-Type": "application/json",
+            "X-MagicChat-UI-Version": "1",
+          }),
+        })
+      )
+      expect(setConversations).toHaveBeenCalledOnce()
+    } finally {
+      fetch.mockRestore()
+    }
+  }
+)
+
 it.each([true, false])(
   "群公告只提交一次，补读成功=%s，不走旧接口或拉通讯录",
   async (available) => {

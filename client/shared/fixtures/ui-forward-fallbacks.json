@@ -1,0 +1,17 @@
+[
+  {
+    "name": "unknown version",
+    "summary": "旧版本摘要 **原样** {(@user/all)} https://summary.invalid",
+    "body": { "type": "ui", "version": 2, "blocks": [{ "type": "button", "title": "未知控件", "url": "https://example.com" }] }
+  },
+  {
+    "name": "invalid component",
+    "summary": "非法组件的服务端摘要",
+    "body": { "type": "ui", "version": 1, "blocks": [{ "type": "text", "text": "不可部分展示的正文" }, { "type": "button", "title": "危险控件", "url": "javascript:alert(1)" }] }
+  },
+  {
+    "name": "invalid structure",
+    "summary": "结构异常的服务端摘要",
+    "body": { "type": "ui", "version": 1, "blocks": [] }
+  }
+]

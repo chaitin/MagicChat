@@ -1,3 +1,4 @@
+import { UIMessageCard } from "./ui-message";
 import {
   documentCardPresentation,
   type DocumentCardMetadata,
@@ -91,6 +92,7 @@ export const MessageBody = memo(function MessageBody({
   const retriedImageIds = useRef<Set<string> | null>(null);
   const didLongPressResourceRef = useRef(false);
 
+  if (body.type === "ui") return <UIMessageCard body={body} currentUserId={currentUserId} server={{ id: serverUrl, url: serverUrl }} resourceStates={resourceStates} onImagePress={onImagePress} onResourceError={onResourceError} onLongPress={onMessageLongPress} canRespond={false} />;
   if (body.type === "text") {
     // 普通正文由外层 Text 直接处理 Emoji；只有可能含链接或提及的内容才需要拆成可点击片段。
     const plain =
@@ -483,7 +485,7 @@ export const MessageBody = memo(function MessageBody({
       <Text
         style={{ color: colors.textPlaceholder, fontSize: 15, lineHeight: 23 }}
       >
-        暂不支持查看该消息
+        {body.summary || "暂不支持查看该消息"}
       </Text>
     );
   }

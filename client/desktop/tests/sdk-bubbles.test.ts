@@ -4,6 +4,7 @@ import { displayMessage, displayPending } from "../src/renderer/features/chat/sd
 import { mediaIndex } from "../src/main/sdk/media-index.ts"
 import { details } from "../src/main/sdk/chat-actions.ts"
 import type { ReadMessage, ReadPage } from "../src/shared/sdk-chat.ts"
+import { readConfirmedBody } from "../../sdk/typescript/portable/message-body.ts"
 
 const row = {
   id: "message",
@@ -14,6 +15,125 @@ const row = {
   text: "[图片] 附图",
   kind: "summary",
 } satisfies ReadMessage
+
+test("正式气泡投影保留 UI 选择状态、资源键和嵌套转发资源，撤回后清除", () => {
+  const fileId = "11111111-1111-4111-8111-111111111111"
+  const rich: Extract<NonNullable<ReadMessage["rich"]>, { type: "ui" }> = {
+    type: "ui",
+    version: 1,
+    blocks: [{ type: "image", file_id: fileId, alt: "图片", width: 100, height: 100 }],
+  }
+  const uiAssets = { [fileId]: { key: "authorized-key", kind: "image", name: "图片" } } as const
+  const uiChoice = { answer: ["a"], status: "ready" } as const
+  const source: ReadMessage = {
+    ...row,
+    rich: structuredClone(rich),
+    uiAssets,
+    uiChoice: { ...uiChoice, answer: [...uiChoice.answer] },
+  }
+  const shown = displayMessage(source, "room", "me")
+  assert.deepEqual(shown.uiChoice, source.uiChoice)
+  assert.deepEqual(shown.uiAssets, uiAssets)
+  const revoked = displayMessage({ ...source, kind: "revoked" }, "room", "me")
+  assert.equal(revoked.uiChoice, undefined)
+  assert.equal(revoked.uiAssets, undefined)
+  const nested = displayMessage(
+    { ...row, bundle: [{ ...row, bundle: [{ ...source, kind: "summary" }] }] },
+    "room",
+    "me",
+  )
+  assert.equal(nested.body.type, "forward_bundle")
+  if (nested.body.type !== "forward_bundle") throw Error("missing bundle")
+  const child = nested.body.items[0].body
+  assert.equal(child.type, "forward_bundle")
+  if (child.type !== "forward_bundle") throw Error("missing nested bundle")
+  assert.deepEqual(child.items[0].uiAssets, uiAssets)
+})
+
+test("UI 图片沿用当前展示页的资源授权，撤回后收回已签发的资源键", () => {
+  const index = mediaIndex(() => true)
+  const fileId = "11111111-1111-4111-8111-111111111111"
+  const parsedBody = readConfirmedBody({
+    type: "ui",
+    version: 1,
+    blocks: [{ type: "image", file_id: fileId, alt: "图片说明", width: 220, height: 150 }],
+  })
+  assert.equal(parsedBody?.type, "ui")
+  const message = {
+    id: row.id,
+    seq: row.seq,
+    localId: 1,
+    conversationId: "room",
+    conversation_id: "room",
+    sendStatus: "sent" as const,
+    parsedBody,
+  }
+  const page: ReadPage = { messages: [{ ...row }], before: false, after: false, gap: false }
+  index.page(page, [message], "me", "room")
+  const item = page.messages[0].uiAssets?.[fileId]
+  assert.ok(item)
+  assert.notEqual(item.key, fileId)
+  assert.throws(() => index.find(fileId))
+  const asset = index.find(item.key)
+  assert.deepEqual(asset.source, { type: "remote", fileId })
+  assert.deepEqual(index.keysForFile(fileId), [item.key])
+  index.page({ ...page, messages: [{ ...row, kind: "revoked" }] }, [message], "me", "room")
+  assert.equal(asset.controller.signal.aborted, true)
+  assert.throws(() => index.find(item.key))
+  assert.deepEqual(index.keysForFile(fileId), [])
+})
+
+test("SDK 转发媒体投影保留未知 UI 的原样摘要和相邻有效 UI 内容", () => {
+  const index = mediaIndex(() => true)
+  const summary = "**升级后查看** {(@user/all)} https://example.com"
+  const parsedBody = readConfirmedBody({
+    type: "forward_bundle",
+    item_count: 2,
+    items: [
+      {
+        sender_name: "应用",
+        sender_type: "app",
+        sent_at: row.time,
+        summary,
+        body: { type: "ui", version: 2, blocks: [] },
+      },
+      {
+        sender_name: "应用",
+        sender_type: "app",
+        sent_at: row.time,
+        summary: "公开正文",
+        body: { type: "ui", version: 1, blocks: [{ type: "text", text: "公开正文" }] },
+      },
+    ],
+  })
+  assert.equal(parsedBody?.type, "forward_bundle")
+  const page: ReadPage = { messages: [{ ...row }], before: false, after: false, gap: false }
+  index.page(
+    page,
+    [
+      {
+        id: row.id,
+        seq: row.seq,
+        localId: 1,
+        conversationId: "room",
+        conversation_id: "room",
+        sendStatus: "sent",
+        parsedBody,
+      },
+    ],
+    "me",
+    "room",
+    () => "不能替换摘要",
+  )
+  assert.deepEqual(page.messages[0].bundle?.[0], {
+    author: "应用",
+    time: row.time,
+    kind: "summary",
+    text: summary,
+  })
+  assert.equal(page.messages[0].bundle?.[1].rich?.type, "ui")
+  assert.equal(page.messages[0].bundle?.[1].text, "公开正文")
+})
 test("回应气泡按服务端顺序保留首位参与者，单人本人回应兼容只有计数的旧数据", () => {
   const info = details(
     {

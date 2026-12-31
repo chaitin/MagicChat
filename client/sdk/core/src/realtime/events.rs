@@ -130,6 +130,7 @@ impl Client {
                             | "message.revoked"
                             | "message.reactions_updated"
                             | "message.choice_updated"
+                            | "message.ui_choice_updated"
                             | "conversation.member_mentioned"
                             | "conversation.member_choice_received"
                             | "conversation.mute_updated"

@@ -42,6 +42,7 @@ export type {
   Page,
   MessageQuery,
   LocateQuery,
+  UIMessageWindow,
 } from './messages.js'
 export type { Presence, presenceAPI } from './presence.js'
 export type * from './apps.js'
@@ -85,3 +86,5 @@ export type {
   SpeechSocket,
   SpeechTransport,
 } from './portable/speech.js'
+
+export * from './ui-message.js'

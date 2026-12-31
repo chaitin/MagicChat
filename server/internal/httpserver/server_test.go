@@ -118,7 +118,7 @@ func migrateTestSchema(db *gorm.DB) error {
 		&store.MessageAppReaction{},
 		&store.MessageReactionState{},
 		&store.ConversationEvent{},
-		&store.MessageChoiceResponse{},
+		&store.MessageChoiceResponse{}, &store.MessageUIChoiceVersion{}, &store.MessageUISearch{}, &store.MessageUIAsset{}, &store.MessageUIAttachment{}, &store.AppUISendRequest{}, &store.UIIngestBucket{}, &store.UIIngestLease{},
 		&store.DirectConversation{},
 		&store.Project{},
 		&store.ProjectGroup{},

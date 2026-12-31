@@ -2,6 +2,7 @@ package message
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -167,18 +168,37 @@ func (s *Service) SubmitChoiceResponse(ctx context.Context, cmd SubmitChoiceResp
 		if err := attachChoiceResultState(tx, message, accountID, &result); err != nil {
 			return err
 		}
-		change.MessageSeq = message.Seq
-		if err := store.AppendConversationEventTx(tx, &change); err != nil {
-			return err
-		}
-		recipients, err = changeRecipients(tx, access.Context, message.Seq)
-		if err != nil {
-			return err
+		if definition.Type == "ui" {
+			version := store.MessageUIChoiceVersion{ConversationID: conversationID, UserID: accountID, Version: 1}
+			if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "conversation_id"}, {Name: "user_id"}}, DoUpdates: clause.Assignments(map[string]any{"version": gorm.Expr("message_ui_choice_versions.version + 1")})}).Create(&version).Error; err != nil {
+				return err
+			}
+			v, err := readMyChoiceVersion(tx, conversationID, accountID)
+			if err != nil {
+				return err
+			}
+			result.MyChoiceVersion = &v
+			recipients = []string{accountID}
+		} else {
+			change.MessageSeq = message.Seq
+			if err := store.AppendConversationEventTx(tx, &change); err != nil {
+				return err
+			}
+			recipients, err = changeRecipients(tx, access.Context, message.Seq)
+			if err != nil {
+				return err
+			}
 		}
 		if message.SenderType == store.MessageSenderTypeApp && message.SenderID != nil {
 			activeIDs, err := filterActiveConversationApps(tx, access.Context.MembershipConversationID, []string{*message.SenderID}, lockedApps)
-			if err != nil || len(activeIDs) == 0 {
+			if err != nil {
 				return err
+			}
+			if len(activeIDs) == 0 {
+				if definition.Type == "ui" {
+					return errConversationAccessDenied
+				}
+				return nil
 			}
 			var sender store.User
 			if err := tx.First(&sender, "id = ?", accountID).Error; err != nil {
@@ -189,6 +209,9 @@ func (s *Service) SubmitChoiceResponse(ctx context.Context, cmd SubmitChoiceResp
 				return err
 			}
 		}
+		if definition.Type == "ui" && (message.SenderType != store.MessageSenderTypeApp || message.SenderID == nil) {
+			return errConversationAccessDenied
+		}
 		return nil
 	})
 	if err != nil {
@@ -196,7 +219,7 @@ func (s *Service) SubmitChoiceResponse(ctx context.Context, cmd SubmitChoiceResp
 	}
 	if result.Created && s.notifications != nil {
 		s.notifications.PublishMessageChoiceUpdated(ctx, recipients, ChoiceUpdatedEvent{
-			Change:         change,
+			Change: change, MyChoiceVersion: result.MyChoiceVersion,
 			ActorOptionIDs: result.Response.OptionIDs, ActorUserID: result.Response.UserID,
 			Choice: result.Choice, ConversationID: conversationID, MessageID: messageID,
 		})
@@ -208,6 +231,16 @@ func (s *Service) SubmitChoiceResponse(ctx context.Context, cmd SubmitChoiceResp
 }
 
 func (s *Service) ListChoiceSnapshots(ctx context.Context, cmd ListChoiceSnapshotsCommand) (ListChoiceSnapshotsResult, error) {
+	var result ListChoiceSnapshotsResult
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		result, err = s.listChoiceSnapshots(ctx, tx, cmd)
+		return err
+	}, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	return result, err
+}
+
+func (s *Service) listChoiceSnapshots(ctx context.Context, db *gorm.DB, cmd ListChoiceSnapshotsCommand) (ListChoiceSnapshotsResult, error) {
 	conversationID, err := normalizeRequiredUUID(cmd.ConversationID, "会话 ID")
 	if err != nil {
 		return ListChoiceSnapshotsResult{}, InvalidRequestError(err.Error(), err)
@@ -233,7 +266,6 @@ func (s *Service) ListChoiceSnapshots(ctx context.Context, cmd ListChoiceSnapsho
 		messageIDs = append(messageIDs, messageID)
 	}
 
-	db := s.db.WithContext(ctx)
 	access, err := loadUserConversationAccess(db, conversationID, accountID, false)
 	if err != nil {
 		return ListChoiceSnapshotsResult{}, mapChoiceResponseError(err)
@@ -270,6 +302,11 @@ func (s *Service) ListChoiceSnapshots(ctx context.Context, cmd ListChoiceSnapsho
 		}
 		result.Snapshots[activeIndexes[index]].Choice = message.Choice
 	}
+	v, err := readMyChoiceVersion(db, conversationID, accountID)
+	if err != nil {
+		return ListChoiceSnapshotsResult{}, internalError(err)
+	}
+	result.MyChoiceVersion = v
 	return result, nil
 }
 
@@ -380,6 +417,13 @@ func attachChoiceResultState(db *gorm.DB, message store.Message, userID string, 
 		return errChoiceMessageType
 	}
 	result.Choice = *values[0].Choice
+	if result.Choice.Private {
+		v, err := readMyChoiceVersion(db, message.ConversationID, userID)
+		if err != nil {
+			return err
+		}
+		result.MyChoiceVersion = &v
+	}
 	return nil
 }
 

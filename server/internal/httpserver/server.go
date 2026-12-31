@@ -143,6 +143,9 @@ func NewRouterWithTaskReminderWorker(ctx context.Context, db *gorm.DB, cfg confi
 }
 
 func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options, workerContext context.Context) (*echo.Echo, *account.Service) {
+	if err := requireUISchema(db, cfg.UIMessages); err != nil {
+		panic(err)
+	}
 	if err := store.InstallUserNicknamePolicy(db); err != nil {
 		panic(err)
 	}
@@ -163,6 +166,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.files = fileapp.NewService(fileapp.Dependencies{
 		DB:                       db,
 		Storage:                  storage,
+		MessageAccess:            messageapp.NewService(messageapp.Dependencies{DB: db}),
 		TemporaryExpireDays:      cfg.Storage.Lifecycle.TemporaryExpireDays,
 		LargeTemporaryExpireDays: cfg.Storage.Lifecycle.LargeTemporaryExpireDays,
 	})
@@ -170,7 +174,8 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.adminAuth = adminauth.NewService(adminauth.Dependencies{DB: db, Password: cfg.Admin.Password})
 	server.adminAuthAPI = adminapi.NewAuthAPI(server.adminAuth, server.adminAuth)
 	server.appConnections = appconnection.NewManager(appconnection.Options{
-		RequestHandler: server.handleAppRequest,
+		RequestHandler:     server.handleAppRequest,
+		RevalidateResponse: server.revalidateUIResponse,
 	})
 	server.apps = appapp.NewService(appapp.Dependencies{
 		DB: db, Apps: cfg.Apps, Files: server.files, Connections: server.appConnections,
@@ -397,7 +402,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.clientInfo.RegisterPublicRoutes(router)
 	router.GET("/api/app/ws", server.appWebSocket)
 
-	client := router.Group("/api/client", server.clientAccounts.RequireSession)
+	client := router.Group("/api/client", server.clientAccounts.RequireSession, uiClientGate(cfg.UIMessages.Enabled))
 	server.clientAccounts.RegisterProtectedRoutes(client)
 	clientDeactivation.RegisterRoutes(client)
 	server.clientApps.RegisterRoutes(client)
@@ -434,6 +439,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.adminReports.RegisterRoutes(admin)
 	server.adminProviders.RegisterRoutes(admin)
 	if workerContext != nil {
+		go server.files.RunUICleanup(workerContext)
 		go server.runEntityChangeWorker(workerContext)
 		go server.tasks.RunReminderWorker(workerContext)
 		go server.mobilePush.RunWorker(workerContext)

@@ -19,6 +19,8 @@ export function draftLink(message: string) {
 // 不把原始记录、任意协议或任意站内路径交给渲染进程。
 export function richBody(body: RichBody | Link): RichBody | undefined {
   switch (body.type) {
+    case "ui":
+      return body
     case "link":
       if (webAddress(body.url))
         return { type: "link", title: body.title || body.url, url: body.url }

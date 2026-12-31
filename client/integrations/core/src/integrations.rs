@@ -5,6 +5,7 @@ use url::Url;
 mod controller;
 mod meetings;
 mod push;
+mod presence;
 
 #[derive(Default)]
 pub(crate) struct Integrations {
@@ -15,6 +16,7 @@ pub(crate) struct Integrations {
     refresh: Mutex<()>,
     snapshot: RefCell<Value>,
     native: meetings::Native,
+    presence: presence::Presence,
     controller: controller::Controller,
 }
 
@@ -211,6 +213,7 @@ impl Client {
         }
         *self.integrations.snapshot.borrow_mut() = snapshot.clone();
         self.invalidate_call_configuration();
+        self.browser_presence_configuration_changed();
         self.emit("integrations.changed", snapshot.clone());
         Ok(snapshot)
     }
@@ -347,6 +350,7 @@ impl Client {
                     .epoch
                     .set(self.integrations.epoch.get() + 1);
                 self.integrations.watching.set(false);
+                self.browser_presence_call("stop").await?;
                 *self.integrations.snapshot.borrow_mut() = Value::Null;
                 let cleanup = Self {
                     state: self.state.clone(),
@@ -409,6 +413,9 @@ impl Client {
                 Ok(json!({"url":url,"workspace":config}))
             }
             "integrations.documents.reauthenticate" => self.reauthenticate_document(a).await,
+            "integrations.meetings.presence.watch" => self.browser_presence_call("watch").await,
+            "integrations.meetings.presence.refresh" => self.browser_presence_call("refresh").await,
+            "integrations.meetings.presence.stop" => self.browser_presence_call("stop").await,
             "integrations.meetings.invalidate" => {
                 self.invalidate_call();
                 self.emit("meeting.invalidated", Value::Null);

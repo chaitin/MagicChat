@@ -86,7 +86,7 @@ func (s *Server) notifyIntegrationMessage(eventID, messageID string, alwaysMuted
 		muted = s.loadNotificationMutedTargets(context.Background(), message.ConversationID, recipients)
 	}
 	for _, id := range recipients {
-		envelope := realtimeMessageCreatedEvent(messageResponse{ID: message.ID, ConversationID: message.ConversationID, Seq: message.Seq, Body: message.Body, Sender: messageSenderResponse{Type: message.SenderType, ID: senderID(message.SenderID)}, CreatedAt: message.CreatedAt, Reactions: []messageReactionResponse{}}, alwaysMuted || muted[id])
+		envelope := realtimeMessageCreatedEvent(messageResponse{ContentVersion: max(1, message.ContentVersion), ID: message.ID, ConversationID: message.ConversationID, Seq: message.Seq, Body: message.Body, Sender: messageSenderResponse{Type: message.SenderType, ID: senderID(message.SenderID)}, CreatedAt: message.CreatedAt, Reactions: []messageReactionResponse{}}, alwaysMuted || muted[id])
 		if change != nil {
 			// Use the full per-user view so an updated card retains its reactions,
 			// topic and revoked state on clients that consume complete messages.

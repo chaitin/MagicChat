@@ -1,10 +1,15 @@
+import { UIMessageCard } from "../ui-message"
 import { MeetingMessageCard } from "@/features/rtc/meeting-message-card"
 import { MessageMultiple02Icon } from "@hugeicons/core-free-icons"
 import { useContext } from "react"
-import { OpenProject, SdkBubbleTarget } from "./context"
+import { MentionContext, OpenProject, SdkBubbleTarget } from "./context"
 import { projectIdFromCardURL } from "../../../../shared/message-link"
 import { StickerImage } from "../sdk-conversation-tools"
-import type { DesktopMessageBody, DesktopMessageChoiceState } from "../../../../shared/account-data"
+import type {
+  DesktopMessage,
+  DesktopMessageBody,
+  DesktopMessageChoiceState,
+} from "../../../../shared/account-data"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import { cn } from "@/lib/utils"
 import {
@@ -28,6 +33,8 @@ export function MessageBodyContent({
   targetId,
   messageId,
   choice,
+  uiChoice,
+  uiAssets,
   showChoiceResponseCounts = false,
   onChoiceRespond,
   onReeditRevoked,
@@ -41,6 +48,8 @@ export function MessageBodyContent({
   targetId: string
   messageId?: string
   choice?: DesktopMessageChoiceState
+  uiChoice?: DesktopMessage["uiChoice"]
+  uiAssets?: DesktopMessage["uiAssets"]
   showChoiceResponseCounts?: boolean
   onChoiceRespond?: (optionIds: string[]) => Promise<void>
   onReeditRevoked?: () => void
@@ -51,8 +60,24 @@ export function MessageBodyContent({
   onExpand?: () => void
 }) {
   const target = useContext(SdkBubbleTarget)
+  const { currentUserId } = useContext(MentionContext)
   const openProject = useContext(OpenProject)
   switch (body.type) {
+    case "ui":
+      return (
+        <UIMessageCard
+          key={`${target?.targetId ?? targetId}/${target?.viewId ?? ""}/${currentUserId}/${messageId ?? ""}`}
+          body={body}
+          targetId={targetId}
+          currentUserId={currentUserId}
+          messageId={messageId}
+          choice={uiChoice}
+          canRespond={Boolean(onChoiceRespond)}
+          onSubmitChoice={onChoiceRespond}
+          scope={target ?? undefined}
+          assets={uiAssets}
+        />
+      )
     case "sticker":
       return target ? <StickerImage target={target} id={body.stickerId} /> : <span>[表情]</span>
     case "text":
@@ -140,7 +165,7 @@ export function MessageBodyContent({
         <span className="text-muted-foreground">该消息已被撤回</span>
       )
     case "unsupported":
-      return <span className="text-muted-foreground">暂不支持查看该消息</span>
+      return <span className="text-muted-foreground">{body.summary || "暂不支持查看该消息"}</span>
   }
 }
 
@@ -213,6 +238,7 @@ function ForwardBundleBody({
                   <MessageBodyContent
                     body={item.body}
                     targetId={targetId}
+                    uiAssets={item.uiAssets}
                     collapseLongContent={false}
                   />
                 </MessageCopyMenu>

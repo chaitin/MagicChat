@@ -567,7 +567,8 @@ function AccountData({ children, workspace = false }: ProviderProps) {
           messageId,
           optionIds,
         })
-        normalizeChoiceResponse(response, conversationId, messageId)
+        if (response.my_choice_version === undefined)
+          normalizeChoiceResponse(response, conversationId, messageId)
       } catch (error) {
         throw handleError(error, "提交选择失败")
       }

@@ -18,12 +18,13 @@ const (
 )
 
 type Options struct {
-	SendBuffer      int
-	PingInterval    time.Duration
-	PongWait        time.Duration
-	WriteWait       time.Duration
-	MaxMessageBytes int64
-	RequestHandler  RequestHandler
+	SendBuffer         int
+	PingInterval       time.Duration
+	PongWait           time.Duration
+	WriteWait          time.Duration
+	MaxMessageBytes    int64
+	RequestHandler     RequestHandler
+	RevalidateResponse func(string, realtime.Envelope, realtime.Envelope) realtime.Envelope
 }
 
 type RequestHandler func(appID string, request realtime.Envelope) realtime.Envelope
@@ -33,13 +34,14 @@ type Manager struct {
 
 	connsByApp map[string]map[*Connection]struct{}
 
-	sendBuffer      int
-	pingInterval    time.Duration
-	pongWait        time.Duration
-	writeWait       time.Duration
-	maxMessageBytes int64
-	requestHandler  RequestHandler
-	requestCache    *requestCache
+	sendBuffer         int
+	pingInterval       time.Duration
+	pongWait           time.Duration
+	writeWait          time.Duration
+	maxMessageBytes    int64
+	requestHandler     RequestHandler
+	revalidateResponse func(string, realtime.Envelope, realtime.Envelope) realtime.Envelope
+	requestCache       *requestCache
 }
 
 func NewManager(options Options) *Manager {
@@ -65,14 +67,15 @@ func NewManager(options Options) *Manager {
 	}
 
 	return &Manager{
-		connsByApp:      make(map[string]map[*Connection]struct{}),
-		sendBuffer:      sendBuffer,
-		pingInterval:    pingInterval,
-		pongWait:        pongWait,
-		writeWait:       writeWait,
-		maxMessageBytes: maxMessageBytes,
-		requestHandler:  options.RequestHandler,
-		requestCache:    newRequestCache(requestCacheOptions{}),
+		connsByApp:         make(map[string]map[*Connection]struct{}),
+		sendBuffer:         sendBuffer,
+		pingInterval:       pingInterval,
+		pongWait:           pongWait,
+		writeWait:          writeWait,
+		maxMessageBytes:    maxMessageBytes,
+		requestHandler:     options.RequestHandler,
+		revalidateResponse: options.RevalidateResponse,
+		requestCache:       newRequestCache(requestCacheOptions{}),
 	}
 }
 
@@ -80,9 +83,13 @@ func (m *Manager) HandleRequest(appID string, request realtime.Envelope) realtim
 	if m.requestHandler == nil {
 		return realtime.NewErrorResponse(request.ID, "unknown_method", "未知应用方法")
 	}
-	return m.requestCache.Do(appID, request, func() realtime.Envelope {
+	response := m.requestCache.Do(appID, request, func() realtime.Envelope {
 		return m.requestHandler(appID, request)
 	})
+	if m.revalidateResponse != nil {
+		return m.revalidateResponse(appID, request, response)
+	}
+	return response
 }
 
 func (m *Manager) NewConnection(appID string, socket *websocket.Conn) *Connection {

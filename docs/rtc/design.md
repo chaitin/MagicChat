@@ -14,7 +14,7 @@ Web 与移动 Web 使用持续挂载的 iframe 加载会议站页面，最小化
 
 原生手机端通过 WebView 加载会议站 `/embed/native`，邀请、成员管理、分享和来电偏好均由服务页面展示。手机端只提供无界面通话运行时、系统接听、音频路由及原生视频轨道渲染，页面最小化或重载不停止通话。页面以窗口独立的通道和每次文档加载独立的递增请求序号调用受限命令；来源 URL、方法和 API 路径均校验，不接收任意 URL、原生模块名称或脚本。页面不接触账号及会议 Token，不直接使用 WebView 摄像头或麦克风。
 
-各端通过 `client/sdk` 获取配置、解析入口和处理会议引用。原生会议登录、请求白名单、幂等身份及快照版本由 Rust Core 管理；共享媒体协调器位于 `client/sdk/hosts/meeting-media-controller.ts`，具体媒体 SDK、系统接听和视频视图由移动平台实现。会议 API、媒体准入与偏好直接访问会议站，后台不代理会议业务。接口、平台边界及构建要求见[客户端接入](../clients/integrations.md)。
+各端通过 `client/integrations` 获取配置和解析入口，通过 IM SDK 读取消息中的会议引用。原生会议登录、请求白名单、幂等身份及快照版本由 Rust Core 管理；共享媒体协调器位于 `client/integrations/typescript/meeting-controller.ts`，具体媒体 SDK、系统接听和视频视图由移动平台实现。会议 API、媒体准入与偏好直接访问会议站，后台不代理会议业务。接口、平台边界及构建要求见[客户端接入](../clients/integrations.md)。
 
 ## 原生视频布局
 
