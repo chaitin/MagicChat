@@ -88,6 +88,7 @@ export function parseInfo(data: any): AppInfo {
   const seen = new Set<string>()
   return {
     appName: string(data.app_name),
+    ...(data.desktop_browser_login === true && { desktopBrowserLogin: true }),
     authenticated: data.authenticated === true,
     organizationName: string(data.organization_name),
     passwordLoginEnabled: data.password_login_enabled !== false,

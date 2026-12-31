@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,52 @@ type externalAuthServiceStub struct {
 	finishCommand     externalauth.FinishCommand
 	startCallbackURL  string
 	finishCallbackURL string
+}
+
+func TestDesktopBrowserRoutes(t *testing.T) {
+	service := &externalAuthServiceStub{finishResult: externalauth.FinishResult{Desktop: true, RedirectPath: "http://127.0.0.1:51234/oauth/callback?state=sample&code=short", Session: externalauth.SessionCredential{Token: "temporary"}}}
+	router := echo.New()
+	NewExternalAuthAPI(service, "https://chat.example.test").RegisterPublicRoutes(router)
+	const path = "/api/client/auth/third-party/work/"
+	request := httptest.NewRequest(http.MethodGet, path+"callback?state=valid&code=upstream", nil)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusFound || recorder.Header().Get("Location") != service.finishResult.RedirectPath || recorder.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("不正确的桌面授权回跳")
+	}
+	for _, cookie := range recorder.Result().Cookies() {
+		if cookie.Name == UserSessionCookieName {
+			t.Fatal("浏览器的网页会话不应被覆盖")
+		}
+	}
+	for _, raw := range []string{"port=12345&state=a&code_challenge=b&redirect=other", "port=1&port=2&state=a&code_challenge=b"} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"desktop/start?"+raw, nil))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatal("多余参数不应进入授权")
+		}
+	}
+	for _, tc := range []struct {
+		native, origin bool
+		want           int
+	}{{false, false, 401}, {true, true, 401}, {true, false, 200}} {
+		req := httptest.NewRequest(http.MethodPost, path+"desktop/redeem", strings.NewReader(`{"code":"sample","code_verifier":"verifier"}`))
+		if tc.native {
+			req.Header.Set(MobileSessionCapabilityHeader, MobileSessionCapabilityVersion)
+		}
+		if tc.origin {
+			req.Header.Set("Origin", "https://chat.example.test")
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.want || rec.Header().Get("Cache-Control") != "no-store" || len(rec.Result().Cookies()) != 0 || strings.Contains(rec.Body.String(), "temporary") != (tc.want == 200) {
+			t.Fatal("兑换必须是原生请求且响应不得被缓存")
+		}
+	}
+}
+
+func (s *externalAuthServiceStub) RedeemDesktop(_ context.Context, _ externalauth.DesktopRedemption) (externalauth.SessionCredential, error) {
+	return s.finishResult.Session, nil
 }
 
 func (s *externalAuthServiceStub) Start(_ context.Context, cmd externalauth.StartCommand) (externalauth.StartResult, error) {

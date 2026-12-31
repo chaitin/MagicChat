@@ -24,6 +24,7 @@ try {
     !existsSync(join(host, "../../typescript/common/state.js")) ||
     !existsSync(join(host, "../../typescript/common/projection.js")) ||
     !existsSync(join(host, "application.js")) ||
+    !readFileSync(join(host, "../auth/types.d.ts"), "utf8").includes("desktopBrowser?") ||
     !types.includes("requireEmptyQueue") ||
     !types.includes("requestApplicationJSON")
   )

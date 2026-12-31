@@ -64,7 +64,8 @@ pnpm dev:web
 - 聊天窗口打开即收到连接首值。Main 校验当前实例、历史起点、撤回和本人身份后，仅通过具名 IPC 交付展示字段。媒体结果不明时保留原件并要求核对，不能自动重放；原键消息重试和 D2 只读限制不变。项目与任务仍使用独立的应用传输。
 - 原生登录发送 `X-MagicChat-Native-Session: 2`，访问及刷新凭据仅在 Main 进程处理；登录页不额外显示协议确认行。
 - Renderer 通过限定能力的 Preload Bridge 调用 Main，不全局替换 `fetch`，不直接访问服务器或 Cookie。
-- 每个规范化服务器地址（含端口和部署路径）使用独立的持久 Session。登录后通过 Bearer 调用 `/api/client/me` 确认身份；第三方 OAuth 的临时 Cookie 仅用于一次性兑换原生凭据。
+- 每个规范化服务器地址（含端口和部署路径）使用独立的持久 Session。登录后通过 Bearer 调用 `/api/client/me` 确认身份。
+- 第三方登录：服务端部署迁移 00053 并声明 `desktop_browser_login` 后，桌面端打开系统默认浏览器，复用身份提供方的登录状态，不读取浏览器 Cookie。浏览器通过本机 127.0.0.1 随机端口回传短时授权码，由 SDK 使用 PKCE S256 兑换。请在 5 分钟内完成授权；关闭浏览器标签页后可在登录页点「取消登录」。旧服务器及隔离验收仍使用内置授权窗口。原身份提供方的回调 URL 不变。
 - 新目录的 `app-config.json` 保存服务器和桌面偏好，SDK 管理账号会话和聊天库。清理旧目录不会退出新版账号或删除服务端数据。
 - 密码、验证码及明文会话凭据不会写入日志或配置文件；可用的系统安全存储加密凭据后才能持久记住登录，否则仅保留当前运行会话。生产版本不允许通过测试环境变量更换数据目录。
 - 默认 HTTPS；HTTP 必须显式确认明文传输风险。不跳过证书验证，不自动跟随 API 重定向。
@@ -295,7 +296,7 @@ pnpm typecheck
 pnpm format:check
 pnpm build
 
-# 在 Windows 或 WSL/Linux 生成未签名的 Windows x64 NSIS 预览安装包
+# 在 Windows 或 WSL/Linux 生成未签名的 Windows x64 NSIS 安装包
 # 默认 GitHub 下载源不可用时可临时使用与 Electron 相同的镜像策略
 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ \
 ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ \
@@ -306,7 +307,7 @@ pnpm setup:electron
 pnpm dev
 ```
 
-Windows 预览安装包输出到被 Git 忽略的 `dist/Jiying-Desktop-Preview-*-win-x64.exe`。它未做代码签名，仅用于本机体验，不能作为正式发布包。
+Windows 安装包输出到被 Git 忽略的 `dist/Jiying-Desktop-*-win-x64.exe`。它未做代码签名，仅用于本机体验，不能作为正式发布包。
 
 ## 桌面更新
 

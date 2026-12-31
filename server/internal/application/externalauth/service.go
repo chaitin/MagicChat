@@ -98,6 +98,9 @@ func (s *Service) Start(ctx context.Context, cmd StartCommand) (StartResult, err
 		return StartResult{}, err
 	}
 	redirectPath, err := normalizeRedirectPath(cmd.Redirect)
+	if cmd.Desktop != nil {
+		redirectPath, err = cmd.Desktop.callback()
+	}
 	if err != nil {
 		return StartResult{}, newError(CodeInvalidRequest, "登录跳转地址格式错误", err)
 	}
@@ -118,6 +121,9 @@ func (s *Service) Start(ctx context.Context, cmd StartCommand) (StartResult, err
 	loginState := store.ThirdPartyLoginState{
 		StateHash: auth.HashSessionToken(state), ProviderID: provider.ID, CodeVerifier: codeVerifier,
 		RedirectPath: redirectPath, ExpiresAt: expiresAt, IP: cmd.IP, UserAgent: cmd.UserAgent,
+	}
+	if cmd.Desktop != nil {
+		loginState.DesktopChallenge = cmd.Desktop.Challenge
 	}
 	if err := s.db.WithContext(ctx).Create(&loginState).Error; err != nil {
 		return StartResult{}, internalError(err)
@@ -141,7 +147,7 @@ func (s *Service) Finish(ctx context.Context, cmd FinishCommand) (FinishResult, 
 	}
 	code := strings.TrimSpace(cmd.Code)
 	state := strings.TrimSpace(cmd.State)
-	if code == "" || state == "" {
+	if (code == "" && !cmd.Denied) || state == "" {
 		return FinishResult{}, newError(CodeInvalidRequest, "第三方登录回调参数错误", nil)
 	}
 	if !sameState(state, cmd.CookieState) {
@@ -151,19 +157,32 @@ func (s *Service) Finish(ctx context.Context, cmd FinishCommand) (FinishResult, 
 	if err != nil {
 		return FinishResult{}, newError(CodeInvalidRequest, "第三方登录状态已失效", err)
 	}
+	// 只有提供方、浏览器状态 Cookie 和数据库中的一次性状态均已核验，才允许回到本机。
+	fail := func(err error) (FinishResult, error) {
+		if loginState.DesktopChallenge != "" {
+			return desktopReturn(loginState, "", cmd.Denied)
+		}
+		return FinishResult{}, err
+	}
+	if cmd.Denied {
+		return fail(newError(CodeInvalidRequest, "第三方授权未完成", nil))
+	}
 	if s.oauth == nil {
 		return FinishResult{}, internalError(errors.New("external auth oauth adapter is not configured"))
 	}
 	callbackURL := callbackURLForProvider(cmd.CallbackURLForProvider, provider.Key)
 	profile, err := s.oauth.FetchProfile(ctx, provider, code, callbackURL, loginState.CodeVerifier)
 	if err != nil {
-		return FinishResult{}, oauthFailure(err)
+		return fail(oauthFailure(err))
 	}
 	user, err := s.ResolveUser(ctx, provider, profile)
 	if err != nil {
-		return FinishResult{}, err
+		return fail(err)
 	}
-	session, err := s.createSession(ctx, user.ID, cmd.UserAgent, cmd.IP, loginState.RedirectPath == "/init?desktop-auth=complete")
+	if loginState.DesktopChallenge != "" {
+		return s.issueDesktopCode(ctx, loginState, user.ID)
+	}
+	session, err := s.createSession(ctx, user.ID, cmd.UserAgent, cmd.IP, loginState.RedirectPath == "/init?desktop-auth=complete", s.sessionTTL)
 	if err != nil {
 		return FinishResult{}, internalError(err)
 	}
@@ -288,7 +307,7 @@ func (s *Service) consumeLoginState(ctx context.Context, providerID, state strin
 	return loginState, nil
 }
 
-func (s *Service) createSession(ctx context.Context, userID, userAgent, ip string, desktopExchange bool) (SessionCredential, error) {
+func (s *Service) createSession(ctx context.Context, userID, userAgent, ip string, desktopExchange bool, ttl time.Duration) (SessionCredential, error) {
 	token, err := s.generateSessionToken()
 	if err != nil {
 		return SessionCredential{}, err
@@ -296,10 +315,10 @@ func (s *Service) createSession(ctx context.Context, userID, userAgent, ip strin
 	now := s.now().UTC()
 	session := store.UserSession{
 		ID: s.newID(), TokenHash: auth.HashSessionToken(token), UserID: userID,
-		ExpiresAt: now.Add(s.sessionTTL), CreatedAt: now, LastSeenAt: now, UserAgent: userAgent, IP: ip,
+		ExpiresAt: now.Add(ttl), CreatedAt: now, LastSeenAt: now, UserAgent: userAgent, IP: ip,
 	}
 	if desktopExchange {
-		until := now.Add(5 * time.Minute)
+		until := now.Add(min(5*time.Minute, ttl))
 		session.NativeExchangeUntil = &until
 	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

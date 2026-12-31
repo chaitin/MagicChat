@@ -328,6 +328,7 @@ if (process.platform === "win32" && process.argv.includes("--sdk-tray-unread")) 
     })
 } else if (typeof __SDK_ACCOUNTS__ !== "undefined" && __SDK_ACCOUNTS__) {
   const accounts: AccountBridge = {
+    cancelThirdParty: (id) => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.cancelThirdParty, id),
     list: () => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.list),
     switchTo: (input) => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.switchTo, input),
     onEnded: (callback) => subscribe(SDK_ACCOUNT_CHANNELS.ended, callback),

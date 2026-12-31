@@ -1232,6 +1232,8 @@ definitions:
       authenticated:
         example: false
         type: boolean
+      desktop_browser_login:
+        type: boolean
       email_code_login_enabled:
         example: false
         type: boolean

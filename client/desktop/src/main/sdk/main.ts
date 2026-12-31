@@ -150,6 +150,7 @@ async function start() {
     })
   }
   registerAuthIpc({ auth: controller, handle, getMainWindow: () => main })
+  handle(SDK_ACCOUNT_CHANNELS.cancelThirdParty, (id) => controller.cancelThirdParty(id as string))
   handle(SDK_ACCOUNT_CHANNELS.list, controller.list)
   handle(SDK_ACCOUNT_CHANNELS.switchTo, (input) =>
     controller.switchTo(input as Parameters<typeof controller.switchTo>[0]),

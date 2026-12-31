@@ -695,15 +695,18 @@ func (ThirdPartyLoginProvider) TableName() string {
 }
 
 type ThirdPartyLoginState struct {
-	StateHash    string                  `gorm:"primaryKey"`
-	ProviderID   string                  `gorm:"type:uuid;not null;index"`
-	Provider     ThirdPartyLoginProvider `gorm:"constraint:OnDelete:CASCADE;"`
-	CodeVerifier string                  `gorm:"not null"`
-	RedirectPath string                  `gorm:"size:2048;not null"`
-	ExpiresAt    time.Time               `gorm:"not null;index"`
-	ConsumedAt   *time.Time              `gorm:"index"`
-	IP           string                  `gorm:"size:64;not null;default:''"`
-	UserAgent    string                  `gorm:"size:512;not null;default:''"`
+	StateHash        string                  `gorm:"primaryKey"`
+	ProviderID       string                  `gorm:"type:uuid;not null;index"`
+	Provider         ThirdPartyLoginProvider `gorm:"constraint:OnDelete:CASCADE;"`
+	CodeVerifier     string                  `gorm:"not null"`
+	RedirectPath     string                  `gorm:"size:2048;not null"`
+	DesktopChallenge string                  `gorm:"size:43;not null;default:''"`
+	DesktopCodeHash  *string                 `gorm:"size:64;uniqueIndex"`
+	DesktopUserID    *string                 `gorm:"type:uuid"`
+	ExpiresAt        time.Time               `gorm:"not null;index"`
+	ConsumedAt       *time.Time              `gorm:"index"`
+	IP               string                  `gorm:"size:64;not null;default:''"`
+	UserAgent        string                  `gorm:"size:512;not null;default:''"`
 }
 
 func (ThirdPartyLoginState) TableName() string {

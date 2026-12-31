@@ -1,6 +1,6 @@
 appId: chat.jiying.desktop.next
 productName: 即应
-artifactName: "Jiying-Desktop-Preview-${version}-win-${arch}.${ext}"
+artifactName: "Jiying-Desktop-${version}-win-${arch}.${ext}"
 asar: true
 asarUnpack:
   - "**/@chaitin/snapkit/native/*.node"
@@ -32,8 +32,6 @@ extraResources:
     to: tray-color.png
   - from: resources/tray-color@2x.png
     to: tray-color@2x.png
-extraMetadata:
-  description: 即应新桌面客户端 Windows 预览版
 win:
   files:
     - out/**/*
@@ -53,14 +51,14 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   shortcutName: 即应
-  uninstallDisplayName: 即应新桌面客户端预览版
+  uninstallDisplayName: 即应
 mac:
   files:
     - out/**/*
     - package.json
     - "!**/@chaitin/snapkit/native/snapkit-{win32,linux}-*.node"
   icon: resources/AppIcon.icon
-  artifactName: "Jiying-Desktop-Preview-${version}-mac-${arch}.${ext}"
+  artifactName: "Jiying-Desktop-${version}-mac-${arch}.${ext}"
   extendInfo:
     LSUIElement: false
     LSBackgroundOnly: false
@@ -81,7 +79,7 @@ linux:
     - "!**/@chaitin/snapkit/native/snapkit-linux-!(${arch}).node"
   icon: resources/icon.png
   category: Network;Chat
-  artifactName: "Jiying-Desktop-Preview-${version}-linux-${arch}.${ext}"
+  artifactName: "Jiying-Desktop-${version}-linux-${arch}.${ext}"
   target:
     - target: AppImage
       arch:

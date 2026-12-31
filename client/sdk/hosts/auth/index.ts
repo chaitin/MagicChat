@@ -109,11 +109,38 @@ export function authService(input: Server, native: boolean) {
     if (signal?.aborted) throw new AuthError('cancelled')
     const { signal: abort, dispose } = deadline(300000, signal)
     const cancelError = () => new AuthError(signal?.aborted ? 'cancelled' : 'timeout')
+    const request: AuthWindow = {
+      startUrl: start.href,
+      callbackUrl,
+      signal: abort,
+    }
+    if (native && info.desktopBrowserLogin) {
+      const path = '/auth/third-party/' + encodeURIComponent(key) + '/desktop'
+      request.desktopBrowser = {
+        startUrl: server.serverUrl + '/api/client' + path + '/start',
+        async redeem(code, verifier) {
+          if (abort.aborted) throw cancelError()
+          const data = await authRequest(
+            server,
+            path + '/redeem',
+            true,
+            {
+              code,
+              code_verifier: verifier,
+            },
+            undefined,
+            abort,
+          )
+          if (data.redirect !== redirect) throw new AuthError('invalid_callback')
+          return { callbackUrl, token: token(data.token) }
+        },
+      }
+    }
     const result = await new Promise<T>((resolve, reject) => {
       const cancel = () => reject(cancelError())
       abort.addEventListener('abort', cancel, { once: true })
       void Promise.resolve()
-        .then(() => open({ startUrl: start.href, callbackUrl, signal: abort }))
+        .then(() => open(request))
         .then(resolve, reject)
         .finally(() => abort.removeEventListener('abort', cancel))
     }).finally(dispose)

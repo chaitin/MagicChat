@@ -946,6 +946,31 @@ test('原生本人复核使用固定路径且不缓存，兼容缓冲文本 BOM�
   }
 })
 
+test('系统浏览器登录只在服务端明确支持时启用，走原生授权码兑换和身份复核', async (t) => {
+  const { target, user, requests } = await fixture(t, ({ path }) => {
+    if (path === '/info') return { ...info, desktop_browser_login: true }
+    if (path.endsWith('/desktop/redeem'))
+      return { token: 'temporary', redirect: '/init?desktop-auth=complete' }
+  })
+  const auth = createAuth(target)
+  const login = await auth.loginWithThirdParty('work', async ({ desktopBrowser }) => {
+    assert.equal(
+      desktopBrowser.startUrl,
+      target.serverUrl + '/api/client/auth/third-party/work/desktop/start',
+    )
+    return desktopBrowser.redeem('one-time-code', 'only-in-main')
+  })
+  assert.equal(login.userId, user.id)
+  assert.deepEqual(
+    requests.map((r) => r.path),
+    ['/info', '/auth/third-party/work/desktop/redeem', '/auth/native/exchange', '/me'],
+  )
+  assert.deepEqual(requests[1].body, { code: 'one-time-code', code_verifier: 'only-in-main' })
+  assert.equal(requests[1].headers.cookie, undefined)
+  assert.equal(requests[1].headers['x-magicchat-native-session'], '2')
+  assert.equal(requests[2].headers.authorization, 'Bearer temporary')
+})
+
 test('第三方登录限制提供方与回跳地址，交换失败撤销临时会话', async (t) => {
   let fail = false
   const { target, user, requests } = await fixture(t, ({ path }) =>
@@ -963,7 +988,8 @@ test('第三方登录限制提供方与回跳地址，交换失败撤销临时�
     })),
     { code: 'invalid_callback' },
   )
-  const open = async ({ startUrl, callbackUrl }) => {
+  const open = async ({ startUrl, callbackUrl, desktopBrowser }) => {
+    assert.equal(desktopBrowser, undefined)
     const start = new URL(startUrl)
     assert.equal(start.origin, target.serverUrl)
     assert.equal(start.pathname, '/api/client/auth/third-party/work/start')

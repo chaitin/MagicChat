@@ -344,7 +344,7 @@ export const MessageList = memo(function MessageList({
           type="button"
           variant="outline"
           size="sm"
-          className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover px-4 shadow-lg hover:bg-popover hover:text-xgui-brand dark:hover:bg-popover"
+          className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover/50 px-4 shadow-lg hover:bg-popover hover:text-xgui-brand dark:bg-popover/50 dark:hover:bg-popover"
           onClick={onScrollToBottom}
         >
           <HugeiconsIcon icon={ArrowDown02Icon} className="size-4" aria-hidden />

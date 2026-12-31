@@ -65,6 +65,7 @@ func TestMigrationDirectoryContainsExpectedMigrations(t *testing.T) {
 		"00050_group_avatar_schedule.sql",
 		"00051_stickers.sql",
 		"00052_sticker_thumbnails.sql",
+		"00053_desktop_browser_login.sql",
 	}
 	if len(matches) != len(want) {
 		t.Fatalf("migration file count = %d, want %d: %v", len(matches), len(want), matches)
