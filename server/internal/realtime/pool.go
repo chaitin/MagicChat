@@ -11,8 +11,8 @@ const (
 	defaultSendBuffer               = 16
 	defaultLastOnlineUpdateInterval = time.Minute
 	defaultWriteWait                = 10 * time.Second
-	defaultPongWait                 = 70 * time.Second
-	defaultPingInterval             = 25 * time.Second
+	defaultPongWait                 = 30 * time.Second
+	defaultPingInterval             = 10 * time.Second
 	defaultMaxMessageBytes          = 64 * 1024
 )
 

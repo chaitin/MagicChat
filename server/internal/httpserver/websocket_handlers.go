@@ -57,6 +57,10 @@ func (s *Server) serveClientSocket(c echo.Context, version int) error {
 }
 
 func (s *Server) handleRealtimeRequest(userID string, request realtime.Envelope) realtime.Envelope {
+	// 浏览器不能观察控制帧。只在原连接上应答，不广播、不写在线状态。
+	if request.V == realtime.ProtocolV2 && request.Method == "system.ping" {
+		return realtime.NewResponse(request.ID, struct{}{})
+	}
 	if strings.TrimSpace(request.Method) == methodConversationStatus {
 		return s.handleConversationStatus(userID, "user", request)
 	}

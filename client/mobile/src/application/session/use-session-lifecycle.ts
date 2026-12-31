@@ -68,10 +68,13 @@ export function useSessionLifecycle({
         if (bound.current?.client === client) bind(manager)
       },
     })
+    // 注册监听时平台会立即上报首值；后续网络更换即使旧连接仍显示 ready 也需要重建。
+    let observedNetwork = false
     const stopNetwork = watchDefaultNetwork((available) => {
       if (bound.current?.client !== client || manager.current()?.client !== client) return
       signals.network(available)
-      if (available) recovery.wake()
+      if (available) recovery.wake(observedNetwork)
+      observedNetwork = true
     })
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") recovery.wake()

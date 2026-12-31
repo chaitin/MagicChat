@@ -77,7 +77,7 @@ export type ReadPage = {
 export type ReadScope = { targetId: string; viewId: string }
 export type ReadMove = ChatTarget & { direction: "before" | "after" | "latest" }
 export type ReadQuery = { conversationId: string; requestId: string } & (
-  | { mode: "latest" }
+  | { mode: "latest"; focusMessageId?: string }
   | { mode: "before" | "after"; seq: number }
   | { mode: "locate"; messageId: string }
 )

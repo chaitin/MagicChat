@@ -567,6 +567,8 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
 
 ## 6. WebSocket V2
 
+客户端连接池每 10 秒发送原生 Ping，30 秒未收到 Pong 则关闭连接。浏览器不向脚本暴露控制帧，V2 支持在同一连接发送 `{"v":2,"kind":"request","method":"system.ping","id":"ping-1"}`，服务端只返回带对应 `reply_to` 的成功响应（空对象），不广播、不推进消息或已读水位。探活不替代断线后的 HTTP 校准。先部署服务端，再部署客户端。
+
 `GET /api/client/v2/ws` 通过 HTTP Upgrade 建立新连接；旧入口仍为 `GET /api/client/ws`。由路由确定版本，不使用 `?v=2`。继续复用鉴权、Origin 校验、连接池、心跳和用户在线状态。同一账号下不同连接可以使用不同版本。
 
 ```mermaid

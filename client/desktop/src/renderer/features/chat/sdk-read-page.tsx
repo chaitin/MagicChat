@@ -20,6 +20,7 @@ import type { ContactLinkTarget } from "../../../../../shared/contact-links"
 import { OpenProject } from "./message-bodies/context"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
 import { SdkConversation } from "./sdk-conversation"
+import { focusVisibleMessage } from "./use-chat-viewport"
 import { conversationRow, displayReply, sidebarConversations } from "./sdk-display-model"
 import { AppRail, SectionPlaceholder, type AppSection } from "./components/app-navigation"
 import { ConversationSidebar } from "./components/conversation-sidebar"
@@ -606,6 +607,18 @@ function Section({
   const api = window.desktop!.sdkOffice!,
     chat = window.desktop!.chatTools!
   const reader = useSdkReader(bridge, targetId, tab === "chat")
+  const scope = reader.scope
+  useEffect(() => {
+    if (!scope) return
+    let last = -Infinity
+    const restored = () => {
+      if (Date.now() - last < 3000) return
+      last = Date.now()
+      void chat.retryConnection(scope).catch(() => {})
+    }
+    window.addEventListener("online", restored)
+    return () => window.removeEventListener("online", restored)
+  }, [chat, scope])
   const [resuming, setResuming] = useState(false)
   async function resumeQueue() {
     if (!reader.scope || resuming) return
@@ -651,12 +664,19 @@ function Section({
   }, [conversations, selected, tab, setUnread])
   useEffect(() => {
     if (tab !== "chat" || !jump || !reader.rooms?.some((r) => r.id === jump.conversationId)) return
-    reader.select(
-      jump.conversationId,
-      jump.messageId ? { mode: "locate", messageId: jump.messageId } : { mode: "latest" },
-    )
+    const visible =
+      jump.messageId &&
+      selected === jump.conversationId &&
+      reader.view?.query.mode === "latest" &&
+      focusVisibleMessage(document.querySelector("[data-chat-history]"), jump.messageId)
+    if (!visible) {
+      reader.select(
+        jump.conversationId,
+        jump.messageId ? { mode: "locate", messageId: jump.messageId } : { mode: "latest" },
+      )
+    }
     handled()
-  }, [reader.rooms, reader.select, tab, jump, handled])
+  }, [reader.rooms, reader.select, reader.view?.query.mode, selected, tab, jump, handled])
   useEffect(() => {
     if (!action) {
       setDialogDirectory(undefined)

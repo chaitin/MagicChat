@@ -253,6 +253,7 @@ export function createAccountOwner({
           manager.current()?.client === session.client &&
           !lifetime.signal.aborted,
         selected: () => binding.reader?.foreground(),
+        resumeMessages: () => binding.reader?.resumeMessages(),
       })
     return connection
   }

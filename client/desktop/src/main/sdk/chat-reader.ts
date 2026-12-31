@@ -5,6 +5,7 @@ import type { LocalSearchMessageResult } from "../../shared/account-data.ts"
 import { cloudKeywordProblem } from "../../shared/sdk-office.ts"
 import { sdkLastMessage } from "../../../../shared/conversation-preview.ts"
 import { observeDraftPreviews } from "../../../../shared/draft-previews.ts"
+import { createMessageTail } from "../../../../shared/message-tail.ts"
 import {
   conversationActivity,
   displayTime,
@@ -48,6 +49,7 @@ type Source = {
   drafts?: Pick<Client["drafts"], "list" | "get">
   contacts?: NameSource
   state: Client["state"]
+  sync?: Client["sync"]
   conversations: Pick<Client["conversations"], "watch">
   messages: Pick<Client["messages"], "watch" | "locate" | "search" | "searchCloud" | "list"> &
     Partial<Pick<Client["messages"], "get">>
@@ -289,6 +291,8 @@ export function createChatReader(
     let movePage: ((input: ReadMove) => Promise<null>) | undefined
     let cancelMove: (() => void) | undefined
     let cancelGap: (() => void) | undefined
+    let tail: ReturnType<typeof createMessageTail<Page>> | undefined
+    let checkTail: (() => void) | undefined
     let writer: ReturnType<typeof createChatWriter> | undefined
     let search: AbortController | undefined, location: AbortController | undefined
     let cloud: { requestId: string; controller: AbortController; changed: Set<string> } | undefined
@@ -337,6 +341,9 @@ export function createChatReader(
         )
       : undefined
     function clearPage() {
+      tail?.close()
+      tail = undefined
+      checkTail = undefined
       cancelGap?.()
       cancelGap = undefined
       projectionRequest?.abort()
@@ -374,6 +381,7 @@ export function createChatReader(
       topics.prune(rooms)
       if (selected && rooms.get(selected.conversationId)?.canSend) writer?.attach()
       emit({ ...scope, type: "rooms", rooms: [...rooms.values()] })
+      checkTail?.()
       publishDrafts()
       updateTopics?.()
     }
@@ -581,6 +589,25 @@ export function createChatReader(
       let deliveredQuery = query
       let resolvedNames = new Map<string, string>()
       let windowLimit = size
+      checkTail = () => {
+        const card = rooms.get(cid)
+        if (!currentPage() || query.mode !== "latest" || !windowPage || !card || !client.sync) {
+          tail?.close()
+          tail = undefined
+          return
+        }
+        tail ??= createMessageTail<Page>(
+          { state: client.state, messages: client.messages, sync: client.sync },
+          cid,
+          () => windowLimit,
+          accept,
+        )
+        // 有明确缺口时复用下方 checkGap 的单次补拉，不同时发两种网络请求。
+        tail.update(
+          windowPage.gap || card.lastSeq < card.floor ? 0 : card.lastSeq,
+          windowPage.messages.at(-1)?.seq ?? 0,
+        )
+      }
       let gapFailed = false
       let deliverPage: (() => void) | undefined
       function resetGap() {
@@ -622,6 +649,7 @@ export function createChatReader(
         resolvedNames.clear()
         cancelMove?.()
         windowPage = undefined
+        checkTail?.()
         updateTopics = undefined
         checkReplies = undefined
         checkSource = undefined
@@ -766,6 +794,7 @@ export function createChatReader(
           value.checkingGap = !!cancelGap
         }
         windowPage = value
+        checkTail?.()
         updateTopics = undefined
         checkReplies = undefined
         writer?.update(value, page.messages, query.mode === "latest")
@@ -961,6 +990,8 @@ export function createChatReader(
             stopPage?.()
             stopPage = () => stop?.()
             selected = query = next
+            tail?.close()
+            tail = undefined
             windowLimit = size + overlap
             accept(page)
             resolve(null)
@@ -1010,7 +1041,31 @@ export function createChatReader(
               !last?.seq
             )
               throw new AuthFailure("message_unavailable", "定位失败")
-            // 固定定位窗口的末端，实时新消息不能将历史阅读位置推回最新页。
+            // 已覆盖尾部的定位不固定上界。离线时先保留定位，补齐后原地恢复实时模式。
+            if (!page.hasMoreAfter) {
+              const follow: ReadQuery = {
+                conversationId: cid,
+                requestId: query.requestId,
+                mode: "latest",
+                focusMessageId: messageId,
+              }
+              if (!page.gap) selected = query = follow
+              stopPage = client.messages.watch(
+                { conversationId: cid, limit: size },
+                (value) => {
+                  if (!currentPage() || (query !== initial && query !== follow)) return
+                  if (query === initial && !value.gap && !value.hasMoreAfter) {
+                    selected = query = follow
+                  }
+                  accept(value)
+                },
+                (error) => {
+                  if (query === initial || query === follow) fail(error)
+                },
+              )
+              return
+            }
+            // 真正的历史窗口保留原上界，不把阅读位置推回最新页。
             stopPage = client.messages.watch(
               { conversationId: cid, beforeSeq: last.seq + 1, limit: page.messages.length },
               receiveInitial,
@@ -1139,6 +1194,9 @@ export function createChatReader(
       },
       foreground: () =>
         active() && selected?.mode === "latest" ? selected.conversationId : undefined,
+      resumeMessages() {
+        if (active() && selected?.mode === "latest") tail?.resume()
+      },
       recordingTarget(): ChatTarget | undefined {
         if (
           !active() ||
@@ -1233,6 +1291,7 @@ export function createChatReader(
       return extra.commands
     },
     foreground: () => view?.foreground(),
+    resumeMessages: () => view?.resumeMessages(),
     recordingTarget: () => view?.recordingTarget(),
     start(scope: ReadScope, send: (event: ReadUpdate) => void) {
       if (!id(scope.viewId) || !current()) throw invalid()

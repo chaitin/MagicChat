@@ -2,6 +2,7 @@ import { TransportError, type Request, type Target, type Platform } from './prot
 import { AuthError, capability, type Session } from '../auth/types.js'
 import { authRequest, getIdentity, revokeSession } from '../auth/requests.js'
 import { nativeSession } from '../auth/validation.js'
+import { monitorSocket } from './heartbeat.js'
 export interface Credentials {
   session?: Session
   onSession?: (session: Session | null) => void | Promise<void>
@@ -210,45 +211,58 @@ export function network(
       current.send(frame)
     },
     openSocket(receive, disconnected) {
-      let ws: WebSocket | undefined
+      let ws: (WebSocket & { terminate?: () => void }) | undefined
+      let heartbeat: ReturnType<typeof monitorSocket> | undefined
       const abort = new AbortController()
-      const fail = (error: unknown) => {
+      const stop = () => {
         if (abort.signal.aborted) return
+        abort.abort()
+        heartbeat?.stop()
+        if (current === ws) {
+          current = undefined
+          verified = undefined
+        }
+        if (ws && ws.readyState !== 3) {
+          if (ws.terminate) ws.terminate()
+          else ws.close()
+        }
+      }
+      const fail = (error?: unknown) => {
+        if (abort.signal.aborted) return
+        stop()
         disconnected(error instanceof TransportError ? error.message : undefined)
-        ws?.close()
       }
       void ensure(abort.signal)
         .then(() => {
           if (abort.signal.aborted) return
           ws = socket(base.replace(/^http/, 'ws') + '/v2/ws', session?.token)
           current = ws
+          heartbeat = monitorSocket(ws, fail)
           // 握手前后各校验一次；建立之后连接身份不随 Cookie 变化。
           let accepted = Promise.resolve()
           ws.onopen = () => {
+            if (abort.signal.aborted) return
+            heartbeat?.received()
             if (!session) {
               accepted = verify(undefined, abort.signal)
               void accepted.catch(fail)
             }
           }
           ws.onmessage = (event) => {
+            if (abort.signal.aborted) return
+            heartbeat?.received()
             void accepted.then(
-              () => receive(String(event.data)),
+              () => {
+                if (!abort.signal.aborted) receive(String(event.data))
+              },
               () => {},
             )
           }
-          ws.onerror = () => ws?.close()
-          ws.onclose = () => {
-            if (current === ws) current = undefined
-            verified = undefined
-            disconnected()
-          }
+          ws.onerror = () => fail()
+          ws.onclose = () => fail()
         })
         .catch(fail)
-      return () => {
-        if (current === ws) current = undefined
-        abort.abort()
-        ws?.close()
-      }
+      return stop
     },
   }
 }

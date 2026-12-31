@@ -185,6 +185,7 @@ export async function desktopHost(
     test ? () => () => {} : undefined,
   )
   let transition = Promise.resolve()
+  let blurredAt: number | undefined
   function network(online: boolean) {
     const active = account
     if (!active) return
@@ -206,6 +207,7 @@ export async function desktopHost(
   const resume = () => {
     if (suspended) {
       suspended = false
+      blurredAt = undefined
       network(true)
     }
   }
@@ -213,6 +215,7 @@ export async function desktopHost(
   powerMonitor.on("resume", resume)
   return {
     bind(active: DesktopSession) {
+      blurredAt = undefined
       notices?.stop()
       preview?.reset()
       // 桌面宿主先于主窗口创建，绑定账号时才读取初始焦点。
@@ -277,8 +280,16 @@ export async function desktopHost(
       // 选择会话也会调用此入口，不能把后台切换会话当成主窗口聚焦。
       attention?.setWindowFocused(focused())
       notices?.focus()
+      if (!focused() || suspended || blurredAt === undefined) return
+      const away = Date.now() - blurredAt
+      blurredAt = undefined
+      const active = account
+      if (away >= 25000 && active?.current() && !active.signal.aborted) active.resumeMessages?.()
     },
-    blur: () => attention?.setWindowFocused(false),
+    blur() {
+      blurredAt ??= Date.now()
+      attention?.setWindowFocused(false)
+    },
     blocked: () => blocked,
     status: () => ({ tray: !!tray && !tray.isDestroyed(), blocked, suspended }),
     close() {

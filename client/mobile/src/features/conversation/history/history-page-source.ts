@@ -1,10 +1,11 @@
-import type { SDKClient, SDKEvent } from "@/adapters/sdk/contracts"
+import type { SDKClient, SDKEvent, SDKMessagePage } from "@/adapters/sdk/contracts"
 import { conversationAccessLost } from "@/adapters/sdk/conversation-access"
 import type { HistorySource } from "./history"
 import { trackResource } from "@/diagnostics/mobile-memory"
 
 type Reader = Pick<SDKClient, "subscribe"> & { messages: Pick<SDKClient["messages"], "list"> }
 type Slot = {
+  apply: (page: SDKMessagePage) => void
   ids: Set<string>
   seqs: Set<number>
   incomplete: boolean
@@ -13,7 +14,9 @@ type Slot = {
 }
 
 // 整个历史窗口只订阅一次。SDK 的通用 watch 按会话失效，直接每页 watch 会重读所有旧页。
-export function historyPageSource(client: Reader, conversationId: string, parentId?: string): HistorySource {
+export function historyPageSource(client: Reader, conversationId: string, parentId?: string): HistorySource & {
+  applyLatest: (page: SDKMessagePage) => void
+} {
   const pages = new Set<Slot>()
   let stop: (() => void) | undefined
   function changed(change: SDKEvent) {
@@ -43,13 +46,36 @@ export function historyPageSource(client: Reader, conversationId: string, parent
     if (ids.size) head.refresh()
   }
   return {
+    applyLatest(page) {
+      pages.values().next().value?.apply(page)
+    },
     watch(query, receive, fail) {
       const controller = new AbortController()
       const { signal } = controller
       let initial = true,
         running = false,
         dirty = false
-      const slot: Slot = { ids: new Set(), seqs: new Set(), incomplete: true, refresh, fail }
+      const slot: Slot = {
+        ids: new Set(), seqs: new Set(), incomplete: true, refresh, fail,
+        apply(page) {
+          // 订阅读取和摘要兜底可能同时完成；合并到已有读取，不能覆盖更新的消息事件。
+          if (running || dirty) refresh()
+          else apply(page)
+        },
+      }
+      function apply(page: SDKMessagePage) {
+        if (signal.aborted) return
+        initial = false
+        slot.incomplete = !!page.gap
+        slot.ids.clear()
+        slot.seqs.clear()
+        for (const row of page.messages) {
+          if (typeof row.id === "string") slot.ids.add(row.id)
+          if (typeof row.seq === "number") slot.seqs.add(row.seq)
+        }
+        if (typeof page.sourceMessage?.id === "string") slot.ids.add(page.sourceMessage.id)
+        receive(page)
+      }
       function refresh() {
         if (signal.aborted || dirty) return
         dirty = true
@@ -62,17 +88,7 @@ export function historyPageSource(client: Reader, conversationId: string, parent
           dirty = false
           try {
             const page = await client.messages.list({ ...query, localOnly: !initial }, { signal })
-            if (signal.aborted) return
-            initial = false
-            slot.incomplete = !!page.gap
-            slot.ids.clear()
-            slot.seqs.clear()
-            for (const row of page.messages) {
-              if (typeof row.id === "string") slot.ids.add(row.id)
-              if (typeof row.seq === "number") slot.seqs.add(row.seq)
-            }
-            if (typeof page.sourceMessage?.id === "string") slot.ids.add(page.sourceMessage.id)
-            receive(page)
+            apply(page)
           } catch (error) {
             if (!signal.aborted) fail(error)
           }

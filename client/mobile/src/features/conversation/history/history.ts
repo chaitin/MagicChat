@@ -9,7 +9,7 @@ export type HistorySource = {
   watch(...args: Required<Parameters<SDKClient["messages"]["watch"]>>): () => void
 }
 
-const PAGE_SIZE = 40
+export const PAGE_SIZE = 40
 export type PendingMessage = Pick<OptimisticMessage, "message" | "status"> & { localId: number }
 type Page = {
   beforeSeq?: number

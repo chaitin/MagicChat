@@ -61,6 +61,8 @@ export function createNetworkRecovery({
   let live = true
   let running = false
   let wakePending = false
+  let networkChanged = false
+  let lastReconnect = -Infinity
   let delay = 3000
   let timer: ReturnType<typeof setTimeout> | undefined
   const current = () => live && sdk.current()?.client === session.client
@@ -75,11 +77,16 @@ export function createNetworkRecovery({
       return
     }
     const local = needsVerification(session.client)
-    if (!local && !disconnected()) return
+    const changed = networkChanged && !local && session.client.state.current().connection === "ready"
+    if (!changed) networkChanged = false
+    if (!local && !disconnected() && !changed) return
     if (busy()) return schedule(1000)
+    networkChanged = false
     running = true
     try {
       if (!local) {
+        if (Date.now() - lastReconnect < 3000) return
+        lastReconnect = Date.now()
         // 已登录的连接由内核退避；reconnect 不改变用户主动选择的离线状态。
         await session.client.reconnect()
       } else if (await verifyWorkspace(sdk, session)) {
@@ -103,7 +110,8 @@ export function createNetworkRecovery({
   }
   if (needsVerification(session.client)) schedule(delay)
   return {
-    wake() {
+    wake(changed = false) {
+      networkChanged ||= changed
       clearTimeout(timer)
       delay = 3000
       void retry()

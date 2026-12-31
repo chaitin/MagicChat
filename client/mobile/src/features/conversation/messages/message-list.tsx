@@ -415,6 +415,18 @@ export function MessageList({
     [images, updateMetrics]
   )
 
+  // 逐页翻到末条后，用户滚到底才交回实时列表，布局变化或初始定位不能抢走阅读位置。
+  function finishHistoryScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (
+      event.nativeEvent.contentOffset.y <= 1 &&
+      pagingWindow &&
+      !pagingWindow.more &&
+      !pagingWindow.loading &&
+      !pagingWindow.gap &&
+      !selection
+    ) onReturnToLatest?.()
+  }
+
   const handleContentSizeChange = useCallback((_width: number, height: number) => {
     performPendingScroll(listRef, pendingScrollRef)
     updateMetrics({ contentHeight: height })
@@ -545,6 +557,8 @@ export function MessageList({
         }}
         onEndReachedThreshold={0.2}
         onScroll={handleScroll}
+        onScrollEndDrag={onReturnToLatest ? finishHistoryScroll : undefined}
+        onMomentumScrollEnd={onReturnToLatest ? finishHistoryScroll : undefined}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onTouchStart={onContentTouch}
         viewabilityConfigCallbackPairs={viewabilityPairs}
