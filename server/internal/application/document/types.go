@@ -24,19 +24,26 @@ type UserSummary struct {
 }
 
 type Document struct {
-	ID            string
-	ProjectID     string
-	ParentID      *string
-	Kind          string
-	DocumentType  *string
-	Title         string
-	SortOrder     int64
-	SchemaVersion int
-	Creator       UserSummary
-	UpdatedBy     UserSummary
-	Contributors  []UserSummary
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
+	ExternalService  bool
+	SharedOnly       bool
+	FileType         string
+	OriginalFileType string
+	ID               string
+	ProjectID        string
+	ParentID         *string
+	Kind             string
+	DocumentType     *string
+	Title            string
+	SortOrder        int64
+	ContentEngine    *string
+	ContentEpoch     int64
+	MetadataVersion  int64
+	SchemaVersion    int
+	Creator          UserSummary
+	UpdatedBy        UserSummary
+	Contributors     []UserSummary
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 type ListCommand struct {
@@ -45,12 +52,19 @@ type ListCommand struct {
 }
 
 type CreateCommand struct {
-	AccountID    string
-	ProjectID    string
-	Kind         Field[string]
-	DocumentType Field[string]
-	Title        Field[string]
-	ParentID     Field[string]
+	originalKey    string
+	importID       string
+	importData     []byte
+	importType     string
+	originalType   string
+	SessionID      string
+	IdempotencyKey string
+	AccountID      string
+	ProjectID      string
+	Kind           Field[string]
+	DocumentType   Field[string]
+	Title          Field[string]
+	ParentID       Field[string]
 }
 
 type GetCommand struct {
@@ -59,11 +73,12 @@ type GetCommand struct {
 }
 
 type UpdateCommand struct {
-	AccountID  string
-	DocumentID string
-	Title      Field[string]
-	ParentID   Field[string]
-	SortOrder  Field[int64]
+	ExpectedVersion *int64
+	AccountID       string
+	DocumentID      string
+	Title           Field[string]
+	ParentID        Field[string]
+	SortOrder       Field[int64]
 }
 
 type MoveCommand struct {

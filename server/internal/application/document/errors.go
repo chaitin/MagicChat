@@ -5,10 +5,11 @@ import "errors"
 type ErrorCode string
 
 const (
-	CodeInvalidRequest ErrorCode = "invalid_request"
-	CodeNotFound       ErrorCode = "not_found"
-	CodeConflict       ErrorCode = "conflict"
-	CodeInternal       ErrorCode = "internal_error"
+	CodeInvalidRequest     ErrorCode = "invalid_request"
+	CodeNotFound           ErrorCode = "not_found"
+	CodeConflict           ErrorCode = "conflict"
+	CodeInternal           ErrorCode = "internal_error"
+	CodeServiceUnavailable ErrorCode = "service_unavailable"
 )
 
 type Error struct {

@@ -6,23 +6,16 @@
     "paths": {
       "@magicchat/client-sdk": ["../sdk/typescript/index.ts"],
       "@magicchat/client-sdk/mobile": ["../sdk/hosts/mobile.ts"],
-      "@magicchat/client-sdk/messages": ["../sdk/typescript/messages/public.ts"],
-      "@magicchat/client-sdk/preferences": ["../sdk/typescript/portable/preferences.ts"],
-      "@/*": [
-        "./src/*"
+      "@magicchat/client-sdk/messages": [
+        "../sdk/typescript/messages/public.ts"
       ],
-      "@/assets/*": [
-        "./assets/*"
-      ]
+      "@magicchat/client-sdk/preferences": [
+        "../sdk/typescript/portable/preferences.ts"
+      ],
+      "@/*": ["./src/*"],
+      "@/assets/*": ["./assets/*"]
     }
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    ".expo/types/**/*.ts",
-    "expo-env.d.ts"
-  ],
-  "exclude": [
-    "tests"
-  ]
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  "exclude": ["tests"]
 }

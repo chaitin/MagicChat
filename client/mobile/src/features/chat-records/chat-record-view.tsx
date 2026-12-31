@@ -33,11 +33,10 @@ export function ChatRecordView({ items, goBack, children, onVisible, ...bubble }
           initialNumToRender={12}
           ItemSeparatorComponent={MessageSeparator}
           keyExtractor={(item) => item.message.id}
-          onViewableItemsChanged={({ viewableItems, changed }) => {
-            if (!changed.some(({ item }) => item.message.body.type === "sticker")) return
+          onViewableItemsChanged={({ viewableItems }) => {
             const ids = new Set<string>()
             for (const { item } of viewableItems) {
-              if (item.message.body.type === "sticker") ids.add(item.message.id)
+              ids.add(item.message.id)
             }
             onVisible(ids)
           }}

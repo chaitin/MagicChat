@@ -164,6 +164,11 @@ func (s *Service) revokeForUser(ctx context.Context, userID, conversationID, mes
 		if err := messageUpdate.Updates(messageUpdates).Error; err != nil {
 			return err
 		}
+		if isUIMessageBody(message.Body) {
+			if err := tx.Where("message_id = ?", message.ID).Delete(&store.MessageUISearch{}).Error; err != nil {
+				return err
+			}
+		}
 		message.RevokedAt = &now
 		message.RevokedByUserID = &revokedByUserID
 		message.UpdatedAt = now

@@ -1,3 +1,6 @@
+import { readUIMessage, type UIMessage } from '../ui-message.ts'
+import { normalizeMeetingCard, type MeetingReference } from '../meeting-reference.ts'
+import { normalizeDocumentCardMetadata, type DocumentCardMetadata } from '../document-card.ts'
 import { normalizeChartMessageBody, type ClientChartMessageBody } from './chart.ts'
 
 export type ClientTextMessageBody = {
@@ -27,7 +30,8 @@ export type ClientLinkMessageBody = {
   url: string
 }
 
-export type ClientCardMessageBody = {
+export type ClientCardMessageBody = DocumentCardMetadata & {
+  rtc?: MeetingReference
   description: string
   title: string
   type: 'card'
@@ -76,6 +80,8 @@ export type ClientVoiceMessageBody = {
 }
 
 export type ClientForwardableMessageBody =
+  | { type: 'unsupported'; summary: string }
+  | UIMessage
   | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
@@ -161,7 +167,11 @@ export type ClientSystemEventMessageBody =
     }
 
 export type PendingBody =
-  | { type: 'entity_card'; entityType: 'user' | 'app' | 'group' | 'project' | 'task'; entityId: string }
+  | {
+      type: 'entity_card'
+      entityType: 'user' | 'app' | 'group' | 'project' | 'task'
+      entityId: string
+    }
   | { type: 'link'; url: string; title?: never }
   | { type: 'system'; content?: string }
   | {
@@ -186,7 +196,10 @@ function duration(raw: unknown) {
 function captionFields(body: Record<string, unknown>) {
   const caption = asString(body.caption)?.trim()
   return caption
-    ? { caption, captionType: body.caption_type === 'markdown' ? ('markdown' as const) : ('text' as const) }
+    ? {
+        caption,
+        captionType: body.caption_type === 'markdown' ? ('markdown' as const) : ('text' as const),
+      }
     : {}
 }
 
@@ -234,7 +247,11 @@ export function readPendingBody(body: Record<string, unknown>): PendingBody | un
 function normalizeMedia(
   body: Record<string, unknown>,
   type: 'image' | 'video' | 'file' | 'voice',
-): ClientFileMessageBody | ClientImageMessageBody | ClientVideoMessageBody | ClientVoiceMessageBody {
+):
+  | ClientFileMessageBody
+  | ClientImageMessageBody
+  | ClientVideoMessageBody
+  | ClientVoiceMessageBody {
   const fileId = asString(body.file_id)
   if (!fileId) throw Error('invalid_file_id')
   const sizeBytes = positiveInteger(body.size_bytes),
@@ -250,7 +267,12 @@ function normalizeMedia(
   }
   if (type === 'file' && name !== undefined && (sizeBytes || body.size_bytes === 0))
     return { type, fileId, sizeBytes: sizeBytes ?? 0, name }
-  if (type === 'video' && name && sizeBytes && (contentType === 'video/mp4' || contentType === 'video/webm'))
+  if (
+    type === 'video' &&
+    name &&
+    sizeBytes &&
+    (contentType === 'video/mp4' || contentType === 'video/webm')
+  )
     return { type, fileId, sizeBytes, name, contentType, ...captionFields(body) }
   const durationMs = typeof body.duration_ms === 'number' ? duration(body.duration_ms) : undefined
   if (
@@ -289,9 +311,15 @@ type WithoutStickers =
         }
       >
     }
-export function readConfirmedBody(raw: unknown, options: { stickers: false }): WithoutStickers | undefined
+export function readConfirmedBody(
+  raw: unknown,
+  options: { stickers: false },
+): WithoutStickers | undefined
 export function readConfirmedBody(raw: unknown): ConfirmedBody | undefined
-export function readConfirmedBody(raw: unknown, options?: { stickers: boolean }): ConfirmedBody | undefined {
+export function readConfirmedBody(
+  raw: unknown,
+  options?: { stickers: boolean },
+): ConfirmedBody | undefined {
   try {
     return normalizeMessageBody(raw, 0, { leaves: 0 }, options?.stickers !== false)
   } catch {
@@ -314,12 +342,30 @@ function normalizeMessageBody(
 
   if (type !== 'forward_bundle' && ++budget.leaves > MAX_FORWARD_BUNDLE_ITEMS)
     throw Error('invalid_forward_count')
-  if (type === 'sticker' && stickers && typeof body.sticker_id === 'string' && body.sticker_id.trim())
+  if (
+    type === 'sticker' &&
+    stickers &&
+    typeof body.sticker_id === 'string' &&
+    body.sticker_id.trim()
+  )
     return { type, stickerId: body.sticker_id }
   if (type === 'text' || type === 'markdown') {
     const content = asString(body.content)
     if (content === undefined) throw new Error('invalid_message_body')
     return { content, type }
+  }
+
+  if (type === 'ui') {
+    const ui = readUIMessage(body)
+    if (ui) return ui
+    // A future UI item falls back individually without hiding its siblings.
+    if (forwardBundleDepth > 0)
+      return {
+        type: 'unsupported',
+        summary:
+          typeof body.summary === 'string' ? body.summary : '暂不支持查看该消息，请升级客户端',
+      }
+    throw new Error('invalid_ui_message')
   }
 
   if (type === 'choice') {
@@ -364,13 +410,15 @@ function normalizeMessageBody(
   }
 
   if (type === 'card') {
+    const meeting = normalizeMeetingCard(body)
+    if (meeting) return meeting
     const description = asString(body.description)
     const title = asString(body.title)
     const url = asString(body.url)
     if (description === undefined || title === undefined || url === undefined) {
       throw new Error('invalid_message_body')
     }
-    return { description, title, type, url }
+    return { description, title, type, url, ...normalizeDocumentCardMetadata(body) }
   }
 
   if (type === 'chart') {
@@ -418,7 +466,14 @@ function normalizeForwardBundle(
       const senderType = asString(item?.sender_type)
       const sentAt = asString(item?.sent_at)
       const summary = asString(item?.summary)
-      const itemBody = normalizeMessageBody(item?.body, depth + 1, budget, stickers)
+      const itemBody = normalizeMessageBody(
+        asRecord(item?.body)?.type === 'ui' && !readUIMessage(item?.body)
+          ? { ...asRecord(item?.body), summary }
+          : item?.body,
+        depth + 1,
+        budget,
+        stickers,
+      )
 
       if (
         !item ||

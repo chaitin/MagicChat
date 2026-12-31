@@ -1,3 +1,4 @@
+import { UIMessageCard } from "@/components/ui-message"
 import * as React from "react"
 import { formatClientMessageBodySummary } from "@/lib/client-data-api"
 import { type MentionLabelResolver } from "@/lib/message-mentions"
@@ -44,6 +45,8 @@ export const MessageBodyRenderer = React.memo(function MessageBodyRenderer({
   roundVideoBottom = true,
 }: MessageBodyRendererProps) {
   switch (body.type) {
+    case "ui":
+      return <UIMessageCard body={body} canRespond={false} />
     case "sticker":
       return (
         <StickerImage
@@ -165,7 +168,11 @@ export const MessageBodyRenderer = React.memo(function MessageBodyRenderer({
         <span className="text-muted-foreground">该消息已被撤回</span>
       )
     case "unsupported":
-      return <span className="text-muted-foreground">暂不支持查看该消息</span>
+      return (
+        <span className="text-muted-foreground">
+          {body.summary || "暂不支持查看该消息"}
+        </span>
+      )
     case "system_event":
       return <span>{formatClientMessageBodySummary(body)}</span>
   }

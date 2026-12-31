@@ -45,6 +45,13 @@ func (s *grantService) Register(ctx context.Context, cmd RegisterGrantCommand) (
 	}
 	cmd.SendToken = strings.TrimSpace(cmd.SendToken)
 	cmd.Platform = strings.TrimSpace(cmd.Platform)
+	if cmd.RTCDeviceID != "" {
+		id, err := normalizeUUID(cmd.RTCDeviceID)
+		if err != nil {
+			return Grant{}, err
+		}
+		cmd.RTCDeviceID = id
+	}
 	now := s.now().UTC()
 	if len(cmd.SendToken) < minSendToken || len(cmd.SendToken) > maxSendToken ||
 		(cmd.Platform != "android" && cmd.Platform != "ios") ||
@@ -123,6 +130,9 @@ func (s *grantService) Register(ctx context.Context, cmd RegisterGrantCommand) (
 		stored.UserID = userID
 		stored.SessionID = sessionID
 		stored.InstallationID = installationID
+		if cmd.RTCDeviceID != "" {
+			stored.RTCDeviceID = cmd.RTCDeviceID
+		}
 		stored.GatewayGrantID = gatewayGrantID
 		stored.SendTokenCiphertext = ciphertext
 		stored.Platform = cmd.Platform

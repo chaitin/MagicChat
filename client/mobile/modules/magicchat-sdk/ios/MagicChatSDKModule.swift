@@ -1,9 +1,40 @@
 import ExpoModulesCore
 import Foundation
+import Network
 
 public final class MagicChatSDKModule: Module {
   private let lock = NSLock()
   private var engines: [String: Engine] = [:]
+  private var network: NWPathMonitor?
+  private var networkKey: String?
+
+  private func watchNetwork() {
+    lock.lock(); defer { lock.unlock() }
+    guard !destroyed, network == nil else { return }
+    let monitor = NWPathMonitor()
+    network = monitor
+    monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+      guard let self, let monitor else { return }
+      let available = path.status == .satisfied
+      let key = available ? path.availableInterfaces.filter { path.usesInterfaceType($0.type) }
+        .map { $0.name }.sorted().joined(separator: ",") : "offline"
+      self.lock.lock()
+      let changed = self.network === monitor && self.networkKey != key
+      if changed { self.networkKey = key }
+      self.lock.unlock()
+      if changed { self.sendEvent("onNetworkAvailable", ["available": available]) }
+    }
+    monitor.start(queue: DispatchQueue(label: "cloud.baizhi.network"))
+  }
+
+  private func stopNetwork() {
+    lock.lock()
+    let previous = network
+    network = nil
+    networkKey = nil
+    lock.unlock()
+    previous?.cancel()
+  }
   private var destroyed = false
   private var resetOffered = false
   private var productReady = false
@@ -37,7 +68,10 @@ public final class MagicChatSDKModule: Module {
 
   public func definition() -> ModuleDefinition {
     Name("MagicChatSDK")
-    Events("onFrame", "onSpeech")
+    Events("onFrame", "onSpeech", "onNetworkAvailable")
+    Constant("supportsNetworkRecovery") { true }
+    OnStartObserving("onNetworkAvailable") { self.watchNetwork() }
+    OnStopObserving("onNetworkAvailable") { self.stopNetwork() }
     AsyncFunction("prepareProduct") { (confirmed: Bool) in
       try self.prepareProduct(confirmed)
     }
@@ -48,11 +82,15 @@ public final class MagicChatSDKModule: Module {
         self.sendEvent("onSpeech", ["id": id, "stream": stream, "frame": frame])
       }
     }
+    AsyncFunction("releaseAppFile") { (uri: String) in try AppReads.releaseFile(uri) }
     AsyncFunction("readAppData") { (id: String, operation: String, value: String?) async throws -> String in
       guard let engine = self.lookup(id) else { throw BridgeError.unavailable }
       do {
         let response = try await AppReads.read(engine, operation: operation, value: value)
-        guard self.lookup(id) === engine else { throw BridgeError.unavailable }
+        guard self.lookup(id) === engine else {
+          if operation == "documentDownload" || operation == "documentOriginal" { try? AppReads.releaseFile(response) }
+          throw BridgeError.unavailable
+        }
         return response
       } catch { throw BridgeError.unavailable }
     }
@@ -104,6 +142,7 @@ public final class MagicChatSDKModule: Module {
       let pending = self.engines
       self.engines.removeAll()
       self.lock.unlock()
+      self.stopNetwork()
       pending.values.forEach { $0.close() }
     }
   }

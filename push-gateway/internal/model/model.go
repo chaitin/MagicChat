@@ -47,6 +47,18 @@ type Installation struct {
 
 func (Installation) TableName() string { return "push_installations" }
 
+// Alert credentials remain on Installation for backwards compatibility.
+// VoIP credentials have an independent lifetime and never replace alert APNs.
+type InstallationToken struct {
+	InstallationID string    `gorm:"type:uuid;primaryKey"`
+	TokenKind      string    `gorm:"primaryKey"`
+	Environment    string    `gorm:"primaryKey"`
+	ProviderToken  string    `gorm:"not null"`
+	UpdatedAt      time.Time `gorm:"not null"`
+}
+
+func (InstallationToken) TableName() string { return "push_installation_tokens" }
+
 type Grant struct {
 	ID             string       `gorm:"type:uuid;primaryKey"`
 	InstallationID string       `gorm:"type:uuid;not null;index"`
@@ -63,6 +75,10 @@ type Grant struct {
 func (Grant) TableName() string { return "push_grants" }
 
 type Job struct {
+	TokenKind         string    `gorm:"not null;default:alert"`
+	CallUUID          string    `gorm:"not null;default:''"`
+	CallExpiresAt     int64     `gorm:"not null;default:0"`
+	EventID           string    `gorm:"not null;default:''"`
 	ID                string    `gorm:"type:uuid;primaryKey"`
 	GrantID           string    `gorm:"type:uuid;not null;uniqueIndex:push_jobs_grant_idempotency_unique,priority:1"`
 	Grant             Grant     `gorm:"constraint:OnDelete:CASCADE;"`

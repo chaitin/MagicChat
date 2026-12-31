@@ -1,3 +1,4 @@
+import { documentCardPresentation } from "../../shared/resource-card.ts"
 import { cardDisplayTitle } from "../../shared/card-title.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -30,7 +31,10 @@ test("桌面端三类名片派发当前账号的资料导航，不打开浏览�
   runInNewContext(code, {
     exports,
     cardDisplayTitle,
+    documentCardPresentation,
+    ResourceCardContent: "ResourceCardContent",
     parseContactLink,
+    parseDocumentLink,
     parseTaskLink,
     HugeiconsIcon: "HugeiconsIcon",
     ContactIcon: "ContactIcon",
@@ -115,3 +119,4 @@ test("分享名片复用修改资料的secondary动效按钮，并位于主操�
     popover.indexOf("onClick={() => void handleAction()}") < popover.indexOf("<SendNamecardButton"),
   )
 })
+import { parseDocumentLink } from "../../shared/document-workspace.ts"

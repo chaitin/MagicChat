@@ -1,15 +1,15 @@
-import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import test from "node:test"
-import { runInNewContext } from "node:vm"
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
 
-import { normalizeClientMessage } from "../src/data/messages/message-normalizer.ts"
+import { normalizeClientMessage } from "../src/data/messages/message-normalizer.ts";
 import type {
   ClientChoiceMessageBody,
   ClientConversation,
   ClientMessage,
   ClientMessageChoiceState,
-} from "../src/core/models.ts"
+} from "../src/core/models.ts";
 import {
   applyMessageChoiceEvent,
   applyMessageChoiceSnapshot,
@@ -29,11 +29,11 @@ const choiceBody: ClientChoiceMessageBody = {
   ],
   selection: "multiple",
   type: "choice",
-}
+};
 
 function choiceState(
   responseCount: number,
-  myOptionIds: string[] = []
+  myOptionIds: string[] = [],
 ): ClientMessageChoiceState {
   return {
     myOptionIds,
@@ -43,7 +43,7 @@ function choiceState(
       { id: "c", responseCount: 0 },
     ],
     responseCount,
-  }
+  };
 }
 
 function choiceMessage(choice = choiceState(0)): ClientMessage {
@@ -58,7 +58,7 @@ function choiceMessage(choice = choiceState(0)): ClientMessage {
     reactions: [],
     sender: { id: "app", type: "app" },
     seq: 1,
-  }
+  };
 }
 
 function conversation(type: ClientConversation["type"]): ClientConversation {
@@ -82,36 +82,36 @@ function conversation(type: ClientConversation["type"]): ClientConversation {
     type,
     unreadCount: 0,
     visibility: "private",
-  }
+  };
 }
 
 test("choice typography keeps compact option text and 18-point controls without changing other badges", () => {
   function componentStyles(relativePath: string) {
-    const source = readFileSync(new URL(relativePath, import.meta.url), "utf8")
-    const start = source.indexOf("const styles = StyleSheet.create(")
-    assert.notEqual(start, -1)
+    const source = readFileSync(new URL(relativePath, import.meta.url), "utf8");
+    const start = source.indexOf("const styles = StyleSheet.create(");
+    assert.notEqual(start, -1);
     return runInNewContext(`${source.slice(start)}\nstyles`, {
       StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
-    })
+    });
   }
   const choice = componentStyles(
-    "../src/features/conversation/messages/message-choice.tsx"
-  )
-  const badge = componentStyles("../src/xgui/components/xgui-badge.tsx")
-  assert.equal(choice.optionLabel.fontSize, 12)
-  assert.equal(choice.optionLabel.lineHeight, 18)
-  assert.equal(choice.optionCount, undefined)
-  assert.equal(choice.optionCountText, undefined)
-  assert.equal(badge.badge.minHeight, 18)
-  assert.equal(badge.badge.minWidth, 18)
-  assert.equal(badge.text.fontSize, 12)
-  assert.equal(badge.text.lineHeight, 14)
-  assert.equal(choice.selectionControl.width, 18)
-  assert.equal(choice.selectionControl.height, 18)
-  assert.equal(choice.selectionControl.borderRadius, 9)
-  assert.equal(choice.radioDot.width, 5)
-  assert.equal(choice.radioDot.height, 5)
-})
+    "../src/features/conversation/messages/message-choice.tsx",
+  );
+  const badge = componentStyles("../src/xgui/components/xgui-badge.tsx");
+  assert.equal(choice.optionLabel.fontSize, 12);
+  assert.equal(choice.optionLabel.lineHeight, 18);
+  assert.equal(choice.optionCount, undefined);
+  assert.equal(choice.optionCountText, undefined);
+  assert.equal(badge.badge.minHeight, 18);
+  assert.equal(badge.badge.minWidth, 18);
+  assert.equal(badge.text.fontSize, 12);
+  assert.equal(badge.text.lineHeight, 14);
+  assert.equal(choice.selectionControl.width, 18);
+  assert.equal(choice.selectionControl.height, 18);
+  assert.equal(choice.selectionControl.borderRadius, 9);
+  assert.equal(choice.radioDot.width, 5);
+  assert.equal(choice.radioDot.height, 5);
+});
 
 test("normalizes valid choice bodies and legacy null answers", () => {
   const message = normalizeClientMessage({
@@ -138,11 +138,11 @@ test("normalizes valid choice bodies and legacy null answers", () => {
     id: "message",
     sender: { id: "app", type: "app" },
     seq: 1,
-  })
+  });
 
-  assert.equal(message.body.type, "choice")
-  assert.deepEqual(message.choice?.myOptionIds, [])
-})
+  assert.equal(message.body.type, "choice");
+  assert.deepEqual(message.choice?.myOptionIds, []);
+});
 
 test("turns invalid choice bodies into unsupported messages", () => {
   const message = normalizeClientMessage({
@@ -158,9 +158,9 @@ test("turns invalid choice bodies into unsupported messages", () => {
     id: "message",
     sender: { id: "app", type: "app" },
     seq: 1,
-  })
-  assert.deepEqual(message.body, { type: "unsupported" })
-})
+  });
+  assert.deepEqual(message.body, { type: "unsupported" });
+});
 
 test("rejects invalid state on an otherwise valid choice message", () => {
   assert.throws(() =>
@@ -185,8 +185,8 @@ test("rejects invalid state on an otherwise valid choice message", () => {
       id: "message",
       sender: { id: "app", type: "app" },
       seq: 1,
-    })
-  )
+    }),
+  );
 
   assert.throws(() =>
     normalizeClientMessage({
@@ -213,36 +213,41 @@ test("rejects invalid state on an otherwise valid choice message", () => {
       id: "message",
       sender: { id: "app", type: "app" },
       seq: 1,
-    })
-  )
-})
+    }),
+  );
+});
 
 test("keeps single and multiple drafts in body option order", () => {
   assert.deepEqual(
     updateMessageChoiceDraft({ ...choiceBody, selection: "single" }, [], "b"),
-    ["b"]
-  )
-  assert.deepEqual(updateMessageChoiceDraft(choiceBody, ["c"], "a"), ["a", "c"])
-  assert.deepEqual(updateMessageChoiceDraft(choiceBody, ["a", "c"], "c"), ["a"])
-  assert.equal(isMessageChoiceAnswered(choiceState(0)), false)
-  assert.equal(isMessageChoiceAnswered(choiceState(1, ["a"])), true)
-})
+    ["b"],
+  );
+  assert.deepEqual(updateMessageChoiceDraft(choiceBody, ["c"], "a"), [
+    "a",
+    "c",
+  ]);
+  assert.deepEqual(updateMessageChoiceDraft(choiceBody, ["a", "c"], "c"), [
+    "a",
+  ]);
+  assert.equal(isMessageChoiceAnswered(choiceState(0)), false);
+  assert.equal(isMessageChoiceAnswered(choiceState(1, ["a"])), true);
+});
 
 test("never regresses counts or replaces a saved answer with empty state", () => {
-  const current = choiceMessage(choiceState(3))
+  const current = choiceMessage(choiceState(3));
   const olderWithAnswer = applyMessageChoiceState(
     current,
-    choiceState(2, ["a"])
-  )
-  assert.equal(olderWithAnswer.choice?.responseCount, 3)
-  assert.deepEqual(olderWithAnswer.choice?.myOptionIds, ["a"])
+    choiceState(2, ["a"]),
+  );
+  assert.equal(olderWithAnswer.choice?.responseCount, 3);
+  assert.deepEqual(olderWithAnswer.choice?.myOptionIds, ["a"]);
 
   const newerWithoutAnswer = applyMessageChoiceState(
     olderWithAnswer,
-    choiceState(4)
-  )
-  assert.equal(newerWithoutAnswer.choice?.responseCount, 4)
-  assert.deepEqual(newerWithoutAnswer.choice?.myOptionIds, ["a"])
+    choiceState(4),
+  );
+  assert.equal(newerWithoutAnswer.choice?.responseCount, 4);
+  assert.deepEqual(newerWithoutAnswer.choice?.myOptionIds, ["a"]);
 
   const mismatched = {
     ...choiceState(5),
@@ -251,68 +256,77 @@ test("never regresses counts or replaces a saved answer with empty state", () =>
       { id: "b", responseCount: 0 },
       { id: "missing", responseCount: 0 },
     ],
-  }
+  };
   assert.equal(
     applyMessageChoiceState(newerWithoutAnswer, mismatched),
-    newerWithoutAnswer
-  )
-})
+    newerWithoutAnswer,
+  );
+});
 
 test("uses actor options only for the current user's realtime event", () => {
-  const base = choiceMessage(choiceState(1, ["a"]))
+  const base = choiceMessage(choiceState(1, ["a"]));
   const event = {
     actorOptionIds: ["b"],
     actorUserId: "me",
     choice: choiceState(2),
     conversationId: "conversation",
     messageId: "message",
-  }
+  };
   assert.deepEqual(
     applyMessageChoiceEvent(base, event, "me").choice?.myOptionIds,
-    ["b"]
-  )
+    ["b"],
+  );
   assert.deepEqual(
     applyMessageChoiceEvent(base, event, "other").choice?.myOptionIds,
-    ["a"]
-  )
-})
+    ["a"],
+  );
+});
 
 test("applies active, revoked, and deleted reconnect snapshots", () => {
-  const base = choiceMessage(choiceState(0))
+  const base = choiceMessage(choiceState(0));
   const active = applyMessageChoiceSnapshot(base, {
     choice: choiceState(1, ["a"]),
     conversationId: "conversation",
     messageId: "message",
     status: "active",
-  })
-  assert.deepEqual(active?.choice?.myOptionIds, ["a"])
+  });
+  assert.deepEqual(active?.choice?.myOptionIds, ["a"]);
 
   const revoked = applyMessageChoiceSnapshot(base, {
     choice: null,
     conversationId: "conversation",
     messageId: "message",
     status: "revoked",
-  })
-  assert.deepEqual(revoked?.body, { type: "revoked" })
-  assert.equal(revoked?.choice, undefined)
+  });
+  assert.deepEqual(revoked?.body, { type: "revoked" });
+  assert.equal(revoked?.choice, undefined);
 
   const deleted = applyMessageChoiceSnapshot(base, {
     choice: null,
     conversationId: "conversation",
     messageId: "message",
     status: "deleted",
-  })
-  assert.equal(deleted, null)
-})
+  });
+  assert.equal(deleted, null);
+});
 
 test("mobile choice options never render response-count badges", () => {
-  const choice = readFileSync(new URL(
-    "../src/features/conversation/messages/message-choice.tsx",
-    import.meta.url
-  ), "utf8")
-  assert.doesNotMatch(choice, /\b(?:XGUIBadge|responseCount|showResponseCounts?)\b/)
-  assert.match(choice, /accessibilityState=\{\{ checked: selected, disabled \}\}/)
-  assert.match(choice, /await onRespond\(selectedOptionIds\)/)
+  const choice = readFileSync(
+    new URL(
+      "../src/features/conversation/messages/message-choice.tsx",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    choice,
+    /\b(?:XGUIBadge|responseCount|showResponseCounts?)\b/,
+  );
+  assert.match(
+    choice,
+    /accessibilityState=\{\{ checked: selected, disabled \}\}/,
+  );
+  assert.match(choice, /await onRespond\(selectedOptionIds\)/);
   for (const path of [
     "../src/features/conversation/sdk-conversation-screen.tsx",
     "../src/features/conversation/messages/message-list.tsx",
@@ -322,10 +336,10 @@ test("mobile choice options never render response-count badges", () => {
   ]) {
     assert.doesNotMatch(
       readFileSync(new URL(path, import.meta.url), "utf8"),
-      /showChoiceResponseCounts|shouldShowMessageChoiceResponseCounts/
-    )
+      /showChoiceResponseCounts|shouldShowMessageChoiceResponseCounts/,
+    );
   }
-})
+});
 
 test("choice unread wins mention ties and removes duplicate choice prefix", () => {
   const tied = {

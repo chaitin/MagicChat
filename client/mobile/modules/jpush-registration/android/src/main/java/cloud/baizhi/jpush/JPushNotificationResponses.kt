@@ -63,7 +63,7 @@ object JPushNotificationResponses {
     val event = source.optString("event").trim()
     val grantId = source.optString("grant_id").trim()
     val routeToken = source.optString("route_token").trim()
-    if (event != "message.created" || grantId.isEmpty() || routeToken.length < 32) {
+    if (event !in listOf("message.created", "rtc.invitation.created", "rtc.invitation.cancelled") || grantId.isEmpty() || routeToken.length < 32) {
       return null
     }
     return JSONObject().apply {

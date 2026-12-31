@@ -40,7 +40,11 @@ describe("document image API", () => {
     })
     expect(fetcher).toHaveBeenCalledWith(
       "/api/client/temporary-files",
-      expect.objectContaining({ credentials: "include", method: "POST" })
+      expect.objectContaining({
+        credentials: "include",
+        method: "POST",
+        headers: { "X-MagicChat-UI-Version": "1" },
+      })
     )
     const body = fetcher.mock.calls[0]?.[1]?.body as FormData
     expect(body.get("file")).toBe(file)

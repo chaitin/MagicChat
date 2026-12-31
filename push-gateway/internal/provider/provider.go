@@ -13,6 +13,10 @@ type Registration struct {
 }
 
 type Notification struct {
+	TokenKind         string
+	CallUUID          string
+	CallExpiresAt     int64
+	EventID           string
 	ID                string
 	Token             string
 	Platform          string

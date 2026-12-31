@@ -1,8 +1,9 @@
 appId: chat.jiying.desktop.next
 productName: 即应
-artifactName: "Jiying-Desktop-Preview-${version}-win-${arch}.${ext}"
+artifactName: "Jiying-Desktop-${version}-win-${arch}.${ext}"
 asar: true
 asarUnpack:
+  - out/native/**/*
   - "**/@chaitin/snapkit/native/*.node"
 electronDownload:
   mirrorOptions:
@@ -15,6 +16,8 @@ publish:
   url: https://assets.jiying.chat/releases/desktop/
 # 各平台保留应用文件白名单，并排除其他目标的原生模块。
 extraResources:
+  - from: ../integrations/dist
+    to: integrations
   # Worker 使用独立 Node 解析器，必须与 WASM、ws 一同放在 ASAR 外。
   - from: test-results/sdk-runtime/sdk/entry.mjs
     to: sdk/entry.mjs
@@ -32,8 +35,6 @@ extraResources:
     to: tray-color.png
   - from: resources/tray-color@2x.png
     to: tray-color@2x.png
-extraMetadata:
-  description: 即应新桌面客户端 Windows 预览版
 win:
   files:
     - out/**/*
@@ -53,17 +54,21 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   shortcutName: 即应
-  uninstallDisplayName: 即应新桌面客户端预览版
+  uninstallDisplayName: 即应
 mac:
   files:
     - out/**/*
     - package.json
     - "!**/@chaitin/snapkit/native/snapkit-{win32,linux}-*.node"
   icon: resources/AppIcon.icon
-  artifactName: "Jiying-Desktop-Preview-${version}-mac-${arch}.${ext}"
+  artifactName: "Jiying-Desktop-${version}-mac-${arch}.${ext}"
   extendInfo:
+    NSMicrophoneUsageDescription: 即应需要使用麦克风进行语音通话和会议
+    NSCameraUsageDescription: 即应需要使用摄像头进行视频会议
     LSUIElement: false
     LSBackgroundOnly: false
+  entitlements: resources/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
   hardenedRuntime: true
   notarize: true
   target:
@@ -81,7 +86,7 @@ linux:
     - "!**/@chaitin/snapkit/native/snapkit-linux-!(${arch}).node"
   icon: resources/icon.png
   category: Network;Chat
-  artifactName: "Jiying-Desktop-Preview-${version}-linux-${arch}.${ext}"
+  artifactName: "Jiying-Desktop-${version}-linux-${arch}.${ext}"
   target:
     - target: AppImage
       arch:

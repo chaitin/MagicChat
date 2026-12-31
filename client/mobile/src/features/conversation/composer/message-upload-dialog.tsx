@@ -1,14 +1,15 @@
-import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
-import { AppIcon } from "@/components/icons/app-icon"
-import { iconSizes } from "@/components/icons/icon-metrics"
-import { useRef, useState } from "react"
-import { Image, StyleSheet, View } from "react-native"
-import { Text } from "@/components/mi-sans-text"
-import { useVideoPlayer, VideoView } from "expo-video"
+import { useVideoAudioFocus } from "@/infrastructure/audio/use-video-audio-focus";
+import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon";
+import { AppIcon } from "@/components/icons/app-icon";
+import { iconSizes } from "@/components/icons/icon-metrics";
+import { useRef, useState } from "react";
+import { Image, StyleSheet, View } from "react-native";
+import { Text } from "@/components/mi-sans-text";
+import { useVideoPlayer, VideoView } from "expo-video";
 
-import type { PreparedClientMessageUpload } from "@/data/messages/message-upload"
-import { formatFileSize } from "@/domain/messages/message-presenter"
-import { XGUIActionSheet, useXGUITheme } from "@/xgui"
+import type { PreparedClientMessageUpload } from "@/data/messages/message-upload";
+import { formatFileSize } from "@/domain/messages/message-presenter";
+import { XGUIActionSheet, useXGUITheme } from "@/xgui";
 
 export function MessageUploadDialog({
   onCancel,
@@ -16,50 +17,50 @@ export function MessageUploadDialog({
   selections,
   sending,
 }: {
-  onCancel: () => void
-  onConfirm: () => void
-  selections: readonly PreparedClientMessageUpload[]
-  sending: boolean
+  onCancel: () => void;
+  onConfirm: () => void;
+  selections: readonly PreparedClientMessageUpload[];
+  sending: boolean;
 }) {
-  const { colors } = useXGUITheme()
+  const { colors } = useXGUITheme();
   const [presentation, setPresentation] = useState(() => ({
     displaySelections: selections,
     open: selections.length > 0,
     sourceSelections: selections,
-  }))
-  const cancelAfterCloseRef = useRef(false)
+  }));
+  const cancelAfterCloseRef = useRef(false);
 
   const selectionsChanged =
     presentation.sourceSelections.length !== selections.length ||
     selections.some(
-      (selection, index) => presentation.sourceSelections[index] !== selection
-    )
+      (selection, index) => presentation.sourceSelections[index] !== selection,
+    );
   if (selectionsChanged) {
     setPresentation({
       displaySelections:
         selections.length > 0 ? selections : presentation.displaySelections,
       open: selections.length > 0,
       sourceSelections: selections,
-    })
+    });
   }
 
-  const { displaySelections } = presentation
-  if (displaySelections.length === 0) return null
+  const { displaySelections } = presentation;
+  if (displaySelections.length === 0) return null;
 
   const isImage = displaySelections.every(
-    (selection) => selection.kind === "image"
-  )
-  const firstSelection = displaySelections[0]
-  if (!firstSelection) return null
+    (selection) => selection.kind === "image",
+  );
+  const firstSelection = displaySelections[0];
+  if (!firstSelection) return null;
   const isVideo =
-    displaySelections.length === 1 && firstSelection.kind === "video"
+    displaySelections.length === 1 && firstSelection.kind === "video";
   const title = isImage
     ? displaySelections.length > 1
       ? `发送 ${displaySelections.length} 张图片`
       : "发送图片"
     : isVideo
       ? "发送视频"
-      : "发送文件"
+      : "发送文件";
 
   return (
     <XGUIActionSheet
@@ -75,21 +76,21 @@ export function MessageUploadDialog({
       cancelDisabled={sending}
       onAnimationComplete={(open) => {
         if (open) {
-          cancelAfterCloseRef.current = false
-          return
+          cancelAfterCloseRef.current = false;
+          return;
         }
         setPresentation((current) => ({
           ...current,
           displaySelections: [],
-        }))
-        if (!cancelAfterCloseRef.current) return
-        cancelAfterCloseRef.current = false
-        onCancel()
+        }));
+        if (!cancelAfterCloseRef.current) return;
+        cancelAfterCloseRef.current = false;
+        onCancel();
       }}
       onOpenChange={(open) => {
-        if (open || sending) return
-        cancelAfterCloseRef.current = true
-        setPresentation((current) => ({ ...current, open: false }))
+        if (open || sending) return;
+        cancelAfterCloseRef.current = true;
+        setPresentation((current) => ({ ...current, open: false }));
       }}
       open={presentation.open}
       title={title}
@@ -116,7 +117,8 @@ export function MessageUploadDialog({
           <View style={styles.videoContainer}>
             <VideoUploadPreview uri={firstSelection.upload.uri} />
             <Text style={[styles.fileSize, { color: colors.textPlaceholder }]}>
-              {firstSelection.upload.name} · {formatFileSize(firstSelection.upload.sizeBytes)}
+              {firstSelection.upload.name} ·{" "}
+              {formatFileSize(firstSelection.upload.sizeBytes)}
             </Text>
           </View>
         ) : (
@@ -129,7 +131,11 @@ export function MessageUploadDialog({
               },
             ]}
           >
-            <AppIcon icon={File01Icon} color={colors.textSecondary} size={iconSizes.list} />
+            <AppIcon
+              icon={File01Icon}
+              color={colors.textSecondary}
+              size={iconSizes.list}
+            />
             <View style={styles.fileText}>
               <Text
                 numberOfLines={1}
@@ -137,7 +143,9 @@ export function MessageUploadDialog({
               >
                 {firstSelection.upload.name}
               </Text>
-              <Text style={[styles.fileSize, { color: colors.textPlaceholder }]}>
+              <Text
+                style={[styles.fileSize, { color: colors.textPlaceholder }]}
+              >
                 {formatFileSize(firstSelection.upload.sizeBytes)}
               </Text>
             </View>
@@ -145,20 +153,21 @@ export function MessageUploadDialog({
         )}
       </View>
     </XGUIActionSheet>
-  )
+  );
 }
 
 function VideoUploadPreview({ uri }: { uri: string }) {
-  const player = useVideoPlayer(uri)
+  const player = useVideoPlayer(uri);
+  const audioAllowed = useVideoAudioFocus(player);
   return (
     <VideoView
       contentFit="contain"
       fullscreenOptions={{ enable: true }}
-      nativeControls
+      nativeControls={audioAllowed}
       player={player}
       style={styles.video}
     />
-  )
+  );
 }
 
 const styles = StyleSheet.create({
@@ -211,4 +220,4 @@ const styles = StyleSheet.create({
   videoContainer: {
     gap: 10,
   },
-})
+});

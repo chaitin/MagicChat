@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MagicChat · 完整压测矩阵</title>
+<style>
+:root{font:14px/1.6 system-ui,-apple-system,"PingFang SC",sans-serif;color:#243148;background:#f3f5f9;color-scheme:light}*{box-sizing:border-box}body{margin:0}main{max-width:1480px;margin:auto;padding:32px 28px 80px}h1{font-size:29px;letter-spacing:-.7px;margin:6px 0}h2{font-size:18px;margin:0}p{margin:8px 0}.eyebrow{font-size:12px;letter-spacing:2px;color:#5162b1;font-weight:700}.muted{color:#69758a}.card{background:white;border:1px solid #dfe4ee;border-radius:12px;padding:22px;margin-top:20px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px}.summary{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:20px 0}.stat{background:white;border:1px solid #dfe4ee;border-radius:10px;padding:16px}.stat b{display:block;font-size:26px;color:#283c74}.stat span{color:#69758a}.progress{height:7px;background:#dfe4ee;border-radius:9px;overflow:hidden}.progress i{display:block;background:#586bd7;height:100%}.filters{display:flex;align-items:end;gap:16px;flex-wrap:wrap}label{display:flex;flex-direction:column;gap:5px;font-weight:600}select,input,button{font:inherit;border:1px solid #cdd5e3;border-radius:6px;background:white;padding:7px 10px;color:inherit}button{cursor:pointer}button:hover,select:hover{border-color:#7180cb}a{color:#405bb4;text-decoration:none}a:hover{text-decoration:underline}.tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #e4e9f1;margin:18px 0}.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;padding:9px 13px}.tabs button[aria-selected="true"]{border-bottom-color:#5367ce;color:#4055bb;background:#f1f3fe}.table-wrap{overflow:auto;max-height:660px;border:1px solid #e2e7ef;border-radius:8px;margin-top:14px}table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px;font-variant-numeric:tabular-nums}th,td{padding:10px 12px;text-align:right;border-bottom:1px solid #e9edf4;white-space:nowrap}th{position:sticky;top:0;background:#f5f7fb;z-index:1;font-weight:600;color:#516077;white-space:normal;min-width:106px;max-width:170px}th small{display:block;font-weight:400}th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:#fff;z-index:1}th:first-child{background:#f5f7fb;z-index:2}tbody tr:hover td{background:#f8faff}td small{display:block;color:#8190a3;font-size:11px}.badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:5px;background:#edf0f6;color:#62718a}.screened{background:#e8f4ed;color:#26714a}.below_target,.failed{background:#fff0ee;color:#aa4131}.invalid,.incomplete{background:#fff5da;color:#91670a}.running{background:#e9edff;color:#425cb2}.chart{width:100%;height:auto;max-height:390px;margin-top:12px}.legend{display:flex;gap:20px;align-items:center;flex-wrap:wrap}.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--color);margin-right:7px}.chart-note{font-size:12px;color:#69758a}.links{display:flex;gap:14px;flex-wrap:wrap}.details-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:7px 20px;margin-top:12px}.metric{border-bottom:1px solid #e8ecf3;padding:6px 0;overflow-wrap:anywhere;display:flex;gap:12px;justify-content:space-between}.metric b{font-variant-numeric:tabular-nums;white-space:nowrap}.metric small{display:block;color:#7a8698;font-size:11px}.notice{border-left:3px solid #7e8bcd;padding-left:13px}.empty{padding:44px;text-align:center;color:#69758a}details summary{cursor:pointer;font-weight:600}#detailSelect{max-width:100%}#metric{max-width:650px}footer{margin-top:24px;color:#69758a;font-size:12px}@media(max-width:700px){main{padding:20px 12px}.summary{grid-template-columns:repeat(2,1fr)}.top{align-items:start;flex-direction:column}.card{padding:14px}h1{font-size:24px}#metric{max-width:100%}}@media print{body{background:white}.filters,.tabs,button{display:none}.table-wrap{max-height:none;overflow:visible}.card{break-inside:avoid}main{padding:0}}
+
+#chart{position:relative}#chart [data-chart-point]{cursor:crosshair;outline:none}#chart [data-chart-point]:focus{stroke:#243148;stroke-width:3}
+#chartTooltip{position:fixed;z-index:20;width:360px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:16px 18px;border:1px solid #d7dfed;border-radius:10px;background:rgba(255,255,255,.98);box-shadow:0 8px 32px #23365624;pointer-events:none;font-size:12px;font-variant-numeric:tabular-nums}#chartTooltip[hidden]{display:none}#chartTooltip>strong{display:block;font-size:14px;line-height:1.6}#chartTooltip section{border-top:1px solid #e5e9f1;padding-top:8px;margin-top:9px}.tooltip-subtitle{color:#69758a;margin:3px 0}.tooltip-value{display:flex;gap:10px;align-items:center}.tooltip-value>span:first-child{min-width:65px}.tooltip-value i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}.tooltip-value b{font-size:15px}.tooltip-runs>div{display:flex;gap:12px;align-items:center}.tooltip-runs>div>span:last-child{color:#69758a;margin-left:auto}.tooltip-runs b{font-weight:500}#category{max-width:260px}#metricCount{font-size:12px}
+
+.dimension-filters{display:grid;grid-template-columns:minmax(235px,1fr) minmax(420px,2fr);gap:16px;margin-bottom:20px}.dimension-filter{margin:0;padding:14px 16px;border:1px solid #dfe5ef;border-radius:9px;min-width:0}.dimension-filter legend{font-weight:650;padding:0 6px}.dimension-filter legend span{font-weight:400;font-size:12px;color:#7d899b;margin-left:6px}.dimension-options{display:flex;gap:8px;flex-wrap:wrap}.dimension-chip{display:flex;flex-direction:row;align-items:center;gap:7px;font-weight:500;padding:6px 10px;border:1px solid #dbe2ee;border-radius:6px;cursor:pointer;font-size:13px;background:#fff}.dimension-chip:has(input:checked){background:#f0f3ff;border-color:#7b89d0;color:#344ba7}.dimension-chip input{accent-color:#5367ce;width:14px;height:14px;margin:0;padding:0;cursor:pointer}.selection-tools{display:flex;align-items:center;gap:8px;margin-top:10px}.selection-tools button{font-size:12px;padding:2px 6px;border:0;background:transparent;color:#5268bc}.selection-count{margin-left:auto;color:#78869b;font-size:12px}.detail-controls{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:16px 0}.detail-controls label{min-width:280px}.detail-controls button{font-size:12px;padding:6px 10px}.run-identity{margin-top:20px}.run-identity strong{margin-left:10px;font-weight:600}.run-identity p{font-size:12px}.detail-tabs{margin-bottom:12px}.detail-tabs span{font-size:11px;background:#eef1f7;color:#738198;border-radius:4px;padding:2px 5px;margin-left:4px}.detail-summary{font-size:12px}.metric-category{border:1px solid #e0e6ef;border-radius:8px;margin-top:10px;overflow:hidden}.metric-category>summary{display:flex;align-items:center;gap:10px;padding:13px 16px;background:#f8faff;list-style:none}.metric-category>summary::-webkit-details-marker{display:none}.metric-category>summary::before{content:"▸";color:#7e8ca1}.metric-category[open]>summary::before{content:"▾"}.metric-category>summary>span{font-weight:400;color:#8190a4;font-size:12px;margin-left:auto}.detail-table-wrap{border:0;border-radius:0;margin:0;max-height:460px}.detail-table th,.detail-table td{min-width:100px;font-size:12px}.detail-table tbody th{position:sticky;left:0;top:auto;z-index:1;text-align:left;background:#fff;font-weight:500;min-width:240px;max-width:440px;white-space:normal;line-height:1.6}.detail-table thead th:first-child{min-width:240px;max-width:440px}.detail-table td.unit-cell{text-align:center;color:#7a879b;min-width:65px}.metadata .details-grid{padding:0 16px 16px}.raw-links{padding:16px}.metric-category summary:focus-visible,.dimension-chip:focus-within{outline:2px solid #5367ce;outline-offset:2px}
+@media(max-width:900px){.dimension-filters{grid-template-columns:1fr}.detail-controls{align-items:stretch;flex-direction:column}.detail-controls label{min-width:0}.detail-table tbody th{min-width:185px}.detail-table thead th:first-child{min-width:185px}}
+
+.comparison-heading{margin-top:0}.comparison-heading h2{font-size:17px}.comparison-heading p{max-width:1080px;font-size:12px}#comparison{min-width:0;table-layout:fixed;width:100%}#comparison thead .comparison-groups th{height:42px;text-align:center;background:#edf2fa}#comparison thead .comparison-groups th:first-child{text-align:left}#comparison .comparison-columns th{top:42px;background:#f6f8fc;min-width:0;text-align:right}#comparison tbody td{font-variant-numeric:tabular-nums}#comparison thead th[rowspan]{vertical-align:middle}#comparison .comparison-groups th[colspan]{border-bottom:1px solid #d5deed}#comparison thead .comparison-groups th[colspan]:last-of-type{background:#edf5f5}
+
+#comparison .server-divider{border-left:2px solid #9aacc8}#comparison thead .server-divider{border-left-color:#8ba0bf}
+
+#comparison th,#comparison td{min-width:0;max-width:none;padding:9px 5px;white-space:normal;overflow-wrap:anywhere;line-height:1.55;font-size:clamp(10px,.9vw,13px)}#comparison td small{font-size:clamp(9px,.8vw,11px);line-height:1.5;margin-top:3px}#comparison td small span{white-space:nowrap}#comparison th small{font-size:11px}#comparison .badge{max-width:100%;padding:2px 5px;white-space:normal;overflow-wrap:anywhere;font-size:11px}#comparison tbody td:first-child{position:static}#comparison thead th{position:sticky;left:auto;z-index:3}#comparison .comparison-groups th:first-child{position:sticky;left:auto}#comparison .comparison-groups th{height:42px}#comparison tbody td:first-child strong{white-space:nowrap}.comparison-wrap{width:100%;max-width:100%}
+@media(max-width:700px){#comparison tbody td:first-child strong{white-space:normal}#comparison th,#comparison td{padding:7px 2px;font-size:10px}#comparison td small{font-size:9px}#comparison .badge{font-size:9px;padding:2px}#comparison th small{font-size:9px}#comparison td small span{white-space:normal}}
+</style>
+<main>
+<div class="top"><div><div class="eyebrow">MAGICCHAT / 压测报告</div><h1>2–100 人完整压测矩阵</h1><p class="muted" id="subtitle"></p></div><div class="links"><a id="curvesLink" href="curves.svg">全部曲线 SVG</a><a href="comparison-zh.csv">明细 CSV</a><a href="repetitions-zh.csv">重复统计 CSV</a><a href="results.json">JSON</a><button id="refresh">刷新</button></div></div>
+<div class="summary" id="summary"></div><div class="progress" aria-label="执行进度"><i id="progress"></i></div><p class="muted" id="current"></p>
+<section class="card"><div class="comparison-heading"><h2>客户端与服务端 · 平均指标</h2><p class="muted">每次运行取实测稳态平均值；汇总时取所选独立重复平均值的算术平均，下方显示稳态采样最低值–峰值，汇总时取所选重复的整体范围；悬停可查看范围口径。客户端带宽为视频 RTP，服务端为 SFU 媒体入口／出口。客户端内存为浏览器进程树 RSS 合计，服务端为 SFU 容器内存。观看帧率取视频实际呈现帧率。</p></div><div class="table-wrap comparison-wrap" tabindex="0" role="region" aria-label="压测比较"><table id="comparison"></table></div>
+</section>
+<section class="card" aria-label="曲线图与筛选"><div class="dimension-filters"><fieldset class="dimension-filter" id="quality"><legend>分辨率 <span>可多选</span></legend><div class="dimension-options"></div><div class="selection-tools"><button type="button" data-select="all">全选</button><button type="button" data-select="none">清空</button><span class="selection-count"></span></div></fieldset><fieldset class="dimension-filter" id="count"><legend>参会人数 <span>可多选</span></legend><div class="dimension-options"></div><div class="selection-tools"><button type="button" data-select="all">全选</button><button type="button" data-select="none">清空</button><span class="selection-count"></span></div></fieldset></div><div class="filters"><label>重复次数<select id="repeat"><option value="summary">汇总：主值与范围</option><option value="all">每次运行</option></select></label><label>统计口径<select id="stat"><option value="default">质量与资源关键值</option><option value="mean">平均值</option><option value="p95">第95百分位</option><option value="peak">峰值</option><option value="min">最低值</option></select></label><label>指标分类<select id="category"><option value="">全部分类</option></select></label><label>搜索指标<input id="search" type="search" placeholder="指标名称 / 字段名"></label></div>
+<div class="tabs" role="tablist" aria-label="指标视图" id="tabs"></div>
+<div class="top"><div><h2 id="viewTitle">总览</h2><p class="muted" id="metricCount"></p><p class="muted">按人数排序，三档分辨率相邻。汇总时平均值 / 第95百分位 取各次中位数，峰值取各次最大值，下方显示重复间范围。</p></div><label>曲线指标<select id="metric"></select></label></div>
+<div class="legend" id="chartLegend"><span data-quality="360p" style="--color:#5167d5">360p</span><span data-quality="720p" style="--color:#15938b">720p</span><span data-quality="1080p" style="--color:#c27d22">1080p</span><span style="--color:#bd4434">实心红点：含未通过 / 无效运行</span></div>
+<div id="chart"></div><div id="chartTooltip" role="tooltip" hidden></div><p class="chart-note">鼠标沿曲线移动或聚焦数据点可查看对应人数的各分辨率及每次重复结果，触屏可点按。提示仅显示实际测试人数的数据。点为所选指标的重复汇总值（峰值取最大、最低值取最小，其他取中位数），竖线为重复间最小–最大值；单次数据按原值显示。失败和发生器无效的数据均保留，可用于排查，不能作为同等质量的容量结论。</p>
+<button id="exportChart">下载当前曲线 SVG</button>
+</section>
+<section class="card"><div class="top"><h2>单次运行 · 实测指标</h2><select id="detailSelect" aria-label="选择运行"></select></div><p class="muted">按对象及指标类别查看，同一指标的均值、分位值和峰值并排对比。曲线中的人数与分辨率筛选也用于选择本次运行。</p><div class="detail-controls"><label>搜索本次运行数据<input id="detailSearch" type="search" placeholder="例如：内存、帧率、协程"></label><div class="links"><button type="button" id="expandDetails">展开当前分类</button><button type="button" id="collapseDetails">收起当前分类</button></div></div><div id="detail"></div></section>
+<section class="card"><details><summary>测试条件、数据口径与门槛</summary><div id="conditions"></div><p>解码与呈现第5百分位 ≥ 27 帧/秒，RTP 冻结 ≤ 1%，目标分辨率时间占比 ≥ 95%，采样时间覆盖率 ≥ 99%，打开至媒体就绪 ≤ 120 秒；容器处理器用量第95百分位 ≤ 配额 70%，容器内存峰值 ≤ 配额 80%。发生器提交 ≥ 29 帧/秒、无写错误，离会后租约和未确认房间均归零。每个条件独立计算，不把秒级采样当作独立重复。</p><p>“表内初筛通过”仅指这些自动检查；真实音频听感、可听首句时延、各档长稳及发布验收另外执行。同一物理机上的 Chrome DUT 和 Linux 容器共享宿主资源，结果按本地测试标注。</p><p>浏览器 RSS 为进程树相加，可能重复计算共享页；JS heap 单列；容器内存与进程 RSS 单列。RTP 媒体带宽和容器网卡带宽分别统计。SFU 转发压缩媒体，帧率以端侧实际编码、解码和呈现为准。音频全窗口与源时钟内部发言指标分别保存。</p><p>网络、I/O、运行时、数据库等附加指标均保留原始时间戳；累计量按稳态窗口内相邻计数差分，计数重置不产生负速率。峰值为实际采样窗口的最大值：客户端约 1 秒采样，容器与 SFU 约 5 秒采样；带宽与 CPU 为对应间隔的差分或采样值，不能代表间隔内未观测到的瞬时尖峰。统计查询与采集自身开销包含在对应角色用量中。完整重测范围及独立重复次数见本批次计划，纯语音、60 分钟长稳和公网条件分别执行。</p></details></section>
+<footer id="footer"></footer>
+</main>
+<script id="data" type="application/json">__REPORT_DATA__</script>
+<script>
+'use strict';
+const D=JSON.parse(document.getElementById('data').textContent), $=id=>document.getElementById(id);
+if(['configured-24','configured-15'].includes(D.plan.fps_policy)){
+  const conditions=$('conditions').parentElement;
+  conditions.querySelector('p').textContent='采集与编码配置 24 fps（源码快照核验），发生器供帧 ≥ 23.5 fps；实际观看与解码帧率、P5、冻结和最长帧间隔分别记录。主画面达到所选分辨率、小窗口 360p 的采样占比 ≥ 95%；冻结 ≤ 1%，采样覆盖 ≥ 99%，媒体就绪 ≤ 120 秒；容器 CPU P95 ≤ 配额 70%，内存峰值 ≤ 配额 80%；发生器无写错误，离会租约与未确认房间归零。';
+  if(D.plan.camera_profile){
+    conditions.querySelector('p').textContent='主画面采集与编码配置 '+(D.plan.fps_policy==='configured-15'?15:24)+' fps，小窗口 180p／5 fps（源码快照核验）；实际帧率、P5、冻结和最长帧间隔分别记录。发生器主层供帧 ≥ '+(D.plan.fps_policy==='configured-15'?14.5:23.5)+' fps；主／小窗口尺寸匹配 ≥ 95%，采样覆盖 ≥ 99%，媒体就绪 ≤ 120 秒；容器 CPU P95 ≤ 配额 70%，内存峰值 ≤ 配额 80%；无写错误，离会清理归零。';
+  }
+
+}
+const titles={overview:'总览',client:'客户端',server:'服务端',generator:'发生器与业务',network:'网络与音频',host:'宿主机',experiment:'配置与采样',custom:'全部指标'};
+const states={pending:'待执行',running:'运行中',completed:'已结束',failed:'脚本失败',below_target:'未达门槛',invalid:'发生器 / 环境无效',incomplete:'证据未齐',screened:'表内初筛通过',stopped:'已停止',blocked:'已停止',interrupted:'已中断'};
+const colors={'360p':'#5167d5','720p':'#15938b','1080p':'#c27d22'};
+const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const numeric=x=>typeof x==='number'&&Number.isFinite(x), badge=s=>`<span class="badge ${esc(s)}">${esc(states[s]||s)}</span>`;
+const label=k=>D.field_labels[k]||D.metrics[k]?.[0]||'指标', unit=k=>D.metrics[k]?.[1]||'', fmt=(v,k)=>numeric(v)?(unit(k)==='ratio'?(v*100).toFixed(2)+'%':v.toLocaleString('zh-CN',{maximumFractionDigits:2})):'';
+function displayValue(value){return value.split(',').map(part=>D.value_labels[part.trim()]||part).join('、')}
+const median=xs=>{const a=[...xs].sort((a,b)=>a-b),n=a.length;return n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2};
+let view='overview',detailView='client';
+if(!D.rows.length)$('curvesLink').hidden=true;
+function aggregate(xs,key){return /_peak(?:_|$)/.test(key)?Math.max(...xs):/_min(?:_|$)/.test(key)?Math.min(...xs):median(xs)}
+const metricFamilies=new Map();
+for(const key of Object.keys(D.metrics)){
+  const match=key.match(/_(mean|p95|p50|p5|peak|min|max)(?=_|$)/);
+  if(!match)continue;
+  const stem=key.slice(0,match.index)+'_{stat}'+key.slice(match.index+match[0].length);
+  if(!metricFamilies.has(stem))metricFamilies.set(stem,{});
+  metricFamilies.get(stem)[match[1]]=key;
+}
+const familyByKey=new Map();
+for(const family of metricFamilies.values())if(Object.keys(family).length>1)for(const key of Object.values(family))familyByKey.set(key,family);
+function variant(key){const stat=$('stat').value;if(stat==='default')return key;const mapped=D.stat_defaults[key]||key;const family=familyByKey.get(mapped);return family?.[stat]||key}
+function option(value,text){return `<option value="${esc(value)}">${esc(text)}</option>`}
+function selectedDimensions(id){return [...$(id).querySelectorAll('input:checked')].map(input=>input.value)}
+function refreshDimension(id){
+  const selected=selectedDimensions(id),count=$(id).querySelectorAll('input').length;
+  $(id).querySelector('.selection-count').textContent=`已选 ${selected.length} / ${count}`;
+}
+for(const [id,values] of [['quality',D.plan.qualities],['count',D.plan.participants]]){
+  $(id).querySelector('.dimension-options').innerHTML=values.map(value=>`<label class="dimension-chip"><input type="checkbox" value="${esc(value)}" checked aria-label="${esc(id==='quality'?value:value+' 人')}"><span>${esc(id==='quality'?value:value+' 人')}</span></label>`).join('');
+  refreshDimension(id);
+  $(id).addEventListener('change',()=>{refreshDimension(id);draw()});
+  $(id).addEventListener('click',event=>{const button=event.target.closest('button[data-select]');if(!button)return;for(const input of $(id).querySelectorAll('input'))input.checked=button.dataset.select==='all';refreshDimension(id);draw()});
+}
+$('repeat').insertAdjacentHTML('beforeend',Array.from({length:D.plan.repetitions},(_,i)=>option(String(i+1),'第 '+(i+1)+' 次')).join(''));
+$('tabs').innerHTML=Object.entries(titles).map(([k,v])=>`<button role="tab" data-view="${k}" aria-selected="${k===view}">${v}</button>`).join('');
+$('subtitle').textContent=`本地测试 · ${D.plan.participants.length} 档人数 × ${D.plan.qualities.length} 档分辨率 × ${D.plan.repetitions} 次独立重复`;
+const completed=D.plan.cases.filter(c=>['completed','failed'].includes(c.status)).length, running=D.plan.cases.find(c=>c.status==='running');
+const screened=D.rows.filter(r=>r.screening==='screened').length, rejected=D.rows.filter(r=>r.screening!=='screened').length;
+$('summary').innerHTML=[[completed+' / '+D.plan.cases.length,'已结束的运行'],[screened,'表内初筛通过'],[rejected,'已结束且未通过 / 证据未齐'],[states[D.plan.status]||D.plan.status,'当前批次状态']].map(([n,s])=>`<div class="stat"><b>${esc(n)}</b><span>${esc(s)}</span></div>`).join('');
+$('progress').style.width=(completed/D.plan.cases.length*100)+'%';
+$('current').textContent=running?`正在执行：${running.participants} 人 / ${running.quality} / 第 ${running.repetition} 次；本页生成于 ${D.updated_utc}`:`本页生成于 ${D.updated_utc}；剩余 ${D.plan.cases.filter(c=>c.status==='pending').length} 组。`;
+$('conditions').innerHTML=`<p>预热 ${D.plan.warmup_seconds} 秒，稳态 ${D.plan.steady_seconds} 秒，入会前 ${D.plan.baseline_seconds} 秒，离会后 ${D.plan.post_leave_seconds} 秒。最多 16 路活跃麦克风，4 人轮换发言，${['configured-24','configured-15'].includes(D.plan.fps_policy)?('VP9 分层视频，主画面使用所选分辨率、小窗口 '+(D.plan.camera_profile?'180p／5 fps':'360p')+'；2／9／16 人验证第一页，25／50／75／100 人验证九路全远端页面。'):'机器人固定单层视频 K=min(N−1,4)，产品 DUT 最多 8 路远端视频。'}</p><p class="links"><a href="command.json">执行命令</a><a href="freeze.json">版本冻结清单</a><a href="matrix.json">计划与状态</a><a href="runner.log">执行日志</a></p>`;
+$('footer').textContent=`批次 ${D.plan.id} · 当前页面仅包含本批次新运行 · UTC ${D.updated_utc}`;
+function visibleRows(){const qualities=new Set(selectedDimensions('quality')),counts=new Set(selectedDimensions('count').map(Number));return D.rows.filter(r=>qualities.has(r.quality)&&counts.has(r.participants)&&(['all','summary'].includes($('repeat').value)||r.repetition===Number($('repeat').value)))}
+function groups(rows){const map=new Map();for(const r of rows){const key=r.participants+'-'+r.quality;if(!map.has(key))map.set(key,[]);map.get(key).push(r)}return [...map.values()].sort((a,b)=>a[0].participants-b[0].participants||D.plan.qualities.indexOf(a[0].quality)-D.plan.qualities.indexOf(b[0].quality))}
+function isConfiguration(key){return /(?:_cpu_limit|_memory_limit_mib|_go_maxprocs|_go_memory_limit_mib|_runtime_memory_limit_mib)$/.test(key)||/^(?:batch_|docker_vm_|diagnose_|robot_(?:join_concurrency|udp_read_buffer_kib)$|sfu_(?:udp_ports|speaker_update_ms)$)/.test(key)||['baseline_seconds','warmup_seconds','post_leave_seconds','requested_steady_seconds','join_timeout_seconds','delay_ms','loss_percent'].includes(key)}
+function owner(key){
+  if(isConfiguration(key))return 'experiment';
+  if(/^(?:host_|steady_host_|admission_host_)/.test(key))return 'host';
+  if(/^(?:sfu_|steady_sfu_|db_|admission_batch)/.test(key))return 'server';
+  if(/^(?:generator_|robot_process_|business_process_)/.test(key))return 'generator';
+  if(/^(?:client_|all_browsers_|audio_|video_|remote_|worst_|encode_|decode_|presented_|send_|receive_|candidate_|selected_|dut_video_|max_observed_)/.test(key))return 'client';
+  return 'experiment';
+}
+function categoryFor(key){
+  const role=key.startsWith('db_')?'数据库 · ':/^(sfu_|steady_sfu_)/.test(key)?'媒体转发服务 · ':key.startsWith('generator_')?'发生器 · ':'';
+  if(isConfiguration(key))return '配置与限额';
+  if(key.includes('admission_')||key.includes('stage_')||key.includes('join_')||key.startsWith('open_to_'))return role+'入会与准入';
+  if(key.includes('cleanup_'))return '离会与清理';
+  if(/^(sample_|resource_|observed_|max_sample_gap)/.test(key)||key.includes('coverage')||key.endsWith('_container_samples')||key.endsWith('_metric_interval_count'))return role+'采样与覆盖';
+  if(key.includes('long_task')||key.includes('client_page_'))return '客户端 · 界面与脚本堆';
+  if(key.includes('memory_pressure'))return role+'内存压力';
+  if(key.includes('cpu_pressure'))return role+'处理器压力';
+  if(key.includes('io_pressure')||key.includes('io_stat'))return role+'磁盘输入输出';
+  if(key.includes('memory_stat_')||key.includes('memory_events_'))return role+'内核内存明细';
+  if(key.includes('network_')||key.includes('udp_'))return role+'网卡与数据报';
+  if(key.includes('go_')||key.includes('runtime_'))return role+'运行时与垃圾回收';
+  if(key.includes('database_')||/db_(active_|waiting_)?connections/.test(key))return '数据库 · 连接与事务';
+  if(key.includes('audio_'))return '音频质量与订阅';
+  if(key.includes('rtt')||key.includes('jitter')||key.includes('loss')||key.includes('candidate'))return '链路时延与丢包';
+  if(key.includes('mbps')||key.includes('pps')||key.includes('nack')||key.includes('pli_')||key.includes('fir_'))return role+'带宽与媒体反馈';
+  if(key.includes('fps')||key.includes('frame')||key.includes('dimensions')||key.includes('freeze')||key.includes('gap_'))return '视频帧率与画面';
+  if(key.includes('cpu')||key.includes('throttl')||key.includes('quota'))return role+'处理器与限流';
+  if(key.includes('memory')||key.includes('rss')||key.includes('heap')||key.includes('pid1_Vm'))return role+'内存用量';
+  if(key.includes('pid')||key.includes('process')||key.includes('goroutine'))return role+'进程与任务';
+  return role+'其他实测统计';
+}
+function domainMetrics(rows){
+  const measured=Object.keys(D.metrics).filter(key=>rows.some(row=>numeric(row[key])));
+  if(view==='overview')return (D.views.overview||[]).filter(key=>measured.includes(key));
+  if(view==='custom')return measured;
+  if(view==='network')return measured.filter(key=>/audio_|network_|udp_|rtt|jitter|loss|mbps|pps|nack|pli_|fir_|conceal|subscription/.test(key)&&!isConfiguration(key));
+  return measured.filter(key=>owner(key)===view);
+}
+function metricsForView(rows){
+  const search=$('search').value.trim().toLowerCase(),category=$('category').value;
+  return [...new Set(domainMetrics(rows).map(variant))].filter(key=>(!category||categoryFor(key)===category)&&(!search||(label(key)+' '+key).toLowerCase().includes(search)));
+}
+function groupStatus(rs){return rs.some(r=>r.screening==='invalid')?'invalid':rs.some(r=>r.screening==='failed')?'failed':rs.some(r=>r.screening==='below_target')?'below_target':rs.some(r=>r.screening==='incomplete')?'incomplete':'screened'}
+function sortedDisplay(rows){return $('repeat').value==='summary'?groups(rows):[...rows].sort((a,b)=>a.participants-b.participants||D.plan.qualities.indexOf(a.quality)-D.plan.qualities.indexOf(b.quality)||a.repetition-b.repetition).map(row=>[row])}
+function draw(){
+  hideTooltip();
+  for(const item of $('chartLegend').querySelectorAll('[data-quality]'))item.hidden=!selectedDimensions('quality').includes(item.dataset.quality);
+  const rows=visibleRows(),available=[...new Set(domainMetrics(rows).map(variant))];
+  const previousCategory=$('category').value,categories=[...new Set(available.map(categoryFor))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+  $('category').innerHTML=option('','全部分类')+categories.map(name=>option(name,name)).join('');
+  if(categories.includes(previousCategory))$('category').value=previousCategory;
+  const cols=metricsForView(rows),prior=variant($('metric').value);
+  $('viewTitle').textContent=titles[view];
+  $('metricCount').textContent=`本视图已采集 ${domainMetrics(rows).length} 项统计字段；当前口径与搜索匹配 ${cols.length} 项。每项保留实际采集到的平均值、分位值、峰值等统计口径。`;
+  const optgroups=new Map();
+  for(const key of cols){const category=categoryFor(key);if(!optgroups.has(category))optgroups.set(category,[]);optgroups.get(category).push(key)}
+  $('metric').innerHTML=[...optgroups].map(([name,keys])=>`<optgroup label="${esc(name)}">${keys.map(key=>option(key,label(key)+(unit(key)?' ('+(unit(key)==='ratio'?'%':unit(key))+')':''))).join('')}</optgroup>`).join('');
+  const preferred=cols.includes(prior)?prior:(D.views[view]||[]).map(variant).find(key=>cols.includes(key));
+  if(preferred)$('metric').value=preferred;
+  const selectedRun=$('detailSelect').value;
+  $('detailSelect').innerHTML=rows.map(r=>option(r.case_id,`${r.participants} 人 · ${r.quality} · 第 ${r.repetition} 次 · ${states[r.screening]}`)).join('');
+  if(rows.some(row=>row.case_id===selectedRun))$('detailSelect').value=selectedRun;
+  renderComparison(rows);
+  drawChart(rows);
+  details();
+}
+const comparisonGroups=[
+  {title:'客户端平均值',columns:[
+    ['all_browsers_cpu_cores_mean','CPU','cores'],
+    ['all_browsers_rss_sum_mean_mib','内存','MiB'],
+    ['send_mbps_mean','视频上行带宽','Mbps'],
+    ['receive_mbps_mean','视频下行带宽','Mbps'],
+    ...(D.plan.camera_profile ? [
+      ['client_camera_main_presented_fps_mean','主画面观看帧率','fps'],
+      ['client_camera_thumbnail_presented_fps_mean','小窗口观看帧率','fps'],
+    ] : [['presented_fps_sample_mean','观看帧率（呈现）','fps']]),
+  ]},
+  {title:'服务端平均值（SFU）',columns:[
+    ['sfu_cpu_mean_cores','CPU','cores'],
+    ['sfu_memory_mean_mib','内存','MiB'],
+    ['steady_sfu_incoming_mbps_mean','入口带宽','Mbps'],
+    ['steady_sfu_outgoing_mbps_mean','出口带宽','Mbps'],
+  ]},
+];
+function comparisonRange(rs,key){
+  const measured=rs.filter(row=>numeric(row[key]));
+  const minKey=key.replace(/_mean(?=_|$)/,'_min'),peakKey=key.replace(/_mean(?=_|$)/,'_peak');
+  if(measured.length&&measured.every(row=>numeric(row[minKey])&&numeric(row[peakKey]))){
+    return {min:Math.min(...measured.map(row=>row[minKey])),max:Math.max(...measured.map(row=>row[peakKey])),title:'稳态采样最低值–峰值（所选运行整体范围）'};
+  }
+  if(measured.length>1){
+    const values=measured.map(row=>row[key]);
+    return {min:Math.min(...values),max:Math.max(...values),title:'独立重复的平均值范围（最低值–最高值）'};
+  }
+  return null;
+}
+function renderComparison(rows){
+  const available=comparisonGroups.map(group=>({...group,columns:group.columns.filter(([key])=>rows.some(row=>numeric(row[key])))})).filter(group=>group.columns.length);
+  const columns=available.flatMap(group=>group.columns),display=sortedDisplay(rows);
+  const serverStart=available.find(group=>group.title==='服务端平均值（SFU）')?.columns[0]?.[0];
+  const heading='<thead><tr class="comparison-groups"><th rowspan="2" scope="col">人数 / 分辨率</th><th rowspan="2" scope="col">重复 / 初筛</th>'+available.map(group=>`<th class="${group.title==='服务端平均值（SFU）'?'server-divider':''}" scope="colgroup" colspan="${group.columns.length}">${esc(group.title)}</th>`).join('')+'</tr><tr class="comparison-columns">'+columns.map(([key,title,unit])=>`<th class="${key===serverStart?'server-divider':''}" scope="col" data-field="${key}">${esc(title)}<small>${esc(unit)}</small></th>`).join('')+'</tr></thead>';
+  const widths='<colgroup><col style="width:10%"><col style="width:14%">'+columns.map(()=>`<col style="width:${76/(columns.length||1)}%">`).join('')+'</colgroup>';
+  $('comparison').innerHTML=widths+heading+'<tbody>'+display.map(rs=>{
+    const r=rs[0];
+    return `<tr><td><strong>${r.participants} 人</strong> · ${esc(r.quality)}</td><td>${badge(groupStatus(rs))}<small>${$('repeat').value==='summary'?`${rs.length} / ${D.plan.repetitions} 次已结束`:`第 ${r.repetition} 次`}</small></td>`+
+      columns.map(([key])=>{const values=rs.map(row=>row[key]).filter(numeric);if(!values.length)return `<td class="${key===serverStart?'server-divider':''}"></td>`;const mean=values.reduce((sum,value)=>sum+value,0)/values.length,range=comparisonRange(rs,key);return `<td class="${key===serverStart?'server-divider':''}" data-field="${key}" data-mean="${mean}">${fmt(mean,key)}${range?`<small title="${esc(range.title)}" data-range-min="${range.min}" data-range-max="${range.max}"><span>${fmt(range.min,key)}</span><wbr>–<wbr><span>${fmt(range.max,key)}</span></small>`:''}</td>`}).join('')+'</tr>';
+  }).join('')+'</tbody>';
+}
+
+function hideTooltip(){
+  $('chartTooltip').hidden=true;
+  const guide=$('chart').querySelector('[data-hover-guide]');if(guide)guide.setAttribute('visibility','hidden');
+  for(const point of $('chart').querySelectorAll('[data-chart-point]'))point.setAttribute('r','5');
+}
+function drawChart(rows){
+  hideTooltip();
+  const key=$('metric').value,values=groups(rows).map(rs=>({rs:rs.filter(r=>numeric(r[key])),n:rs[0].participants,q:rs[0].quality,v:rs.map(r=>r[key]).filter(numeric)})).filter(p=>p.v.length);
+  if(!values.length){$('chart').innerHTML='<div class="empty">当前条件没有匹配数据，请至少选择一档人数与分辨率，或调整分类和搜索。</div>';return}
+  const w=1200,h=335,l=80,t=25,r=28,b=55,max=Math.max(...values.flatMap(p=>p.v))*1.12||1;
+  const measuredCounts=[...new Set(values.map(p=>p.n))].sort((a,b)=>a-b);
+  const minN=Math.min(...measuredCounts),maxN=Math.max(...measuredCounts),x=n=>minN===maxN?(l+w-r)/2:l+(n-minN)/(maxN-minN)*(w-l-r),y=v=>h-b-v/max*(h-t-b);
+  let svg=`<svg xmlns="http://www.w3.org/2000/svg" class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label(key))}按人数曲线"><title>${esc(label(key))} · 独立重复主值与范围</title><rect width="100%" height="100%" fill="white"/>`;
+  for(let i=0;i<5;i++){const value=max*i/4,yy=y(value);svg+=`<line x1="${l}" y1="${yy}" x2="${w-r}" y2="${yy}" stroke="#e5e9f0"/><text x="${l-10}" y="${yy+4}" text-anchor="end" font-size="12" fill="#66758a">${esc(fmt(value,key))}</text>`}
+  for(const n of measuredCounts)svg+=`<text x="${x(n)}" y="${h-b+25}" text-anchor="middle" font-size="12" fill="#66758a">${n}</text>`;
+  svg+=`<text x="${w/2}" y="${h-5}" text-anchor="middle" font-size="12" fill="#66758a">参会人数</text><line data-hover-guide x1="0" x2="0" y1="${t}" y2="${h-b}" stroke="#9aa8c2" stroke-dasharray="4 4" visibility="hidden"/>`;
+  for(const q of D.plan.qualities){
+    const points=values.filter(p=>p.q===q).sort((a,b)=>a.n-b.n),color=colors[q]||'#5167d5';
+    if(!points.length)continue;
+    svg+=`<polyline fill="none" stroke="${color}" stroke-width="2" points="${points.map(p=>x(p.n)+','+y(aggregate(p.v,key))).join(' ')}"/>`;
+    for(const p of points){
+      const xx=x(p.n),lo=y(Math.min(...p.v)),hi=y(Math.max(...p.v)),bad=p.rs.some(r=>r.screening!=='screened'),description=`${p.n} 人 ${q}：${fmt(aggregate(p.v,key),key)}；${p.v.length} 次；${states[groupStatus(p.rs)]}`;
+      svg+=`<g><line x1="${xx}" x2="${xx}" y1="${lo}" y2="${hi}" stroke="${color}" stroke-width="2"/><line x1="${xx-4}" x2="${xx+4}" y1="${lo}" y2="${lo}" stroke="${color}"/><line x1="${xx-4}" x2="${xx+4}" y1="${hi}" y2="${hi}" stroke="${color}"/><circle data-chart-point data-count="${p.n}" data-quality="${q}" cx="${xx}" cy="${y(aggregate(p.v,key))}" r="5" fill="${bad?'#bd4434':color}" stroke="white" stroke-width="1.5" tabindex="0" aria-label="${esc(description)}" aria-describedby="chartTooltip"/></g>`;
+    }
+  }
+  $('chart').innerHTML=svg+'</svg>';
+  const chart=$('chart').querySelector('svg'),guide=chart.querySelector('[data-hover-guide]'),tooltip=$('chartTooltip'),counts=[...new Set(values.map(p=>p.n))];
+  function show(count,clientX,clientY){
+    const detailFmt=value=>numeric(value)?(unit(key)==='ratio'?(value*100).toLocaleString('zh-CN',{maximumFractionDigits:6})+'%':value.toLocaleString('zh-CN',{maximumFractionDigits:6})):'';
+    const data=values.filter(p=>p.n===count),suffix=unit(key)==='ratio'?'':unit(key);
+    const aggregation=data.every(p=>p.rs.length===1)?'单次实测值':/_peak(?:_|$)/.test(key)?'重复中的最大值':/_min(?:_|$)/.test(key)?'重复中的最低值':'独立重复中位数';
+    tooltip.innerHTML=`<strong>${count} 人 · ${esc(label(key))}</strong><div class="tooltip-subtitle">${esc(aggregation)}${suffix?' · '+esc(suffix):''}</div>`+data.map(p=>`<section><div class="tooltip-value"><span><i style="background:${colors[p.q]}"></i>${esc(p.q)}</span><b>${detailFmt(aggregate(p.v,key))}</b>${badge(groupStatus(p.rs))}</div><div class="tooltip-subtitle">重复间范围：${detailFmt(Math.min(...p.v))}–${detailFmt(Math.max(...p.v))}</div><div class="tooltip-runs">${[...p.rs].sort((a,b)=>a.repetition-b.repetition).map(r=>`<div><span>第 ${r.repetition} 次</span><b>${detailFmt(r[key])}</b><span>${esc(states[r.screening])}</span></div>`).join('')}</div></section>`).join('');
+    tooltip.hidden=false;
+    const rect=tooltip.getBoundingClientRect(),gap=16;
+    let left=clientX+gap,top=clientY+gap;
+    if(left+rect.width>innerWidth-8)left=clientX-rect.width-gap;
+    if(top+rect.height>innerHeight-8)top=clientY-rect.height-gap;
+    tooltip.style.left=Math.max(8,Math.min(left,innerWidth-rect.width-8))+'px';
+    tooltip.style.top=Math.max(8,Math.min(top,innerHeight-rect.height-8))+'px';
+    guide.setAttribute('x1',x(count));guide.setAttribute('x2',x(count));guide.setAttribute('visibility','visible');
+    for(const point of chart.querySelectorAll('[data-chart-point]'))point.setAttribute('r',Number(point.dataset.count)===count?'7':'5');
+  }
+  function onPointer(event){
+    const matrix=chart.getScreenCTM();if(!matrix)return;
+    const at=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+    if(at.x<l-10||at.x>w-r+10||at.y<t-10||at.y>h-b+10){hideTooltip();return}
+    const nearest=counts.reduce((a,b)=>Math.abs(x(a)-at.x)<=Math.abs(x(b)-at.x)?a:b);
+    show(nearest,event.clientX,event.clientY);
+  }
+  chart.addEventListener('pointermove',onPointer);
+  chart.addEventListener('pointerdown',onPointer);
+  chart.addEventListener('click',onPointer);
+  chart.addEventListener('pointerleave',hideTooltip);
+  chart.addEventListener('focusin',event=>{const point=event.target.closest('[data-chart-point]');if(!point)return;const rect=point.getBoundingClientRect();show(Number(point.dataset.count),rect.x+rect.width/2,rect.y+rect.height/2)});
+  chart.addEventListener('focusout',hideTooltip);
+  chart.addEventListener('keydown',event=>{if(event.key==='Escape')hideTooltip()});
+}
+const detailTitles={client:'客户端',server:'服务端',generator:'发生器与业务',host:'宿主机',experiment:'配置与采样'};
+const statTitles={value:'实测值',mean:'平均值',p5:'第5百分位',p50:'中位数',p95:'第95百分位',peak:'峰值',min:'最低值',max:'最大值'};
+function metricStat(key,family){return family?Object.entries(family).find(([,field])=>field===key)?.[0]||'value':'value'}
+function detailMetricTable(entries){
+  const families=new Map();
+  for(const [key,value] of entries){
+    const family=familyByKey.get(key),groupKey=family||key,stat=metricStat(key,family);
+    if(!families.has(groupKey))families.set(groupKey,{name:family?label(key).replace(/ · (平均值|第95百分位|第5百分位|中位数|峰值|最低值|最大值)(?= · |$)/g,''):label(key),unit:unit(key),fields:new Map()});
+    families.get(groupKey).fields.set(stat,{key,value});
+  }
+  const rows=[...families.values()],columns=['value','mean','p5','p50','p95','peak','min','max'].filter(stat=>rows.some(row=>row.fields.has(stat)));
+  return `<div class="table-wrap detail-table-wrap"><table class="detail-table"><thead><tr><th>指标名称</th><th>单位</th>${columns.map(stat=>`<th>${statTitles[stat]}</th>`).join('')}</tr></thead><tbody>${rows.map(row=>`<tr><th scope="row">${esc(row.name)}</th><td class="unit-cell">${esc(row.unit==='ratio'?'%':row.unit)}</td>${columns.map(stat=>{const field=row.fields.get(stat);return field?`<td data-field="${esc(field.key)}">${fmt(field.value,field.key)}</td>`:'<td></td>'}).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+function details(){
+  const r=D.rows.find(row=>row.case_id===$('detailSelect').value);
+  if(!r){$('detail').innerHTML='<div class="empty">没有符合当前人数、分辨率和重复轮次的运行。</div>';return}
+  const search=$('detailSearch').value.trim().toLowerCase();
+  const measured=Object.entries(r).filter(([key,value])=>D.metrics[key]&&numeric(value));
+  const matching=measured.filter(([key])=>!search||(label(key)+' '+key).toLowerCase().includes(search));
+  const counts=Object.fromEntries(Object.keys(detailTitles).map(role=>[role,matching.filter(([key])=>owner(key)===role).length]));
+  const entries=matching.filter(([key])=>owner(key)===detailView),categories=new Map();
+  for(const entry of entries){const category=categoryFor(entry[0]);if(!categories.has(category))categories.set(category,[]);categories.get(category).push(entry)}
+  const priority=['视频帧率与画面','音频质量与订阅','处理器与限流','内存用量','运行时与垃圾回收','带宽与媒体反馈','网卡与数据报','链路时延与丢包','界面与脚本堆','磁盘输入输出','连接与事务','内存压力','处理器压力','内核内存明细'];
+  const ordered=[...categories].sort(([a],[b])=>{const rank=name=>{const type=name.split(' · ').at(-1),role=name.startsWith('数据库 · ')?1:0;return role*100+(priority.includes(type)?priority.indexOf(type):priority.length)};return rank(a)-rank(b)||a.localeCompare(b,'zh-CN')});
+  $('detail').innerHTML=`<div class="run-identity"><div>${badge(r.screening)} <strong>${r.participants} 人 · ${esc(r.quality)} · 第 ${r.repetition} 次</strong></div><p class="muted">${esc(r.run)}</p></div>`+
+    (r.failed_checks.length?`<p class="notice">未达门槛：${r.failed_checks.map(key=>esc(label(key))).join('、')}</p>`:'')+
+    `<div class="tabs detail-tabs" role="tablist" aria-label="实测数据对象">${Object.entries(detailTitles).map(([role,title])=>`<button role="tab" data-detail-view="${role}" aria-selected="${role===detailView}">${esc(title)} <span>${counts[role]}</span></button>`).join('')}</div>`+
+    `<p class="muted detail-summary">${esc(detailTitles[detailView])} · ${ordered.length} 个分类 · ${entries.length} 项统计字段</p>`+
+    (ordered.length?ordered.map(([category,fields],index)=>`<details class="metric-category" data-metric-category="${esc(category)}" ${index===0?'open':''}><summary><strong>${esc(category)}</strong><span>${fields.length} 项统计字段</span></summary>${detailMetricTable(fields)}</details>`).join(''):'<div class="empty">当前对象没有匹配的实测指标，可切换对象或调整搜索。</div>')+
+    `<details class="metric-category metadata"><summary><strong>运行配置与原始数据</strong></summary><div class="links raw-links"><a href="${esc(r.report_url)}">逐组报告</a><a href="${esc(r.raw_url)}">环境清单</a><a href="../${esc(r.run)}/browser/">客户端原始数据</a><a href="../${esc(r.run)}/container-telemetry.jsonl">容器资源</a><a href="../${esc(r.run)}/database-stats.jsonl">数据库</a></div><div class="details-grid">${Object.entries(r).filter(([key,value])=>typeof value==='string'&&!key.endsWith('_url')&&!['case_id','screening'].includes(key)).map(([key,value])=>`<div class="metric"><span>${esc(label(key))}</span><span>${esc(displayValue(value))}</span></div>`).join('')}</div></details>`;
+}
+$('detail').addEventListener('click',event=>{const button=event.target.closest('[data-detail-view]');if(!button)return;detailView=button.dataset.detailView;details()});
+$('detailSearch').addEventListener('input',details);
+$('expandDetails').addEventListener('click',()=>{for(const group of $('detail').querySelectorAll('[data-metric-category]'))group.open=true});
+$('collapseDetails').addEventListener('click',()=>{for(const group of $('detail').querySelectorAll('[data-metric-category]'))group.open=false});
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.view;if(detailTitles[view])detailView=view;$('category').value='';for(const t of $('tabs').children)t.setAttribute('aria-selected',String(t===b));draw()});
+for(const id of ['repeat','stat','category'])$(id).addEventListener('change',draw);
+$('search').addEventListener('input',draw);$('metric').addEventListener('change',()=>{const rows=visibleRows();renderComparison(rows);drawChart(rows)});
+document.addEventListener('pointerdown',event=>{if(!$('chart').contains(event.target))hideTooltip()});
+$('detailSelect').addEventListener('change',details);$('refresh').onclick=()=>location.reload();$('exportChart').onclick=()=>{const svg=$('chart').querySelector('svg');if(!svg)return;const copy=svg.cloneNode(true);copy.querySelector('[data-hover-guide]')?.remove();for(const point of copy.querySelectorAll('[data-chart-point]')){point.setAttribute('r','5');point.removeAttribute('tabindex');point.removeAttribute('aria-describedby')}const url=URL.createObjectURL(new Blob([copy.outerHTML],{type:'image/svg+xml'}));const a=document.createElement('a');a.href=url;a.download=label($('metric').value)+'.svg';a.click();URL.revokeObjectURL(url)};
+draw();
+// Poll through HTTP only. Local file reports remain fully self-contained.
+if(location.protocol.startsWith('http')&&D.plan.status==='running')setInterval(async()=>{try{const response=await fetch('results.json',{cache:'no-store'});if(response.ok&&(await response.json()).updated_utc!==D.updated_utc)location.reload()}catch{}},30000);
+</script>
+</html>

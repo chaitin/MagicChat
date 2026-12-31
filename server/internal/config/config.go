@@ -11,7 +11,8 @@ import (
 )
 
 type Config struct {
-	ConversationEvents ConversationEventsConfig
+	UIMessages         UIMessagesConfig
+	MagicMeet          MagicMeetConfig
 	Server             ServerConfig
 	Database           DatabaseConfig
 	Admin              AdminConfig
@@ -19,6 +20,9 @@ type Config struct {
 	Apps               AppsConfig
 	ASRModel           ASRModelConfig
 	Push               PushConfig
+	RTC                RTCConfig
+	MagicDoc           MagicDocConfig
+	ConversationEvents ConversationEventsConfig
 }
 
 type ConversationEventsConfig struct {
@@ -94,8 +98,33 @@ type StorageLifecycleConfig struct {
 	AbortMultipartDays       int32
 }
 
+type RTCConfig struct {
+	Enabled                   bool
+	MaxNotificationDeliveries int
+}
+
+func loadRTCConfig() (RTCConfig, error) {
+	enabled, err := boolFromEnv("RTC_ENABLED", false)
+	if err != nil {
+		return RTCConfig{}, err
+	}
+	limit, err := positiveInt32FromEnv("RTC_MAX_NOTIFICATION_DELIVERIES", 1000)
+	if err != nil {
+		return RTCConfig{}, err
+	}
+	return RTCConfig{Enabled: enabled, MaxNotificationDeliveries: int(limit)}, nil
+}
+
 func Load() (Config, error) {
 	cfg := Config{}
+	meet, err := loadMagicMeet()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MagicMeet = meet
+	if cfg.UIMessages, err = loadUIMessagesConfig(); err != nil {
+		return Config{}, err
+	}
 
 	database, err := loadDatabaseConfig()
 	if err != nil {
@@ -128,6 +157,16 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 	cfg.Push = push
+	rtc, err := loadRTCConfig()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.RTC = rtc
+	magicdoc, err := loadMagicDocConfig()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.MagicDoc = magicdoc
 	storage, err := loadStorageConfig()
 	if err != nil {
 		return Config{}, err
@@ -193,10 +232,14 @@ func loadDatabaseConfig() (DatabaseConfig, error) {
 		return DatabaseConfig{}, err
 	}
 
+	port, err := httpsPortFromEnv("POSTGRES_PORT", 5432)
+	if err != nil {
+		return DatabaseConfig{}, err
+	}
 	dsn := (&url.URL{
 		Scheme:   "postgres",
 		User:     url.UserPassword(user, password),
-		Host:     net.JoinHostPort(host, "5432"),
+		Host:     net.JoinHostPort(host, strconv.Itoa(int(port))),
 		Path:     "/" + database,
 		RawQuery: "sslmode=disable",
 	}).String()

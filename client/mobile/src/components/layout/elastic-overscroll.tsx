@@ -54,9 +54,9 @@ export function ElasticOverscroll({
   }, [active, translationY])
 
   const bindings: ElasticScrollBindings = {
-    onContentSizeChange: (_width, height) => { contentHeight.value = height },
-    onLayout: (event) => { viewportHeight.value = event.nativeEvent.layout.height },
-    onScroll: (event) => { offsetY.value = Math.max(0, event.nativeEvent.contentOffset.y) },
+    onContentSizeChange: (_width, height) => { contentHeight.set(height) },
+    onLayout: (event) => { viewportHeight.set(event.nativeEvent.layout.height) },
+    onScroll: (event) => { offsetY.set(Math.max(0, event.nativeEvent.contentOffset.y)) },
     scrollEventThrottle: 16,
   }
 
@@ -66,15 +66,15 @@ export function ElasticOverscroll({
     .onTouchesDown((event) => {
       const touch = event.allTouches[0]
       if (!touch) return
-      touchStartX.value = touch.absoluteX
-      touchStartY.value = touch.absoluteY
+      touchStartX.set(touch.absoluteX)
+      touchStartY.set(touch.absoluteY)
     })
     .onTouchesMove((event, stateManager) => {
       const touch = event.allTouches[0]
       if (!touch) return
 
-      const dragX = touch.absoluteX - touchStartX.value
-      const dragY = touch.absoluteY - touchStartY.value
+      const dragX = touch.absoluteX - touchStartX.get()
+      const dragY = touch.absoluteY - touchStartY.get()
       if (Math.abs(dragX) > 12 && Math.abs(dragX) > Math.abs(dragY)) {
         stateManager.fail()
         return
@@ -88,9 +88,9 @@ export function ElasticOverscroll({
 
       if (
         canStartElasticOverscroll(dragY, {
-          contentHeight: contentHeight.value,
-          offsetY: offsetY.value,
-          viewportHeight: viewportHeight.value,
+          contentHeight: contentHeight.get(),
+          offsetY: offsetY.get(),
+          viewportHeight: viewportHeight.get(),
         })
       ) {
         stateManager.activate()
@@ -99,15 +99,15 @@ export function ElasticOverscroll({
       }
     })
     .onUpdate((event) => {
-      if (!active.value) return
+      if (!active.get()) return
       translationY.set(getElasticTranslation(event.translationY, {
-        contentHeight: contentHeight.value,
-        offsetY: offsetY.value,
-        viewportHeight: viewportHeight.value,
+        contentHeight: contentHeight.get(),
+        offsetY: offsetY.get(),
+        viewportHeight: viewportHeight.get(),
       }))
     })
     .onFinalize(() => {
-      if (!active.value) return
+      if (!active.get()) return
       translationY.set(withTiming(0, {
         duration: 220,
         easing: Easing.out(Easing.cubic),
@@ -121,7 +121,7 @@ export function ElasticOverscroll({
     nativeGesture.requireExternalGestureToFail(waitForGesture)
   }
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translationY.value }],
+    transform: [{ translateY: translationY.get() }],
   }))
 
   if (Platform.OS !== "android") return <View style={styles.fill}>{children(bindings)}</View>

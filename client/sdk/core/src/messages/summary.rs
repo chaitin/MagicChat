@@ -199,7 +199,7 @@ fn summary_line(message: &Value) -> String {
     if message["revoked"] == true || !message["revoked_at"].is_null() {
         return "该消息已被撤回".into();
     }
-    if message["body"]["type"] == "sticker" {
+    if matches!(message["body"]["type"].as_str(), Some("sticker" | "ui")) {
         let summary = string(&message["summary"]);
         if !summary.is_empty() {
             return single_line(summary);
@@ -231,8 +231,14 @@ pub(crate) fn conversation_summary(
     mut label: impl FnMut(&str, &str) -> String,
 ) -> String {
     let line = summary_line(message);
-    // 表情名称是纯文本，不能触发提及解析。
-    if message["body"]["type"] == "sticker" || (!line.contains("{(@") && !line.contains("{{@")) {
+    // UI 摘要与表情名称都是纯文本，不能触发提及解析。
+    if matches!(
+        message["body"]["type"]
+            .as_str()
+            .or_else(|| message["type"].as_str()),
+        Some("sticker" | "ui")
+    ) || (!line.contains("{(@") && !line.contains("{{@"))
+    {
         return truncate_summary(&line);
     }
     let mut rest = line.as_str();
@@ -275,6 +281,22 @@ fn truncate_summary(line: &str) -> String {
         result.push('…');
     }
     result
+}
+
+#[test]
+fn literal_summaries_never_resolve_mentions() {
+    let summary = "Literal {(@user/all)} {{@app/550e8400-e29b-41d4-a716-446655440000}}";
+    for kind in ["ui", "sticker"] {
+        for message in [
+            json!({"body":{"type":kind},"summary":summary}),
+            json!({"type":kind,"summary":summary}),
+        ] {
+            assert_eq!(
+                conversation_summary(&message, |_, _| panic!("literal text resolved a profile")),
+                summary
+            );
+        }
+    }
 }
 
 #[test]

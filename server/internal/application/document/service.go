@@ -3,6 +3,7 @@ package document
 import (
 	"context"
 	"errors"
+	"path"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -17,18 +18,19 @@ import (
 const maximumHierarchyDepth = 64
 
 var (
-	errInvalidHierarchy           = errors.New("invalid document hierarchy")
-	errCollaborativeTitleRequired = errors.New("document title requires collaboration service")
+	errInvalidHierarchy = errors.New("invalid document hierarchy")
 )
 
 type Dependencies struct {
-	DB  *gorm.DB
-	Now func() time.Time
+	Provider *ExternalDocumentService
+	DB       *gorm.DB
+	Now      func() time.Time
 }
 
 type Service struct {
-	db  *gorm.DB
-	now func() time.Time
+	provider *ExternalDocumentService
+	db       *gorm.DB
+	now      func() time.Time
 }
 
 func NewService(deps Dependencies) *Service {
@@ -36,7 +38,7 @@ func NewService(deps Dependencies) *Service {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &Service{db: deps.DB, now: now}
+	return &Service{db: deps.DB, now: now, provider: deps.Provider}
 }
 
 func (s *Service) List(ctx context.Context, cmd ListCommand) ([]Document, error) {
@@ -59,7 +61,9 @@ func (s *Service) List(ctx context.Context, cmd ListCommand) ([]Document, error)
 	}
 	result := make([]Document, 0, len(values))
 	for _, value := range values {
-		result = append(result, newDocument(value))
+		item := newDocument(value)
+		item.ExternalService = s.provider.Configured()
+		result = append(result, item)
 	}
 	return result, nil
 }
@@ -82,10 +86,119 @@ func (s *Service) Create(ctx context.Context, cmd CreateCommand) (Document, erro
 		return Document{}, err
 	}
 	accountID := strings.TrimSpace(cmd.AccountID)
+	external := s.provider.Configured() && kind == KindDocument
+	engine := EngineExternal
+	var enginePtr *string
+	if kind == KindDocument {
+		enginePtr = &engine
+	}
+	if kind == KindDocument && !external {
+		return Document{}, officeUnavailable("文档服务未配置或未启用，请联系管理员")
+	}
+	fileType := ""
+	if external {
+		fileType = defaultFileType(*documentType)
+		if *documentType == "document" {
+			fileType = "rich"
+		}
+		if *documentType == "markdown" {
+			fileType = "md"
+		}
+	}
+	if cmd.importType != "" {
+		fileType = cmd.importType
+	}
+	if external && cmd.importID == "" && fileType != "rich" && fileType != "md" {
+		// Validate the same template generator used on first open/download
+		// before persisting a document that has no uploaded source file.
+		if _, err := blankOffice(fileType); err != nil {
+			return Document{}, err
+		}
+	}
+	documentID := uuid.NewString()
+	if cmd.importID != "" {
+		documentID = cmd.importID
+	}
+	var idemID, requestHash string
+	if external && cmd.IdempotencyKey != "" {
+		if _, err := uuid.Parse(cmd.IdempotencyKey); err != nil {
+			return Document{}, invalid("Idempotency-Key 必须为 UUID", err)
+		}
+		scope := "external-create:" + accountID + ":" + cmd.SessionID + ":" + cmd.IdempotencyKey
+		request := map[string]any{"project": projectID, "kind": kind, "type": documentType, "title": title, "parent": parentID, "file_type": fileType}
+		if cmd.importID != "" {
+			scope = "external-import:" + accountID + ":" + cmd.SessionID + ":" + projectID + ":" + cmd.IdempotencyKey
+			request["source_hash"] = digest(cmd.importData)
+			request["original_type"] = cmd.originalType
+			request["original_key"] = cmd.originalKey
+		}
+		documentID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(scope)).String()
+		idemID = digest([]byte(scope))
+		requestHash = digest(s.provider.marshal(request))
+		var previous store.DocumentOfficeIdempotency
+		if err := s.db.WithContext(ctx).First(&previous, "id = ?", idemID).Error; err == nil {
+			if previous.RequestHash != requestHash {
+				return Document{}, officeConflict("幂等键对应其他请求")
+			}
+			return s.Get(ctx, GetCommand{AccountID: accountID, DocumentID: previous.ResultID})
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return Document{}, internalError(err)
+		}
+	}
+	if external && cmd.importID != "" {
+		if err := s.provider.storage.PutPrivate(ctx, cmd.originalKey, cmd.importData); err != nil {
+			return Document{}, internalError(err)
+		}
+	}
 	var value store.Document
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := requireProjectAccess(tx, projectID, accountID, true); err != nil {
 			return err
+		}
+		if idemID != "" {
+			// Recheck after acquiring the project lock, then claim the key in
+			// this transaction so concurrent requests cannot create two results.
+			var idem store.DocumentOfficeIdempotency
+			if err := tx.First(&idem, "id = ?", idemID).Error; err == nil {
+				if idem.RequestHash != requestHash {
+					return officeConflict("幂等键对应其他请求")
+				}
+				return tx.First(&value, "id = ?", idem.ResultID).Error
+			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if external {
+				// Older releases stored only a deterministic document ID. Its
+				// mutable metadata cannot reconstruct the original request hash.
+				var old store.Document
+				err := tx.Unscoped().First(&old, "id = ?", documentID).Error
+				if err == nil {
+					// Existing imports retain an immutable source key. Preserve
+					// their retry behavior without inferring title/parent hashes.
+					if cmd.importID != "" && !old.DeletedAt.Valid && old.ProjectID == projectID && old.OriginalObjectKey == cmd.originalKey {
+						value = old
+						return nil
+					}
+					return officeConflict("该幂等键缺少原始请求记录，请使用新的幂等键")
+				}
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
+					return err
+				}
+			}
+			claim := store.DocumentOfficeIdempotency{ID: idemID, RequestHash: requestHash, ResultID: documentID, CreatedAt: s.now().UTC()}
+			result := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(&claim)
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				if err := tx.First(&idem, "id = ?", idemID).Error; err != nil {
+					return err
+				}
+				if idem.RequestHash != requestHash {
+					return officeConflict("幂等键对应其他请求")
+				}
+				return tx.First(&value, "id = ?", idem.ResultID).Error
+			}
 		}
 		if err := validateParent(tx, projectID, parentID, ""); err != nil {
 			return err
@@ -96,8 +209,13 @@ func (s *Service) Create(ctx context.Context, cmd CreateCommand) (Document, erro
 		}
 		now := s.now().UTC()
 		value = store.Document{
-			ID: uuid.NewString(), ProjectID: projectID, ParentID: parentID,
-			Kind: kind, DocumentType: documentType, Title: title, SortOrder: sortOrder, SchemaVersion: 1,
+			ID: documentID, ProjectID: projectID, ParentID: parentID,
+			FileType: fileType, OriginalFileType: cmd.originalType, OriginalObjectKey: cmd.originalKey, InitialMarkdown: func() string {
+				if documentType != nil && *documentType == "markdown" {
+					return string(cmd.importData)
+				}
+				return ""
+			}(), Kind: kind, DocumentType: documentType, Title: title, SortOrder: sortOrder, SchemaVersion: 1, ContentEngine: enginePtr, ContentEpoch: 1, MetadataVersion: 1,
 			CreatedByUserID: accountID, UpdatedByUserID: accountID, CreatedAt: now, UpdatedAt: now,
 		}
 		if err := tx.Create(&value).Error; err != nil {
@@ -127,10 +245,33 @@ func (s *Service) Get(ctx context.Context, cmd GetCommand) (Document, error) {
 	if err != nil {
 		return Document{}, mapLookupError(err)
 	}
-	if err := requireProjectAccess(s.db.WithContext(ctx), value.ProjectID, strings.TrimSpace(cmd.AccountID), false); err != nil {
+	err = requireProjectAccess(s.db.WithContext(ctx), value.ProjectID, strings.TrimSpace(cmd.AccountID), false)
+	sharedOnly := errors.Is(err, gorm.ErrRecordNotFound)
+	if err != nil && !sharedOnly {
 		return Document{}, mapLookupError(err)
 	}
-	return newDocument(value), nil
+	if sharedOnly {
+		var binding store.DocumentExternalBinding
+		if err := s.db.WithContext(ctx).First(&binding, "document_id = ?", value.ID).Error; err != nil {
+			return Document{}, mapLookupError(err)
+		}
+		if !s.provider.Configured() || binding.ServiceURL != s.provider.cfg.ExternalURL {
+			return Document{}, notFound(nil)
+		}
+		// Only the stable opening reference is public to logged-in link recipients.
+		// The provider authorizes content; project metadata stays private.
+		engine, format := EngineExternal, strings.TrimPrefix(path.Ext(binding.RemoteKey), ".")
+		if strings.HasPrefix(binding.RemoteKey, "rich:") {
+			format = "rich"
+		}
+		if strings.HasPrefix(binding.RemoteKey, "md:") {
+			format = "md"
+		}
+		return Document{ID: value.ID, Kind: KindDocument, DocumentType: value.DocumentType, FileType: format, SharedOnly: true, ExternalService: true, ContentEngine: &engine}, nil
+	}
+	result := newDocument(value)
+	result.ExternalService = s.provider.Configured()
+	return result, nil
 }
 
 func (s *Service) Update(ctx context.Context, cmd UpdateCommand) (Document, error) {
@@ -163,16 +304,29 @@ func (s *Service) Update(ctx context.Context, cmd UpdateCommand) (Document, erro
 		if err := tx.First(&existing, "id = ?", documentID).Error; err != nil {
 			return err
 		}
-		if err := requireProjectAccess(tx, existing.ProjectID, accountID, true); err != nil {
+		if cmd.ParentID.Present || cmd.SortOrder.Present {
+			if err := requireProjectAccess(tx, existing.ProjectID, accountID, true); err != nil {
+				return err
+			}
+		} else if err := requireProjectAccess(tx, existing.ProjectID, accountID, true); err != nil {
 			return err
 		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&value, "id = ? AND project_id = ?", documentID, existing.ProjectID).Error; err != nil {
 			return err
 		}
-		updates := map[string]any{}
-		if title != nil && value.Kind == store.DocumentKindDocument {
-			return errCollaborativeTitleRequired
+		if value.Kind == store.DocumentKindDocument && title != nil && (cmd.ExpectedVersion == nil || *cmd.ExpectedVersion != value.MetadataVersion) {
+			return officeConflict("文档标题版本已变更，请刷新后重试")
 		}
+		if s.provider.Configured() {
+			var count int64
+			if err := tx.Model(&store.DocumentMigration{}).Where("document_id = ? AND state IN ?", value.ID, []string{"quiescing", "frozen", "converting", "recovering"}).Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				return officeConflict("文档正在迁移")
+			}
+		}
+		updates := map[string]any{}
 		if title != nil {
 			normalized, err := normalizeTitle(Field[string]{Present: true, Value: *title}, value.Kind)
 			if err != nil {
@@ -206,6 +360,8 @@ func (s *Service) Update(ctx context.Context, cmd UpdateCommand) (Document, erro
 		now := s.now().UTC()
 		updates["updated_by_user_id"] = accountID
 		updates["updated_at"] = now
+		updates["metadata_version"] = gorm.Expr("metadata_version + 1")
+		value.MetadataVersion++
 		result := tx.Model(&store.Document{}).Where("id = ? AND project_id = ?", value.ID, value.ProjectID).Updates(updates)
 		if result.Error != nil {
 			return result.Error
@@ -391,9 +547,9 @@ func normalizeKind(field, documentTypeField Field[string]) (string, *string, err
 			documentType = strings.TrimSpace(documentTypeField.Value)
 		}
 		switch documentType {
-		case store.DocumentTypeDocument, store.DocumentTypeMarkdown:
+		case store.DocumentTypeDocument, store.DocumentTypeMarkdown, "spreadsheet", "presentation", "pdf", "diagram":
 		default:
-			return "", nil, invalid("document_type 仅支持 document 或 markdown", nil)
+			return "", nil, invalid("不支持的 document_type", nil)
 		}
 		return kind, &documentType, nil
 	default:
@@ -578,13 +734,15 @@ func mapLookupError(err error) error {
 }
 
 func mapMutationError(err error) error {
+	var domainErr *Error
+	if errors.As(err, &domainErr) {
+		return err
+	}
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return notFound(err)
 	case errors.Is(err, errInvalidHierarchy):
 		return invalid("父目录不存在、属于其他项目或会形成循环", err)
-	case errors.Is(err, errCollaborativeTitleRequired):
-		return newError(CodeConflict, "文档标题必须通过协作服务修改", err)
 	default:
 		return internalError(err)
 	}
@@ -597,7 +755,7 @@ func newDocument(value store.Document) Document {
 	}
 	return Document{
 		ID: value.ID, ProjectID: value.ProjectID, ParentID: value.ParentID, Kind: value.Kind,
-		DocumentType: value.DocumentType, Title: value.Title, SortOrder: value.SortOrder, SchemaVersion: value.SchemaVersion,
+		FileType: value.FileType, OriginalFileType: value.OriginalFileType, DocumentType: value.DocumentType, Title: value.Title, SortOrder: value.SortOrder, SchemaVersion: value.SchemaVersion, ContentEngine: value.ContentEngine, ContentEpoch: value.ContentEpoch, MetadataVersion: value.MetadataVersion,
 		Creator: userSummary(value.CreatedByUser), UpdatedBy: userSummary(value.UpdatedByUser), Contributors: contributors,
 		CreatedAt: value.CreatedAt, UpdatedAt: value.UpdatedAt,
 	}

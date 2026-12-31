@@ -1,6 +1,7 @@
 export const OFFICIAL_SERVER_URL = "https://app.jiying.chat"
 export const OFFICIAL_SERVER_ID = "official"
 export const AUTH_CHANNELS = {
+  getInfo: "desktop-next:v1:auth-info",
   getServer: "desktop-next:v1:auth-server",
   getServers: "desktop-next:v1:auth-servers",
   restoreLastSession: "desktop-next:v1:auth-restore-last-session",
@@ -45,6 +46,7 @@ export type AuthUser = {
 }
 export type ThirdPartyProvider = { key: string; name: string }
 export type AppInfo = {
+  documentsEnabled?: boolean
   appName: string
   organizationName: string
   emailCodeLoginEnabled: boolean
@@ -78,12 +80,14 @@ export type SignInInput = {
 export type CodeResult = { expiresInSeconds: number; retryAfterSeconds: number }
 export type SignInResult = { user: AuthUser; savedLogin?: SavedLogin; targetId?: string }
 export const SDK_ACCOUNT_CHANNELS = {
+  cancelThirdParty: "desktop-sdk:v1:accounts-cancel-third-party",
   list: "desktop-sdk:v1:accounts-list",
   switchTo: "desktop-sdk:v1:accounts-switch",
   ended: "desktop-sdk:v1:account-ended",
 } as const
 export type AccountSummary = { key: string; name: string; serverName: string; current: boolean }
 export interface AccountBridge {
+  cancelThirdParty(targetId: string): Promise<AuthResult<null>>
   list(): Promise<AuthResult<AccountSummary[]>>
   switchTo(input: { targetId: string | null; key: string }): Promise<AuthResult<Connection>>
   onEnded(callback: (event: { targetId: string; message: string }) => void): () => void
@@ -101,6 +105,7 @@ export interface AuthBridge {
   deleteServer(id: string): Promise<AuthResult<ServerCatalog>>
   checkServer(id: string): Promise<AuthResult<ServerCheck>>
   checkServers(): Promise<AuthResult<ServerCheck[]>>
+  getInfo(targetId: string): Promise<AuthResult<AppInfo>>
   connect(serverId: string): Promise<AuthResult<Connection>>
   signIn(input: SignInInput): Promise<AuthResult<SignInResult>>
   signInThirdParty(input: ThirdPartySignInInput): Promise<AuthResult<SignInResult>>

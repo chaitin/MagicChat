@@ -1,4 +1,12 @@
 import {
+  getSettingsPageLayoutClassName,
+  getSettingsCardClassName,
+} from "@/lib/settings-layout"
+export {
+  getSettingsPageLayoutClassName,
+  getSettingsCardClassName,
+} from "@/lib/settings-layout"
+import {
   ArrowDownIcon,
   ArrowUpIcon,
   EyeIcon,
@@ -1536,14 +1544,6 @@ function ThirdPartyProviderDialog({
       </DialogContent>
     </Dialog>
   )
-}
-
-export function getSettingsPageLayoutClassName() {
-  return "grid min-w-0 flex-1 gap-4 p-4 pt-0 lg:grid-cols-2 lg:items-start"
-}
-
-export function getSettingsCardClassName() {
-  return "w-full"
 }
 
 export function getThirdPartyProviderTextClassName(enabled: boolean) {

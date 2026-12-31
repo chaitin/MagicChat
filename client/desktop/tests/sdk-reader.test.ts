@@ -1664,6 +1664,96 @@ test("翻页、重新挂载和换号都丢弃迟到回调；旧窗口不得关�
   assert.equal(events.length, count + 1)
   assert.equal(stopCount(), 8)
 })
+test("通知定位到末条保留高亮而不固定上界，后续新消息不必等自己发言", async () => {
+  const { reader, client, pages, events } = fixture()
+  const watch = client.messages.watch
+  client.messages.watch = (q, receive, fail) => {
+    assert.deepEqual(q, { conversationId: "a", limit: 40 })
+    return watch(q, receive, fail)
+  }
+  client.messages.locate = async () => ({ ...page("a", 20), targetIndex: 0 })
+  reader.select({ ...latest, mode: "locate", messageId: "m20" })
+  await new Promise((r) => setImmediate(r))
+  pages[0](page("a", 20))
+  const first = events.at(-1)
+  assert.ok(first?.type === "page" && first.range?.mode === "latest")
+  assert.equal(first.range.focusMessageId, "m20")
+  assert.equal(reader.foreground(), "a")
+  pages[0](page("a", 21))
+  const next = events.at(-1)
+  assert.ok(next?.type === "page" && next.page.messages.at(-1)?.seq === 21)
+  reader.close()
+})
+
+test("离线定位末条时有缺口，补齐后自动跟随新消息，切换会话后迟到快照无效", async () => {
+  const { reader, client, pages, events } = fixture()
+  const gap = { ...page("a", 20), gap: true }
+  client.messages.locate = async () => ({ ...gap, targetIndex: 0 })
+  const watch = client.messages.watch
+  const queries: Parameters<Client["messages"]["watch"]>[0][] = []
+  client.messages.watch = (q, fn, fail) => {
+    queries.push(q)
+    return watch(q, fn, fail)
+  }
+  reader.select({ ...latest, mode: "locate", messageId: "m20" })
+  await new Promise((r) => setImmediate(r))
+  pages[0](gap)
+  assert.equal(reader.foreground(), undefined)
+  pages[0](page("a", 20))
+  assert.equal(reader.foreground(), "a")
+  assert.equal(queries.at(-1)?.beforeSeq, undefined)
+  const repaired = events.at(-1)
+  assert.ok(repaired?.type === "page" && repaired.range?.mode === "latest")
+  assert.equal(repaired.range.focusMessageId, "m20")
+  pages[0](page("a", 21))
+  const next = events.at(-1)
+  assert.ok(next?.type === "page" && next.page.messages.at(-1)?.seq === 21)
+  reader.select({ ...latest, conversationId: "b", requestId: "other" })
+  const count = events.length
+  pages[0](page("a", 22))
+  assert.equal(events.length, count)
+  assert.equal(reader.foreground(), "b")
+  reader.close()
+})
+
+test("定位到历史消息仍保留范围，不能让推送移动阅读位置", async () => {
+  const { reader, client, pages } = fixture()
+  const watch = client.messages.watch
+  client.messages.watch = (q, receive, fail) => {
+    assert.equal(q.beforeSeq, 3)
+    return watch(q, receive, fail)
+  }
+  client.messages.locate = async () => ({ ...page("a"), hasMoreAfter: true, targetIndex: 0 })
+  reader.select({ ...latest, mode: "locate", messageId: "m2" })
+  await new Promise((r) => setImmediate(r))
+  assert.equal(pages.length, 1)
+  assert.equal(reader.foreground(), undefined)
+  reader.close()
+})
+
+test("只收到摘要也能补读右侧消息页，正常事件先到不请求网络", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] })
+  const { reader, client, lists, pages, events } = fixture()
+  let calls = 0
+  client.sync = async () => {
+    calls++
+    return { failed: [] }
+  }
+  client.messages.list = async (query) => {
+    assert.equal(query.localOnly, true)
+    return page("a", 21)
+  }
+  reader.select(latest)
+  pages[0](page("a", 20))
+  lists[0]([{ ...room("a"), lastMessageSeq: 21 }])
+  t.mock.timers.tick(500)
+  await new Promise((r) => setImmediate(r))
+  const next = events.at(-1)
+  assert.ok(next?.type === "page" && next.page.messages.at(-1)?.seq === 21)
+  assert.equal(calls, 0)
+  reader.close()
+})
+
 test("定位核对目标身份，历史起点收缩同步清除旧页，原消息不可再次定位", async () => {
   const { reader, lists, pages, events } = fixture()
   reader.select({ ...latest, mode: "locate", messageId: "wrong" })

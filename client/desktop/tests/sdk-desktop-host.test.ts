@@ -239,12 +239,13 @@ async function mount(
     primary,
     { pageURL: "file:///app/index.html", theme: "light", avatar },
   )
-  function bind() {
+  function bind(resumeMessages?: () => void) {
     const controller = new AbortController()
     let update!: (summary: { unmuted: number; total: number }) => void
     const subscribe = () => () => {}
     host.bind({
       targetId: "account",
+      resumeMessages,
       signal: controller.signal,
       current: () => !controller.signal.aborted,
       client: {
@@ -592,6 +593,28 @@ test("候选版托盘可打开主窗口和退出，关闭时释放监听", async
   host.close()
   assert.deepEqual(actions, ["show", "focus", "quit", "destroy"])
   assert.equal(powerMonitor.listenerCount("suspend"), 0)
+})
+test("短时失焦和后台选会话不触发校准，长时间失焦恢复仅检查一次", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1000 })
+  const { host, win, bind } = await mount(false)
+  t.after(() => host.close())
+  const resume = t.mock.fn()
+  const account = bind(resume)
+  host.blur()
+  t.mock.timers.tick(1000)
+  win.focused = true
+  host.focus()
+  assert.equal(resume.mock.callCount(), 0)
+  win.focused = false
+  host.blur()
+  t.mock.timers.tick(25000)
+  host.focus()
+  assert.equal(resume.mock.callCount(), 0)
+  win.focused = true
+  host.focus()
+  host.focus()
+  assert.equal(resume.mock.callCount(), 1)
+  account.logout()
 })
 test("托盘不可用时，锁屏叠加休眠不会在恢复网络时提前解除限制", async () => {
   const { host, actions, powerMonitor } = await mount(false)

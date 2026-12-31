@@ -31,6 +31,13 @@ const (
 	EventTopicClosed             = "topic.closed"
 	EventConversationStatus      = "conversation.status"
 	EventSystemReady             = "system.ready"
+	EventRTCInvitationCreated    = "rtc.invitation.created"
+	EventRTCInvitationUpdated    = "rtc.invitation.updated"
+	EventRTCSessionUpdated       = "rtc.session.updated"
+	EventRTCParticipantUpdated   = "rtc.participant.updated"
+	EventRTCConnectionUpdated    = "rtc.connection.updated"
+	EventRTCSessionEnded         = "rtc.session.ended"
+	EventRTCSyncRequired         = "rtc.sync.required"
 )
 
 type Envelope struct {

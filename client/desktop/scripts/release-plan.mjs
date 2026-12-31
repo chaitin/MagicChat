@@ -6,7 +6,7 @@ import { inspectReleaseTag } from "./release-tag.mjs"
 
 export function expectedReleaseAssetNames(version) {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("客户端版本不是稳定 SemVer")
-  const prefix = `Jiying-Desktop-Preview-${version}`
+  const prefix = `Jiying-Desktop-${version}`
   return [
     `${prefix}-win-x64.exe`,
     `${prefix}-linux-x86_64.AppImage`,

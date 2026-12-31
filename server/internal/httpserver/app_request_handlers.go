@@ -316,6 +316,9 @@ func (e appRequestFailure) Error() string {
 }
 
 func (s *Server) handleAppRequest(appID string, request realtime.Envelope) realtime.Envelope {
+	if err := s.checkUISendFingerprint(appID, request); err != nil {
+		return appRequestErrorResponse(request.ID, err)
+	}
 	method := strings.TrimSpace(request.Method)
 	if !appregistry.IsAIAssistantAppID(appID) && !isThirdPartyAppMethod(method) {
 		return realtime.NewErrorResponse(request.ID, "forbidden", "当前应用无权调用该方法")
@@ -686,6 +689,10 @@ func (s *Server) handleAppSendMessage(appID string, request realtime.Envelope) (
 	var req appSendMessageRequest
 	if err := json.Unmarshal(request.Payload, &req); err != nil {
 		return appSendMessageResponse{}, newAppRequestFailure("invalid_request", "请求格式错误")
+	}
+
+	if isUISend(request) {
+		return s.handleAppSendUIMessage(appID, request, req)
 	}
 
 	target, err := normalizeAppSendMessageTarget(req)
@@ -1474,13 +1481,13 @@ func (s *Server) handleAppReadTemporaryFileURLs(appID string, request realtime.E
 	if err := json.Unmarshal(request.Payload, &req); err != nil {
 		return readTemporaryFileURLsResponse{}, newAppRequestFailure("invalid_request", "请求格式错误")
 	}
-	if !appregistry.IsAIAssistantAppID(appID) {
+	if !appregistry.IsAIAssistantAppID(appID) || s.files.ContainsUIAssets(req.FileIDs) {
 		if err := s.authorizeAppTemporaryFileReferences(context.Background(), appID, req); err != nil {
 			return readTemporaryFileURLsResponse{}, err
 		}
 	}
 
-	urls, err := s.presignTemporaryFileReadURLsForApp(context.Background(), req.FileIDs)
+	urls, err := s.presignTemporaryFileReadURLsForApp(context.Background(), appID, req.MessageID, req.FileIDs)
 	if err != nil {
 		return readTemporaryFileURLsResponse{}, err
 	}
@@ -1555,8 +1562,8 @@ func (s *Server) loadAppTemporaryFileReferenceMessage(ctx context.Context, conve
 	return message, err
 }
 
-func (s *Server) presignTemporaryFileReadURLsForApp(ctx context.Context, fileIDs []string) ([]temporaryFileReadURLResponse, error) {
-	values, err := s.files.ResolveTemporaryURLs(ctx, fileIDs)
+func (s *Server) presignTemporaryFileReadURLsForApp(ctx context.Context, appID, messageID string, fileIDs []string) ([]temporaryFileReadURLResponse, error) {
+	values, err := s.files.ResolveTemporaryURLsForApp(ctx, appID, messageID, fileIDs)
 	if err != nil {
 		switch fileapp.ErrorCodeOf(err) {
 		case fileapp.CodeInvalidRequest:

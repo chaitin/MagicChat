@@ -1,25 +1,25 @@
-import AddCircleIcon from "@hugeicons/core-free-icons/dist/esm/AddCircleIcon"
-import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
-import BubbleChatIcon from "@hugeicons/core-free-icons/dist/esm/BubbleChatIcon"
-import ScanIcon from "@hugeicons/core-free-icons/dist/esm/ScanIcon"
-import UserIcon from "@hugeicons/core-free-icons/dist/esm/UserIcon"
-import UserListIcon from "@hugeicons/core-free-icons/dist/esm/UserListIcon"
-import { Tabs as RouterTabs, type Href, useRouter } from "expo-router"
-import { useEffect, useRef, useState, type ComponentProps } from "react"
-import { useSessionScope } from "@/providers/sdk-workspace"
-import type { View } from "react-native"
+import AddCircleIcon from "@hugeicons/core-free-icons/dist/esm/AddCircleIcon";
+import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon";
+import BubbleChatIcon from "@hugeicons/core-free-icons/dist/esm/BubbleChatIcon";
+import ScanIcon from "@hugeicons/core-free-icons/dist/esm/ScanIcon";
+import UserIcon from "@hugeicons/core-free-icons/dist/esm/UserIcon";
+import UserListIcon from "@hugeicons/core-free-icons/dist/esm/UserListIcon";
+import { Tabs as RouterTabs, type Href, useRouter } from "expo-router";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useSessionScope } from "@/providers/sdk-workspace";
+import type { View } from "react-native";
 
-import { AppHeader } from "@/components/navigation/app-header"
-import { AppIcon } from "@/components/icons/app-icon"
-import { notifyMessagesTabReselected } from "@/features/messages/messages-tab-reselect"
-import { formatUnreadCount } from "@/features/messages/conversation-list-model"
-import { buildCreateGroupConversationHref } from "@/navigation/conversations"
+import { AppHeader } from "@/components/navigation/app-header";
+import { AppIcon } from "@/components/icons/app-icon";
+import { notifyMessagesTabReselected } from "@/features/messages/messages-tab-reselect";
+import { formatUnreadCount } from "@/features/messages/conversation-list-model";
+import { buildCreateGroupConversationHref } from "@/navigation/conversations";
 import {
   XGUIPopoverMenu,
   XGUITabbar,
   XGUITabbarItem,
   useXGUITheme,
-} from "@/xgui"
+} from "@/xgui";
 
 const TAB_ITEMS = {
   contacts: {
@@ -38,25 +38,31 @@ const TAB_ITEMS = {
     icon: Briefcase01Icon,
     label: "办公",
   },
-}
+};
 
 type AppTabBarProps = Parameters<
   NonNullable<ComponentProps<typeof RouterTabs>["tabBar"]>
->[0]
+>[0];
 
 export default function AppTabsLayout() {
-  const client = useSessionScope()?.session?.client
-  const [unread, setUnread] = useState(0)
-  useEffect(() => client?.conversations.watchUnreadSummary(summary => setUnread(summary.unmuted)), [client])
-  return <AppTabs unreadMessageCount={unread} />
+  const client = useSessionScope()?.session?.client;
+  const [unread, setUnread] = useState(0);
+  useEffect(
+    () =>
+      client?.conversations.watchUnreadSummary((summary) =>
+        setUnread(summary.unmuted),
+      ),
+    [client],
+  );
+  return <AppTabs unreadMessageCount={unread} />;
 }
 
 function AppTabs({ unreadMessageCount }: { unreadMessageCount: number }) {
-  const { colors } = useXGUITheme()
+  const { colors } = useXGUITheme();
   const messageTitle =
     unreadMessageCount > 0
       ? `消息 (${formatUnreadCount(unreadMessageCount)})`
-      : "消息"
+      : "消息";
 
   return (
     <RouterTabs
@@ -97,22 +103,25 @@ function AppTabs({ unreadMessageCount }: { unreadMessageCount: number }) {
           title: "办公",
         }}
       />
-      <RouterTabs.Screen name="me" options={{ header: () => <AppHeader title="" /> }} />
+      <RouterTabs.Screen
+        name="me"
+        options={{ header: () => <AppHeader title="" /> }}
+      />
     </RouterTabs>
-  )
+  );
 }
 
 function AppTabHeader({
   title,
   titleFontSize,
 }: {
-  title: string
-  titleFontSize?: number
+  title: string;
+  titleFontSize?: number;
 }) {
-  const anchorRef = useRef<View>(null)
-  const router = useRouter()
-  const [menuOpen, setMenuOpen] = useState(false)
-  const { colors } = useXGUITheme()
+  const anchorRef = useRef<View>(null);
+  const router = useRouter();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { colors } = useXGUITheme();
 
   return (
     <>
@@ -141,8 +150,8 @@ function AppTabHeader({
             icon: (props) => <AppIcon icon={ScanIcon} {...props} />,
             label: "扫一扫",
             onPress: () => {
-              setMenuOpen(false)
-              router.push("/qr-scanner" as Href)
+              setMenuOpen(false);
+              router.push("/qr-scanner" as Href);
             },
           },
         ]}
@@ -150,8 +159,9 @@ function AppTabHeader({
         open={menuOpen}
         width={140}
       />
+
     </>
-  )
+  );
 }
 
 function AppTabBar({
@@ -159,35 +169,35 @@ function AppTabBar({
   state,
   unreadMessageCount,
 }: AppTabBarProps & { unreadMessageCount: number }) {
-  const activeRouteName = state.routes[state.index]?.name ?? "messages"
+  const activeRouteName = state.routes[state.index]?.name ?? "messages";
 
   function handlePress(routeName: string) {
-    const route = state.routes.find((item) => item.name === routeName)
-    if (!route) return
+    const route = state.routes.find((item) => item.name === routeName);
+    if (!route) return;
 
     const event = navigation.emit({
       canPreventDefault: true,
       target: route.key,
       type: "tabPress",
-    })
+    });
 
-    if (event.defaultPrevented) return
+    if (event.defaultPrevented) return;
 
     if (route.name === activeRouteName) {
       if (route.name === "messages" && unreadMessageCount > 0) {
-        notifyMessagesTabReselected()
+        notifyMessagesTabReselected();
       }
-      return
+      return;
     }
 
-    navigation.navigate(route.name, route.params)
+    navigation.navigate(route.name, route.params);
   }
 
   return (
     <XGUITabbar>
       {state.routes.map((route) => {
-        const item = TAB_ITEMS[route.name as keyof typeof TAB_ITEMS]
-        if (!item) return null
+        const item = TAB_ITEMS[route.name as keyof typeof TAB_ITEMS];
+        if (!item) return null;
 
         return (
           <XGUITabbarItem
@@ -200,8 +210,8 @@ function AppTabBar({
               route.name === "messages" ? unreadMessageCount : undefined
             }
           />
-        )
+        );
       })}
     </XGUITabbar>
-  )
+  );
 }

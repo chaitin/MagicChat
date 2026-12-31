@@ -1,5 +1,7 @@
+import { useRTCModuleActions } from "@/features/rtc/rtc-provider"
 import { useEffect, useState } from "react"
 import {
+  Video01Icon,
   ChatIcon,
   ContentWritingIcon,
   CrosshairIcon,
@@ -43,14 +45,17 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-export type AppSection = "chat" | "contacts" | "projects" | "goals" | "documents" | "drive"
+export type AppSection = "chat" | "contacts" | "projects" | "goals" | "documents" | "meetings" | "drive"
 
-export function SectionPlaceholder({ section }: { section: Exclude<AppSection, "chat"> }) {
+export function SectionPlaceholder({
+  section,
+}: {
+  section: Exclude<AppSection, "chat" | "documents" | "meetings">
+}) {
   const label = {
     contacts: "通讯录",
     projects: "项目管理",
     goals: "目标管理",
-    documents: "文档",
     drive: "云网盘",
   }[section]
   return (
@@ -66,6 +71,7 @@ export function SectionPlaceholder({ section }: { section: Exclude<AppSection, "
 }
 
 export function AppRail({
+  documentsEnabled = false,
   targetId,
   serverUrl,
   userId,
@@ -84,6 +90,7 @@ export function AppRail({
   onThemeChange,
   onCatalogChange,
 }: {
+  documentsEnabled?: boolean
   targetId: string
   serverUrl: string
   userId: string
@@ -103,11 +110,13 @@ export function AppRail({
   onCatalogChange: (catalog: ServerCatalog) => void
 }) {
   const { showToast } = useAnimatedToast()
+  const meetings = useRTCModuleActions()
   const navigationItems = [
     { id: "chat", label: "聊天", icon: ChatIcon },
     { id: "contacts", label: "通讯录", icon: UserSquareIcon },
     { id: "projects", label: "项目管理", icon: FolderClosedIcon },
     { id: "documents", label: "文档", icon: ContentWritingIcon },
+    { id: "meetings", label: "会议", icon: Video01Icon },
     { id: "goals", label: "目标管理", icon: CrosshairIcon },
     { id: "drive", label: "云网盘", icon: FloppyDiskIcon },
   ] as const
@@ -143,41 +152,47 @@ export function AppRail({
         />
 
         <nav className="flex flex-1 flex-col gap-2" aria-label="主导航">
-          {navigationItems.map((item) => {
-            const active = activeSection === item.id
-            return (
-              <Tooltip key={item.id}>
-                <TooltipTrigger asChild>
-                  <BeButton
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className={cn(
-                      "relative rounded-full hover:bg-foreground/10",
-                      active &&
-                        "bg-xgui-brand text-background hover:bg-xgui-brand hover:text-background",
-                    )}
-                    aria-label={
-                      item.id === "chat" && hasUnreadMessages ? "聊天，有未读消息" : item.label
-                    }
-                    aria-current={active ? "page" : undefined}
-                    onClick={() => onSectionChange(item.id)}
-                  >
-                    <HugeiconsIcon icon={item.icon} aria-hidden />
-                    {item.id === "chat" && hasUnreadMessages && (
-                      <AvatarBadge
-                        className="pointer-events-none top-0.5 right-0.5 bottom-auto size-2! bg-xgui-destructive"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </BeButton>
-                </TooltipTrigger>
-                <TooltipContent side="right" sideOffset={8}>
-                  {item.label}
-                </TooltipContent>
-              </Tooltip>
+          {navigationItems
+            .filter(
+              (item) =>
+                (item.id !== "documents" || documentsEnabled) &&
+                (item.id !== "meetings" || !!meetings),
             )
-          })}
+            .map((item) => {
+              const active = activeSection === item.id
+              return (
+                <Tooltip key={item.id}>
+                  <TooltipTrigger asChild>
+                    <BeButton
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className={cn(
+                        "relative rounded-full hover:bg-foreground/10",
+                        active &&
+                          "bg-xgui-brand text-background hover:bg-xgui-brand hover:text-background",
+                      )}
+                      aria-label={
+                        item.id === "chat" && hasUnreadMessages ? "聊天，有未读消息" : item.label
+                      }
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => onSectionChange(item.id)}
+                    >
+                      <HugeiconsIcon icon={item.icon} aria-hidden />
+                      {item.id === "chat" && hasUnreadMessages && (
+                        <AvatarBadge
+                          className="pointer-events-none top-0.5 right-0.5 bottom-auto size-2! bg-xgui-destructive"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </BeButton>
+                  </TooltipTrigger>
+                  <TooltipContent side="right" sideOffset={8}>
+                    {item.label}
+                  </TooltipContent>
+                </Tooltip>
+              )
+            })}
         </nav>
 
         <Tooltip>

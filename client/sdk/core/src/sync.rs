@@ -76,7 +76,11 @@ impl Client {
             let Ok(state) = self.state(&cid) else {
                 continue;
             };
-            let caught = self.catch_up(&cid, &state, p).await;
+            let caught = async {
+                self.catch_up(&cid, &state, p).await?;
+                self.calibrate_loaded_ui(&cid, p).await
+            }
+            .await;
             if let Err(e) = caught {
                 failed.push(json!({"id":cid,"code":e}));
             }

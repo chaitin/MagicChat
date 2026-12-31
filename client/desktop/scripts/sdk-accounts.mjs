@@ -34,6 +34,7 @@ try {
   cpSync(resolve(primary ? "out" : "test-results/sdk-accounts/out"), join(root, "out"), {
     recursive: true,
   })
+  cpSync(resolve("../integrations/dist"), join(root, "integrations"), { recursive: true })
   mkdirSync(join(root, "resources"))
   for (const icon of [
     "tray-color.png",

@@ -1,13 +1,17 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 
 	adminapi "app/internal/api/http/admin"
 	clientapi "app/internal/api/http/client"
+	oidcapi "app/internal/api/http/oidc"
 	"app/internal/appconnection"
 	"app/internal/application/account"
 	"app/internal/application/accountdeactivation"
@@ -29,8 +33,10 @@ import (
 	messageapp "app/internal/application/message"
 	messagecontentapp "app/internal/application/messagecontent"
 	mobilepushapp "app/internal/application/mobilepush"
+	"app/internal/application/oidcprovider"
 	projectapp "app/internal/application/project"
 	reportapp "app/internal/application/report"
+	"app/internal/application/rtcintegration"
 	searchapp "app/internal/application/search"
 	settingsapp "app/internal/application/settings"
 	"app/internal/application/sticker"
@@ -42,6 +48,7 @@ import (
 	"app/internal/infrastructure/filestorage"
 	mailinfra "app/internal/infrastructure/mail"
 	searchinfra "app/internal/infrastructure/search"
+	contracts "app/internal/meetingprotocol"
 	"app/internal/realtime"
 	"app/internal/store"
 
@@ -136,6 +143,9 @@ func NewRouterWithTaskReminderWorker(ctx context.Context, db *gorm.DB, cfg confi
 }
 
 func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options, workerContext context.Context) (*echo.Echo, *account.Service) {
+	if err := requireUISchema(db, cfg.UIMessages); err != nil {
+		panic(err)
+	}
 	if err := store.InstallUserNicknamePolicy(db); err != nil {
 		panic(err)
 	}
@@ -156,6 +166,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.files = fileapp.NewService(fileapp.Dependencies{
 		DB:                       db,
 		Storage:                  storage,
+		MessageAccess:            messageapp.NewService(messageapp.Dependencies{DB: db}),
 		TemporaryExpireDays:      cfg.Storage.Lifecycle.TemporaryExpireDays,
 		LargeTemporaryExpireDays: cfg.Storage.Lifecycle.LargeTemporaryExpireDays,
 	})
@@ -163,14 +174,15 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.adminAuth = adminauth.NewService(adminauth.Dependencies{DB: db, Password: cfg.Admin.Password})
 	server.adminAuthAPI = adminapi.NewAuthAPI(server.adminAuth, server.adminAuth)
 	server.appConnections = appconnection.NewManager(appconnection.Options{
-		RequestHandler: server.handleAppRequest,
+		RequestHandler:     server.handleAppRequest,
+		RevalidateResponse: server.revalidateUIResponse,
 	})
 	server.apps = appapp.NewService(appapp.Dependencies{
 		DB: db, Apps: cfg.Apps, Files: server.files, Connections: server.appConnections,
 	})
 	server.adminApps = adminapi.NewAppAPI(server.apps)
 	server.clientApps = clientapi.NewAppAPI(server.apps)
-	server.settings = settingsapp.NewService(settingsapp.Dependencies{DB: db, Notifications: server})
+	server.settings = settingsapp.NewService(settingsapp.Dependencies{DB: db, Notifications: server, DocumentDefaults: cfg.MagicDoc, MeetingDefaults: config.MagicMeetConfig{PublicURL: cfg.MagicMeet.PublicURL, Enabled: cfg.RTC.Enabled}})
 	server.adminSettings = adminapi.NewSettingsAPI(server.settings)
 	server.adminPasswordLogin = adminapi.NewPasswordLoginSettingsAPI(server.settings)
 	server.accounts = account.NewService(account.Dependencies{
@@ -206,8 +218,23 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 		NicknamePolicy: server.settings,
 	})
 	server.clientProjects = clientapi.NewProjectAPI(server.projects)
-	server.documents = documentapp.NewService(documentapp.Dependencies{DB: db})
-	server.clientDocuments = clientapi.NewDocumentAPI(server.documents)
+	office := documentapp.NewExternalDocumentService(db, cfg.MagicDoc, filestorage.NewPrivate(cfg.Storage))
+	server.documents = documentapp.NewService(documentapp.Dependencies{DB: db, Provider: office})
+	resolveOffice := func(ctx context.Context) (*documentapp.ExternalDocumentService, error) {
+		current, err := server.settings.DocumentConfig(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return documentapp.NewExternalDocumentService(db, current, filestorage.NewPrivate(cfg.Storage)), nil
+	}
+	officeAPI := clientapi.NewDocumentWorkspaceAPI(office, resolveOffice)
+	server.clientDocuments = clientapi.NewDocumentAPI(server.documents, func(ctx context.Context) (documentapp.ClientService, error) {
+		current, err := resolveOffice(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return documentapp.NewService(documentapp.Dependencies{DB: db, Provider: current}), nil
+	})
 	server.entityCards = entitycardapp.NewService(entitycardapp.Dependencies{
 		DB: db, Projects: server.projects,
 	})
@@ -294,7 +321,8 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	}
 	var mobilePushErr error
 	server.mobilePush, mobilePushErr = mobilepushapp.NewService(mobilepushapp.Dependencies{
-		DB: db, Cipher: pushCipher, Gateway: pushGateway, Enabled: cfg.Push.Enabled,
+		// Drain trusted notification intents even when the client entry is hidden.
+		DB: db, Cipher: pushCipher, Gateway: pushGateway, Enabled: cfg.Push.Enabled, RTCEnabled: true, RTCMaxDeliveries: cfg.RTC.MaxNotificationDeliveries,
 	})
 	if mobilePushErr != nil {
 		panic(mobilePushErr)
@@ -310,6 +338,54 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	router := echo.New()
 	router.HideBanner = true
 	router.HidePort = true
+	oidcManager := oidcprovider.NewManager(db, cfg.Server.ClientOrigin())
+	oidcapi.RegisterManaged(router, oidcManager, server.accounts, oidcprovider.IntegrationDependencies{
+		OpenDirect: func(ctx context.Context, tx *gorm.DB, actor, target string) (string, error) {
+			service := conversationapp.NewService(conversationapp.Dependencies{DB: tx, DirectMessaging: directMessaging})
+			opened, err := service.CreateDirect(ctx, conversationapp.CreateDirectCommand{Actor: conversationapp.Actor{ID: actor}, UserID: target})
+			if err != nil {
+				switch conversationapp.ErrorCodeOf(err) {
+				case conversationapp.CodeInvalidRequest, conversationapp.CodeForbidden, conversationapp.CodeDirectMessageUnavailable:
+					return "", &messageapp.Error{Code: messageapp.CodeForbidden, Message: "目标用户不可用", Cause: err}
+				}
+			}
+			return opened.Conversation.ID, err
+		},
+		ReceiveEvent: func(ctx context.Context, tx *gorm.DB, client string, raw json.RawMessage) error {
+			var event contracts.Event
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.DisallowUnknownFields()
+			if err := decoder.Decode(&event); err != nil {
+				return err
+			}
+			if event.IntegrationID != client {
+				return errors.New("event client mismatch")
+			}
+			receiver := rtcintegration.EventReceiver{DB: tx, IntegrationID: client, WriteMessage: server.messages.CreateIntegrationNotification}
+			err := receiver.Receive(ctx, event)
+			if err != nil {
+				server.db.Logger.Warn(ctx, "notification event receive: %v", err)
+			}
+			return err
+		},
+		SendNotification: func(ctx context.Context, tx *gorm.DB, cmd oidcprovider.NotificationCommand) (oidcprovider.NotificationResult, func(), error) {
+			var body struct{ Title string }
+			if err := json.Unmarshal(cmd.Body, &body); err != nil {
+				return oidcprovider.NotificationResult{}, nil, err
+			}
+			result, publish, err := server.messages.CreateIntegrationNotification(ctx, tx, messageapp.IntegrationNotificationCommand{
+				ClientID: cmd.ClientID, ActorID: cmd.ActorID, Body: cmd.Body, ClientMessageID: cmd.IdempotencyKey, ConversationID: cmd.ConversationID, TargetUserID: cmd.TargetUserID,
+				Finalize: notificationFinalizer(cmd, body.Title),
+			})
+			return oidcprovider.NotificationResult{MessageID: result.Message.ID, ConversationID: result.Message.ConversationID, Created: result.Created}, publish, err
+		},
+	})
+	if workerContext != nil {
+		go oidcManager.RunWorker(workerContext)
+		if err := server.startNotificationEvents(workerContext); err != nil {
+			panic(err)
+		}
+	}
 
 	router.GET("/healthz", func(c echo.Context) error {
 		return success(c, http.StatusOK, map[string]any{"status": "ok"})
@@ -326,14 +402,16 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.clientInfo.RegisterPublicRoutes(router)
 	router.GET("/api/app/ws", server.appWebSocket)
 
-	client := router.Group("/api/client", server.clientAccounts.RequireSession)
+	client := router.Group("/api/client", server.clientAccounts.RequireSession, uiClientGate(cfg.UIMessages.Enabled))
 	server.clientAccounts.RegisterProtectedRoutes(client)
 	clientDeactivation.RegisterRoutes(client)
 	server.clientApps.RegisterRoutes(client)
 	server.clientFiles.RegisterRoutes(client)
 	clientapi.NewStickerAPI(stickers).RegisterRoutes(client)
 	server.clientProjects.RegisterRoutes(client)
+	clientapi.RegisterStandaloneDocuments(client, server.settings, cfg.Server.ClientOrigin(), oidcManager)
 	server.clientDocuments.RegisterRoutes(client)
+	officeAPI.RegisterRoutes(client)
 	server.clientTasks.RegisterRoutes(client)
 	server.clientConversations.RegisterRoutes(client)
 	server.clientReports.RegisterRoutes(client)
@@ -342,6 +420,7 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	clientapi.NewEntitySyncAPI(server.entitySync).RegisterRoutes(client)
 	server.clientMessages.RegisterRoutes(client)
 	server.clientPush.RegisterRoutes(client)
+	clientapi.RegisterRTCLaunch(client, server.settings, cfg.Server.ClientOrigin())
 	server.clientSearch.RegisterRoutes(client)
 	client.GET("/ws", server.clientWebSocket)
 	client.GET("/v2/ws", server.clientWebSocketV2)
@@ -350,6 +429,8 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 
 	admin := router.Group("/api/admin", server.adminAuthAPI.RequireSession)
 	server.adminSettings.RegisterRoutes(admin)
+	adminapi.RegisterModuleSettings(admin, server.settings)
+	adminapi.NewOIDCAPI(oidcManager, cfg.Server.AdminOrigin()).RegisterRoutes(admin)
 	server.adminPasswordLogin.RegisterRoutes(admin)
 	server.adminEmailLogin.RegisterRoutes(admin)
 	server.adminDashboard.RegisterRoutes(admin)
@@ -358,9 +439,11 @@ func newRouter(db *gorm.DB, cfg config.Config, realtimeOptions realtime.Options,
 	server.adminReports.RegisterRoutes(admin)
 	server.adminProviders.RegisterRoutes(admin)
 	if workerContext != nil {
+		go server.files.RunUICleanup(workerContext)
 		go server.runEntityChangeWorker(workerContext)
 		go server.tasks.RunReminderWorker(workerContext)
 		go server.mobilePush.RunWorker(workerContext)
+
 	}
 	return router, server.accounts
 }
@@ -423,4 +506,11 @@ func findDirContaining(relativeDir string, requiredFile string) (string, bool) {
 		}
 		dir = parent
 	}
+}
+
+func notificationFinalizer(cmd oidcprovider.NotificationCommand, title string) messageapp.FinalizeBody {
+	if cmd.MessageType != "" && cmd.MessageType != "document" {
+		return nil
+	}
+	return messageapp.FinalizeDocumentNotification(title)
 }

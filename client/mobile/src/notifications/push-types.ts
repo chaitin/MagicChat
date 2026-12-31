@@ -23,9 +23,7 @@ export type PushInstallation = {
 }
 
 export type PushDelegationStatus =
-  | "pending_registration"
-  | "pending_revocation"
-  | "registered"
+  "pending_registration" | "pending_revocation" | "registered"
 
 export type PushAccountIdentity = {
   accountId: string
@@ -63,14 +61,15 @@ export type PendingPushRoute = {
 }
 
 export type PushNotificationData = {
-  event: "message.created"
+  event:
+    "message.created" | "rtc.invitation.created" | "rtc.invitation.cancelled"
   grantId: string
   routeToken: string
 }
 
 export function targetsMatch(
   first: AuthenticatedTarget,
-  second: AuthenticatedTarget
+  second: AuthenticatedTarget,
 ) {
   return (
     first.id === second.id &&
@@ -89,20 +88,19 @@ export function shouldRenewPushGrant(expiresAt: string, now = Date.now()) {
 
 export function shouldRefreshPrivateRegistration(
   lastSyncedAt: string | null,
-  now = Date.now()
+  now = Date.now(),
 ) {
   if (!lastSyncedAt) return true
   const lastSync = Date.parse(lastSyncedAt)
   return (
-    !Number.isFinite(lastSync) ||
-    lastSync <= now - PUSH_REGISTRATION_REFRESH_MS
+    !Number.isFinite(lastSync) || lastSync <= now - PUSH_REGISTRATION_REFRESH_MS
   )
 }
 
 export function getPushRetryDelay(attempt: number) {
   const index = Math.max(
     0,
-    Math.min(Math.trunc(attempt), PUSH_ROUTE_RETRY_DELAYS_MS.length - 1)
+    Math.min(Math.trunc(attempt), PUSH_ROUTE_RETRY_DELAYS_MS.length - 1),
   )
   return PUSH_ROUTE_RETRY_DELAYS_MS[index]
 }
@@ -123,12 +121,14 @@ export function pushSynchronizationShouldRetry(error: unknown) {
     return false
   }
   const status = typeof error.status === "number" ? error.status : undefined
-  return status === undefined || status === 408 || status === 429 || status >= 500
+  return (
+    status === undefined || status === 408 || status === 429 || status >= 500
+  )
 }
 
 export function isPendingPushRouteExpired(
   route: PendingPushRoute,
-  now = Date.now()
+  now = Date.now(),
 ) {
   const receivedAt = Date.parse(route.receivedAt)
   return (
@@ -137,14 +137,18 @@ export function isPendingPushRouteExpired(
 }
 
 export function parsePushNotificationData(
-  value: unknown
+  value: unknown,
 ): PushNotificationData | null {
   if (!isRecord(value)) return null
   const event = value.event
   const grantId = value.grant_id
   const routeToken = value.route_token
   if (
-    event !== "message.created" ||
+    ![
+      "message.created",
+      "rtc.invitation.created",
+      "rtc.invitation.cancelled",
+    ].includes(String(event)) ||
     typeof grantId !== "string" ||
     !grantId.trim() ||
     typeof routeToken !== "string" ||
@@ -153,7 +157,7 @@ export function parsePushNotificationData(
     return null
   }
   return {
-    event,
+    event: event as PushNotificationData["event"],
     grantId: grantId.trim(),
     routeToken: routeToken.trim(),
   }
@@ -210,8 +214,10 @@ export function parsePushDelegation(value: unknown): PushDelegation | null {
     return null
   }
   return {
-    accountId: typeof value.accountId === "string" && value.accountId
-      ? value.accountId : createAccountId(value.target.url, value.target.userId),
+    accountId:
+      typeof value.accountId === "string" && value.accountId
+        ? value.accountId
+        : createAccountId(value.target.url, value.target.userId),
     expiresAt: value.expiresAt,
     grantId: value.grantId,
     installationId: value.installationId,
@@ -228,21 +234,43 @@ export function parsePushDelegation(value: unknown): PushDelegation | null {
   }
 }
 
-export function parsePendingPushRevocation(value: unknown): PendingPushRevocation | null {
-  if (!isRecord(value) || !isAuthenticatedTarget(value.target) ||
-    typeof value.accountId !== "string" || !value.accountId ||
-    typeof value.grantId !== "string" || !value.grantId ||
-    typeof value.installationId !== "string" || !value.installationId ||
-    typeof value.queuedAt !== "string" || !Number.isFinite(Date.parse(value.queuedAt))) return null
-  return { accountId: value.accountId, grantId: value.grantId, installationId: value.installationId,
-    gatewayRevoked: value.gatewayRevoked === true, privateRevoked: value.privateRevoked === true,
-    queuedAt: value.queuedAt, target: value.target }
+export function parsePendingPushRevocation(
+  value: unknown,
+): PendingPushRevocation | null {
+  if (
+    !isRecord(value) ||
+    !isAuthenticatedTarget(value.target) ||
+    typeof value.accountId !== "string" ||
+    !value.accountId ||
+    typeof value.grantId !== "string" ||
+    !value.grantId ||
+    typeof value.installationId !== "string" ||
+    !value.installationId ||
+    typeof value.queuedAt !== "string" ||
+    !Number.isFinite(Date.parse(value.queuedAt))
+  )
+    return null
+  return {
+    accountId: value.accountId,
+    grantId: value.grantId,
+    installationId: value.installationId,
+    gatewayRevoked: value.gatewayRevoked === true,
+    privateRevoked: value.privateRevoked === true,
+    queuedAt: value.queuedAt,
+    target: value.target,
+  }
 }
 
-export function parsePendingPushRevocationQueue(value: unknown): PendingPushRevocation[] | null {
+export function parsePendingPushRevocationQueue(
+  value: unknown,
+): PendingPushRevocation[] | null {
   if (!Array.isArray(value)) return null
   const entries = value.map(parsePendingPushRevocation)
-  return entries.every((entry): entry is PendingPushRevocation => entry !== null) ? entries : null
+  return entries.every(
+    (entry): entry is PendingPushRevocation => entry !== null,
+  )
+    ? entries
+    : null
 }
 
 export function parsePendingPushRoute(value: unknown): PendingPushRoute | null {
@@ -265,7 +293,7 @@ export function parsePendingPushRoute(value: unknown): PendingPushRoute | null {
 }
 
 export function parsePendingPushRouteQueue(
-  value: unknown
+  value: unknown,
 ): PendingPushRoute[] | null {
   if (!Array.isArray(value)) {
     const legacy = parsePendingPushRoute(value)

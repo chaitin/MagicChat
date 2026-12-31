@@ -24,6 +24,7 @@ type OAuthPort interface {
 }
 
 type StartCommand struct {
+	Desktop                *DesktopLogin
 	ProviderKey            string
 	Redirect               string
 	CallbackURLForProvider func(string) string
@@ -38,6 +39,7 @@ type StartResult struct {
 }
 
 type FinishCommand struct {
+	Denied                 bool
 	ProviderKey            string
 	Code                   string
 	State                  string
@@ -53,6 +55,7 @@ type SessionCredential struct {
 }
 
 type FinishResult struct {
+	Desktop      bool
 	RedirectPath string
 	Session      SessionCredential
 }
@@ -60,4 +63,5 @@ type FinishResult struct {
 type ServiceAPI interface {
 	Start(context.Context, StartCommand) (StartResult, error)
 	Finish(context.Context, FinishCommand) (FinishResult, error)
+	RedeemDesktop(context.Context, DesktopRedemption) (SessionCredential, error)
 }

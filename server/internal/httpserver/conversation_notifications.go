@@ -105,6 +105,7 @@ type conversationRestoredEventResponse struct {
 
 func newConversationApplicationMessageResponse(message conversationapp.Message) messageResponse {
 	response := messageResponse{
+		ContentVersion:  max(1, message.ContentVersion),
 		ClientMessageID: message.ClientMessageID,
 		ConversationID:  message.ConversationID,
 		CreatedAt:       message.CreatedAt,

@@ -14,6 +14,7 @@ type PushAPI struct {
 }
 
 type registerPushGrantRequest struct {
+	RTCDeviceID    string    `json:"rtc_device_id,omitempty"`
 	InstallationID string    `json:"installation_id"`
 	GrantID        string    `json:"grant_id"`
 	SendToken      string    `json:"send_token"`
@@ -29,8 +30,10 @@ type pushGrantResponse struct {
 }
 
 type pushRouteResponse struct {
-	ConversationID string `json:"conversation_id"`
-	MessageID      string `json:"message_id"`
+	RTCSessionID    string `json:"rtc_session_id,omitempty"`
+	RTCInvitationID string `json:"rtc_invitation_id,omitempty"`
+	ConversationID  string `json:"conversation_id"`
+	MessageID       string `json:"message_id"`
 }
 
 type pushPresenceRequest struct {
@@ -206,6 +209,7 @@ func (a *PushAPI) registerGrant(c echo.Context) error {
 	}
 	grant, err := a.push.RegisterGrant(c.Request().Context(), mobilepush.RegisterGrantCommand{
 		UserID: current.ID, SessionID: currentSession.ID, InstallationID: request.InstallationID,
+		RTCDeviceID:    request.RTCDeviceID,
 		GatewayGrantID: request.GrantID, SendToken: request.SendToken,
 		Platform: request.Platform, ExpiresAt: request.ExpiresAt,
 	})
@@ -269,7 +273,7 @@ func (a *PushAPI) resolveRoute(c echo.Context) error {
 		return writePushError(c, err)
 	}
 	return writeSuccess(c, http.StatusOK, pushRouteResponse{
-		ConversationID: route.ConversationID, MessageID: route.MessageID,
+		ConversationID: route.ConversationID, MessageID: route.MessageID, RTCSessionID: route.RTCSessionID, RTCInvitationID: route.RTCInvitationID,
 	})
 }
 

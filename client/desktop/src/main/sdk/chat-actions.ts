@@ -1,3 +1,4 @@
+import { uiChoice } from "../../../../sdk/typescript/ui-message.ts"
 import { randomUUID } from "node:crypto"
 import { isUnconfirmedWrite } from "./ipc-writes.ts"
 import { fromUser, isRevoked, messageSender } from "../../../../shared/sdk-display.ts"
@@ -293,7 +294,15 @@ export function createMessageActions({
     vote({ messageId, optionIds }: WriteInput<"vote">) {
       return once("vote:" + messageId, async () => {
         const c = current(),
-          vote = row(messageId).rights.choice
+          target = row(messageId),
+          ui = target.item.parsedBody?.type === "ui" ? uiChoice(target.item.parsedBody) : undefined,
+          vote = ui
+            ? {
+                selection: ui.selection,
+                mine: target.item.uiChoice?.answer ?? [],
+                options: ui.options,
+              }
+            : target.rights.choice
         if (
           !c.canSend ||
           !vote ||

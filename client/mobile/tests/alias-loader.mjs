@@ -35,9 +35,21 @@ export function resolve(specifier, context, nextResolve) {
       url: pathToFileURL(resolvePath(process.cwd(), "src", `${specifier.slice(2)}.ts`)).href,
     }
   }
-  if (specifier.startsWith(".") && context.parentURL?.startsWith("file:") && !extname(specifier)) {
-    const url = new URL(`${specifier}.ts`, context.parentURL)
-    if (existsSync(url)) return nextResolve(url.href, context)
+  if (
+    specifier.startsWith(".") &&
+    context.parentURL?.startsWith("file:") &&
+    !extname(specifier)
+  ) {
+    const url = new URL(`${specifier}.ts`, context.parentURL);
+    if (existsSync(url)) return nextResolve(url.href, context);
   }
-  return nextResolve(specifier, context)
+  if (
+    specifier.startsWith(".") &&
+    specifier.endsWith(".js") &&
+    (context.parentURL?.includes("/sdk/") || context.parentURL?.includes("/integrations/"))
+  ) {
+    const source = new URL(specifier.slice(0, -3) + ".ts", context.parentURL);
+    if (existsSync(source)) return nextResolve(source.href, context);
+  }
+  return nextResolve(specifier, context);
 }

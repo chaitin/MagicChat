@@ -89,7 +89,7 @@ function Images({ media, history, file }: Props & { file: AttachmentResourceRefe
   const { client, refs, messages, closePreview } = media
   const gallery = useMemo(() => buildImagePreviewGallery(messages ?? []), [messages])
   const id = messages ? media.messageId : undefined
-  const index = gallery.findIndex((item) => item.messageId === id)
+  const index = gallery.findIndex((item) => item.messageId === id && item.fileId === file.fileId)
   const current = id ? gallery[index] : undefined
   const fileId = current?.fileId ?? file.fileId
   const [states, setStates] = useState(new Map<string, ResourceLoadState>())
@@ -152,7 +152,7 @@ function Images({ media, history, file }: Props & { file: AttachmentResourceRefe
           return
         }
         const images = buildImagePreviewGallery(result.messages)
-        const before = images[images.findIndex((item) => item.messageId === id) - 1]
+        const before = images[images.findIndex((item) => item.messageId === id && item.fileId === file.fileId) - 1]
         if (before) return media.selectImage(before)
         const edge = result.messages.at(-1)?.seq
         if (!result.more || !edge || (cursor && edge >= cursor)) return

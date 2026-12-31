@@ -50,10 +50,12 @@ function DialogContent({
   children,
   embedded = false,
   showCloseButton = true,
+  portalContainer,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   embedded?: boolean
   showCloseButton?: boolean
+  portalContainer?: HTMLElement | null
 }) {
   const content = (
     <DialogPrimitive.Content
@@ -84,8 +86,8 @@ function DialogContent({
 
   if (embedded) return content
   return (
-    <DialogPortal>
-      <DialogOverlay />
+    <DialogPortal container={portalContainer}>
+      <DialogOverlay className={portalContainer ? "top-0" : undefined} />
       {content}
     </DialogPortal>
   )

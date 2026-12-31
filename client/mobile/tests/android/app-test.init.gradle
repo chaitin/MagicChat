@@ -1,0 +1,45 @@
+// Applied explicitly to generated native projects by the native app test.
+// Test-only entry, receiver and nonce never enter ordinary build variants.
+gradle.beforeProject { project ->
+  project.plugins.withId('com.android.application') {
+    def root = project.rootDir.parentFile
+    def nonce = System.getenv('EXPO_PUBLIC_RTC_E2E_NONCE')
+    if (!(nonce ==~ /[a-f0-9-]{36}/)) throw new GradleException('test nonce required')
+    project.android.buildTypes.create('rtcE2e') {
+      initWith project.android.buildTypes.release
+      signingConfig project.android.signingConfigs.debug
+      applicationIdSuffix '.sdkcandidate'
+      matchingFallbacks = ['release']
+      minifyEnabled false
+      shrinkResources false
+      debuggable false
+      buildConfigField 'String', 'RTC_E2E_NONCE', '"' + nonce + '"'
+    }
+    project.android.sourceSets.rtcE2e {
+      java.srcDir new File(root, 'tests/android/app/java')
+      res.srcDir new File(root, 'tests/android/app/res')
+      res.srcDir new File(project.buildDir, 'generated/rtcE2e/res')
+      manifest.srcFile new File(root, 'tests/android/app/AndroidManifest.xml')
+    }
+  }
+}
+gradle.projectsEvaluated {
+  def app = gradle.rootProject.findProject(':app')
+  if (app == null) return
+  app.tasks.named('createBundleRtcE2eJsAndAssets').configure {
+    entryFile.set(new File(app.rootDir.parentFile, 'tests/android/app-entry.tsx'))
+    inputs.property('rtcFixtureURL', System.getenv('EXPO_PUBLIC_RTC_E2E_URL') ?: '')
+    inputs.property('rtcFixtureNonce', System.getenv('EXPO_PUBLIC_RTC_E2E_NONCE') ?: '')
+  }
+  // Metro's transform cache also contains inlined EXPO_PUBLIC literals. A new
+  // isolated fixture must not reuse the previous server URL or build nonce.
+  app.extensions.getByName('react').extraPackagerArgs.add('--reset-cache')
+  def certificate = System.getenv('RTC_MOBILE_TEST_CERT')
+  if (!certificate) throw new GradleException('RTC_MOBILE_TEST_CERT required')
+  app.tasks.register('copyRtcTestCertificate', Copy) {
+    from certificate
+    into new File(app.buildDir, 'generated/rtcE2e/res/raw')
+    rename { 'rtc_ca.pem' }
+  }
+  app.tasks.named('preRtcE2eBuild').configure { dependsOn 'copyRtcTestCertificate' }
+}

@@ -28,6 +28,7 @@ export function AppHeader({
   sideWidth = 72,
   title,
   titleFontSize,
+  safeArea = true,
 }: {
   actions?: HeaderAction[]
   backAccessory?: ReactNode
@@ -37,12 +38,13 @@ export function AppHeader({
   sideWidth?: number
   title: string
   titleFontSize?: number
+  safeArea?: boolean
 }) {
   const insets = useSafeAreaInsets()
   const { colors } = useXGUITheme()
 
   return (
-    <View style={{ backgroundColor: colors.background0, paddingTop: insets.top }}>
+    <View style={{ backgroundColor: colors.background0, paddingTop: safeArea ? insets.top : 0 }}>
       <View style={styles.header}>
         <View style={[styles.leading, { width: sideWidth }]}>
           {onBackPress ? (

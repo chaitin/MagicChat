@@ -1,3 +1,4 @@
+import { DesktopRTC } from "@/features/rtc/desktop-rtc"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { HugeiconsIcon } from "@/components/icons/hugeicons-icon"
 import {
@@ -73,6 +74,7 @@ export function LoginPage({
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [quitOpen, setQuitOpen] = useState(false)
   const [quitPending, setQuitPending] = useState(false)
+  const [sessionNoticeOpen, setSessionNoticeOpen] = useState(false)
   const [refreshingAll, setRefreshingAll] = useState(false)
   const [supportsWebGL] = useState(() => {
     try {
@@ -319,79 +321,101 @@ export function LoginPage({
   if (!sdkOnly && screen === "chat") {
     return (
       <>
-        <div
-          inert={Boolean(recovery)}
-          aria-hidden={recovery ? true : undefined}
-          className="contents"
-        >
-          <ChatPage
-            targetId={connection?.targetId ?? ""}
-            serverUrl={connection?.server.url ?? ""}
-            userId={connection?.user?.id ?? ""}
-            userName={connection?.user?.nickname?.trim() || connection?.user?.name || "我"}
-            onUserUpdated={acceptUser}
-            userEmail={connection?.user?.email ?? ""}
-            organizationName={connection?.info.organizationName ?? "通讯录"}
-            resolvedTheme={resolvedTheme}
-            theme={theme}
-            catalog={catalog}
-            isPreview={isPreview}
-            onThemeChange={onThemeChange}
-            onSignOut={handleSignOut}
-            onRequestQuit={() => setQuitOpen(true)}
-            onCatalogChange={acceptCatalog}
-            onRefresh={() => {
-              setRefreshingAll(true)
-              setScreen("signing-in")
-            }}
-            notificationTarget={
-              notificationTarget?.targetId === connection?.targetId ? notificationTarget : null
-            }
-            onNotificationHandled={() => setNotificationTarget(null)}
-          />
-        </div>
-        {recovery && (
-          <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="恢复连接">
-            <AuthBackground theme={resolvedTheme} supportsWebGL={supportsWebGL}>
-              <SigningInPage
-                loadingOnly
-                label={
-                  recovery.state === "failed"
-                    ? "连接失败"
-                    : recovery.phase === "synchronizing"
-                      ? "正在同步聊天数据"
-                      : "正在重新连接"
-                }
-              >
-                {recovery.phase === "waiting" && (
-                  <p className="text-sm text-muted-foreground">
-                    第 {recovery.attempt} 次重连，稍后自动重试
-                  </p>
-                )}
-                {recovery.error && (
-                  <p className="text-sm text-muted-foreground">{recovery.error.message}</p>
-                )}
-                <div className="flex gap-3">
-                  {recovery.state !== "failed" && (
-                    <BeButton
-                      variant="secondary"
-                      onClick={() =>
-                        void window.desktop?.accountData.retryRealtime(connection!.targetId)
-                      }
-                    >
-                      立即重试
-                    </BeButton>
-                  )}
-                  <BeButton variant="secondary" onClick={() => void leaveRecovery()}>
-                    返回登录
-                  </BeButton>
-                </div>
-              </SigningInPage>
-            </AuthBackground>
+        <DesktopRTC targetId={connection?.targetId ?? ""} userId={connection?.user?.id ?? ""}>
+          <div
+            inert={Boolean(recovery)}
+            aria-hidden={recovery ? true : undefined}
+            className="contents"
+          >
+            <ChatPage
+              documentsEnabled={connection?.info.documentsEnabled === true}
+              targetId={connection?.targetId ?? ""}
+              serverUrl={connection?.server.url ?? ""}
+              userId={connection?.user?.id ?? ""}
+              userName={connection?.user?.nickname?.trim() || connection?.user?.name || "我"}
+              onUserUpdated={acceptUser}
+              userEmail={connection?.user?.email ?? ""}
+              organizationName={connection?.info.organizationName ?? "通讯录"}
+              resolvedTheme={resolvedTheme}
+              theme={theme}
+              catalog={catalog}
+              isPreview={isPreview}
+              onThemeChange={onThemeChange}
+              onSignOut={handleSignOut}
+              onRequestQuit={() => setQuitOpen(true)}
+              onCatalogChange={acceptCatalog}
+              onRefresh={() => {
+                setRefreshingAll(true)
+                setScreen("signing-in")
+              }}
+              notificationTarget={
+                notificationTarget?.targetId === connection?.targetId ? notificationTarget : null
+              }
+              onNotificationHandled={() => setNotificationTarget(null)}
+            />
           </div>
-        )}
-        {traySettingsDialog}
+          {recovery && (
+            <div
+              className="fixed inset-0 z-50"
+              role="dialog"
+              aria-modal="true"
+              aria-label="恢复连接"
+            >
+              <AuthBackground theme={resolvedTheme} supportsWebGL={supportsWebGL}>
+                <SigningInPage
+                  loadingOnly
+                  label={
+                    recovery.state === "failed"
+                      ? "连接失败"
+                      : recovery.phase === "synchronizing"
+                        ? "正在同步聊天数据"
+                        : "正在重新连接"
+                  }
+                >
+                  {recovery.phase === "waiting" && (
+                    <p className="text-sm text-muted-foreground">
+                      第 {recovery.attempt} 次重连，稍后自动重试
+                    </p>
+                  )}
+                  {recovery.error && (
+                    <p className="text-sm text-muted-foreground">{recovery.error.message}</p>
+                  )}
+                  <div className="flex gap-3">
+                    {recovery.state !== "failed" && (
+                      <BeButton
+                        variant="secondary"
+                        onClick={() =>
+                          void window.desktop?.accountData.retryRealtime(connection!.targetId)
+                        }
+                      >
+                        立即重试
+                      </BeButton>
+                    )}
+                    <BeButton variant="secondary" onClick={() => void leaveRecovery()}>
+                      返回登录
+                    </BeButton>
+                  </div>
+                </SigningInPage>
+              </AuthBackground>
+            </div>
+          )}
+          {traySettingsDialog}
+        </DesktopRTC>
         {quitConfirmDialog}
+        <AlertDialog open={sessionNoticeOpen} onOpenChange={setSessionNoticeOpen}>
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>登录状态仅在本次运行有效</AlertDialogTitle>
+              <AlertDialogDescription>
+                无法安全保存登录状态。请安装或解锁系统密钥环（Linux 可使用 Secret Service 或
+                KWallet），然后重新登录。 当前会话不会写入不受保护的文件，退出应用后需要重新登录。
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogAction>知道了</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </>
     )
   }

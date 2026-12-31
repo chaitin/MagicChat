@@ -21,7 +21,9 @@ impl Client {
             "avatars":include_str!("store/migrations/005_avatars.sql"),
             "stickers":include_str!("store/migrations/006_stickers.sql"),
             "stickerVariants":include_str!("store/migrations/007_sticker_variants.sql"),
-            "version":7
+            "uiSearch":include_str!("store/migrations/008_ui_search.sql"),
+            "uiResources":include_str!("store/migrations/009_ui_resources.sql"),
+            "version":9
         });
         let capabilities = self.io("init", scripts).await?;
         self.set_platform(&capabilities["device"]);

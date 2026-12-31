@@ -1,3 +1,8 @@
+import { DocumentsPage } from "@/pages/documents-page"
+import { MeetingsHome } from "@/features/rtc/meetings-home"
+import { DocumentModuleGate } from "@/components/document-module-gate"
+import { IntegrationProvider } from "@/components/integration-provider"
+import { WebRTC } from "@/features/rtc/web-rtc"
 import { Navigate, Route, Routes } from "react-router"
 import { SdkProvider, WorkspaceOnly } from "@/app/sdk-provider"
 
@@ -68,12 +73,33 @@ export function App() {
                   <ClientMessageNotificationSync />
                   <WorkspaceShareHost />
                   <NamecardDialogHost />
-                  <AppLayout />
+                  <IntegrationProvider>
+                    <WebRTC>
+                      <AppLayout />
+                    </WebRTC>
+                  </IntegrationProvider>
                 </ClientDataProvider>
               </SdkProvider>
             </>
           }
         >
+          <Route
+            path="/documents"
+            element={
+              <DocumentModuleGate>
+                <DocumentsPage />
+              </DocumentModuleGate>
+            }
+          />
+          <Route path="/meetings" element={<MeetingsHome />} />
+          <Route
+            path="/documents/open/:integrationId/:resourceId"
+            element={
+              <DocumentModuleGate>
+                <DocumentsPage />
+              </DocumentModuleGate>
+            }
+          />
           <Route
             path="/init"
             element={

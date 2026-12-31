@@ -26,6 +26,7 @@ const (
 )
 
 type RegisterGrantCommand struct {
+	RTCDeviceID    string
 	UserID         string
 	SessionID      string
 	InstallationID string
@@ -43,15 +44,21 @@ type Grant struct {
 }
 
 type Route struct {
-	ConversationID string `json:"conversation_id"`
-	MessageID      string `json:"message_id"`
+	RTCSessionID    string `json:"rtc_session_id,omitempty"`
+	RTCInvitationID string `json:"rtc_invitation_id,omitempty"`
+	ConversationID  string `json:"conversation_id"`
+	MessageID       string `json:"message_id,omitempty"`
 }
 
 type NotificationRequest struct {
-	Event       string `json:"event"`
-	RouteToken  string `json:"route_token"`
-	CollapseKey string `json:"collapse_key,omitempty"`
-	TTLSeconds  int    `json:"ttl_seconds"`
+	PreferVoIP    bool   `json:"prefer_voip,omitempty"`
+	CallUUID      string `json:"call_uuid,omitempty"`
+	CallExpiresAt int64  `json:"call_expires_at,omitempty"`
+	EventID       string `json:"event_id,omitempty"`
+	Event         string `json:"event"`
+	RouteToken    string `json:"route_token"`
+	CollapseKey   string `json:"collapse_key,omitempty"`
+	TTLSeconds    int    `json:"ttl_seconds"`
 }
 
 type GatewayErrorKind string

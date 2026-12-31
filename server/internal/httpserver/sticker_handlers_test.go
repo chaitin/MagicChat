@@ -45,6 +45,7 @@ func uploadSticker(t *testing.T, server *httptest.Server, cookie *http.Cookie, n
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("Origin", req.URL.Scheme+"://"+req.URL.Host)
 	req.AddCookie(cookie)
 	resp, err := server.Client().Do(req)
 	if err != nil {

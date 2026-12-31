@@ -1,3 +1,4 @@
+import { messageLengthError } from "../src/shared/message-mentions.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
@@ -95,6 +96,8 @@ function harness(initial = "@") {
   function scope(): Record<string, unknown> {
     return {
       caption,
+      encoded: createDraftMentionTemplate(caption, captionMentions),
+      lengthError: messageLengthError(createDraftMentionTemplate(caption, captionMentions)),
       captionMentions,
       mentionTrigger,
       selectedMentionIndex,

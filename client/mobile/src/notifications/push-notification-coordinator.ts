@@ -26,8 +26,13 @@ type PushNotificationCoordinatorOperations = {
   replaceRoutes: (routes: PendingPushRoute[]) => Promise<void>
   resolveRoute: (
     target: AuthenticatedTarget,
-    routeToken: string
-  ) => Promise<{ conversationId: string; messageId: string }>
+    routeToken: string,
+  ) => Promise<{
+    conversationId: string
+    messageId: string
+    rtcSessionId?: string
+    rtcInvitationId?: string
+  }>
 }
 
 export class PushNotificationCoordinator {
@@ -44,20 +49,30 @@ export class PushNotificationCoordinator {
     response,
     identity,
     isCurrent,
+    canNavigateLocal,
   }: {
     navigateLocal: (conversationId: string) => void | Promise<void>
     response: PushNotificationResponseData
     identity: PushAccountIdentity | null
     isCurrent: (identity: PushAccountIdentity) => boolean
+    canNavigateLocal: () => boolean
   }) {
     return this.queue.run(async () => {
       const remoteData = parsePushNotificationData(response.data)
       if (!remoteData) {
+        // Keep the native response unconsumed until the root navigator and
+        // authenticated bootstrap can safely receive this route.
+        if (!canNavigateLocal()) return false
         const localRoute = parseLocalNotificationRoute(response.data)
-        if (!localRoute || !identity || !isCurrent(identity) ||
+        if (
+          !localRoute ||
+          !identity ||
+          !isCurrent(identity) ||
           localRoute.accountId !== identity.accountId ||
           localRoute.generation !== identity.generation ||
-          !targetsMatch(localRoute.target, identity.target)) return false
+          !targetsMatch(localRoute.target, identity.target)
+        )
+          return false
         const responseKey =
           response.identifier ||
           `local:${localRoute.accountId}:${localRoute.conversationId}:${response.date}`
@@ -76,9 +91,14 @@ export class PushNotificationCoordinator {
 
       if (!identity || !isCurrent(identity)) return false
       const delegation = await this.operations.loadDelegation()
-      if (!isCurrent(identity) || !delegation || delegation.accountId !== identity.accountId ||
+      if (
+        !isCurrent(identity) ||
+        !delegation ||
+        delegation.accountId !== identity.accountId ||
         delegation.grantId !== remoteData.grantId ||
-        !targetsMatch(delegation.target, identity.target)) return false
+        !targetsMatch(delegation.target, identity.target)
+      )
+        return false
       const responseKey =
         response.identifier ||
         `remote:${remoteData.grantId}:${remoteData.routeToken}`
@@ -111,8 +131,13 @@ export class PushNotificationCoordinator {
     isCurrent,
   }: {
     navigate: (
-      route: { conversationId: string; messageId: string },
-      pending: PendingPushRoute
+      route: {
+        conversationId: string
+        messageId: string
+        rtcSessionId?: string
+        rtcInvitationId?: string
+      },
+      pending: PendingPushRoute,
     ) => void | Promise<void>
     identity: PushAccountIdentity
     isCurrent: (identity: PushAccountIdentity) => boolean
@@ -123,20 +148,34 @@ export class PushNotificationCoordinator {
         this.operations.loadDelegation(),
       ])
       const activeRoutes = storedRoutes.filter(
-        (route) => !isPendingPushRouteExpired(route)
+        (route) => !isPendingPushRouteExpired(route),
       )
       if (activeRoutes.length !== storedRoutes.length) {
         await this.operations.replaceRoutes(activeRoutes)
       }
-      if (!isCurrent(identity) || !delegation || delegation.accountId !== identity.accountId || !targetsMatch(delegation.target, identity.target)) return false
+      if (
+        !isCurrent(identity) ||
+        !delegation ||
+        delegation.accountId !== identity.accountId ||
+        !targetsMatch(delegation.target, identity.target)
+      )
+        return false
       const pending = activeRoutes.find(
-        (route) => route.grantId === delegation.grantId
+        (route) => route.grantId === delegation.grantId,
       )
       if (!pending) return false
 
-      let route: { conversationId: string; messageId: string }
+      let route: {
+        conversationId: string
+        messageId: string
+        rtcSessionId?: string
+        rtcInvitationId?: string
+      }
       try {
-        route = await this.operations.resolveRoute(identity.target, pending.routeToken)
+        route = await this.operations.resolveRoute(
+          identity.target,
+          pending.routeToken,
+        )
       } catch (error) {
         if (this.operations.isMissingRouteError(error)) {
           await this.operations.consumeRoute(pending)
@@ -164,10 +203,10 @@ export class PushNotificationCoordinator {
 function hasAnotherRoute(
   routes: PendingPushRoute[],
   consumed: PendingPushRoute,
-  grantId: string
+  grantId: string,
 ) {
   return routes.some(
-    (candidate) => candidate !== consumed && candidate.grantId === grantId
+    (candidate) => candidate !== consumed && candidate.grantId === grantId,
   )
 }
 
@@ -176,12 +215,24 @@ function parseLocalNotificationRoute(value: unknown) {
   const route = value as Record<string, unknown>
   return typeof route.conversationId === "string" &&
     route.conversationId &&
-    typeof route.serverId === "string" && route.serverId &&
-    typeof route.serverUrl === "string" && route.serverUrl &&
-    typeof route.userId === "string" && route.userId &&
-    typeof route.accountId === "string" && route.accountId &&
+    typeof route.serverId === "string" &&
+    route.serverId &&
+    typeof route.serverUrl === "string" &&
+    route.serverUrl &&
+    typeof route.userId === "string" &&
+    route.userId &&
+    typeof route.accountId === "string" &&
+    route.accountId &&
     Number.isFinite(route.generation)
-    ? { accountId: route.accountId, conversationId: route.conversationId, generation: route.generation as number,
-        target: { id: route.serverId, url: route.serverUrl, userId: route.userId } }
+    ? {
+        accountId: route.accountId,
+        conversationId: route.conversationId,
+        generation: route.generation as number,
+        target: {
+          id: route.serverId,
+          url: route.serverUrl,
+          userId: route.userId,
+        },
+      }
     : null
 }

@@ -141,6 +141,7 @@ func TestClientCanRedirectToTemporaryFileContent(t *testing.T) {
 		t.Fatalf("create content request: %v", err)
 	}
 	request.AddCookie(loginAsUser(t, server, user.Email))
+	request.Header.Set("Origin", request.URL.Scheme+"://"+request.URL.Host)
 	client := &http.Client{
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -605,6 +606,7 @@ func postMultipartFile(t *testing.T, server *httptest.Server, path string, field
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
+		req.Header.Set("Origin", req.URL.Scheme+"://"+req.URL.Host)
 	}
 
 	resp, err := server.Client().Do(req)

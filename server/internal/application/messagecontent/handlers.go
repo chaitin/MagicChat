@@ -1,6 +1,7 @@
 package messagecontent
 
 import (
+	"app/internal/documentformat"
 	"context"
 	"encoding/json"
 	"errors"
@@ -27,12 +28,14 @@ const (
 func (s *Service) handlers() map[string]bodyHandler {
 	return map[string]bodyHandler{
 		TypeText: textHandler{}, TypeMarkdown: markdownHandler{}, TypeLink: linkHandler{fetchTitle: s.fetchLinkTitle},
-		TypeCard: cardHandler{}, TypeChart: chartHandler{}, TypeChoice: choiceHandler{},
+		TypeCard: cardHandler{}, TypeChart: chartHandler{}, TypeChoice: choiceHandler{}, TypeUI: uiHandler{},
 	}
 }
 
 func (s *Service) Prepare(ctx context.Context, accountID string, raw json.RawMessage) (json.RawMessage, error) {
 	switch bodyType(raw) {
+	case TypeUI:
+		return nil, messageapp.InvalidRequestError("ui 仅允许认证应用主动发送", nil)
 	case TypeSticker:
 		return s.prepareSticker(ctx, raw)
 	case TypeEntityCard:
@@ -332,6 +335,12 @@ func (h cardHandler) Validate(raw json.RawMessage) error {
 	if strings.TrimSpace(body.Type) != h.Type() {
 		return errors.New("消息类型错误")
 	}
+	if !body.RTC.Valid() {
+		return errors.New("会议引用格式错误")
+	}
+	if body.RTC != nil && (strings.TrimSpace(body.URL) != "/meetings/"+body.RTC.SessionID || body.Format != "" || body.Source != "") {
+		return errors.New("会议卡片元数据不一致")
+	}
 	title := strings.TrimSpace(body.Title)
 	if title == "" {
 		return errors.New("卡片标题不能为空")
@@ -341,6 +350,11 @@ func (h cardHandler) Validate(raw json.RawMessage) error {
 	}
 	if len([]rune(strings.TrimSpace(body.Description))) > maxCardDescription {
 		return errors.New("卡片说明不能超过 2000 个字符")
+	}
+	if body.Format != "" || body.Source != "" {
+		if _, valid := documentformat.Label(body.Format, body.Source); !valid {
+			return errors.New("文档格式或来源无效")
+		}
 	}
 	_, err := normalizeCardURL(body.URL)
 	return err
@@ -357,7 +371,7 @@ func (h cardHandler) Normalize(_ context.Context, raw json.RawMessage) (json.Raw
 		return nil, err
 	}
 	return json.Marshal(cardBody{
-		Description: strings.TrimSpace(body.Description), Title: strings.TrimSpace(body.Title), Type: h.Type(), URL: normalizedURL,
+		Description: strings.TrimSpace(body.Description), Title: strings.TrimSpace(body.Title), Type: h.Type(), URL: normalizedURL, Format: documentformat.Normalize(body.Format), Source: body.Source, RTC: body.RTC,
 	})
 }
 

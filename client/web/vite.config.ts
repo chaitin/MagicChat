@@ -69,6 +69,7 @@ function sdkAssets(): Plugin {
         "core.wasm",
         "hosts/web.js",
         "hosts/web/client.js",
+        "hosts/common/heartbeat.js",
         "hosts/web/speech.js",
         "typescript/common/state.js",
         "typescript/common/projection.js",
@@ -92,22 +93,47 @@ function sdkAssets(): Plugin {
       // 旧版同样有 stickers.image，但会忽略 variant，打开面板就下载所有可见原图。
       const stickerModule = files.get(base + "typescript/stickers.js")
       const wasm = files.get(base + "core.wasm")
-      if (!wasm?.includes("previousFollowing") || !wasm.includes("messages.sendWithDraft") || !wasm.includes("attachments.preview") ||
-          !files.get(base + "typescript/draft-session.js")?.includes("pendingReview") ||
-          !files.get(base + "typescript/drafts.js")?.includes("drafts.saveVersion")) {
-        throw Error("SDK 缺少原子草稿或待发预览能力，请重新构建 SDK 0.21 及对应 WASM")
+      if (
+        !wasm?.includes("previousFollowing") ||
+        !wasm.includes("messages.sendWithDraft") ||
+        !files
+          .get(base + "typescript/attachments.js")
+          ?.includes("attachments.preview") ||
+        !files
+          .get(base + "typescript/draft-session.js")
+          ?.includes("pendingReview") ||
+        !files
+          .get(base + "typescript/drafts.js")
+          ?.includes("drafts.saveVersion")
+      ) {
+        throw Error(
+          "SDK 缺少原子草稿或待发预览能力，请重新构建 SDK 0.21 及对应 WASM"
+        )
       }
-      if (!stickerModule?.includes("variant:") ||
-          !files.get(base + "hosts/runtime.js")?.includes("stickerVariants") ||
-          !wasm?.includes("stickerVariants") || !wasm.includes("originalFallback")) {
-        throw Error("SDK 缺少表情缩略图支持，请在 client/sdk 重新构建并同步更新 JS、Worker 和 WASM")
+      if (
+        !stickerModule?.includes("variant:") ||
+        !files.get(base + "hosts/runtime.js")?.includes("stickerVariants") ||
+        !wasm?.includes("stickerVariants") ||
+        !wasm.includes("originalFallback")
+      ) {
+        throw Error(
+          "SDK 缺少表情缩略图支持，请在 client/sdk 重新构建并同步更新 JS、Worker 和 WASM"
+        )
       }
-      if (!files.get(base + "hosts/web.js")?.includes("createWebRuntime") ||
-          !files.get(base + "typescript/drafts.js")?.includes("drafts.list") ||
-          !files.get(base + "typescript/stickers.js")?.includes("stickers.image") ||
-          !files.get(base + "typescript/messages.js")?.includes("sendSticker") ||
-          !files.get(base + "typescript/attachments.js")?.includes("attachments.playbackUrl")) {
-        throw Error("客户端 SDK 产物过旧，请在 client/sdk 重新执行 npm run build")
+      if (
+        !files.get(base + "hosts/web.js")?.includes("createWebRuntime") ||
+        !files.get(base + "typescript/drafts.js")?.includes("drafts.list") ||
+        !files
+          .get(base + "typescript/stickers.js")
+          ?.includes("stickers.image") ||
+        !files.get(base + "typescript/messages.js")?.includes("sendSticker") ||
+        !files
+          .get(base + "typescript/attachments.js")
+          ?.includes("attachments.playbackUrl")
+      ) {
+        throw Error(
+          "客户端 SDK 产物过旧，请在 client/sdk 重新执行 npm run build"
+        )
       }
       return { define: { "import.meta.env.SDK_BASE": JSON.stringify(base) } }
     },
@@ -144,12 +170,28 @@ export default defineConfig({
         __dirname,
         path.resolve(__dirname, "../../assets"),
         path.resolve(__dirname, "../shared"),
+        path.resolve(__dirname, "../integrations"),
         path.resolve(__dirname, "../sdk/dist"),
       ],
     },
     allowedHosts: ["maosite.cc"],
     port: 20070,
     proxy: {
+      "/oidc": {
+        target: clientApiProxyTarget,
+        changeOrigin: false,
+        secure: false,
+      },
+      "/.well-known/openid-configuration": {
+        target: clientApiProxyTarget,
+        changeOrigin: false,
+        secure: false,
+      },
+      "/integrations/v1": {
+        target: clientApiProxyTarget,
+        changeOrigin: false,
+        secure: false,
+      },
       "/api/client/document/collaboration": {
         changeOrigin: true,
         headers: { Origin: documentCollaborationProxyOrigin },
@@ -188,6 +230,7 @@ export default defineConfig({
     },
   },
   resolve: {
+    dedupe: ["livekit-client"],
     alias: {
       ...sdkEntries,
       "@": path.resolve(__dirname, "./src"),

@@ -11,7 +11,7 @@ test("Popover 完成锚点测量后才挂载原生覆盖层", async () => {
     "utf8"
   )
 
-  assert.match(source, /<XGUIOverlay priority=\{100_000\}>/)
+  assert.match(source, /<XGUIOverlay priority=\{100_000\} onRequestClose=\{close\}>/)
   assert.doesNotMatch(source, /<Modal|animationType="none"/)
   assert.match(source, /setLayout\([\s\S]*?setRendered\(true\)/)
   assert.match(source, /if \(!rendered \|\| !layout\) return null/)
@@ -25,7 +25,7 @@ test("Popover 支持关闭动画、Android 返回键和轻量位移", async () =
     "utf8"
   )
 
-  assert.match(source, /BackHandler\.addEventListener\("hardwareBackPress"/)
+  assert.match(source, /onRequestClose=\{close\}/)
   assert.match(source, /toValue: 0,[\s\S]*?setRendered\(false\)/)
   assert.match(source, /outputRange: \[isBottom \? -4 : 4, 0\]/)
   assert.match(source, /needsOffscreenAlphaCompositing/)

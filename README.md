@@ -29,7 +29,7 @@
 - 列表、看板、日历和甘特图等任务视图
 - 任务活动记录、评论和定时提醒
 - 项目成员管理与文档工作区
-- 基于 Tiptap、Yjs 和 Hocuspocus 的多人实时协作文档
+- 接入独立部署的 MagicDoc，支持多人协作文档、Markdown、表格、演示、PDF 和 Visio
 
 ### AI 助手
 
@@ -52,9 +52,11 @@
 
 ## 开发文档
 
+- [文档目录](docs/README.md)
+- [音视频宿主接入](docs/rtc/design.md)与[宿主验收](docs/rtc/testing.md)
 - [第三方应用接入开发指南](APPLICATION_DEVELOPMENT.md)
-- [协作文档服务说明](document-server/README.md)
-- [消息分区设计](server/docs/message-partitions.md)
+- [独立 MagicDoc 接入与数据迁移](docs/documents/integration.md)
+- [消息分区设计](docs/server/message-partitions.md)
 - [OpenAPI 文件](api-docs/swagger.json)
 - [官网源码与部署说明](homepage/README.md)
 

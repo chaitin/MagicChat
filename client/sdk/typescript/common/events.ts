@@ -31,6 +31,7 @@ type SendChange = SendStatusChanged &
   )
 
 interface EventData {
+  'application.event': { event: string; payload: unknown }
   'account.changed': AuthUser
   'auth.expired': null
   'connection.changed': 'connecting' | 'ready' | 'disconnected' | 'offline'

@@ -9,7 +9,7 @@ export type MarkdownProps = ComponentProps<typeof MarkdownFallback> & {
 
 const NativeMarkdown = lazy(() => import("./enriched-markdown"))
 
-// 只在原生模块无法加载或某一段渲染出错时降级，不按语法或消息来源切换实现。
+// 普通 Markdown 优先使用原生组件，加载或渲染失败时保留可读内容。
 class MarkdownBoundary extends Component<MarkdownProps> {
   state = { failed: false }
   static getDerivedStateFromError() { return { failed: true } }
@@ -21,6 +21,9 @@ class MarkdownBoundary extends Component<MarkdownProps> {
 
 export const MarkdownMessage = memo(function MarkdownMessage(props: MarkdownProps) {
   const { colors } = useXGUITheme()
+  // 原生 MD4C 没有暴露关闭隐式链接的配置。UI 使用共享解析器，
+  // 保持文本和可执行链接与经过校验的消息契约一致。
+  if (props.ui) return <MarkdownFallback {...props} />
   return (
     <Suspense fallback={<Text selectable={props.selectable} style={{ color: colors.textPrimary }}>{props.content}</Text>}>
       <MarkdownBoundary key={props.serverUrl} {...props} />

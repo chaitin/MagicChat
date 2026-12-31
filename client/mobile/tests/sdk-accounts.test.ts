@@ -285,6 +285,36 @@ test("身份被拒绝只收回一次，不因网络变化反复验证；手动�
   assert.equal(other.state.reconnect, 1)
 })
 
+test("默认网络切换可恢复假在线，首次上报、短时重复和主动离线不重连", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 10000 })
+  let connection = "ready", calls = 0
+  const session = { client: {
+    state: { current: () => ({ connection }) },
+    reconnect: async () => { calls++ },
+  } } as unknown as SDKSession
+  const recovery = createNetworkRecovery({
+    sdk: { current: () => session } as SDKManager,
+    session,
+    foreground: () => true,
+    busy: () => false,
+    disconnected: () => connection === "disconnected",
+    verified() {},
+    rejected: async () => {},
+  })
+  recovery.wake()
+  assert.equal(calls, 0)
+  recovery.wake(true)
+  await drain()
+  recovery.wake(true)
+  await drain()
+  assert.equal(calls, 1)
+  t.mock.timers.tick(5000)
+  connection = "offline"
+  recovery.wake(true)
+  assert.equal(calls, 1)
+  recovery.close()
+})
+
 test("偏好存储故障不阻止退出，本机移除失败不能显示退出成功", async () => {
   const { sdk, open } = fixture()
   const original = open(a.key)

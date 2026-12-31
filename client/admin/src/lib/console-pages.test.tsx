@@ -18,6 +18,8 @@ describe("console pages", () => {
       "设置",
     ])
     expect(getConsolePage("/settings").page.title).toBe("系统设置")
+    expect(getConsolePage("/settings/oidc").page.title).toBe("OIDC 身份服务")
+    expect(getConsolePage("/settings/oidc").parent?.path).toBe("/settings")
   })
 
   it("does not include the built-in assistant in the console navigation", () => {

@@ -1,12 +1,12 @@
 import type { ReactNode } from "react"
 import {
-  Modal,
   Pressable,
   StyleSheet,
   View,
   type AccessibilityRole,
 } from "react-native"
 import { Text } from "@/components/mi-sans-text"
+import { XGUINativeModal as Modal } from "./xgui-native-modal"
 
 import { useXGUITheme } from "@/xgui/theme/use-xgui-theme"
 

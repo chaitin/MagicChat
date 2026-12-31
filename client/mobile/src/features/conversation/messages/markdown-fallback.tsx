@@ -1,3 +1,4 @@
+import { parseUIMarkdown } from "@/core/ui-message"
 import CheckIcon from "@hugeicons/core-free-icons/dist/esm/CheckIcon"
 import { AppIcon } from "@/components/icons/app-icon"
 import { useRouter } from "expo-router"
@@ -5,7 +6,7 @@ import MarkdownIt from "markdown-it"
 import type Token from "markdown-it/lib/token.mjs"
 import { memo, useMemo, useState, type ReactNode } from "react"
 import { Image, Linking, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextStyle } from "react-native"
-import { Text } from "@/components/mi-sans-text"
+import { Text, ScalableText } from "@/components/mi-sans-text"
 
 import type { EntityReference } from "@/domain/entities/entity-profile"
 import type { MessageMentionLabelResolver } from "@/domain/messages/message-presenter"
@@ -19,6 +20,8 @@ type MarkdownNode = {
 }
 
 type MarkdownRenderContext = {
+  Text: typeof Text
+  ui?: { align: "left" | "center" | "right"; onLink: (url: string) => void; onLongPress?: () => void }
   backgroundColor: string
   borderColor: string
   codeBackground: string
@@ -46,7 +49,7 @@ const markdownParser = new MarkdownIt({
 const horizontalScrollStyle = { flexGrow: 0, flexShrink: 0 } as const
 const headingFontSizes: Record<string, number> = { h1: 24, h2: 20, h3: 18, h4: 16, h5: 14, h6: 14 }
 
-// 仅在原生组件无法加载或渲染失败时使用，保留旧安装包的可读性和消息交互。
+// UI Markdown 使用 SDK 共享解析器；普通消息在原生组件不可用时复用此渲染器。
 export const MarkdownFallback = memo(function MarkdownFallback({
   content,
   currentUserId,
@@ -54,7 +57,9 @@ export const MarkdownFallback = memo(function MarkdownFallback({
   resolveMentionLabel,
   selectable = true,
   serverUrl,
+  ui,
 }: {
+  ui?: MarkdownRenderContext["ui"]
   content: string
   currentUserId: string
   onMentionPress: (target: EntityReference) => void
@@ -63,31 +68,36 @@ export const MarkdownFallback = memo(function MarkdownFallback({
   serverUrl: string
 }) {
   const { colors, colorScheme } = useXGUITheme()
+  const MessageText = ui ? ScalableText : Text
   const nodes = useMemo(() => {
     try {
-      return buildTokenTree(markdownParser.parse(content, {}))
+      return buildTokenTree(ui ? parseUIMarkdown(content) : markdownParser.parse(content, {}))
     } catch {
       return []
     }
-  }, [content])
+  }, [content, ui])
 
   if (nodes.length === 0) {
     return (
-      <Text selectable={selectable} style={[styles.text, { color: colors.textPrimary }]}>
-        <MessageMentionText
-          autoLink={false}
-          content={content}
-          currentUserId={currentUserId}
-          onMentionPress={onMentionPress}
-          resolveMentionLabel={resolveMentionLabel}
-        />
-      </Text>
+      <MessageText selectable={selectable} style={[styles.text, { color: colors.textPrimary }]}>
+        {ui ? content : (
+          <MessageMentionText
+            autoLink={false}
+            content={content}
+            currentUserId={currentUserId}
+            onMentionPress={onMentionPress}
+            resolveMentionLabel={resolveMentionLabel}
+          />
+        )}
+      </MessageText>
     )
   }
 
   const foreground = colorScheme === "dark" ? "255,255,255" : "0,0,0"
   const foregroundAlpha = colorScheme === "dark" ? 0.8 : 0.9
   const context: MarkdownRenderContext = {
+    Text: MessageText,
+    ui,
     backgroundColor: colors.background2,
     borderColor: colors.separator,
     codeBackground: `rgba(${foreground},${(foregroundAlpha * 0.08).toFixed(3)})`,
@@ -161,9 +171,9 @@ function renderBlockNode(
   if (token.type === "heading_open") {
     const fontSize = headingFontSizes[token.tag] ?? 15
     return (
-      <Text key={key} selectable={context.selectable} style={{ color: context.textColor, fontSize, fontWeight: "600", lineHeight: Math.round(fontSize * 1.375), opacity: token.tag === "h6" ? 0.8 : 1 }}>
+      <context.Text key={key} selectable={context.selectable} style={{ color: context.textColor, textAlign: context.ui?.align, fontSize, fontWeight: "600", lineHeight: Math.round(fontSize * 1.375), opacity: token.tag === "h6" ? 0.8 : 1 }}>
         {renderNodeInlineContent(node, { ...context, fontSize, inlineStyle: { ...context.inlineStyle, fontWeight: "600" } })}
-      </Text>
+      </context.Text>
     )
   }
 
@@ -212,12 +222,12 @@ function renderBlockNode(
 
   if (token.type === "inline") {
     return (
-      <Text key={key} selectable={context.selectable} style={[styles.text, { color: context.textColor }]}>
+      <context.Text key={key} selectable={context.selectable} style={[styles.text, { color: context.textColor, textAlign: context.ui?.align }]}>
         {renderInlineTokens(
           token.children ?? [],
           context
         )}
-      </Text>
+      </context.Text>
     )
   }
 
@@ -230,15 +240,17 @@ function renderBlockNode(
   }
 
   return token.content ? (
-    <Text key={key} selectable={context.selectable} style={[styles.text, { color: context.textColor }]}>
-      <MessageMentionText
-        autoLink={false}
-        content={token.content}
-        currentUserId={context.currentUserId}
-        onMentionPress={context.onMentionPress}
-        resolveMentionLabel={context.resolveMentionLabel}
-      />
-    </Text>
+    <context.Text key={key} selectable={context.selectable} style={[styles.text, { color: context.textColor, textAlign: context.ui?.align }]}>
+      {context.ui ? token.content : (
+        <MessageMentionText
+          autoLink={false}
+          content={token.content}
+          currentUserId={context.currentUserId}
+          onMentionPress={context.onMentionPress}
+          resolveMentionLabel={context.resolveMentionLabel}
+        />
+      )}
+    </context.Text>
   ) : null
 }
 
@@ -256,9 +268,9 @@ function renderParagraph(
       {parts.map((part, index) => "image" in part ? (
         <MarkdownImage key={`${key}:image:${index}:${part.image.attrGet("src")}`} serverUrl={context.serverUrl} token={part.image} />
       ) : (
-        <Text key={`${key}:text:${index}`} selectable={context.selectable} style={[styles.text, { color: context.textColor }]}>
+        <context.Text key={`${key}:text:${index}`} selectable={context.selectable} style={[styles.text, { color: context.textColor, textAlign: context.ui?.align }]}>
           {renderInlineTokens(part.tokens, context)}
-        </Text>
+        </context.Text>
       ))}
     </View>
   )
@@ -302,7 +314,7 @@ function renderList(
   return (
     <View key={key} style={{ gap: 4 }}>
       {items.map((item, index) => {
-        const task = parseTaskListItem(item)
+        const task = context.ui ? null : parseTaskListItem(item)
         // Outside markers keep all item bodies aligned, independently of the counter's width.
         return (
           <View key={`${key}:item:${index}`} style={task
@@ -320,9 +332,9 @@ function renderList(
                 {task.checked ? <AppIcon icon={CheckIcon} color={context.backgroundColor} size={14} strokeWidth={2} /> : null}
               </View>
             ) : (
-              <Text style={[styles.text, { color: context.textColor, marginRight: 4, position: "absolute", right: "100%", textAlign: "right", top: 0 }]}>
+              <context.Text style={[styles.text, { color: context.textColor, marginRight: 4, position: "absolute", right: "100%", textAlign: "right", top: 0 }]}>
                 {ordered ? `${start + index}.` : "•"}
-              </Text>
+              </context.Text>
             )}
             <View style={{ ...(task ? { flexShrink: 1 } : {}), minWidth: 0 }}>
               {renderBlockNodes(task?.children ?? item.children, context)}
@@ -369,9 +381,9 @@ function MarkdownCodeBlock({
         showsHorizontalScrollIndicator
         style={horizontalScrollStyle}
       >
-        <Text selectable={context.selectable} style={[styles.text, { color: context.textColor, fontFamily: "JetBrainsMono", fontSize: 14, padding: 12, paddingBottom: 16 }]}>
+        <context.Text selectable={context.selectable} style={[styles.text, { color: context.textColor, fontFamily: "JetBrainsMono", fontSize: 14, padding: 12, paddingBottom: 16 }]}>
           {token.content.replace(/\n$/, "")}
-        </Text>
+        </context.Text>
       </ScrollView>
     </View>
   )
@@ -423,9 +435,9 @@ function MarkdownTable({
                   }}
                   style={{ borderBottomWidth: 1, borderColor: context.borderColor, borderRightWidth: 1, flexShrink: 0, paddingHorizontal: 8, paddingVertical: 12, width: columnWidths?.[column] }}
                 >
-                  <Text selectable={context.selectable} style={{ color: context.textColor, fontSize: 14, fontWeight: cell.token.type === "th_open" ? "600" : "400", lineHeight: 20, textAlign: alignment ?? "left" }}>
+                  <context.Text selectable={context.selectable} style={{ color: context.textColor, fontSize: 14, fontWeight: cell.token.type === "th_open" ? "600" : "400", lineHeight: 20, textAlign: alignment ?? "left" }}>
                     {renderNodeInlineContent(cell, { ...context, fontSize: 14, inlineStyle: { ...context.inlineStyle, fontWeight: cell.token.type === "th_open" ? "600" : "400" } })}
-                  </Text>
+                  </context.Text>
                 </View>
               )
             })}
@@ -531,6 +543,7 @@ function renderInlineNode(
   )
 
   if (token.type === "text") {
+    if (context.ui) return token.content
     return (
       <MessageMentionText
         autoLink={false}
@@ -551,7 +564,7 @@ function renderInlineNode(
   if (token.type === "code_inline") {
     // 直接参与父段落的断行和选区，避免行尾的独立视图把代码挤成窄列。
     return (
-      <Text
+      <context.Text
         key={key}
         selectable={context.selectable}
         style={{
@@ -565,28 +578,28 @@ function renderInlineNode(
         }}
       >
         {token.content}
-      </Text>
+      </context.Text>
     )
   }
   if (token.type === "strong_open") {
     return (
-      <Text key={key} style={{ color, fontWeight: "600" }}>
+      <context.Text key={key} style={{ color, fontWeight: "600" }}>
         {children}
-      </Text>
+      </context.Text>
     )
   }
   if (token.type === "em_open") {
     return (
-      <Text key={key} style={{ color, fontStyle: "italic" }}>
+      <context.Text key={key} style={{ color, fontStyle: "italic" }}>
         {children}
-      </Text>
+      </context.Text>
     )
   }
   if (token.type === "s_open") {
     return (
-      <Text key={key} style={{ color: context.secondaryTextColor, textDecorationLine: "line-through" }}>
+      <context.Text key={key} style={{ color: context.secondaryTextColor, textDecorationLine: "line-through" }}>
         {children}
-      </Text>
+      </context.Text>
     )
   }
   if (token.type === "link_open") {
@@ -595,9 +608,9 @@ function renderInlineNode(
       context.serverUrl
     )
     return (
-      <Text key={key} onPress={url ? () => void openMarkdownUrl(url) : undefined} style={{ color: context.linkColor }}>
+      <context.Text key={key} onLongPress={context.ui?.onLongPress} onPress={url ? () => context.ui ? context.ui.onLink(url) : void openMarkdownUrl(url) : undefined} style={{ color: context.linkColor }}>
         {children}
-      </Text>
+      </context.Text>
     )
   }
   if (token.type === "image") {
@@ -605,9 +618,10 @@ function renderInlineNode(
   }
 
   if (children.length > 0) {
-    return <Text key={key} style={{ color }}>{children}</Text>
+    return <context.Text key={key} style={{ color }}>{children}</context.Text>
   }
 
+  if (context.ui) return token.content || null
   return token.content ? (
     <MessageMentionText
       autoLink={false}

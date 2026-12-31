@@ -53,7 +53,7 @@ func assertInfoResponse(t *testing.T, recorder *httptest.ResponseRecorder, authe
 		t.Fatalf("decode response: %v", err)
 	}
 	data := payload["data"].(map[string]any)
-	if data["app_name"] != "即应" || data["authenticated"] != authenticated ||
+	if data["app_name"] != "即应" || data["authenticated"] != authenticated || data["desktop_browser_login"] != true ||
 		data["email_code_login_enabled"] != true || data["password_login_enabled"] != true {
 		t.Fatalf("response = %#v", payload)
 	}

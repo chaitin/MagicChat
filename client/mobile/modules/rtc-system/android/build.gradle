@@ -1,0 +1,24 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'cloud.baizhi'
+version = '1.0.0'
+android {
+  namespace 'cloud.baizhi.rtc'
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+    testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+  }
+}
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  implementation 'androidx.activity:activity:1.11.0'
+  androidTestImplementation project(':react-native-webview')
+  androidTestImplementation project(':livekit_react-native-webrtc')
+  androidTestImplementation 'androidx.webkit:webkit:1.14.0'
+  androidTestImplementation 'com.facebook.react:react-android'
+  androidTestImplementation 'androidx.test:runner:1.6.2'
+  androidTestImplementation 'junit:junit:4.13.2'
+}

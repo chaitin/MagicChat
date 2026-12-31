@@ -39,10 +39,11 @@ flowchart TB
 | 数据 | 权威来源 | 发现变化的依据 | 获取方式 |
 |---|---|---|---|
 | 新增聊天内容 | `messages`、`message_registry` | 每个会话的 `last_message_seq` | `sync/messages` |
-| 旧消息撤回、表情、投票及源消息关联的话题创建与归档 | 原消息及对应业务表 | 目标消息所属会话的 `last_event_seq` | `sync/events`，需要时按消息序号查询最新状态 |
+| 旧消息撤回、表情、独立 choice 回答及源消息关联的话题创建与归档 | 原消息及对应业务表 | 目标消息所属会话的 `last_event_seq` | `sync/events`，需要时按消息序号查询最新状态 |
+| UI 选择的本人答案 | 本人回答及 `message_ui_choice_versions` | 当前账号在该会话的 `my_choice_version` | `sync/state` 发现变化，选择快照接口读取本人答案 |
 | 用户、群资料及群成员关系、应用 | 各自业务表 | 每个实体的 `revision`，V2 对外称 `version` | `resolve/users`、`resolve/groups`、`resolve/apps` |
 | 已读、未读提醒、置顶、免打扰、隐藏 | 成员、话题参与者和个人偏好表 | 当前账号的状态快照 | `sync/state` |
-| 正在输入等瞬时信号 | 当前连接上的实时动作 | 不设历史游标 | 仅 WS，遵守[现有对话状态规则](conversation-status-design.md) |
+| 正在输入等瞬时信号 | 当前连接上的实时动作 | 不设历史游标 | 仅 WS，遵守[现有对话状态规则](server/conversation-status.md) |
 
 ### 2.1 三个数字不能混用
 
@@ -96,7 +97,7 @@ flowchart TB
 
 ### 4.1 表结构草案
 
-保留[现有消息分区方案](../server/docs/message-partitions.md)：`messages` 按 UTC 自然年分区，年内按会话哈希分 32 份。`message_registry` 保证全局标识、会话消息序号和发送幂等键；当前年及上一年为在线历史查询窗口。**事件过期不清理消息分区。**
+保留[现有消息分区方案](server/message-partitions.md)：`messages` 按 UTC 自然年分区，年内按会话哈希分 32 份。`message_registry` 保证全局标识、会话消息序号和发送幂等键；当前年及上一年为在线历史查询窗口。**事件过期不清理消息分区。**
 
 以下 DDL 仅说明结构，不是可直接部署的完整迁移；部署还需创建周分区并验证写入路径。
 
@@ -195,8 +196,10 @@ RETURNING last_event_seq;
 |---|---|---|
 | 普通消息、附件、转发 | 走已有消息追加与幂等路径 | 不重复写 `message.created` 到事件表 |
 | 撤回 | 记录撤回、清理相关状态、追加 `message.revoked` | 不把撤回前正文或仅发送者可见的 `editable_body` 写进共享事件 |
+| 更新会议卡片 | 原位更新卡片、递增 `content_version`、追加 `message.updated` 和 `revision` | 保留消息序号和发送时间；共享事件只携带消息位置与版本，正文按当前权限回查 |
 | 添加或取消表情 | 实际变化时递增反应版本，记录 `message.reactions_updated` 和 `revision` | 重复请求不增加事件序号；不复制整份用户列表 |
-| 提交投票 | 新答复成功写入后记录 `message.choice_updated` | 幂等重试不重复记录；不把个人选项写入共享事件 |
+| 提交独立 choice 回答 | 新答复成功写入后记录 `message.choice_updated` | 幂等重试不重复记录；不把个人选项写入共享事件 |
+| 提交 UI 选择 | 同一事务保存答案、递增本人 `my_choice_version` 并写入原应用可靠 outbox | 不写公共会话事件，不推进 `last_message_seq`、`last_event_seq` 或其他成员的本人版本；相同答案重试不递增或重复通知 |
 | 用户或应用创建、归档话题 | 在同一事务向父会话追加 `topic.created` 或 `topic.archived`，引用父会话的源消息 | 重复创建、重复归档不追加；不改变父会话的消息序号、未读或排序。关闭提示仍是话题自己的系统消息 |
 | 群资料、群成员、用户、应用变化 | 沿用实体版本及其发布机制 | 不在第一批再写同义事件 |
 | 已读、置顶、隐藏、免打扰 | 更新原业务表，按原规则推送 | 不分配事件序号 |
@@ -269,6 +272,8 @@ CONVERSATION_EVENT_MAINTENANCE_INTERVAL_HOURS=24
 
 SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`can_send`、`can_moderate_messages`，话题可带 `topic_name`。基于当前成员角色、父会话状态及发言策略检查；应用访问范围批量校验。仅供当前客户端展示，写操作仍须在服务端重新授权。无需新增服务端表。
 
+每个已授权会话条目还必返认证用户的 `my_choice_version`，无记录时为 0，分页及指定 ID 查询一致。它独立于公共消息和事件序号；客户端在公共序号未变时仍须比较该版本，变化后校准已加载的 UI 选择。快照每批只确认所含消息，答案与版本在同一读视图中取得；版本缺失或非法不能按 0 确认。具体接口和恢复规则见[应用组合消息设计](clients/app-message-design.md#本人版本与快照校准)。
+
 常规查询首轮不传 `cursor`，续页保持 `include_last_message` 不变。省略该参数或传 `false` 时每页默认 500、最多 1,000 个会话；传 `true` 时默认 50、最多 100 个会话。超出对应上限在查库前返回 HTTP 400，避免装配大量完整消息后才按响应字节数截断。
 
 指定查询 `?ids=<uuid1>,<uuid2>` 不与 `limit` 或 `cursor` 混用，无论是否附带消息，最多指定 100 个 ID。指定查询不具备全量语义。
@@ -291,6 +296,7 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
         "last_read_seq": 300,
         "last_mentioned_seq": 280,
         "last_choice_seq": 0,
+        "my_choice_version": 0,
         "history_visible_from_seq": 1,
         "pinned": false,
         "muted": false,
@@ -310,6 +316,7 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
         "last_read_seq": 75,
         "last_mentioned_seq": 0,
         "last_choice_seq": 0,
+        "my_choice_version": 0,
         "history_visible_from_seq": 1,
         "pinned": false,
         "muted": false,
@@ -340,6 +347,7 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
   "last_read_seq": 300,
   "last_mentioned_seq": 280,
   "last_choice_seq": 0,
+  "my_choice_version": 0,
   "history_visible_from_seq": 1,
   "pinned": false,
   "muted": false,
@@ -361,6 +369,7 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
 - 两种模式都保留 `last_message_seq`（消息流上界）和 `last_message_at`（排序时间，无消息时为 `null`）。V2 不再平铺 `last_message_id`、`last_message_summary`、`last_message_sender`；旧版接口不变。
 - 省略参数或传 `false`：不查消息正文，响应中**省略** `last_message`。传 `true`：返回当前账号可见的最后一条真实消息；没有可见消息时显式返回 `"last_message": null`。查询失败不能冒充无消息。
 - `last_message` 与 `sync/messages` 的 `messages[]` 复用同一个 `messageResponse` 和可见性规则，包括撤回、引用、附件、表情和投票。话题只取自身消息，不用 `seq=0` 的虚拟源消息占位。返回单条消息不代表此前的历史已连续同步。
+- 消息携带正整数 `content_version`，正文修改在同一写事务内递增，`message.updated` 的 `revision` 对应该版本。客户端按此通用版本合并正文与摘要，独立处理反应和本人选择状态；撤回优先于正文版本。既有消息升级后从版本 1 开始，不使用应用扩展里的资源版本或终态名称决定 IM 合并行为。
 - 先确定本页授权会话，再按需批量定位 `message_registry`、按分区读取正文并批量装配关联数据。结果不得越过本页各自的 `last_message_seq`，不得逐会话调用 HTTP 接口或逐条查询附属状态。附带正文后仍执行第 5.1 节的字节限制，续页从实际返回的最后一个会话之后开始。
 
 #### 无状态游标分页
@@ -567,6 +576,8 @@ SDK 0.8.0 配套扩展：每项增加 `created_at`、`is_builtin_assistant`、`c
 
 ## 6. WebSocket V2
 
+客户端连接池每 10 秒发送原生 Ping，30 秒未收到 Pong 则关闭连接。浏览器不向脚本暴露控制帧，V2 支持在同一连接发送 `{"v":2,"kind":"request","method":"system.ping","id":"ping-1"}`，服务端只返回带对应 `reply_to` 的成功响应（空对象），不广播、不推进消息或已读水位。探活不替代断线后的 HTTP 校准。先部署服务端，再部署客户端。
+
 `GET /api/client/v2/ws` 通过 HTTP Upgrade 建立新连接；旧入口仍为 `GET /api/client/ws`。由路由确定版本，不使用 `?v=2`。继续复用鉴权、Origin 校验、连接池、心跳和用户在线状态。同一账号下不同连接可以使用不同版本。
 
 ```mermaid
@@ -584,10 +595,12 @@ flowchart LR
 |---|---|---|
 | `system` | `system.ready` | 必须先于该连接的业务帧；仅表示连接及实时订阅已就绪 |
 | `message` | `message.created` | 外层 `seq` 等于消息 Seq；保留消息及按接收人计算的免打扰信息 |
-| `conversation_event` | `message.revoked`、`message.reactions_updated`、`message.choice_updated`、`topic.created`、`topic.archived` | 复用事务返回的事件 Seq，目标消息位置另传 `message_seq` |
+| `conversation_event` | `message.updated`、`message.revoked`、`message.reactions_updated`、`message.choice_updated`、`topic.created`、`topic.archived` | 复用事务返回的事件 Seq，目标消息位置另传 `message_seq` |
 | `entity` | `group.updated`、`user.profile.updated`、`app.profile.updated` | 发送实体类型、ID 和版本，不广播完整群名单 |
-| `personal_state` | `conversation.read_updated`、`conversation.pin_updated`、`conversation.mute_updated`、`conversation.removed` | 仅向相关账号投递；不引入用户事件游标 |
+| `personal_state` | `conversation.read_updated`、`conversation.pin_updated`、`conversation.mute_updated`、`conversation.removed`、`message.ui_choice_updated` | 仅向相关账号投递；不引入用户事件游标 |
 | `ephemeral` | `conversation.status`、在线状态变化 | 无序号，不持久化、不重放 |
+
+`message.ui_choice_updated` 仅提示回答者自己的已认证设备，载荷为 `{conversation_id,message_id,my_choice_version}`，不含答案、统计或公共事件序号。提示可丢失、重复或乱序，重连、前台恢复和周期状态校准通过 `my_choice_version` 发现差异，再读取当前快照；不保存或重放个人回答事件流。普通独立 choice 仍使用公共 `message.choice_updated`。
 
 `user.profile.updated` 的旧式即时通知（`user_id`、`updated_at`）只发给 V1 连接。V2 仅由实体变更发布任务推送，`stream=entity`，`payload` 统一为 `type`、`id`、`version`，不再混入旧格式。同一账号的不同连接按各自协议版本分发。
 

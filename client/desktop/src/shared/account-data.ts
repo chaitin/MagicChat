@@ -1,6 +1,18 @@
 import type { AuthResult, AuthUser } from "./auth"
 
+export type RTCRequestInput = {
+  targetId: string
+  deviceId: string
+  ringDeviceId?: string
+  path: string
+  method: "GET" | "POST" | "PATCH" | "DELETE"
+  body?: Record<string, unknown>
+  key?: string
+}
+
 export const ACCOUNT_DATA_CHANNELS = {
+  rtc: "desktop-next:v1:rtc-request",
+  callMedia: "desktop-next:v1:private-call-media",
   initialize: "desktop-next:v1:account-data-initialize",
   refreshAll: "desktop-next:v1:account-data-refresh-all",
   getSyncState: "desktop-next:v1:account-data-sync-state-get",
@@ -95,7 +107,14 @@ export type MessageSendFailure = {
   clientMessageId: string
   message: string
 }
+export type CallMediaEffect = { targetId: string; callLease: string; id: string; op: string; args?: unknown }
+
 export type AccountDataChangedEvent = {
+  callLease?: string
+  callState?: import("../../../integrations/typescript/meeting-media").RTCCoreState
+  meetingPresence?: import("../../../integrations/typescript/integrations").MeetingPresence | null
+  meetingConfiguration?: import("../../../shared/meeting-page").MeetingLaunch
+  rtc?: boolean
   targetId: string
   revision: number
   domains: AccountDataDomain[]
@@ -328,6 +347,7 @@ export type DesktopLocalAttachment = {
 }
 
 export type DesktopMessageBody =
+  | import("../../../sdk/typescript/ui-message.ts").UIMessage
   | { type: "text" | "markdown"; content: string }
   | { type: "sticker"; stickerId: string }
   | {
@@ -338,7 +358,13 @@ export type DesktopMessageBody =
       options: Array<{ id: string; label: string }>
     }
   | { type: "link"; title: string; url: string }
-  | { type: "card"; title: string; description: string; url: string }
+  | ({
+      type: "card"
+      rtc?: import("../../../shared/meeting-reference").MeetingReference
+      title: string
+      description: string
+      url: string
+    } & import("../../../shared/resource-card").DocumentCardMetadata)
   | { type: "chart"; chartType: string; title: string; description: string; data: unknown }
   | { type: "file"; fileId: string; name: string; sizeBytes: number }
   | {
@@ -374,6 +400,7 @@ export type DesktopMessageBody =
         senderType: string
         sentAt: string
         summary: string
+        uiAssets?: Record<string, import("./sdk-media").MediaItem>
         body: DesktopMessageBody
       }>
     }
@@ -382,7 +409,7 @@ export type DesktopMessageBody =
       type: "revoked"
       editableBody?: { type: "text" | "markdown"; content: string }
     }
-  | { type: "unsupported" }
+  | { type: "unsupported"; summary?: string }
 
 export type DesktopMessageReplyTarget = {
   id: string
@@ -414,6 +441,8 @@ export type DesktopMessage = {
     users: DesktopMessageReactionUser[]
   }>
   choice?: DesktopMessageChoiceState
+  uiChoice?: import("../../../sdk/typescript/ui-message.ts").UIChoiceView
+  uiAssets?: Record<string, import("./sdk-media").MediaItem>
   topic?: {
     conversationId: string
     archived: boolean
@@ -789,6 +818,7 @@ export type SubmitChoiceResponseInput = {
 }
 
 export interface AccountDataBridge {
+  rtc(input: RTCRequestInput): Promise<AuthResult<unknown>>
   initialize(targetId: string): Promise<AuthResult<null>>
   refreshAll(targetId: string): Promise<AuthResult<null>>
   getSyncState(targetId: string): Promise<AuthResult<AccountDataSyncEvent>>
@@ -915,6 +945,7 @@ export interface AccountDataBridge {
   getAvatar(input: AvatarRequest): Promise<AuthResult<AvatarResult>>
   invalidateAvatar(input: Omit<AvatarRequest, "theme">): Promise<AuthResult<null>>
   onSyncStateChange(callback: (event: AccountDataSyncEvent) => void): () => void
+  onCallMedia(callback: (event: CallMediaEffect) => void): () => void
   onChanged(callback: (event: AccountDataChangedEvent) => void): () => void
   onConversationPresenceChanged(callback: (event: ConversationPresenceEvent) => void): () => void
 }

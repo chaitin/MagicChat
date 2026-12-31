@@ -1,0 +1,8 @@
+{
+  "extends": "../../tsconfig.app.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "tsBuildInfoFile": "../../node_modules/.tmp/tsconfig.rtc-browser.tsbuildinfo"
+  },
+  "include": ["./*.ts", "./*.tsx"]
+}

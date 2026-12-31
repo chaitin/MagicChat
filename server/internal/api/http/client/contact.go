@@ -80,6 +80,8 @@ func NewContactAPI(contacts contactapp.ClientService) *ContactAPI {
 }
 
 func (a *ContactAPI) RegisterRoutes(group *echo.Group) {
+	group.GET("/rtc/targets", a.meetingTargets)
+	group.GET("/rtc/targets/:id/members", a.meetingTargets)
 	group.GET("/contacts", a.list)
 	group.GET("/contacts/users", a.listUsers)
 	group.POST("/users/resolve", a.resolveUsers)

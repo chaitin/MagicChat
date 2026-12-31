@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Animated, Easing } from "react-native"
+import { useReducedMotion } from "react-native-reanimated"
 import Svg, {
   Circle,
   Defs,
@@ -17,8 +18,11 @@ export function XGUILoadingIcon({
   size: number
 }) {
   const [rotation] = useState(() => new Animated.Value(0))
+  const reduceMotion = useReducedMotion()
 
   useEffect(() => {
+    rotation.setValue(0)
+    if (reduceMotion) return
     const animation = Animated.loop(
       Animated.timing(rotation, {
         duration: 1_000,
@@ -29,7 +33,7 @@ export function XGUILoadingIcon({
     )
     animation.start()
     return () => animation.stop()
-  }, [rotation])
+  }, [rotation, reduceMotion])
 
   return (
     <Animated.View

@@ -6,8 +6,7 @@ import {
   type ReactNode,
 } from "react"
 
-import { defaultAppInfo, type AppInfo } from "@/lib/app-info"
-import { webAuth } from "@/sdk/runtime"
+import { defaultAppInfo, getClientInfo, type AppInfo } from "@/lib/app-info"
 import { AppInfoContext } from "@/lib/app-info-context"
 
 export function AppInfoProvider({ children }: { children: ReactNode }) {
@@ -25,9 +24,7 @@ export function AppInfoProvider({ children }: { children: ReactNode }) {
 
     async function loadAppInfo() {
       try {
-        const auth = await webAuth()
-        if (ignore) return
-        const info = await auth.getInfo()
+        const info = await getClientInfo()
 
         if (!ignore) {
           setAppInfo({
@@ -37,16 +34,18 @@ export function AppInfoProvider({ children }: { children: ReactNode }) {
           })
         }
       } catch {
-        if (!ignore) {
-          setAppInfo(defaultAppInfo)
-        }
+        // Keep the last known capabilities during a temporary network failure.
       }
     }
 
     void loadAppInfo()
+    const timer = window.setInterval(loadAppInfo, 30_000)
+    window.addEventListener("focus", loadAppInfo)
 
     return () => {
       ignore = true
+      window.clearInterval(timer)
+      window.removeEventListener("focus", loadAppInfo)
     }
   }, [])
 

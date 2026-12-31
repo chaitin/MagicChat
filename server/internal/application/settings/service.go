@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"app/internal/config"
 	"app/internal/store"
 
 	"gorm.io/gorm"
@@ -14,15 +15,19 @@ import (
 )
 
 type Dependencies struct {
-	DB            *gorm.DB
-	Now           func() time.Time
-	Notifications Notifications
+	DocumentDefaults config.MagicDocConfig
+	MeetingDefaults  config.MagicMeetConfig
+	DB               *gorm.DB
+	Now              func() time.Time
+	Notifications    Notifications
 }
 
 type Service struct {
-	db            *gorm.DB
-	now           func() time.Time
-	notifications Notifications
+	documentDefaults config.MagicDocConfig
+	meetingDefaults  config.MagicMeetConfig
+	db               *gorm.DB
+	now              func() time.Time
+	notifications    Notifications
 }
 
 func NewService(deps Dependencies) *Service {
@@ -30,7 +35,7 @@ func NewService(deps Dependencies) *Service {
 	if now == nil {
 		now = func() time.Time { return time.Now().UTC() }
 	}
-	return &Service{db: deps.DB, now: now, notifications: deps.Notifications}
+	return &Service{db: deps.DB, now: now, notifications: deps.Notifications, documentDefaults: deps.DocumentDefaults, meetingDefaults: deps.MeetingDefaults}
 }
 
 func (s *Service) UserNicknameEditingAllowed(ctx context.Context) (bool, error) {
@@ -118,6 +123,7 @@ func (s *Service) GetPublicInfo(ctx context.Context) (PublicInfo, error) {
 		result = append(result, PublicProvider{Key: provider.Key, Name: provider.Name})
 	}
 	return PublicInfo{
+		DocumentsEnabled:      s.moduleSettings(stored).DocumentServiceURL != "",
 		Settings:              value,
 		Providers:             result,
 		EmailCodeLoginEnabled: stored.EmailCodeLoginEnabled,

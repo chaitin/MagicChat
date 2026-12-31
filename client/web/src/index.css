@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "../../shared/ui-choice.css";
+@source "./";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "@infolektuell/noto-color-emoji/index.css";
@@ -6,30 +8,7 @@
 @import "@fontsource/jetbrains-mono/500.css";
 @import "@fontsource/jetbrains-mono/600.css";
 @import "@fontsource/jetbrains-mono/700.css";
-
-@font-face {
-    font-family: "MiSans";
-    src: url("../../../assets/fonts/misans/MiSans-Regular.woff2") format("woff2");
-    font-weight: 400;
-    font-style: normal;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: "MiSans";
-    src: url("../../../assets/fonts/misans/MiSans-Medium.woff2") format("woff2");
-    font-weight: 500;
-    font-style: normal;
-    font-display: swap;
-}
-
-@font-face {
-    font-family: "MiSans";
-    src: url("../../../assets/fonts/misans/MiSans-Demibold.woff2") format("woff2");
-    font-weight: 600;
-    font-style: normal;
-    font-display: swap;
-}
+@import "../../../assets/fonts/misans/subsets.css";
 
 /* Safari can use the same glyphs through sbix when COLRv1 is unavailable. */
 @supports (font-tech(color-sbix)) and (not (font-tech(color-COLRv1))) {
@@ -460,4 +439,9 @@
   .notification-dot-flash {
     animation: none;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-spin { animation: none !important; }
+  .client-loading-progress-indicator { animation: none; transform: translateX(100%); }
 }

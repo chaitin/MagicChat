@@ -68,6 +68,52 @@ fn open(path: &str, online: bool) -> Result<Machine> {
 }
 
 #[test]
+fn ui_icon_references_upgrade_from_v8() -> Result<()> {
+    let mut m = Machine::open(":memory:")?;
+    for script in [
+        include_str!("../../core/src/store/migrations/001_base.sql"),
+        include_str!("../../core/src/store/migrations/002_attachments.sql"),
+        include_str!("../../core/src/store/migrations/003_contacts.sql"),
+        include_str!("../../core/src/store/migrations/004_read_and_search.sql"),
+        include_str!("../../core/src/store/migrations/005_avatars.sql"),
+        include_str!("../../core/src/store/migrations/006_stickers.sql"),
+        include_str!("../../core/src/store/migrations/007_sticker_variants.sql"),
+        include_str!("../../core/src/store/migrations/008_ui_search.sql"),
+    ] {
+        m.db.execute_batch(script)?;
+    }
+    let icon = "00000000-0000-4000-8000-000000000014";
+    m.db.execute(
+        "INSERT INTO messages(conversation_id,seq,sender_type,data,created) VALUES(x'00000000000040008000000000000012',1,'app',?,0)",
+        [json!({"body":{"type":"forward_bundle","items":[{"body":{"type":"ui","version":1,"blocks":[{"type":"link","title":"入口","url":"https://example.com","icon_file_id":icon}]}}]}}).to_string()],
+    )?;
+    let before: i64 = m.db.query_row(
+        "SELECT count(*) FROM attachment_refs WHERE file_id=?",
+        [icon],
+        |r| r.get(0),
+    )?;
+    assert_eq!(before, 0);
+    call(
+        &mut m,
+        "migration.start",
+        json!({"userId":USER,"online":false}),
+    )?;
+    let version: i64 = m.db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    assert_eq!(version, 9);
+    let live = |db: &Connection| -> Result<i64> {
+        Ok(db.query_row(
+            "SELECT live FROM attachment_refs WHERE file_id=?",
+            [icon],
+            |r| r.get(0),
+        )?)
+    };
+    assert_eq!(live(&m.db)?, 1);
+    m.db.execute("UPDATE messages SET revoked=1 WHERE seq=1", [])?;
+    assert_eq!(live(&m.db)?, 0);
+    Ok(())
+}
+
+#[test]
 fn sqlite_full_retry() -> Result<()> {
     let dir = Temp::new()?;
     let db = dir.0.join("client.db");
@@ -127,5 +173,34 @@ fn restart_after_commit() -> Result<()> {
         call(&mut m, "storage.usage", json!({}))?["history"]["count"],
         1
     );
+    Ok(())
+}
+
+#[test]
+fn native_content_versions_survive_stale_pages_and_restart() -> Result<()> {
+    let directory = Temp::new()?;
+    let path = directory.0.join("client.db");
+    let path = path.to_str().unwrap();
+    let mut machine = open(path, true)?;
+    assert_eq!(
+        call(&mut machine, "sync", json!({"ids":[ROOM]}))?["failed"],
+        json!([])
+    );
+    machine.db.execute(
+        "UPDATE messages SET data=json_set(data,'$.content_version',3,'$.body',json(?),'$.summary','latest')",
+        [json!({"type":"text","content":"latest"}).to_string()],
+    )?;
+    let page = call(
+        &mut machine,
+        "messages.list",
+        json!({"conversationId":ROOM,"refresh":true}),
+    )?;
+    assert_eq!(page["messages"][0]["content_version"], 3);
+    assert_eq!(page["messages"][0]["body"]["content"], "latest");
+    drop(machine);
+    let mut machine = open(path, false)?;
+    let message = call(&mut machine, "messages.get", json!({"id":MSG}))?;
+    assert_eq!(message["content_version"], 3);
+    assert_eq!(message["summary"], "latest");
     Ok(())
 }

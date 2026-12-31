@@ -51,7 +51,7 @@ export async function runEngine(
         return transfers.execute(args)
       case 'init': {
         const version = platform.db.rows('PRAGMA user_version', [])[0].user_version
-        if (typeof version === 'number' && version >= 0 && version < 7 && args.version === 7) {
+        if (typeof version === 'number' && version >= 0 && version < 9 && args.version === 9) {
           platform.db.exec('BEGIN IMMEDIATE')
           try {
             if (version === 0) platform.db.exec(args.schema)
@@ -60,7 +60,9 @@ export async function runEngine(
             if (version < 4) platform.db.exec(args.p0)
             if (version < 5) platform.db.exec(args.avatars)
             if (version < 6) platform.db.exec(args.stickers)
-            platform.db.exec(args.stickerVariants)
+            if (version < 7) platform.db.exec(args.stickerVariants)
+            if (version < 8) platform.db.exec(args.uiSearch)
+            platform.db.exec(args.uiResources)
             platform.db.exec('COMMIT')
           } catch (err) {
             platform.db.exec('ROLLBACK')

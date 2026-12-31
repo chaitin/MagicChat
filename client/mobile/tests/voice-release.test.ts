@@ -1,3 +1,4 @@
+import { AudioFocusManager } from "../src/domain/audio/audio-focus.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test, { type TestContext } from "node:test"
@@ -66,6 +67,7 @@ function fixture(t: TestContext, granted = true) {
   let background: ((state: string) => void) | undefined
   let permissionRequests = 0
   const modules: Record<string, unknown> = {
+    "@/domain/audio/audio-focus": { audioFocus: new AudioFocusManager() },
     react: { ...react, useLayoutEffect: react.useEffect },
     "react/jsx-runtime": { jsx: (type: unknown, props: object) => ({ type, props }) },
     "./voice-gesture": gestures,

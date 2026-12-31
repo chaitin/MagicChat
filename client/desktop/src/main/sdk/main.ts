@@ -1,3 +1,5 @@
+import { applicationRequest } from "../../../../integrations/hosts/application"
+import { installIntegrations } from "./integrations"
 import {
   app,
   BrowserWindow,
@@ -110,6 +112,7 @@ async function start() {
   let desktop: Awaited<ReturnType<typeof desktopHost>> | undefined
   if (process.platform === "win32")
     app.setAppUserModelId(primary ? "chat.jiying.desktop.next" : "chat.jiying.desktop.sdkcandidate")
+  let integrations: ReturnType<typeof installIntegrations> | undefined
   const controller = await sdkAccounts(
     root,
     app.isPackaged
@@ -132,8 +135,22 @@ async function start() {
           !desktop?.blocked() &&
           !stopping
       : undefined,
-    messaging ? (active) => desktop?.bind(active) : undefined,
-    messaging ? projectRoute : undefined,
+    messaging
+      ? (active) => {
+          desktop?.bind(active)
+          integrations?.bind(active)
+        }
+      : undefined,
+    messaging ? (targetId) => integrations?.beforeLeave(targetId) : undefined,
+    messaging
+      ? (input) => {
+          try {
+            return { ...applicationRequest(input), scope: "host" as const }
+          } catch {
+            return projectRoute(input)
+          }
+        }
+      : undefined,
   )
   const writes = createWriteBarrier()
   function handle<T>(channel: string, operation: (input: unknown) => Promise<T>) {
@@ -149,7 +166,23 @@ async function start() {
       }
     })
   }
+  integrations = messaging
+    ? installIntegrations(
+        controller,
+        () => main,
+        handle,
+        join(
+          app.isPackaged
+            ? process.resourcesPath
+            : primary && !isolatedTest
+              ? join(app.getAppPath(), "test-results/sdk-runtime")
+              : app.getAppPath(),
+          "integrations",
+        ),
+      )
+    : undefined
   registerAuthIpc({ auth: controller, handle, getMainWindow: () => main })
+  handle(SDK_ACCOUNT_CHANNELS.cancelThirdParty, (id) => controller.cancelThirdParty(id as string))
   handle(SDK_ACCOUNT_CHANNELS.list, controller.list)
   handle(SDK_ACCOUNT_CHANNELS.switchTo, (input) =>
     controller.switchTo(input as Parameters<typeof controller.switchTo>[0]),
@@ -345,6 +378,7 @@ async function start() {
         office.get,
         developmentUrl,
         systemServices,
+        () => integrations?.mayUseMicrophone() ?? false,
       )
     : undefined
   const platform =
@@ -460,6 +494,8 @@ async function start() {
     })
   }
   const beforeQuit = (event: Electron.Event) => {
+    // Integration guards can cancel or defer quitting before teardown starts.
+    if (event.defaultPrevented) return
     event.preventDefault()
     if (quitting) return
     quitting = true
@@ -475,6 +511,7 @@ async function start() {
         try {
           await media?.close()
         } finally {
+          integrations?.close()
           await controller.close()
         }
         if (!settled) throw new Error("write_handoff_failed")
@@ -536,7 +573,14 @@ async function start() {
       }
     }
   })
-  win.on("focus", () => desktop?.focus())
+  win.on("focus", () => {
+    desktop?.focus()
+    integrations?.setForeground(true)
+  })
+  win.on("show", () => integrations?.setForeground(true))
+  win.on("restore", () => integrations?.setForeground(true))
+  win.on("minimize", () => integrations?.setForeground(false))
+  win.on("hide", () => integrations?.setForeground(false))
   const onBlur = () => {
     desktop?.blur()
     controller.stopTyping()

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"app/internal/application/account"
 	fileapp "app/internal/application/file"
 
 	"github.com/labstack/echo/v4"
@@ -29,7 +30,12 @@ func TestFileAPIRoutesUseFileService(t *testing.T) {
 	}
 	api := NewFileAPI(service)
 	router := echo.New()
-	api.RegisterRoutes(router.Group("/api/client"))
+	api.RegisterRoutes(router.Group("/api/client", func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			c.Set(currentAccountKey, account.Account{ID: "reader"})
+			return next(c)
+		}
+	}))
 
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
@@ -107,4 +113,11 @@ func (s *fakeFileService) ResolveTemporaryURL(_ context.Context, fileID string) 
 func (s *fakeFileService) ResolveTemporaryURLs(_ context.Context, fileIDs []string) ([]fileapp.ResolvedTemporaryURL, error) {
 	s.resolveIDs = append([]string(nil), fileIDs...)
 	return s.resolved, nil
+}
+
+func (s *fakeFileService) ResolveTemporaryURLsForUser(ctx context.Context, userID string, ids []string) ([]fileapp.ResolvedTemporaryURL, error) {
+	if userID == "" {
+		panic("missing actor")
+	}
+	return s.ResolveTemporaryURLs(ctx, ids)
 }

@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	EventMessageUpdated   = "message.updated"
 	EventMessageRevoked   = "message.revoked"
 	EventReactionsUpdated = "message.reactions_updated"
 	EventChoiceUpdated    = "message.choice_updated"

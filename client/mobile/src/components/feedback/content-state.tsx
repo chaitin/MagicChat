@@ -26,6 +26,7 @@ export function ContentState({
       <View
         accessibilityLiveRegion={loading ? "polite" : "none"}
         accessibilityRole={loading ? "progressbar" : undefined}
+        accessibilityState={loading ? { busy: true } : undefined}
         style={styles.content}
       >
         {loading ? (
@@ -49,12 +50,14 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   content: {
+    minWidth: 0,
     alignItems: "center",
     flexDirection: "row",
     gap: 7,
     justifyContent: "center",
   },
   message: {
+    flexShrink: 1,
     fontSize: 15,
     lineHeight: 23,
     textAlign: "center",

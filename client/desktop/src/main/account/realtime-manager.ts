@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { getCACertificates } from "node:tls"
 import WebSocket, { type RawData } from "ws"
 import { AuthFailure, isRecord } from "../../shared/auth"
 
@@ -81,6 +82,7 @@ export class RealtimeManager {
       synchronize: () => Promise<void>
       applyPresenceEvent: (event: RealtimeEvent) => void
       applyEvent: (event: RealtimeEvent) => Promise<void>
+      onRTC?: () => void
       onStateChange: (state: RealtimeState, details?: RecoveryDetails) => void
     },
   ) {}
@@ -193,6 +195,8 @@ export class RealtimeManager {
     this.connecting = false
     const socket = new WebSocket(buildRealtimeWebSocketUrl(this.options.serverUrl), {
       headers: { Authorization: `Bearer ${token}` },
+      // Electron 的 HTTP 请求信任系统证书，Node 的 ws 也需要包含用户已信任的 CA。
+      ca: [...getCACertificates("default"), ...getCACertificates("system")],
       handshakeTimeout: 20_000,
       maxPayload: MAX_MESSAGE_BYTES,
       perMessageDeflate: false,
@@ -262,7 +266,12 @@ export class RealtimeManager {
       this.handleResponse(envelope)
       return
     }
+    if (envelope.name.startsWith("rtc.")) {
+      this.options.onRTC?.()
+      return
+    }
     if (envelope.name === READY_EVENT) {
+      this.options.onRTC?.()
       if (!this.synchronizing && !this.ready) void this.synchronize(socket, generation)
       return
     }

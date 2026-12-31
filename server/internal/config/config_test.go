@@ -80,6 +80,24 @@ func TestLoadReadsEnvironmentConfiguration(t *testing.T) {
 	}
 }
 
+func TestLoadDatabaseConfigUsesExplicitPort(t *testing.T) {
+	setRequiredEnvironment(t)
+	t.Setenv("POSTGRES_HOST", "127.0.0.1")
+	t.Setenv("POSTGRES_PORT", "25432")
+	cfg, err := loadDatabaseConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(cfg.DSN)
+	if err != nil || u.Host != "127.0.0.1:25432" {
+		t.Fatal("database port was ignored", u, err)
+	}
+	t.Setenv("POSTGRES_PORT", "0")
+	if _, err = loadDatabaseConfig(); err == nil {
+		t.Fatal("invalid database port accepted")
+	}
+}
+
 func TestLoadUsesEnvironmentDefaults(t *testing.T) {
 	setRequiredEnvironment(t)
 	t.Setenv("CLIENT_HTTPS_PORT", "")
@@ -265,6 +283,7 @@ func setRequiredEnvironment(t *testing.T) {
 		"PRIVATE_ASSETS_HOSTNAME":            "private-assets.example.com",
 		"TEMPORARY_ASSETS_HOSTNAME":          "temporary-assets.example.com",
 		"POSTGRES_DB":                        "magic-chat",
+		"POSTGRES_PORT":                      "5432",
 		"POSTGRES_USER":                      "magic-chat",
 		"POSTGRES_PASSWORD":                  "test-postgres-password",
 		"ADMIN_PASSWORD":                     "test-admin-password",
@@ -286,5 +305,20 @@ func setRequiredEnvironment(t *testing.T) {
 	}
 	for name, value := range values {
 		t.Setenv(name, value)
+	}
+}
+
+func TestRTCHostConfigurationDoesNotLoadMediaSecrets(t *testing.T) {
+	t.Setenv("RTC_ENABLED", "true")
+	t.Setenv("RTC_MAX_NOTIFICATION_DELIVERIES", "32")
+	t.Setenv("RTC_CREDENTIAL_KEY", "invalid-removed-setting")
+	t.Setenv("LIVEKIT_API_SECRET", "unused-removed-setting")
+	cfg, err := loadRTCConfig()
+	if err != nil || !cfg.Enabled || cfg.MaxNotificationDeliveries != 32 {
+		t.Fatalf("host configuration depends on an embedded engine: %+v %v", cfg, err)
+	}
+	t.Setenv("RTC_MAX_NOTIFICATION_DELIVERIES", "0")
+	if _, err := loadRTCConfig(); err == nil {
+		t.Fatal("invalid local notification quota accepted")
 	}
 }

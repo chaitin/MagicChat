@@ -83,6 +83,7 @@ export function observeLocated(
   parentId: string | undefined,
   messageId: string,
   publish: (value: LocatedWindow | null | undefined) => void,
+  followLatest?: () => void,
 ) {
   let controller = new AbortController(),
     closed = false
@@ -95,6 +96,7 @@ export function observeLocated(
     publish(null)
   }
   async function load() {
+    if (closed) return
     controller.abort()
     controller = new AbortController()
     const { signal } = controller
@@ -103,6 +105,11 @@ export function observeLocated(
     try {
       const result = await locateMessage(client.messages, conversationId, messageId, signal)
       if (!signal.aborted) {
+        // 聊天页的定位上下文已覆盖末条时交回实时订阅，独立的只读预览仍保持快照。
+        if (followLatest && !result.newer && !result.gap) {
+          followLatest()
+          return
+        }
         window = result
         publish(result)
       }
@@ -180,6 +187,7 @@ export function observeLocated(
   void load()
   return {
     more,
+    refresh: load,
     close() {
       closed = true
       controller.abort()

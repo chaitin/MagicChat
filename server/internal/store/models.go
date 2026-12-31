@@ -121,12 +121,14 @@ type AdminSession struct {
 }
 
 type UserSession struct {
-	ID                       string    `gorm:"type:uuid;primaryKey"`
-	TokenHash                string    `gorm:"size:64;not null;uniqueIndex"`
-	UserID                   string    `gorm:"type:uuid;not null;index"`
-	User                     User      `gorm:"constraint:OnDelete:CASCADE;"`
-	ExpiresAt                time.Time `gorm:"not null;index"`
-	RefreshTokenHash         *string   `gorm:"size:64;uniqueIndex"`
+	ParentSessionID          *string      `gorm:"type:uuid;index"`
+	ParentSession            *UserSession `gorm:"foreignKey:ParentSessionID;constraint:OnDelete:CASCADE;"`
+	ID                       string       `gorm:"type:uuid;primaryKey"`
+	TokenHash                string       `gorm:"size:64;not null;uniqueIndex"`
+	UserID                   string       `gorm:"type:uuid;not null;index"`
+	User                     User         `gorm:"constraint:OnDelete:CASCADE;"`
+	ExpiresAt                time.Time    `gorm:"not null;index"`
+	RefreshTokenHash         *string      `gorm:"size:64;uniqueIndex"`
 	RefreshExpiresAt         *time.Time
 	RefreshAbsoluteExpiresAt *time.Time
 	NativeExchangeUntil      *time.Time
@@ -164,14 +166,15 @@ type UserPushGrant struct {
 	SessionID           string      `gorm:"type:uuid;not null;index"`
 	Session             UserSession `gorm:"constraint:OnDelete:CASCADE;"`
 	InstallationID      string      `gorm:"type:uuid;not null;uniqueIndex"`
-	GatewayGrantID      string      `gorm:"type:uuid;not null;uniqueIndex"`
-	SendTokenCiphertext []byte      `gorm:"not null"`
-	Platform            string      `gorm:"size:16;not null"`
-	ExpiresAt           time.Time   `gorm:"not null;index:user_push_grants_user_active_index,priority:3"`
-	Status              string      `gorm:"size:16;not null;index:user_push_grants_user_active_index,priority:2"`
-	LastSeenAt          time.Time   `gorm:"not null"`
-	CreatedAt           time.Time   `gorm:"not null"`
-	UpdatedAt           time.Time   `gorm:"not null"`
+	RTCDeviceID         string
+	GatewayGrantID      string    `gorm:"type:uuid;not null;uniqueIndex"`
+	SendTokenCiphertext []byte    `gorm:"not null"`
+	Platform            string    `gorm:"size:16;not null"`
+	ExpiresAt           time.Time `gorm:"not null;index:user_push_grants_user_active_index,priority:3"`
+	Status              string    `gorm:"size:16;not null;index:user_push_grants_user_active_index,priority:2"`
+	LastSeenAt          time.Time `gorm:"not null"`
+	CreatedAt           time.Time `gorm:"not null"`
+	UpdatedAt           time.Time `gorm:"not null"`
 }
 
 func (UserPushGrant) TableName() string { return "user_push_grants" }
@@ -314,6 +317,7 @@ func (ConversationUserPreference) TableName() string {
 }
 
 type Message struct {
+	ContentVersion   int64           `gorm:"not null;default:1"`
 	ID               string          `gorm:"type:uuid;primaryKey"`
 	ConversationID   string          `gorm:"type:uuid;not null;uniqueIndex:messages_conversation_seq_unique,priority:1;uniqueIndex:messages_client_message_unique,priority:1;index:messages_conversation_seq_index,priority:1"`
 	Conversation     Conversation    `gorm:"constraint:OnDelete:CASCADE;"`
@@ -431,7 +435,7 @@ type DirectConversation struct {
 	Conversation   Conversation `gorm:"constraint:OnDelete:CASCADE;"`
 	UserLowID      string       `gorm:"type:uuid;not null;uniqueIndex:direct_conversations_user_pair_unique,priority:1"`
 	UserLow        User         `gorm:"foreignKey:UserLowID;constraint:OnDelete:RESTRICT;"`
-	UserHighID     string       `gorm:"type:uuid;not null;uniqueIndex:direct_conversations_user_pair_unique,priority:2;check:direct_conversations_user_order_check,user_low_id < user_high_id"`
+	UserHighID     string       `gorm:"type:uuid;not null;uniqueIndex:direct_conversations_user_pair_unique,priority:2;check:direct_conversations_user_order_check,user_low_id <= user_high_id"`
 	UserHigh       User         `gorm:"foreignKey:UserHighID;constraint:OnDelete:RESTRICT;"`
 	CreatedAt      time.Time    `gorm:"not null"`
 }
@@ -462,24 +466,31 @@ type ProjectGroup struct {
 }
 
 type Document struct {
-	ID              string                `gorm:"type:uuid;primaryKey"`
-	ProjectID       string                `gorm:"type:uuid;not null;index"`
-	Project         Project               `gorm:"constraint:OnDelete:CASCADE;"`
-	ParentID        *string               `gorm:"type:uuid;index"`
-	Parent          *Document             `gorm:"foreignKey:ParentID;constraint:OnDelete:CASCADE;"`
-	Kind            string                `gorm:"size:32;not null"`
-	DocumentType    *string               `gorm:"size:32"`
-	Title           string                `gorm:"size:500;not null;default:无标题文档"`
-	SortOrder       int64                 `gorm:"not null;default:0"`
-	SchemaVersion   int                   `gorm:"not null;default:1"`
-	CreatedByUserID string                `gorm:"type:uuid;not null"`
-	CreatedByUser   User                  `gorm:"foreignKey:CreatedByUserID;constraint:OnDelete:RESTRICT;"`
-	UpdatedByUserID string                `gorm:"type:uuid;not null"`
-	UpdatedByUser   User                  `gorm:"foreignKey:UpdatedByUserID;constraint:OnDelete:RESTRICT;"`
-	Contributors    []DocumentContributor `gorm:"foreignKey:DocumentID"`
-	CreatedAt       time.Time             `gorm:"not null"`
-	UpdatedAt       time.Time             `gorm:"not null"`
-	DeletedAt       gorm.DeletedAt
+	InitialMarkdown   string                `gorm:"type:text"`
+	OriginalObjectKey string                `gorm:"type:text"`
+	FileType          string                `gorm:"size:16"`
+	OriginalFileType  string                `gorm:"size:16"`
+	ID                string                `gorm:"type:uuid;primaryKey"`
+	ProjectID         string                `gorm:"type:uuid;not null;index"`
+	Project           Project               `gorm:"constraint:OnDelete:CASCADE;"`
+	ParentID          *string               `gorm:"type:uuid;index"`
+	Parent            *Document             `gorm:"foreignKey:ParentID;constraint:OnDelete:CASCADE;"`
+	Kind              string                `gorm:"size:32;not null"`
+	DocumentType      *string               `gorm:"size:32"`
+	Title             string                `gorm:"size:500;not null;default:无标题文档"`
+	SortOrder         int64                 `gorm:"not null;default:0"`
+	SchemaVersion     int                   `gorm:"not null;default:1"`
+	ContentEngine     *string               `gorm:"size:32"`
+	ContentEpoch      int64                 `gorm:"not null;default:1"`
+	MetadataVersion   int64                 `gorm:"not null;default:1"`
+	CreatedByUserID   string                `gorm:"type:uuid;not null"`
+	CreatedByUser     User                  `gorm:"foreignKey:CreatedByUserID;constraint:OnDelete:RESTRICT;"`
+	UpdatedByUserID   string                `gorm:"type:uuid;not null"`
+	UpdatedByUser     User                  `gorm:"foreignKey:UpdatedByUserID;constraint:OnDelete:RESTRICT;"`
+	Contributors      []DocumentContributor `gorm:"foreignKey:DocumentID"`
+	CreatedAt         time.Time             `gorm:"not null"`
+	UpdatedAt         time.Time             `gorm:"not null"`
+	DeletedAt         gorm.DeletedAt
 }
 
 type DocumentContributor struct {
@@ -493,7 +504,7 @@ type DocumentContributor struct {
 type DocumentCollabState struct {
 	DocumentID    string    `gorm:"type:uuid;primaryKey"`
 	Document      Document  `gorm:"constraint:OnDelete:CASCADE;"`
-	YDocState     []byte    `gorm:"type:bytea;not null"`
+	YDocState     []byte    `gorm:"column:ydoc_state;type:bytea;not null"`
 	StateRevision int64     `gorm:"not null;default:1"`
 	SchemaVersion int       `gorm:"not null;default:1"`
 	UpdatedAt     time.Time `gorm:"not null"`
@@ -657,6 +668,8 @@ func (AppEventAck) TableName() string {
 }
 
 type AppSettings struct {
+	MeetingPublicURL             *string
+	DocumentServiceURL           *string
 	ID                           int       `gorm:"primaryKey"`
 	AppName                      string    `gorm:"size:120;not null"`
 	OrganizationName             string    `gorm:"size:160;not null"`
@@ -695,15 +708,18 @@ func (ThirdPartyLoginProvider) TableName() string {
 }
 
 type ThirdPartyLoginState struct {
-	StateHash    string                  `gorm:"primaryKey"`
-	ProviderID   string                  `gorm:"type:uuid;not null;index"`
-	Provider     ThirdPartyLoginProvider `gorm:"constraint:OnDelete:CASCADE;"`
-	CodeVerifier string                  `gorm:"not null"`
-	RedirectPath string                  `gorm:"size:2048;not null"`
-	ExpiresAt    time.Time               `gorm:"not null;index"`
-	ConsumedAt   *time.Time              `gorm:"index"`
-	IP           string                  `gorm:"size:64;not null;default:''"`
-	UserAgent    string                  `gorm:"size:512;not null;default:''"`
+	StateHash        string                  `gorm:"primaryKey"`
+	ProviderID       string                  `gorm:"type:uuid;not null;index"`
+	Provider         ThirdPartyLoginProvider `gorm:"constraint:OnDelete:CASCADE;"`
+	CodeVerifier     string                  `gorm:"not null"`
+	RedirectPath     string                  `gorm:"size:2048;not null"`
+	DesktopChallenge string                  `gorm:"size:43;not null;default:''"`
+	DesktopCodeHash  *string                 `gorm:"size:64;uniqueIndex"`
+	DesktopUserID    *string                 `gorm:"type:uuid"`
+	ExpiresAt        time.Time               `gorm:"not null;index"`
+	ConsumedAt       *time.Time              `gorm:"index"`
+	IP               string                  `gorm:"size:64;not null;default:''"`
+	UserAgent        string                  `gorm:"size:512;not null;default:''"`
 }
 
 func (ThirdPartyLoginState) TableName() string {

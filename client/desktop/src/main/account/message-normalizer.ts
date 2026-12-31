@@ -1,4 +1,6 @@
-import { readConfirmedBody } from '../../../../sdk/typescript/portable/message-body.ts'
+import { uiPublicText } from "../../../../sdk/typescript/ui-message.ts"
+import { normalizeDocumentCardMetadata } from "../../../../sdk/typescript/document-card.ts"
+import { readConfirmedBody } from "../../../../sdk/typescript/portable/message-body.ts"
 import type {
   DesktopMessage,
   DesktopMessageBody,
@@ -52,7 +54,13 @@ export function normalizeDesktopMessageDetails(payload: unknown): DesktopMessage
               const user = asRecord(value)
               const id = stringValue(user?.id)
               return id
-                ? [{ id, name: stringValue(user?.name), ...(user?.type === "app" ? { type: "app" as const } : {}) }]
+                ? [
+                    {
+                      id,
+                      name: stringValue(user?.name),
+                      ...(user?.type === "app" ? { type: "app" as const } : {}),
+                    },
+                  ]
                 : []
             })
           : []
@@ -121,6 +129,8 @@ export function normalizeDesktopMessageChoiceState(
 // 摘要口径需要与 client/web 的 formatClientMessageBodySummary 保持一致。
 export function summarizeDesktopMessageBody(body: DesktopMessageBody): string {
   switch (body.type) {
+    case "ui":
+      return uiPublicText(body)
     case "sticker":
       return "[表情]"
     case "text":
@@ -236,6 +246,7 @@ function normalizeBody(value: unknown, depth: number): DesktopMessageBody {
     const url = stringValue(body?.url)
     if (url) {
       return {
+        ...normalizeDocumentCardMetadata(body),
         type,
         title: stringValue(body?.title),
         description: stringValue(body?.description),

@@ -32,7 +32,10 @@ export async function authRequest(
   bearer?: string,
   signal?: AbortSignal,
 ) {
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'X-MagicChat-UI-Version': '1',
+  }
   if (native) Object.assign(headers, capability)
   if (bearer) headers.Authorization = 'Bearer ' + token(bearer)
   if (body) headers['Content-Type'] = 'application/json'
@@ -100,7 +103,9 @@ export async function authRequest(
     }
     if (!response.ok || envelope?.success !== true) {
       const code = envelope?.error?.code
-      throw new AuthError(typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : 'auth_failed')
+      throw new AuthError(
+        typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : 'auth_failed',
+      )
     }
     if (!envelope.data || typeof envelope.data !== 'object' || Array.isArray(envelope.data))
       throw badResponse('data')

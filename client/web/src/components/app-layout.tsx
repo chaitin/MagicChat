@@ -1,3 +1,7 @@
+import { useOpenMeeting } from "@/features/rtc/rtc-launch-context"
+import { FileText, VideoIcon } from "@/components/icons"
+import { Suspense } from "react"
+import { LoadingState } from "@/components/loading-state"
 import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
 import {
   Chat,
@@ -45,7 +49,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { clientLogout } from "@/lib/client-auth"
-import {useSdk} from '@/sdk/context'
+import { useSdk } from "@/sdk/context"
 import {
   updateCurrentClientUser,
   uploadCurrentClientAvatar,
@@ -59,6 +63,8 @@ const navItems = [
   { label: "聊天", to: "/chat", icon: Chat },
   { label: "通讯录", to: "/contacts", icon: UserSquare },
   { label: "项目", to: "/projects", icon: FolderClosed },
+  { label: "文档", to: "/documents", icon: FileText },
+  { label: "会议", to: "/meetings", icon: VideoIcon },
 ]
 
 const themeItems = [
@@ -70,8 +76,9 @@ const themeItems = [
 type ThemeValue = (typeof themeItems)[number]["value"]
 
 export function AppLayout() {
-  const { conversations, me, refreshMe } =
-    useClientData()
+  const { documentsEnabled } = useAppInfo()
+  const meetings = useOpenMeeting()
+  const { conversations, me, refreshMe } = useClientData()
   const totalUnreadCount = conversations.reduce(
     (total, conversation) =>
       total + (conversation.notificationMuted ? 0 : conversation.unreadCount),
@@ -108,20 +115,22 @@ export function AppLayout() {
       <aside className="flex w-12 shrink-0 flex-col items-center border-r bg-sidebar py-3">
         <UserAvatarMenu user={me} refreshMe={refreshMe} />
         <nav aria-label="主导航" className="flex flex-1 flex-col gap-2">
-          {navItems.map((item) => (
-            <MainNavItem
-              key={item.to}
-              item={item}
-              showNotification={
-                (item.to === "/chat" && hasUnreadMessages)
-              }
-              notificationAnimationActive={
-                item.to === "/chat" && notificationAnimation.active
-              }
-              notificationAnimationVersion={notificationAnimation.version}
-              onNotificationAnimationEnd={handleNotificationAnimationEnd}
-            />
-          ))}
+          {navItems
+            .filter(
+              (item) => (item.to !== "/documents" || documentsEnabled === true) && (item.to !== "/meetings" || meetings.enabled)
+            )
+            .map((item) => (
+              <MainNavItem
+                key={item.to}
+                item={item}
+                showNotification={item.to === "/chat" && hasUnreadMessages}
+                notificationAnimationActive={
+                  item.to === "/chat" && notificationAnimation.active
+                }
+                notificationAnimationVersion={notificationAnimation.version}
+                onNotificationAnimationEnd={handleNotificationAnimationEnd}
+              />
+            ))}
         </nav>
         <div className="flex flex-col items-center gap-2">
           <HomepageLink />
@@ -130,7 +139,9 @@ export function AppLayout() {
           <ThemeSwitcher />
         </div>
       </aside>
-      <Outlet />
+      <Suspense fallback={<LoadingState label="正在打开页面…" />}>
+        <Outlet />
+      </Suspense>
     </div>
   )
 }
@@ -146,7 +157,7 @@ function UserAvatarMenu({
   const { setAuthenticated } = useAppInfo()
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false)
   const [logoutPending, setLogoutPending] = useState(false)
-  const sdk=useSdk()
+  const sdk = useSdk()
   const [profileOpen, setProfileOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const displayName = getUserDisplayName(user)
@@ -155,7 +166,7 @@ function UserAvatarMenu({
     setLogoutPending(true)
 
     try {
-      if(sdk)await sdk.client.logout()
+      if (sdk) await sdk.client.logout()
       else await clientLogout()
       setAuthenticated(false)
       navigate("/login", { replace: true })
@@ -166,7 +177,7 @@ function UserAvatarMenu({
         navigate("/login", { replace: true })
       } else {
         toast.error(getLogoutErrorMessage(error))
-        if(sdk)location.reload()
+        if (sdk) location.reload()
       }
     } finally {
       setLogoutPending(false)
@@ -187,7 +198,9 @@ function UserAvatarMenu({
 
   async function handleCustomAvatarSave(avatar: CroppedAvatar) {
     try {
-      const updatedUser = sdk ? await sdk.client.account.uploadAvatar({source:avatar.file}) : await uploadCurrentClientAvatar(avatar.file)
+      const updatedUser = sdk
+        ? await sdk.client.account.uploadAvatar({ source: avatar.file })
+        : await uploadCurrentClientAvatar(avatar.file)
       await refreshMe()
       toast.success("头像已保存")
       return updatedUser.avatar
@@ -359,7 +372,7 @@ function MainNavItem({
   const active = Boolean(useMatch({ path: item.to, end: false }))
   const Icon = item.icon
   const accessibleLabel = showNotification
-      ? `${item.label}，有未读消息`
+    ? `${item.label}，有未读消息`
     : item.label
 
   return (
@@ -375,7 +388,7 @@ function MainNavItem({
     >
       <NavLink to={item.to} aria-label={accessibleLabel} title={item.label}>
         <Icon
-          className="size-4 transition-[stroke-width] group-hover/button:[stroke-width:2.5] *:[stroke-width:inherit]"
+          className="size-4 transition-[stroke-width] *:[stroke-width:inherit] group-hover/button:[stroke-width:2.5]"
           strokeWidth={2}
         />
         {showNotification && (

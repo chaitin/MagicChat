@@ -11,7 +11,14 @@ test("rejects notification access outside the main window's main frame", () => {
   assert.equal(isAllowedMainWindowPermission("notifications", true, false), false)
 })
 
-test("keeps all other web permissions disabled", () => {
-  assert.equal(isAllowedMainWindowPermission("media", true, true), false)
+test("allows media only in the main window main frame", () => {
+  for (const permission of ["media", "display-capture"]) {
+    assert.equal(isAllowedMainWindowPermission(permission, true, true), true)
+    assert.equal(isAllowedMainWindowPermission(permission, false, true), false)
+    assert.equal(isAllowedMainWindowPermission(permission, true, false), false)
+  }
+})
+
+test("keeps unrelated web permissions disabled", () => {
   assert.equal(isAllowedMainWindowPermission("geolocation", true, true), false)
 })

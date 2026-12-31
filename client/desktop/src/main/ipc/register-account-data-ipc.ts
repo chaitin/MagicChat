@@ -1,7 +1,9 @@
 import type { BrowserWindow } from "electron"
+import type { MeetingLaunch } from "../../../../shared/meeting-page"
 import {
   ACCOUNT_DATA_CHANNELS,
   type AddGroupMembersInput,
+  type RTCRequestInput,
   type AddProjectTaskCommentInput,
   type BindConversationProjectInput,
   type CreateProjectInput,
@@ -56,12 +58,28 @@ export function registerAccountDataIpc({
   auth,
   selectedMessageFiles,
   getMainWindow,
+  onMeetingLaunch,
+  readActiveMeetings,
 }: {
   handle: IpcRegistrar
   auth: AuthController
   selectedMessageFiles: SelectedMessageFileStore
   getMainWindow: () => BrowserWindow | null
+  onMeetingLaunch?: (targetId: string, launch: MeetingLaunch) => void
+  readActiveMeetings?: (targetId: string, offset: number) => Promise<unknown>
 }) {
+  handle(ACCOUNT_DATA_CHANNELS.rtc, async (input) => {
+    const request = input as RTCRequestInput
+    if (readActiveMeetings && request?.method === "GET" && /^\/rtc\/sessions\/active(?:\?offset=\d+)?$/.test(request.path)) {
+      return readActiveMeetings(request.targetId, Number(new URL(request.path, "https://meeting.local").searchParams.get("offset") ?? 0))
+    }
+    const value = await auth.rtc(request)
+    // Remember the same main-process-verified launch that enables the buttons.
+    // Local paint then works even if the preferences warmup failed or is slow.
+    if (request.path === "/rtc/launch" && request.method === "GET")
+      onMeetingLaunch?.(request.targetId, value as MeetingLaunch)
+    return value
+  })
   handle(ACCOUNT_DATA_CHANNELS.initialize, (input) => auth.initializeAccountData(input as string))
   handle(ACCOUNT_DATA_CHANNELS.leaveRealtime, (input) => auth.leaveRealtime(input as string))
   handle(ACCOUNT_DATA_CHANNELS.getSyncState, (input) => auth.getSyncState(input as string))

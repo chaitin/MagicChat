@@ -12,6 +12,7 @@ public final class Engine: @unchecked Sendable {
     private var transport: Transport?
     private var closed = false
     private var socket: URLSessionWebSocketTask?
+    private var heartbeat: DispatchWorkItem?
     private var speech: URLSessionWebSocketTask?
     private var speechId: String?
     private var speechOutput: ((String) -> Void)?
@@ -86,6 +87,34 @@ public final class Engine: @unchecked Sendable {
         }
     }
 
+    /// Trusted application host only; the app owns the operation whitelist.
+    public func requestApplicationJSON(path: String, method: String, body: Data?) async throws -> String {
+        guard path.range(of: #"^(?:/[a-zA-Z0-9_.:-]+)+$"#, options: .regularExpression) != nil,
+              !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+              ["GET", "POST", "PUT", "PATCH", "DELETE"].contains(method),
+              let net = queue.sync(execute: { closed || handle == 0 ? nil : transport }) else { throw TransportError("unavailable") }
+        do {
+            let result = try await net.request(path: path, method: method, body: body)
+            guard queue.sync(execute: { !closed }) else { throw TransportError("closed") }
+            return result
+        } catch let error as TransportError {
+            if error.code == "unauthorized" || error.code == "account_mismatch" { enqueue(["t":"disconnect", "error":error.code]) }
+            throw error
+        }
+    }
+
+    public func downloadApplicationFile(resource: String, itemID: UUID, variant: String, destination: URL, maxBytes: Int64) async throws {
+        guard resource.range(of: #"^[a-z][a-z0-9_-]{0,63}$"#, options: .regularExpression) != nil,
+              variant.range(of: #"^[a-z][a-z0-9_-]{0,63}$"#, options: .regularExpression) != nil,
+              let net = queue.sync(execute: { closed || handle == 0 ? nil : transport }) else { throw TransportError("closed") }
+        do {
+            try await net.downloadApplicationFile(path: "/" + resource + "/" + itemID.uuidString.lowercased() + "/" + variant, destination: destination, maxBytes: maxBytes)
+            guard queue.sync(execute: { !closed }) else { try? FileManager.default.removeItem(at: destination); throw TransportError("closed") }
+        } catch let error as TransportError {
+            if error.code == "unauthorized" || error.code == "account_mismatch" { enqueue(["t":"disconnect", "error":error.code]) }
+            throw error
+        }
+    }
     public func setForeground(_ active:Bool){
         enqueue(["t":"call","id":0,"op":"device.lifecycle","args":["foreground":active]])
     }
@@ -249,11 +278,34 @@ public final class Engine: @unchecked Sendable {
                     owner.socket = ws
                     ws.resume()
                     owner.read(ws, epoch)
+                    owner.schedulePing(ws, epoch)
                 }
             } catch {
                 self?.lost(epoch, error)
             }
         }
+    }
+
+    // URLSession 不暴露对端的 Ping。串行队列只保留一次探测或它的超时，旧连接回调不得操作新连接。
+    private func schedulePing(_ ws: URLSessionWebSocketTask, _ epoch: Int) {
+        let ping = DispatchWorkItem { [weak self, weak ws] in
+            guard let self, let ws, self.generation == epoch else { return }
+            let deadline = DispatchWorkItem { [weak self] in
+                self?.lost(epoch, TransportError("timeout"))
+            }
+            self.heartbeat = deadline
+            self.queue.asyncAfter(deadline: .now() + 15, execute: deadline)
+            ws.sendPing { [weak self, weak ws] error in
+                self?.queue.async { [weak self, weak ws] in
+                    guard let self, let ws, self.generation == epoch else { return }
+                    self.heartbeat?.cancel()
+                    if let error { self.lost(epoch, error) }
+                    else { self.schedulePing(ws, epoch) }
+                }
+            }
+        }
+        heartbeat = ping
+        queue.asyncAfter(deadline: .now() + 10, execute: ping)
     }
 
     private func read(_ ws:URLSessionWebSocketTask,_ epoch:Int){
@@ -326,5 +378,12 @@ public final class Engine: @unchecked Sendable {
         speech = nil; speechId = nil; speechBytes = 0
         speechOutput?(""); speechOutput = nil
     }
-    private func stopSocket(){finishSpeech();generation+=1;socket?.cancel(with:.goingAway,reason:nil);socket=nil}
+    private func stopSocket() {
+        heartbeat?.cancel()
+        heartbeat = nil
+        finishSpeech()
+        generation += 1
+        socket?.cancel(with: .goingAway, reason: nil)
+        socket = nil
+    }
 }

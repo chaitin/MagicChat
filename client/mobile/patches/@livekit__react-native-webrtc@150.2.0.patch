@@ -1,0 +1,655 @@
+diff --git a/android/src/main/java/io/livekit/reactnative/webrtc/CameraCaptureController.java b/android/src/main/java/io/livekit/reactnative/webrtc/CameraCaptureController.java
+index a890d013e534874d69a2a950317f3148d07faa20..8e4886dd2468768811272db2f01e7304c8c15e87 100644
+--- a/android/src/main/java/io/livekit/reactnative/webrtc/CameraCaptureController.java
++++ b/android/src/main/java/io/livekit/reactnative/webrtc/CameraCaptureController.java
+@@ -41,8 +41,6 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+     private final Context context;
+     private final CameraEnumerator cameraEnumerator;
+
+-    private final String constraintDeviceId;
+-    private final String constraintFacingMode;
+     private ReadableMap constraints;
+
+     /**
+@@ -66,8 +64,6 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+         this.cameraEnumerator = cameraEnumerator;
+         this.constraints = constraints;
+
+-        this.constraintDeviceId = ReactBridgeUtil.getMapStrValue(this.constraints, "deviceId");
+-        this.constraintFacingMode = ReactBridgeUtil.getMapStrValue(this.constraints, "facingMode");
+     }
+
+     @Nullable
+@@ -95,7 +91,6 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+
+     @Override
+     public void applyConstraints(ReadableMap constraints, @Nullable Consumer<Exception> onFinishedCallback) {
+-        ReadableMap oldConstraints = this.constraints;
+         int oldTargetWidth = this.targetWidth;
+         int oldTargetHeight = this.targetHeight;
+         int oldTargetFps = this.targetFps;
+@@ -120,9 +115,11 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+         // Find target camera to switch to.
+         String[] deviceNames = cameraEnumerator.getDeviceNames();
+
+-        // Use the initial deviceId/facingMode. It is a constraint violation to change these through applyConstraints.
+-        final String deviceId = constraintDeviceId;
+-        final String facingMode = constraintFacingMode;
++        // Switch the existing capturer, keeping its source and renderers alive.
++        final String facingMode = ReactBridgeUtil.getMapStrValue(constraints, "facingMode");
++        final String requestedDeviceId = ReactBridgeUtil.getMapStrValue(constraints, "deviceId");
++        final String deviceId = requestedDeviceId != null ? requestedDeviceId :
++                (facingMode == null ? currentDeviceId : null);
+         int cameraIndex = -1;
+         String cameraName = null;
+
+@@ -133,6 +130,10 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+                 cameraName = deviceNames[cameraIndex];
+             } catch (Exception e) {
+                 Log.d(TAG, "failed to find device with id: " + deviceId);
++                if (onFinishedCallback != null) {
++                    onFinishedCallback.accept(new Exception("OverconstrainedError: unknown deviceId: " + deviceId));
++                }
++                return;
+             }
+         }
+
+@@ -172,8 +173,8 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+         CameraVideoCapturer capturer = (CameraVideoCapturer) videoCapturer;
+         Runnable changeFormatIfNeededAndFinish = () -> {
+             saveConstraints.run();
++            updateActualSize(finalCameraIndex, finalCameraName, videoCapturer);
+             if (targetWidth != oldTargetWidth || targetHeight != oldTargetHeight || targetFps != oldTargetFps) {
+-                updateActualSize(finalCameraIndex, finalCameraName, videoCapturer);
+                 capturer.changeCaptureFormat(targetWidth, targetHeight, targetFps);
+             }
+             if (onFinishedCallback != null) {
+@@ -186,6 +187,7 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+                 @Override
+                 public void onCameraSwitchDone(boolean isFrontCamera) {
+                     CameraCaptureController.this.isFrontFacing = isFrontCamera;
++                    CameraCaptureController.this.currentDeviceId = String.valueOf(finalCameraIndex);
+                     changeFormatIfNeededAndFinish.run();
+                 }
+
+@@ -206,7 +208,9 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
+
+     @Override
+     protected VideoCapturer createVideoCapturer() {
+-        CreateCapturerResult result = createVideoCapturer(constraintDeviceId, constraintFacingMode);
++        CreateCapturerResult result = createVideoCapturer(
++                ReactBridgeUtil.getMapStrValue(constraints, "deviceId"),
++                ReactBridgeUtil.getMapStrValue(constraints, "facingMode"));
+         if (result == null) {
+             return null;
+         }
+diff --git a/ios/RCTWebRTC/LKRNPIPController.h b/ios/RCTWebRTC/LKRNPIPController.h
+index ad2fb28f58350ca84274fcd0d199a13cd0b38ca8..b4f056e8548d4a08b3d4f32936883f2267a7b4bd 100644
+--- a/ios/RCTWebRTC/LKRNPIPController.h
++++ b/ios/RCTWebRTC/LKRNPIPController.h
+@@ -11,6 +11,7 @@ API_AVAILABLE(ios(15.0))
+ @property(nonatomic, strong) LKRTCVideoTrack *videoTrack;
+
+ @property(nonatomic, assign) BOOL startAutomatically;
++@property(nonatomic, copy) NSString *meetingScope;
+ @property(nonatomic, assign) BOOL stopAutomatically;
+ @property(nonatomic, assign) CGSize preferredSize;
+
+@@ -19,6 +20,7 @@ API_AVAILABLE(ios(15.0))
+ - (void)startPIP;
+ - (void)stopPIP;
+ - (void)insertFallbackView:(UIView *)subview;
++- (void)setAudioFallback:(NSDictionary *)options;
+ - (void)setObjectFit:(RTCVideoViewObjectFit)fit;
+
+ @end
+diff --git a/ios/RCTWebRTC/LKRNPIPController.m b/ios/RCTWebRTC/LKRNPIPController.m
+index 6342514d8768a1fc2fa4e8c0809b457755b0452d..d735e206b59bb75639fc20d17c5a264a2e7ea34e 100644
+--- a/ios/RCTWebRTC/LKRNPIPController.m
++++ b/ios/RCTWebRTC/LKRNPIPController.m
+@@ -10,6 +10,19 @@ @interface LKRNPIPController ()
+ @property(nonnull, nonatomic, strong) LKRNSampleBufferVideoCallView *sampleView;
+
+ @property(nonnull, nonatomic, strong) UIView *fallbackView;
++@property(nonatomic, strong) UILabel *audioName;
++@property(nonatomic, strong) UILabel *videoName;
++@property(nonatomic, strong) UIImageView *mutedIcon;
++@property(nonatomic, strong) UILabel *audioInitials;
++@property(nonatomic, strong) UIImageView *audioAvatar;
++@property(nonatomic, strong) NSArray<UIView *> *audioBars;
++@property(nonatomic, copy) NSString *audioAvatarURL;
++@property(nonatomic, strong) NSURLSessionDataTask *avatarTask;
++@property(nonatomic) BOOL starting;
++@property(nonatomic) BOOL stopWhenStarted;
++@property(nonatomic) BOOL returningToInline;
++@property(nonatomic) BOOL restoringFullScreen;
++@property(nonatomic) BOOL startRequested;
+
+ @end
+
+@@ -26,6 +39,7 @@ - (instancetype)initWithSourceView:(UIView *)sourceView {
+         _sampleView = subview;
+         _sampleView.translatesAutoresizingMaskIntoConstraints = false;
+         _pipCallViewController = [[AVPictureInPictureVideoCallViewController alloc] init];
++        _pipCallViewController.view.backgroundColor = [UIColor colorWithWhite:0.12 alpha:1];
+
+         [self addToCallViewController:_fallbackView];
+
+@@ -41,11 +55,17 @@ - (instancetype)initWithSourceView:(UIView *)sourceView {
+                          forKeyPath:@"pictureInPictureActive"
+                             options:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew
+                             context:nil];
++        [_pipController addObserver:self forKeyPath:@"pictureInPicturePossible"
++                            options:NSKeyValueObservingOptionNew context:nil];
+
+         [[NSNotificationCenter defaultCenter] addObserver:self
+                                                  selector:@selector(applicationWillEnterForeground:)
+                                                      name:UIApplicationWillEnterForegroundNotification
+                                                    object:nil];
++        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(meetingCommand:)
++            name:@"MagicChatMeetingPiPCommand" object:nil];
++        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(sceneBackground:)
++            name:UISceneDidEnterBackgroundNotification object:nil];
+     }
+
+     return self;
+@@ -57,13 +77,38 @@ - (void)observeValueForKeyPath:(NSString *)keyPath
+                        context:(void *)context {
+     if ([keyPath isEqualToString:@"pictureInPictureActive"]) {
+         _sampleView.shouldRender = [change[NSKeyValueChangeNewKey] boolValue];
++    } else if ([keyPath isEqualToString:@"pictureInPicturePossible"] &&
++               [change[NSKeyValueChangeNewKey] boolValue] && self.startRequested && self.sourceView.window) {
++        [self startPIP];
++    }
++}
++
++- (void)meetingCommand:(NSNotification *)notification {
++    if (!self.meetingScope.length || ![self.meetingScope isEqual:notification.userInfo[@"scope"]]) return;
++    if ([notification.userInfo[@"start"] boolValue]) {
++        if (self.sourceView.window) [self startPIP];
++    } else {
++        [self stopPIP];
++    }
++}
++
++- (void)sceneBackground:(NSNotification *)notification {
++    // A real scene transition, not an interruption or a permission dialog.
++    if (self.meetingScope.length && self.startAutomatically && self.sourceView.window.windowScene == notification.object) {
++        [self startPIP];
+     }
+ }
+
+ - (void)applicationWillEnterForeground:(NSNotification *)notification {
+     if (_stopAutomatically) {
+         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+-            [self.pipController stopPictureInPicture];
++            if (self.sourceView.window.windowScene.activationState == UISceneActivationStateForegroundActive &&
++                !self.restoringFullScreen) {
++                // Opening the app returns to chat and the tappable inline
++                // window. AVKit's stop callback is not a full-screen request.
++                self.returningToInline = self.meetingScope.length > 0;
++                [self stopPIP];
++            }
+         });
+     }
+ }
+@@ -94,6 +139,7 @@ - (void)setVideoTrack:(LKRTCVideoTrack *)videoTrack {
+         if (_fallbackView.superview) {
+             [_fallbackView removeFromSuperview];
+         }
++        if (_videoName) [_pipCallViewController.view bringSubviewToFront:_videoName];
+     } else {
+         if (!_fallbackView.superview) {
+             [self addToCallViewController:_fallbackView];
+@@ -102,12 +148,123 @@ - (void)setVideoTrack:(LKRTCVideoTrack *)videoTrack {
+             [_sampleView removeFromSuperview];
+         }
+     }
++    _videoName.hidden = !_videoTrack;
+ }
+
+ - (void)insertFallbackView:(UIView *)view {
+     [self.fallbackView addSubview:view];
+ }
+
++// UIKit owns this fallback. Reparenting a React child into AVKit leaves a
++// mounted Fabric view in its recycle pool and can terminate the application.
++- (void)setAudioFallback:(NSDictionary *)options {
++    if (!_audioName) {
++        UIView *root = _pipCallViewController.view;
++        _videoName = [[UILabel alloc] init];
++        _videoName.translatesAutoresizingMaskIntoConstraints = NO;
++        _videoName.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.65];
++        _videoName.textColor = UIColor.whiteColor;
++        _videoName.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
++        _videoName.layer.cornerRadius = 5;
++        _videoName.clipsToBounds = YES;
++        _videoName.hidden = !_videoTrack;
++        [root addSubview:_videoName];
++        [NSLayoutConstraint activateConstraints:@[
++            [_videoName.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:8],
++            [_videoName.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-8],
++            [_videoName.widthAnchor constraintLessThanOrEqualToAnchor:root.widthAnchor multiplier:0.8],
++            [_videoName.heightAnchor constraintEqualToConstant:20]
++        ]];
++        _fallbackView.backgroundColor = root.backgroundColor;
++        UIView *avatar = [[UIView alloc] init];
++        avatar.backgroundColor = [UIColor colorWithRed:0.23 green:0.26 blue:0.28 alpha:1];
++        avatar.layer.cornerRadius = 24;
++        avatar.clipsToBounds = YES;
++        [NSLayoutConstraint activateConstraints:@[
++            [avatar.widthAnchor constraintEqualToConstant:48], [avatar.heightAnchor constraintEqualToConstant:48]
++        ]];
++        _audioInitials = [[UILabel alloc] init];
++        _audioInitials.font = [UIFont systemFontOfSize:20 weight:UIFontWeightMedium];
++        _audioInitials.textColor = UIColor.whiteColor;
++        _audioInitials.textAlignment = NSTextAlignmentCenter;
++        _audioAvatar = [[UIImageView alloc] init];
++        _audioAvatar.contentMode = UIViewContentModeScaleAspectFill;
++        for (UIView *view in @[_audioInitials, _audioAvatar]) {
++            view.translatesAutoresizingMaskIntoConstraints = NO;
++            [avatar addSubview:view];
++            [NSLayoutConstraint activateConstraints:@[
++                [view.leadingAnchor constraintEqualToAnchor:avatar.leadingAnchor], [view.trailingAnchor constraintEqualToAnchor:avatar.trailingAnchor],
++                [view.topAnchor constraintEqualToAnchor:avatar.topAnchor], [view.bottomAnchor constraintEqualToAnchor:avatar.bottomAnchor]
++            ]];
++        }
++        _audioName = [[UILabel alloc] init];
++        _audioName.font = [UIFont systemFontOfSize:14 weight:UIFontWeightRegular];
++        _audioName.textColor = UIColor.whiteColor;
++        _audioName.lineBreakMode = NSLineBreakByTruncatingTail;
++        NSMutableArray<UIView *> *bars = [NSMutableArray array];
++        for (int i = 0; i < 3; i++) {
++            UIView *bar = [[UIView alloc] init];
++            bar.backgroundColor = [UIColor colorWithRed:0.086 green:0.627 blue:0.522 alpha:1];
++            bar.layer.cornerRadius = 1.5;
++            [NSLayoutConstraint activateConstraints:@[[bar.widthAnchor constraintEqualToConstant:3], [bar.heightAnchor constraintEqualToConstant:14]]];
++            [bars addObject:bar];
++        }
++        _audioBars = bars;
++        UIStackView *meter = [[UIStackView alloc] initWithArrangedSubviews:bars];
++        meter.axis = UILayoutConstraintAxisHorizontal;
++        meter.alignment = UIStackViewAlignmentCenter;
++        meter.spacing = 2;
++        _mutedIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"mic.slash.fill"]];
++        _mutedIcon.tintColor = UIColor.lightGrayColor;
++        UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[_audioName, meter, _mutedIcon]];
++        row.axis = UILayoutConstraintAxisHorizontal;
++        row.alignment = UIStackViewAlignmentCenter;
++        row.spacing = 5;
++        UIStackView *card = [[UIStackView alloc] initWithArrangedSubviews:@[avatar, row]];
++        card.axis = UILayoutConstraintAxisVertical;
++        card.alignment = UIStackViewAlignmentCenter;
++        card.spacing = 8;
++        card.translatesAutoresizingMaskIntoConstraints = NO;
++        [_fallbackView addSubview:card];
++        [NSLayoutConstraint activateConstraints:@[
++            [card.centerXAnchor constraintEqualToAnchor:_fallbackView.centerXAnchor], [card.centerYAnchor constraintEqualToAnchor:_fallbackView.centerYAnchor],
++            [_audioName.widthAnchor constraintLessThanOrEqualToAnchor:_fallbackView.widthAnchor multiplier:0.7]
++        ]];
++    }
++    NSString *name = [options[@"name"] isKindOfClass:NSString.class] ? options[@"name"] : @"参会成员";
++    _audioName.text = name;
++    _videoName.text = [options[@"sharing"] boolValue] ? nil : [NSString stringWithFormat:@"  %@  ", name];
++    _videoName.alpha = [options[@"sharing"] boolValue] ? 0 : 1;
++    _mutedIcon.hidden = ![options[@"muted"] boolValue];
++    _audioBars.firstObject.superview.hidden = !_mutedIcon.hidden;
++    _audioInitials.text = [name substringWithRange:[name rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, MIN((NSUInteger)2, name.length))]];
++    CGFloat raw = [options[@"level"] isKindOfClass:NSNumber.class] ? [options[@"level"] doubleValue] : 0;
++    CGFloat level = isfinite(raw) ? sqrt(MAX(0, MIN(1, raw))) : 0;
++    NSArray<NSNumber *> *weights = @[@0.65, @1.0, @0.8];
++    for (NSUInteger i = 0; i < _audioBars.count; i++) {
++        _audioBars[i].alpha = level > 0.01 ? 1 : 0.4;
++        _audioBars[i].transform = CGAffineTransformMakeScale(1, 0.12 + level * (weights[i].doubleValue - 0.12));
++    }
++    NSString *avatarURL = [options[@"avatar"] isKindOfClass:NSString.class] ? options[@"avatar"] : @"";
++    if (![_audioAvatarURL isEqualToString:avatarURL]) {
++        _audioAvatarURL = [avatarURL copy];
++        [_avatarTask cancel];
++        _audioAvatar.image = nil;
++        NSURL *url = [NSURL URLWithString:avatarURL];
++        if (url && ([@"https" isEqualToString:url.scheme] || [@"http" isEqualToString:url.scheme])) {
++            __weak LKRNPIPController *weakSelf = self;
++            _avatarTask = [NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
++                UIImage *image = data ? [UIImage imageWithData:data] : nil;
++                dispatch_async(dispatch_get_main_queue(), ^{
++                    LKRNPIPController *strongSelf = weakSelf;
++                    if ([strongSelf.audioAvatarURL isEqualToString:avatarURL]) strongSelf.audioAvatar.image = image;
++                });
++            }];
++            [_avatarTask resume];
++        }
++    }
++}
++
+ - (void)setObjectFit:(RTCVideoViewObjectFit)fit {
+     if (fit == RTCVideoViewObjectFitCover) {
+         self.sampleView.sampleBufferLayer.videoGravity = AVLayerVideoGravityResizeAspectFill;
+@@ -144,21 +301,29 @@ - (void)togglePIP {
+ }
+
+ - (void)startPIP {
+-    if (_pipController.isPictureInPicturePossible) {
++    self.startRequested = YES;
++    self.stopWhenStarted = NO;
++    if (!self.starting && !_pipController.isPictureInPictureActive && _pipController.isPictureInPicturePossible) {
++        self.startRequested = NO;
++        self.starting = YES;
+         [_pipController startPictureInPicture];
+     }
+ }
+
+ - (void)stopPIP {
++    self.startRequested = NO;
++    self.stopWhenStarted = self.starting;
+     if (_pipController.isPictureInPictureActive) {
+         [_pipController stopPictureInPicture];
+     }
+ }
+
+ - (void)dealloc {
++    [_avatarTask cancel];
+     [_videoTrack removeRenderer:_sampleView];
+     [_pipController removeObserver:self forKeyPath:@"pictureInPictureActive"];
+-    [[NSNotificationCenter defaultCenter] removeObserver:self name:UIApplicationDidBecomeActiveNotification object:nil];
++    [_pipController removeObserver:self forKeyPath:@"pictureInPicturePossible"];
++    [NSNotificationCenter.defaultCenter removeObserver:self];
+ }
+
+ @end
+@@ -172,6 +337,12 @@ @implementation LKRNPIPController (AVPictureInPictureControllerDelegate)
+     @abstract    Delegate can implement this method to be notified when Picture in Picture will start.
+  */
+ - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureController *)pictureInPictureController {
++    self.returningToInline = NO;
++    self.restoringFullScreen = NO;
++    self.starting = YES;
++    self.sampleView.shouldRender = YES;
++    [[NSNotificationCenter defaultCenter] postNotificationName:@"MagicChatPictureInPictureChanged" object:self
++        userInfo:@{@"active": @NO, @"starting": @YES, @"scope": self.meetingScope ?: @""}];
+     NSLog(@"%@", NSStringFromSelector(_cmd));  // Objective-C
+ }
+
+@@ -182,6 +353,13 @@ - (void)pictureInPictureControllerWillStartPictureInPicture:(AVPictureInPictureC
+     @abstract    Delegate can implement this method to be notified when Picture in Picture did start.
+  */
+ - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureController *)pictureInPictureController {
++    self.startRequested = NO;
++    self.starting = NO;
++    if (self.stopWhenStarted || !self.sourceView.window) {
++        [pictureInPictureController stopPictureInPicture];
++        return;
++    }
++    [[NSNotificationCenter defaultCenter] postNotificationName:@"MagicChatPictureInPictureChanged" object:self userInfo:@{@"active": @YES, @"restore": @NO, @"scope": self.meetingScope ?: @""}];
+     NSLog(@"%@", NSStringFromSelector(_cmd));  // Objective-C
+ }
+
+@@ -195,6 +373,12 @@ - (void)pictureInPictureControllerDidStartPictureInPicture:(AVPictureInPictureCo
+  */
+ - (void)pictureInPictureController:(AVPictureInPictureController *)pictureInPictureController
+     failedToStartPictureInPictureWithError:(NSError *)error {
++    self.startRequested = NO;
++    self.starting = NO;
++    self.stopWhenStarted = NO;
++    self.sampleView.shouldRender = NO;
++    [[NSNotificationCenter defaultCenter] postNotificationName:@"MagicChatPictureInPictureChanged" object:self
++        userInfo:@{@"active": @NO, @"failed": @YES, @"scope": self.meetingScope ?: @""}];
+     NSLog(@"%@: %@", NSStringFromSelector(_cmd), [error localizedDescription]);  // Objective-C
+ }
+
+@@ -215,6 +399,11 @@ - (void)pictureInPictureControllerWillStopPictureInPicture:(AVPictureInPictureCo
+     @abstract    Delegate can implement this method to be notified when Picture in Picture did stop.
+  */
+ - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureController *)pictureInPictureController {
++    self.stopWhenStarted = NO;
++    NSMutableDictionary *event = [@{@"active": @NO, @"restore": @NO, @"scope": self.meetingScope ?: @""} mutableCopy];
++    if (self.returningToInline) event[@"presentation"] = @"compact";
++    [[NSNotificationCenter defaultCenter] postNotificationName:@"MagicChatPictureInPictureChanged" object:self userInfo:event];
++    self.returningToInline = NO;
+     NSLog(@"%@", NSStringFromSelector(_cmd));  // Objective-C
+ }
+
+@@ -228,6 +417,13 @@ - (void)pictureInPictureControllerDidStopPictureInPicture:(AVPictureInPictureCon
+  */
+ - (void)pictureInPictureController:(AVPictureInPictureController *)pictureInPictureController
+     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL restored))completionHandler {
++    // AVKit invokes this for the system expand button even if the scene has
++    // already become active. Only our own foreground stop requests inline UI.
++    NSMutableDictionary *event = [@{@"active": @NO, @"restore": @(!self.returningToInline), @"scope": self.meetingScope ?: @""} mutableCopy];
++    if (self.returningToInline) event[@"presentation"] = @"compact";
++    else self.restoringFullScreen = YES;
++    [[NSNotificationCenter defaultCenter] postNotificationName:@"MagicChatPictureInPictureChanged" object:self userInfo:event];
++    completionHandler(YES);
+     NSLog(@"%@", NSStringFromSelector(_cmd));  // Objective-C
+ }
+
+diff --git a/ios/RCTWebRTC/LKRNRTCVideoViewManager.m b/ios/RCTWebRTC/LKRNRTCVideoViewManager.m
+index 1f41e36df837176c2232b9b6ec5b883526d34c4f..dc4b8c2975f59b5c6cfb44dbddd77d90d6ec8790 100644
+--- a/ios/RCTWebRTC/LKRNRTCVideoViewManager.m
++++ b/ios/RCTWebRTC/LKRNRTCVideoViewManager.m
+@@ -61,6 +61,8 @@ @interface LKRNRTCVideoView : RCTView<LKRTCVideoViewDelegate>
+  */
+ @property(nonatomic, strong) LKRTCVideoTrack *videoTrack;
+
++@property(nonatomic) NSUInteger streamGeneration;
++
+ /**
+  * Reference to the main WebRTC RN module.
+  */
+@@ -114,6 +116,7 @@ - (instancetype)initWithFrame:(CGRect)frame {
+         _videoView = subview;
+ #else
+         LKRTCMTLVideoView *subview = [[LKRTCMTLVideoView alloc] initWithFrame:CGRectZero];
++        subview.videoContentMode = UIViewContentModeScaleAspectFill;
+         _videoView = subview;
+ #endif
+         _objectFit = RTCVideoViewObjectFitCover;
+@@ -197,7 +200,11 @@ - (void)API_AVAILABLE(ios(15.0))setPIPOptions:(NSDictionary *)pipOptions {
+         _pipController.videoTrack = _videoTrack;
+     }
+
++    if ([pipOptions[@"audioFallback"] isKindOfClass:NSDictionary.class]) {
++        [_pipController setAudioFallback:pipOptions[@"audioFallback"]];
++    }
+     _pipController.startAutomatically = startAutomatically;
++    _pipController.meetingScope = pipOptions[@"meetingScope"];
+     _pipController.stopAutomatically = stopAutomatically;
+     _pipController.objectFit = _objectFit;
+     _pipController.preferredSize = preferredSize;
+@@ -349,12 +356,13 @@ - (dispatch_queue_t)methodQueue {
+ RCT_EXPORT_VIEW_PROPERTY(onDimensionsChange, RCTDirectEventBlock)
+
+ RCT_CUSTOM_VIEW_PROPERTY(streamURL, NSString *, LKRNRTCVideoView) {
+-    if (!json) {
++    NSUInteger generation = ++view.streamGeneration;
++    NSString *streamReactTag = json ? [RCTConvert NSString:json] : nil;
++    // LiveKit uses an empty URL when a camera is muted or unsubscribed.
++    if (streamReactTag.length == 0) {
+         view.videoTrack = nil;
+         return;
+     }
+-
+-    NSString *streamReactTag = json;
+     LKRNWebRTCModule *module = view.module;
+
+     dispatch_async(module.workerQueue, ^{
+@@ -363,11 +371,12 @@ - (dispatch_queue_t)methodQueue {
+         LKRTCVideoTrack *videoTrack = [videoTracks firstObject];
+         if (!videoTrack) {
+             RCTLogWarn(@"No video stream for react tag: %@", streamReactTag);
+-        } else {
+-            dispatch_async(dispatch_get_main_queue(), ^{
+-                view.videoTrack = videoTrack;
+-            });
+         }
++        dispatch_async(dispatch_get_main_queue(), ^{
++            // A completed lookup must not restore a camera cleared meanwhile.
++            if (view.streamGeneration != generation) return;
++            view.videoTrack = videoTrack;
++        });
+     });
+ }
+
+diff --git a/ios/RCTWebRTC/LKRNSampleBufferVideoCallView.m b/ios/RCTWebRTC/LKRNSampleBufferVideoCallView.m
+index d832605bf0b058ca9d2aa2daffb1bc8ac2920a54..cd9abfd2ead8af9298199c15c92b2f253799cd63 100644
+--- a/ios/RCTWebRTC/LKRNSampleBufferVideoCallView.m
++++ b/ios/RCTWebRTC/LKRNSampleBufferVideoCallView.m
+@@ -20,17 +20,17 @@ @interface LKRNSampleBufferVideoCallView ()
+ @property(nonatomic, retain) LKRNI420Converter *i420Converter;
+ @property(nonatomic, strong) id<LKRNSampleBufferRendering> renderer;
+ @property(nonatomic, assign) NSInteger currentRotation;
++@property(nonatomic, strong) AVSampleBufferDisplayLayer *videoLayer;
+
+ @end
+
+ @implementation LKRNSampleBufferVideoCallView
+
+-+ (Class)layerClass {
+-    return [AVSampleBufferDisplayLayer class];
+-}
+-
+ - (instancetype)initWithFrame:(CGRect)frame {
+     if (self = [super initWithFrame:frame]) {
++        _videoLayer = [AVSampleBufferDisplayLayer layer];
++        self.clipsToBounds = YES;
++        [self.layer addSublayer:_videoLayer];
+         [[NSNotificationCenter defaultCenter] addObserver:self
+                                                  selector:@selector(layerFailedToDecode:)
+                                                      name:AVSampleBufferDisplayLayerFailedToDecodeNotification
+@@ -50,26 +50,25 @@ - (void)layerFailedToDecode:(NSNotification *)note {
+ }
+
+ - (AVSampleBufferDisplayLayer *)sampleBufferLayer {
+-    return (AVSampleBufferDisplayLayer *)self.layer;
++    return _videoLayer;
+ }
+
+ - (void)requestScaleRecalculation {
+-    _currentRotation = -1;
++    [self setNeedsLayout];
+ }
+
+-- (void)recalculateScale:(LKRTCVideoRotation)rotation {
+-    if (self.currentRotation != rotation) {
+-        self.currentRotation = rotation;
+-
+-        CGFloat scale = 1;
+-        if (rotation == 90 || rotation == 270) {
+-            CGSize size = self.bounds.size;
+-            scale = size.height / size.width;
+-        }
+-
+-        self.sampleBufferLayer.transform = CATransform3DConcat(
+-            CATransform3DMakeRotation(rotation / 180.0 * M_PI, 0.0, 0.0, 1.0), CATransform3DMakeScale(scale, scale, 1));
+-    }
++- (void)layoutSubviews {
++    [super layoutSubviews];
++    // Rotate the video, not the constrained AVKit container. Gravity must
++    // operate in the unrotated coordinate space even as PiP is resized.
++    CGSize size = self.bounds.size;
++    BOOL sideways = _currentRotation == 90 || _currentRotation == 270;
++    [CATransaction begin];
++    [CATransaction setDisableActions:YES];
++    _videoLayer.bounds = sideways ? CGRectMake(0, 0, size.height, size.width) : CGRectMake(0, 0, size.width, size.height);
++    _videoLayer.position = CGPointMake(size.width / 2, size.height / 2);
++    _videoLayer.transform = CATransform3DMakeRotation(_currentRotation * M_PI / 180.0, 0, 0, 1);
++    [CATransaction commit];
+ }
+
+ /** The size of the video frame. */
+@@ -93,11 +92,16 @@ - (void)renderFrame:(nullable LKRTCVideoFrame *)frame {
+             [self.renderer flush];
+         }
+
+-        if (!self.renderer.readyForMoreMediaData) {
++        if (!self.shouldRender || !self.renderer.readyForMoreMediaData) {
++            CFRelease(sampleBuffer);
+             return;
+         }
+
+-        [self recalculateScale:frame.rotation];
++        if (self.currentRotation != frame.rotation) {
++            self.currentRotation = frame.rotation;
++            [self setNeedsLayout];
++            [self layoutIfNeeded];
++        }
+
+         // Display the CMSampleBuffer using AVSampleBufferDisplayLayer
+         [self.renderer enqueueSampleBuffer:sampleBuffer];
+@@ -116,24 +120,30 @@ - (CMSampleBufferRef)sampleBufferFrom:(LKRTCVideoFrame *)rtcVideoFrame {
+
+     // Create a CMVideoFormatDescription
+     CMVideoFormatDescriptionRef formatDescription;
+-    CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixelBuffer, &formatDescription);
++    if (CMVideoFormatDescriptionCreateForImageBuffer(kCFAllocatorDefault, pixelBuffer, &formatDescription) != noErr) {
++        CVPixelBufferRelease(pixelBuffer);
++        return nil;
++    }
+
+     // Create CMSampleTimingInfo
+     // Timescale is 90khz according to LKRTCVideoFrame.h
+     CMSampleTimingInfo timingInfo;
++    timingInfo.duration = kCMTimeInvalid;
+     timingInfo.presentationTimeStamp = CMTimeMake(rtcVideoFrame.timeStamp, 90000);
+     timingInfo.decodeTimeStamp = CMTimeMake(rtcVideoFrame.timeStamp, 90000);
+
+     // Create CMSampleBuffer
+     CMSampleBufferRef sampleBuffer;
+-    CMSampleBufferCreateForImageBuffer(
++    OSStatus status = CMSampleBufferCreateForImageBuffer(
+         kCFAllocatorDefault, pixelBuffer, true, nil, nil, formatDescription, &timingInfo, &sampleBuffer);
++    CFRelease(formatDescription);
++    CVPixelBufferRelease(pixelBuffer);
++    if (status != noErr) return nil;
+
+     CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, YES);
+     CFMutableDictionaryRef dict = (CFMutableDictionaryRef)CFArrayGetValueAtIndex(attachments, 0);
+
+     CFDictionarySetValue(dict, kCMSampleAttachmentKey_DisplayImmediately, kCFBooleanTrue);
+-    CVPixelBufferRelease(pixelBuffer);
+     return sampleBuffer;
+ }
+
+diff --git a/ios/RCTWebRTC/LKRNVideoCaptureController.m b/ios/RCTWebRTC/LKRNVideoCaptureController.m
+index 1d636c9b278665e5e8013343347f6fca99cdc193..1b6d8062ae52fbdb506402c980d493203d571ccb 100644
+--- a/ios/RCTWebRTC/LKRNVideoCaptureController.m
++++ b/ios/RCTWebRTC/LKRNVideoCaptureController.m
+@@ -159,7 +159,15 @@ - (void)determineDevice:(NSDictionary *)constraints {
+ }
+
+ - (void)applyConstraints:(NSDictionary *)constraints error:(NSError **)outError {
+-    BOOL hasChanged = NO;
++    NSString *deviceId = constraints[@"deviceId"];
++    NSString *facingMode = constraints[@"facingMode"];
++    BOOL deviceChanged = deviceId.length ? ![deviceId isEqualToString:self.deviceId] :
++        ([facingMode isEqualToString:@"user"] && !self.usingFrontCamera) ||
++        ([facingMode isEqualToString:@"environment"] && self.usingFrontCamera);
++    BOOL hasChanged = deviceChanged;
++    NSDictionary *previous = @{@"deviceId": self.deviceId ?: @"",
++        @"facingMode": self.usingFrontCamera ? @"user" : @"environment",
++        @"width": @(self.width), @"height": @(self.height), @"frameRate": @(self.frameRate)};
+
+     int width = [constraints[@"width"] intValue];
+     int height = [constraints[@"height"] intValue];
+@@ -182,7 +190,21 @@ - (void)applyConstraints:(NSDictionary *)constraints error:(NSError **)outError
+
+     if (self.running && hasChanged) {
+         [self stopCapture];
++        if (deviceChanged) [self determineDevice:constraints];
+         [self startCapture];
++        if (!self.running) {
++            // Keep the previous camera usable if the requested device cannot
++            // start. The same capturer/session feeds the sender and preview.
++            self.width = [previous[@"width"] intValue];
++            self.height = [previous[@"height"] intValue];
++            self.frameRate = [previous[@"frameRate"] intValue];
++            [self determineDevice:previous];
++            [self startCapture];
++            if (outError) *outError = [NSError errorWithDomain:@"LKRNVideoCaptureController" code:1
++                userInfo:@{NSLocalizedDescriptionKey: @"Could not switch camera"}];
++        }
++    } else if (deviceChanged) {
++        [self determineDevice:constraints];
+     }
+ }
+

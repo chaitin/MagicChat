@@ -19,7 +19,12 @@ export type { SendStatusChanged } from './common/events.js'
 export { readMessageBody, type MessageBody } from './messages.js'
 export { readConfirmedBody, type ConfirmedBody } from './portable/message-body.js'
 export type { BusinessRequest } from './business.js'
-export type { AccountStorageUsage, StorageUsage, CachedAttachmentKind, CacheClearResult } from './storage.js'
+export type {
+  AccountStorageUsage,
+  StorageUsage,
+  CachedAttachmentKind,
+  CacheClearResult,
+} from './storage.js'
 export type * from './stickers.js'
 export type { AvatarKind, LocalAvatar, AvatarOptions, HeldAvatar } from './avatars.js'
 export type { ResourceHandle } from './resources/handle.js'
@@ -37,6 +42,7 @@ export type {
   Page,
   MessageQuery,
   LocateQuery,
+  UIMessageWindow,
 } from './messages.js'
 export type { Presence, presenceAPI } from './presence.js'
 export type * from './apps.js'
@@ -60,6 +66,25 @@ export type {
   UploadInput,
 } from './attachments.js'
 export type { Target } from '../hosts/common/protocol.js'
-export type { DraftVersion, DraftSnapshot, DraftState, DraftSubmission, DraftEditor } from './draft-session.js'
-export {createPreferences,type Preferences,type PreferenceBackend,type PreferenceValue} from './portable/preferences.js'
-export type { SpeechAPI, SpeechHandlers, SpeechStream, SpeechSocket, SpeechTransport } from './portable/speech.js'
+export type {
+  DraftVersion,
+  DraftSnapshot,
+  DraftState,
+  DraftSubmission,
+  DraftEditor,
+} from './draft-session.js'
+export {
+  createPreferences,
+  type Preferences,
+  type PreferenceBackend,
+  type PreferenceValue,
+} from './portable/preferences.js'
+export type {
+  SpeechAPI,
+  SpeechHandlers,
+  SpeechStream,
+  SpeechSocket,
+  SpeechTransport,
+} from './portable/speech.js'
+
+export * from './ui-message.js'

@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     environment:
       POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
       POSTGRES_DB: ${POSTGRES_DB:-magic-chat}
       POSTGRES_USER: ${POSTGRES_USER:-magic-chat}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
@@ -63,6 +64,21 @@ services:
       AI_ASSISTANT_SECRET: ${AI_ASSISTANT_SECRET:-change-me}
       ASRMODEL_API_KEY: ${ASRMODEL_API_KEY:-change-me}
       PUSH_GATEWAY_SERVER_KEY: ${PUSH_GATEWAY_SERVER_KEY:-}
+      UI_MESSAGES_ENABLED: ${UI_MESSAGES_ENABLED:-true}
+      UI_INGEST_REQUEST_RATE: ${UI_INGEST_REQUEST_RATE:-1}
+      UI_INGEST_REQUEST_BURST: ${UI_INGEST_REQUEST_BURST:-5}
+      UI_INGEST_APP_CONCURRENCY: ${UI_INGEST_APP_CONCURRENCY:-2}
+      UI_INGEST_GLOBAL_CONCURRENCY: ${UI_INGEST_GLOBAL_CONCURRENCY:-8}
+      UI_INGEST_APP_BYTES_PER_SECOND: ${UI_INGEST_APP_BYTES_PER_SECOND:-5242880}
+      UI_INGEST_APP_BYTES_BURST: ${UI_INGEST_APP_BYTES_BURST:-20971520}
+      UI_INGEST_GLOBAL_BYTES_PER_SECOND: ${UI_INGEST_GLOBAL_BYTES_PER_SECOND:-20971520}
+      UI_INGEST_GLOBAL_BYTES_BURST: ${UI_INGEST_GLOBAL_BYTES_BURST:-83886080}
+      UI_INGEST_DOWNLOAD_CONCURRENCY: ${UI_INGEST_DOWNLOAD_CONCURRENCY:-4}
+      UI_INGEST_DECODE_CONCURRENCY: ${UI_INGEST_DECODE_CONCURRENCY:-2}
+      UI_INGEST_DECODE_MEMORY_BYTES: ${UI_INGEST_DECODE_MEMORY_BYTES:-1073741824}
+      RTC_ENABLED: ${RTC_ENABLED:-false}
+      RTC_MAX_NOTIFICATION_DELIVERIES: ${RTC_MAX_NOTIFICATION_DELIVERIES:-1000}
+      MAGICMEET_PUBLIC_URL: ${MAGICMEET_PUBLIC_URL:-}
       AWS_ENDPOINT_URL_S3: ${AWS_ENDPOINT_URL_S3:-https://s3.example.com}
       AWS_REGION: ${AWS_REGION:-us-east-1}
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-change-me}
@@ -75,46 +91,14 @@ services:
       TEMPORARY_ASSETS_EXPIRE_DAYS: ${TEMPORARY_ASSETS_EXPIRE_DAYS:-180}
       LARGE_TEMPORARY_ASSETS_EXPIRE_DAYS: ${LARGE_TEMPORARY_ASSETS_EXPIRE_DAYS:-180}
       S3_ABORT_MULTIPART_DAYS: ${S3_ABORT_MULTIPART_DAYS:-7}
+      MAGICDOC_ENABLED: ${MAGICDOC_ENABLED:-false}
+      MAGICDOC_URL: ${MAGICDOC_URL:-}
+      MAGICDOC_MAX_DOCUMENT_BYTES: ${MAGICDOC_MAX_DOCUMENT_BYTES:-52428800}
     volumes:
       - ./data/server/log:/app/log
       - ./data/server/push:/app/data/push
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:20080/healthz >/dev/null || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
-
-  document-server:
-    container_name: magic-chat-document-server
-    image: ${IMAGE_REGISTRY:-ghcr.1ms.run/chaitin/magicchat}/document-server:${IMAGE_TAG:-latest}
-    restart: unless-stopped
-    stop_grace_period: 40s
-    depends_on:
-      postgres:
-        condition: service_healthy
-      server:
-        condition: service_healthy
-    environment:
-      POSTGRES_HOST: ${POSTGRES_HOST:-postgres}
-      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
-      POSTGRES_DB: ${POSTGRES_DB:-magic-chat}
-      POSTGRES_USER: ${POSTGRES_USER:-magic-chat}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app}
-      DOCUMENT_SERVER_HOST: 0.0.0.0
-      DOCUMENT_SERVER_PORT: 20100
-      DOCUMENT_ALLOWED_ORIGINS: ${DOCUMENT_ALLOWED_ORIGINS:-}
-      DOCUMENT_AUTH_RECHECK_MS: ${DOCUMENT_AUTH_RECHECK_MS:-30000}
-      DOCUMENT_STORE_DEBOUNCE_MS: ${DOCUMENT_STORE_DEBOUNCE_MS:-2000}
-      DOCUMENT_STORE_MAX_DEBOUNCE_MS: ${DOCUMENT_STORE_MAX_DEBOUNCE_MS:-10000}
-      DOCUMENT_PERSISTENCE_RETRY_INITIAL_MS: ${DOCUMENT_PERSISTENCE_RETRY_INITIAL_MS:-250}
-      DOCUMENT_PERSISTENCE_RETRY_MAX_MS: ${DOCUMENT_PERSISTENCE_RETRY_MAX_MS:-5000}
-      DOCUMENT_SHUTDOWN_TIMEOUT_MS: ${DOCUMENT_SHUTDOWN_TIMEOUT_MS:-30000}
-      DOCUMENT_MAX_MESSAGE_BYTES: ${DOCUMENT_MAX_MESSAGE_BYTES:-16777216}
-      DOCUMENT_DB_POOL_SIZE: ${DOCUMENT_DB_POOL_SIZE:-10}
-      DOCUMENT_DB_CONNECTION_TIMEOUT_MS: ${DOCUMENT_DB_CONNECTION_TIMEOUT_MS:-5000}
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:20100/healthz >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -137,6 +121,7 @@ services:
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/monitoring/push-alerts.yml:/etc/prometheus/rules/push-alerts.yml:ro
+      - ./deploy/monitoring/rtc-alerts.yml:/etc/prometheus/rules/rtc-alerts.yml:ro
       - prometheus-data:/prometheus
 
   caddy:
@@ -144,8 +129,6 @@ services:
     image: ${IMAGE_REGISTRY:-ghcr.1ms.run/chaitin/magicchat}/caddy:${IMAGE_TAG:-latest}
     restart: unless-stopped
     depends_on:
-      document-server:
-        condition: service_healthy
       server:
         condition: service_healthy
     environment:

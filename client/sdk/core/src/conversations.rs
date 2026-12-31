@@ -6,12 +6,21 @@ mod merge;
 mod query;
 pub(crate) mod reads;
 mod sync;
-mod view;
+pub(crate) mod view;
 use store::{blob, decode, sql};
 
 #[derive(Default)]
 pub(crate) struct Conversations {
     pub data: HashMap<String, Value>,
+    pub ui_loaded: HashMap<String, HashSet<String>>,
+    // Availability checks already scheduled for this observation lifecycle.
+    // Subscription rereads must not invalidate their own completed snapshots.
+    pub ui_opened: HashMap<String, HashSet<String>>,
+    pub ui_windows: HashMap<String, HashSet<String>>,
+    pub ui_epochs: HashMap<String, u64>,
+    pub ui_refreshes: HashMap<(String, u64, Option<String>), HashSet<String>>,
+    pub ui_window_messages: HashMap<(String, String), HashSet<String>>,
+    pub ui_submitting: HashSet<String>,
     pub generation: u64,
     // 记录最近一次失权，而不是只检查当前是否在群内。重新入群也不能放行旧的暂存任务。
     revoked_at: HashMap<String, u64>,
@@ -19,6 +28,12 @@ pub(crate) struct Conversations {
 impl Conversations {
     fn revoke(&mut self, cid: &str) {
         self.data.remove(cid);
+        self.ui_loaded.remove(cid);
+        self.ui_opened.remove(cid);
+        self.ui_windows.remove(cid);
+        self.ui_refreshes.retain(|(id, _, _), _| id != cid);
+        self.ui_window_messages.retain(|(id, _), _| id != cid);
+        *self.ui_epochs.entry(cid.to_owned()).or_default() += 1;
         self.revoked_at.insert(cid.to_owned(), self.generation + 1);
     }
     pub(crate) fn revoked_since(&self, cid: &str, generation: u64) -> bool {
@@ -98,7 +113,15 @@ impl Client {
     }
 }
 pub(crate) fn set_preview(state: &mut Value, msg: &Value) {
-    if state["lastMessage"]["id"] == msg["id"] && state["lastMessage"]["revoked"] == true {
+    if state["lastMessage"]["id"] == msg["id"]
+        && (state["lastMessage"]["revoked"] == true
+            || msg["revoked_at"].is_null()
+                && msg["body"]["type"] != "revoked"
+                && state["lastMessage"]["content_version"]
+                    .as_i64()
+                    .unwrap_or(0)
+                    > msg["content_version"].as_i64().unwrap_or(0))
+    {
         return;
     }
     let sender = &msg["sender"];
@@ -109,11 +132,13 @@ pub(crate) fn set_preview(state: &mut Value, msg: &Value) {
         "id":msg["id"], "seq":msg["seq"], "type":msg["body"]["type"],
         "sender":{"id":sender["id"],"type":sender["type"]},
         "senderId":sender["id"], "senderName":name,
-        "createdAt":msg["created_at"], "revoked":revoked
+        "createdAt":msg["created_at"], "revoked":revoked, "content_version":msg["content_version"]
     });
     if !revoked {
         state["lastMessage"]["body"] = messages::preview_body(&msg["body"]);
-        if msg["body"]["type"] == "sticker" && msg["summary"].is_string() {
+        if matches!(msg["body"]["type"].as_str(), Some("sticker" | "ui"))
+            && msg["summary"].is_string()
+        {
             state["lastMessage"]["summary"] = msg["summary"].clone();
         }
     }

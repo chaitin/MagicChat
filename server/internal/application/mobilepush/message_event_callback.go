@@ -1,6 +1,7 @@
 package mobilepush
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 
@@ -33,6 +34,14 @@ func (s *Service) registerMessageEventCallback() error {
 		now := s.now().UTC()
 		events := make([]store.MobilePushEvent, 0, len(messages))
 		for _, message := range messages {
+			var body struct {
+				Type string          `json:"type"`
+				RTC  json.RawMessage `json:"rtc"`
+			}
+			if message.SenderType == store.MessageSenderTypeSystem && json.Unmarshal(message.Body, &body) == nil && body.Type == "card" && len(body.RTC) > 0 {
+				continue
+			}
+
 			if message.ID == "" || message.ConversationID == "" || message.Seq < 1 {
 				tx.AddError(fmt.Errorf("mobile push event callback received incomplete message"))
 				return
@@ -43,6 +52,9 @@ func (s *Service) registerMessageEventCallback() error {
 				Status: EventStatusQueued, NextAttemptAt: now,
 				ExpiresAt: now.Add(pushJobTTL), CreatedAt: now, UpdatedAt: now,
 			})
+		}
+		if len(events) == 0 {
+			return
 		}
 		eventDB := tx.Session(&gorm.Session{NewDB: true}).Clauses(clause.OnConflict{
 			Columns: []clause.Column{{Name: "message_id"}}, DoNothing: true,

@@ -79,6 +79,9 @@ func (s *Service) getOrCreateDirect(db *gorm.DB, current, target store.User) (st
 	}
 	now := s.now().UTC()
 	conversation := store.Conversation{ID: uuid.NewString(), Kind: store.ConversationKindDirect, CreatedByUserID: current.ID, Status: store.ConversationStatusActive, PostingPolicy: store.ConversationPostingPolicyOpen, Visibility: store.ConversationVisibilityPrivate, CreatedAt: now, UpdatedAt: now}
+	if current.ID == target.ID {
+		conversation.Name = "我的通知"
+	}
 	created := false
 	err = db.Transaction(func(tx *gorm.DB) error {
 		existing, err := findDirectByPair(tx, lowID, highID)
@@ -96,11 +99,16 @@ func (s *Service) getOrCreateDirect(db *gorm.DB, current, target store.User) (st
 			{ConversationID: conversation.ID, MemberType: store.ConversationMemberTypeUser, MemberID: current.ID, Role: store.ConversationMemberRoleOwner, JoinedAt: now, HistoryVisibleFromSeq: 1},
 			{ConversationID: conversation.ID, MemberType: store.ConversationMemberTypeUser, MemberID: target.ID, Role: store.ConversationMemberRoleMember, JoinedAt: now, HistoryVisibleFromSeq: 1},
 		}
+		if current.ID == target.ID {
+			members = members[:1]
+		}
 		if err := tx.Create(&members).Error; err != nil {
 			return err
 		}
-		if err := ensureAssistantMember(tx, conversation.ID, 1, now); err != nil {
-			return err
+		if current.ID != target.ID {
+			if err := ensureAssistantMember(tx, conversation.ID, 1, now); err != nil {
+				return err
+			}
 		}
 		if err := tx.Create(&store.DirectConversation{ConversationID: conversation.ID, UserLowID: lowID, UserHighID: highID, CreatedAt: now}).Error; err != nil {
 			return err

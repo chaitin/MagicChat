@@ -36,6 +36,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -74,7 +77,15 @@ jobs:
             client/web/pnpm-lock.yaml
             client/admin/pnpm-lock.yaml
             push-gateway-web/pnpm-lock.yaml
-            document-server/pnpm-lock.yaml
+            tools/document-migration/pnpm-lock.yaml
+
+      - name: Verify shared client SDK
+        working-directory: client/sdk
+        run: |
+          npm ci --ignore-scripts
+          npm run check
+          npm run check:consumer
+          npm run test:native
 
       - name: Verify client SDK
         working-directory: client/sdk
@@ -121,8 +132,8 @@ jobs:
           pnpm lint
           pnpm build
 
-      - name: Verify document server
-        working-directory: document-server
+      - name: Verify document migration tools
+        working-directory: tools/document-migration
         run: |
           pnpm install --frozen-lockfile
           pnpm test
@@ -156,10 +167,6 @@ jobs:
           - image: assistant
             context: .
             dockerfile: assistant/Dockerfile
-            build_args: ""
-          - image: document-server
-            context: .
-            dockerfile: document-server/Dockerfile
             build_args: ""
           - image: caddy
             context: .

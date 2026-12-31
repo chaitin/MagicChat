@@ -1,10 +1,11 @@
+import { RTC_SYSTEM_CHANNELS, type DesktopRTCAction } from "../shared/rtc-system"
 import { contextBridge, ipcRenderer, webUtils } from "electron"
 import { READ_CHANNELS, type ReadBridge } from "../shared/sdk-chat"
 import { CHAT_TOOLS, type ChatTools } from "../shared/sdk-tools"
 import { OFFICE, type OfficeBridge } from "../shared/sdk-office"
 import { WRITE_CHANNELS, type WriteBridge } from "../shared/sdk-compose"
 import { MEDIA_SDK, type SdkMediaBridge } from "../shared/sdk-media"
-import { ACCOUNT_DATA_CHANNELS, type AccountDataChangedEvent } from "../shared/account-data"
+import { ACCOUNT_DATA_CHANNELS, type AccountDataChangedEvent, type CallMediaEffect } from "../shared/account-data"
 import {
   DESKTOP_CHANNELS,
   SDK_DESKTOP_STATUS,
@@ -42,6 +43,19 @@ const subscribeAccountDataChanged = createSubscriptionMultiplexer<AccountDataCha
 )
 
 const bridge: DesktopBridge = {
+  openMeeting: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.openMeeting, input),
+  meetingPreferences: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.meetingPreferences, input),
+  documents: {
+    open: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.openDocuments, input),
+    layout: (input) => ipcRenderer.invoke(DESKTOP_CHANNELS.layoutDocuments, input),
+    onOpenFailed: (callback) => subscribe(DESKTOP_CHANNELS.documentOpenFailed, callback),
+  },
+  rtcSystem: {
+    sync: (value) => ipcRenderer.invoke(RTC_SYSTEM_CHANNELS.sync, value),
+    clear: (targetId, controllerId) =>
+      ipcRenderer.invoke(RTC_SYSTEM_CHANNELS.clear, { targetId, controllerId }),
+    onAction: (callback) => subscribe<DesktopRTCAction>(RTC_SYSTEM_CHANNELS.action, callback),
+  },
   taskWindows: {
     open: (input) => ipcRenderer.invoke(TASK_WINDOW_CHANNELS.open, input),
     notifyChanged: (change) => ipcRenderer.invoke(TASK_WINDOW_CHANNELS.notifyChanged, change),
@@ -111,6 +125,7 @@ const bridge: DesktopBridge = {
     getSyncState: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.getSyncState, targetId),
     retryRealtime: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.retryRealtime, targetId),
     refreshAll: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.refreshAll, targetId),
+    rtc: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.rtc, input),
     getProfile: (targetId) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.getProfile, targetId),
     updateProfile: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.updateProfile, input),
     uploadProfileAvatar: (input) =>
@@ -236,10 +251,12 @@ const bridge: DesktopBridge = {
     invalidateAvatar: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.invalidateAvatar, input),
     onSyncStateChange: (callback) => subscribe(ACCOUNT_DATA_CHANNELS.syncStateChanged, callback),
     onChanged: subscribeAccountDataChanged,
+    onCallMedia: (callback) => subscribe<CallMediaEffect>(ACCOUNT_DATA_CHANNELS.callMedia, callback),
     onConversationPresenceChanged: (callback) =>
       subscribe(ACCOUNT_DATA_CHANNELS.conversationPresenceChanged, callback),
   },
   auth: {
+    getInfo: (targetId) => ipcRenderer.invoke(AUTH_CHANNELS.getInfo, targetId),
     getServer: () => ipcRenderer.invoke(AUTH_CHANNELS.getServer),
     getServers: () => ipcRenderer.invoke(AUTH_CHANNELS.getServers),
     restoreLastSession: () => ipcRenderer.invoke(AUTH_CHANNELS.restoreLastSession),
@@ -328,6 +345,7 @@ if (process.platform === "win32" && process.argv.includes("--sdk-tray-unread")) 
     })
 } else if (typeof __SDK_ACCOUNTS__ !== "undefined" && __SDK_ACCOUNTS__) {
   const accounts: AccountBridge = {
+    cancelThirdParty: (id) => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.cancelThirdParty, id),
     list: () => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.list),
     switchTo: (input) => ipcRenderer.invoke(SDK_ACCOUNT_CHANNELS.switchTo, input),
     onEnded: (callback) => subscribe(SDK_ACCOUNT_CHANNELS.ended, callback),
@@ -486,7 +504,14 @@ if (process.platform === "win32" && process.argv.includes("--sdk-tray-unread")) 
     ...(writer ? { writer } : {}),
     ...(chatTools ? { chatTools } : {}),
     ...(sdkMedia ? { sdkMedia } : {}),
-    ...(sdkOffice ? { sdkOffice, taskWindows: bridge.taskWindows } : {}),
+    ...(sdkOffice
+      ? {
+          sdkOffice,
+          taskWindows: bridge.taskWindows,
+          openMeeting: bridge.openMeeting,
+          meetingPreferences: bridge.meetingPreferences,
+        }
+      : {}),
     reader,
     auth: { ...bridge.auth, accounts },
     accountData: {
@@ -506,6 +531,8 @@ if (process.platform === "win32" && process.argv.includes("--sdk-tray-unread")) 
         : {}),
       ...(sdkOffice
         ? {
+            rtc: bridge.accountData.rtc,
+            onCallMedia: bridge.accountData.onCallMedia,
             getProfile: bridge.accountData.getProfile,
             updateProfile: bridge.accountData.updateProfile,
             uploadProfileAvatar: bridge.accountData.uploadProfileAvatar,

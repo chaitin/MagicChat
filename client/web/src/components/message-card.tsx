@@ -1,3 +1,7 @@
+import { MeetingMessageCard } from "@/features/rtc/meeting-message-card"
+import { parseDocumentLink } from "../../../shared/document-workspace"
+import { documentCardPresentation } from "../../../shared/resource-card"
+import { ResourceCardContent } from "./resource-card-content"
 import { MessageContentIcon } from "@/components/message-content-icon"
 import { cardSummary } from "../../../shared/card-summary"
 import { cardDisplayTitle } from "../../../shared/card-title"
@@ -14,11 +18,23 @@ export function MessageCard({
   card: ClientCardMessageBody
   interactive?: boolean
 }) {
+  if (card.rtc)
+    return (
+      <MeetingMessageCard
+        reference={card.rtc}
+        content={card.description}
+        interactive={interactive}
+      />
+    )
   const target = interactive ? getCardTarget(card.url) : null
-  const compact = Boolean(parseTaskLink(card.url) || parseContactLink(card.url))
+  const resource = documentCardPresentation(card)
+  const compact = Boolean(
+    resource || parseTaskLink(card.url) || parseContactLink(card.url)
+  )
   const className =
     (compact ? "flex items-center gap-3 overflow-hidden " : "grid gap-2 ") +
-    "w-80 max-w-full rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+    (resource ? "w-72 " : "w-80 ") +
+    "max-w-full rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
   const content = <CardContent card={card} />
 
   if (target?.type === "internal") {
@@ -28,6 +44,8 @@ export function MessageCard({
         className={className}
         data-slot="message-card"
         to={target.href}
+        target={parseDocumentLink(card.url) ? "_blank" : undefined}
+        rel={parseDocumentLink(card.url) ? "noopener noreferrer" : undefined}
       >
         {content}
       </Link>
@@ -57,6 +75,9 @@ export function MessageCard({
 }
 
 function CardContent({ card }: { card: ClientCardMessageBody }) {
+  const resource = documentCardPresentation(card)
+  if (resource)
+    return <ResourceCardContent title={card.title} presentation={resource} />
   const task = parseTaskLink(card.url)
   const contact = parseContactLink(card.url)
   if (task || contact) {

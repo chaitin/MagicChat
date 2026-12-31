@@ -1,3 +1,4 @@
+import { documentCardPresentation } from "../../shared/resource-card.ts"
 import { cardDisplayTitle } from "../../shared/card-title.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -31,6 +32,8 @@ const exports = {} as any
 runInNewContext(code, {
   exports,
   cardDisplayTitle,
+  documentCardPresentation,
+  ResourceCardContent: "ResourceCardContent",
   parseContactLink,
   parseTaskLink,
   HugeiconsIcon: "HugeiconsIcon",

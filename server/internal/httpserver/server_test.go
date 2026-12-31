@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -40,6 +41,10 @@ func newTestRouter(t *testing.T) (*httptest.Server, *gorm.DB) {
 }
 
 func newTestRouterWithRealtimeOptions(t *testing.T, options realtime.Options) (*httptest.Server, *gorm.DB) {
+	return newTestRouterWithDocumentConfig(t, options, config.MagicDocConfig{})
+}
+
+func newTestRouterWithDocumentConfig(t *testing.T, options realtime.Options, magicdoc config.MagicDocConfig) (*httptest.Server, *gorm.DB) {
 	t.Helper()
 
 	db, err := gorm.Open(sqlite.Open("file:"+uuid.NewString()+"?mode=memory&cache=shared"), &gorm.Config{
@@ -61,6 +66,7 @@ func newTestRouterWithRealtimeOptions(t *testing.T, options realtime.Options) (*
 		Database: config.DatabaseConfig{DSN: "sqlite-test"},
 		Admin:    config.AdminConfig{Password: "admin-secret"},
 		Apps:     config.AppsConfig{AIAssistantSecret: "test-ai-assistant-secret"},
+		MagicDoc: magicdoc,
 	}
 	if _, err := appregistry.EnsureAIAssistantApp(db, serverConfig.Apps); err != nil {
 		t.Fatalf("seed assistant app: %v", err)
@@ -91,7 +97,8 @@ func newTestDatabaseLogger(t *testing.T) gormlogger.Interface {
 }
 
 func migrateTestSchema(db *gorm.DB) error {
-	return db.AutoMigrate(
+	if err := db.AutoMigrate(&store.RTCIntegrationEvent{},
+		&store.RTCNotificationDelivery{},
 		&store.ClientEntityChange{},
 		&store.User{},
 		&store.AdminSession{},
@@ -111,11 +118,14 @@ func migrateTestSchema(db *gorm.DB) error {
 		&store.MessageAppReaction{},
 		&store.MessageReactionState{},
 		&store.ConversationEvent{},
-		&store.MessageChoiceResponse{},
+		&store.MessageChoiceResponse{}, &store.MessageUIChoiceVersion{}, &store.MessageUISearch{}, &store.MessageUIAsset{}, &store.MessageUIAttachment{}, &store.AppUISendRequest{}, &store.UIIngestBucket{}, &store.UIIngestLease{},
 		&store.DirectConversation{},
 		&store.Project{},
 		&store.ProjectGroup{},
 		&store.Document{},
+		&store.DocumentOfficeIdempotency{},
+		&store.DocumentExternalBinding{},
+		&store.DocumentExternalMigration{},
 		&store.DocumentContributor{},
 		&store.DocumentCollabState{},
 		&store.Task{},
@@ -137,7 +147,10 @@ func migrateTestSchema(db *gorm.DB) error {
 		&store.ThirdPartyLoginProvider{},
 		&store.ThirdPartyLoginState{},
 		&store.ThirdPartyAccount{},
-	)
+	); err != nil {
+		return err
+	}
+	return nil
 }
 
 func postJSON(t *testing.T, server *httptest.Server, path string, body map[string]any, cookies ...*http.Cookie) (*http.Response, map[string]any) {
@@ -179,6 +192,9 @@ func requestJSONWithClient(t *testing.T, client *http.Client, server *httptest.S
 	req.Header.Set("Content-Type", "application/json")
 	for _, cookie := range cookies {
 		req.AddCookie(cookie)
+	}
+	if len(cookies) > 0 {
+		req.Header.Set("Origin", server.URL)
 	}
 
 	resp, err := client.Do(req)
@@ -1250,22 +1266,19 @@ func TestAppWebSocketRechecksCredentialsAfterRegistration(t *testing.T) {
 	})
 
 	const callbackName = "test:disable_app_after_initial_websocket_auth"
-	queryCount := 0
+	var disabled atomic.Bool
 	disableResult := make(chan error, 1)
 	if err := db.Callback().Query().After("gorm:query").Register(callbackName, func(tx *gorm.DB) {
-		if tx.Statement.Table != "apps" || queryCount > 0 {
+		if tx.Statement.Table != "apps" || !disabled.CompareAndSwap(false, true) {
 			return
 		}
-		queryCount++
 		disableResult <- db.Model(&store.App{}).Where("id = ?", app.ID).Update("enabled", false).Error
 	}); err != nil {
 		t.Fatalf("register query callback: %v", err)
 	}
-	t.Cleanup(func() {
-		if err := db.Callback().Query().Remove(callbackName); err != nil {
-			t.Errorf("remove query callback: %v", err)
-		}
-	})
+	// This callback belongs to an isolated test DB. A hijacked WebSocket handler
+	// can still be returning from its final query after the client sees close;
+	// mutating GORM's callback list during cleanup races that query's execution.
 
 	conn := dialAppWebSocket(t, server, app.ID, app.ConnectionSecret)
 	if err := <-disableResult; err != nil {

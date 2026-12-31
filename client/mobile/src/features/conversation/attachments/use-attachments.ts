@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AppState, Platform } from "react-native"
 import * as FileSystem from "expo-file-system/legacy"
-import type { ClientMessage } from "@/core/models"
 import type { AttachmentResourceReference, ResourceLoadState } from "@/core/resource-models"
 import { getAttachmentCacheExtension } from "@/data/resources/resource-file-extension"
 import { openResourceExternally } from "@/data/resources/resource-opener"
-import { collectMessageResources } from "@/domain/messages/message-presenter"
+import { collectMessageResources, getMessageImageFileIds, getMessageImageResourceIds, type MessageResourceSource } from "@/domain/messages/message-presenter"
 import type { SDKClient, HeldFile } from "@/adapters/sdk/contracts"
 import { createAttachmentScope } from "./attachment-scope"
 
@@ -40,7 +39,7 @@ export async function prepare(file: HeldFile, ref: AttachmentResourceReference) 
 
 export function useSDKAttachments(
   client: AttachmentClient,
-  messages: ClientMessage[],
+  messages: readonly MessageResourceSource[],
   visible: ReadonlySet<string>,
   focused = true,
 ) {
@@ -59,7 +58,7 @@ export function useSDKAttachments(
 export function useAttachmentResources(
   client: AttachmentClient,
   refs: ReadonlyMap<string, AttachmentResourceReference>,
-  messages?: ClientMessage[],
+  messages?: readonly MessageResourceSource[],
   visible?: ReadonlySet<string>,
 ) {
   const [states, setStates] = useState(new Map<string, ResourceLoadState>())
@@ -75,8 +74,8 @@ export function useAttachmentResources(
       messages.some(
         (message) =>
           message.id === target.messageId &&
-          (message.body.type === "image" || message.body.type === "video") &&
-          message.body.fileId === target.fileId,
+          (getMessageImageFileIds(message.body).includes(target.fileId) ||
+            (message.body.type === "video" && message.body.fileId === target.fileId)),
       ))
       ? refs.get(target.fileId)
       : undefined
@@ -116,9 +115,14 @@ export function useAttachmentResources(
     const keep = new Set<string>()
     for (const message of (visible?.size ? messages : undefined) ?? []) {
       const body = message.body
-      if (!visible?.has(message.id) || (body.type !== "image" && body.type !== "voice")) continue
-      keep.add(body.fileId)
-      if (body.type === "image") void resources.ensure(refs.get(body.fileId)!).catch(() => {})
+      if (!visible?.has(message.id)) continue
+      if (body.type === "voice" && refs.has(body.fileId)) keep.add(body.fileId)
+      for (const id of getMessageImageResourceIds(body)) {
+        const ref = refs.get(id)
+        if (!ref) continue
+        keep.add(id)
+        void resources.ensure(ref).catch(() => {})
+      }
     }
     // 先处理真正可见的附件。预加载只能扩大图片范围，不推进已读，也不提前加载语音。
     if (visible) {

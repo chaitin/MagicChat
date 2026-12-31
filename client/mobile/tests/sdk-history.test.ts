@@ -121,6 +121,40 @@ test("定位以 SDK 的目标下标核对身份，按聊天列表顺序呈现；
   await assert.rejects(locate())
 })
 
+test("搜索命中末条交回最新订阅，新消息直接进列表；旧页、缺口和只读预览仍保留定位", async () => {
+  for (const mode of ["latest", "history", "gap", "preview"]) {
+    const listeners = new Set<(e: { name: string; data: unknown }) => void>()
+    let messages = [message(1), message(2), message(3)]
+    const client = {
+      subscribe(fn: (e: { name: string; data: unknown }) => void) {
+        listeners.add(fn)
+        return () => listeners.delete(fn)
+      },
+      messages: {
+        async locate() {
+          return { messages, hasMoreBefore: false, targetIndex: 2, hasMoreAfter: mode === "history", gap: mode === "gap" }
+        },
+        async list() { return { messages, hasMoreBefore: false, gap: false } },
+      },
+    }
+    let view: { messages: ClientMessage[] } | undefined
+    let latest: ReturnType<typeof observeHistory> | undefined
+    const sub = observeLocated(client, "room", undefined, "3", (page) => { view = page ?? undefined },
+      mode === "preview" ? undefined : () => {
+        sub.close()
+        latest = observeHistory(historyPageSource(client, "room"), "room", "user", (s) => { view = s })
+      })
+    await new Promise((resolve) => setImmediate(resolve))
+    messages = [...messages, message(4)]
+    for (const fn of listeners) fn({ name: "messages.changed", data: { conversationId: "room", ids: ["4"] } })
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(view?.messages[0]?.seq, mode === "latest" ? 4 : 3)
+    latest?.close()
+    sub.close()
+    assert.equal(listeners.size, 0)
+  }
+})
+
 test("定位窗口依次读取稀疏序号两侧，页内去重，网络错误保留已有历史，撤权拦截迟到页", async () => {
   const seen: (LocatedWindow | undefined | null)[] = []
   let notify!: (event: { name: string; data: unknown }) => void

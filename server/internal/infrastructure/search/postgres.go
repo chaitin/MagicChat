@@ -88,12 +88,9 @@ func scanPartitionedCandidates(
 		true,
 		"conversation_messages",
 	).
-		Select(candidateSelect("conversation_messages", true)).
 		Where("conversation_messages.conversation_id = accessible_search_conversations.conversation_id").
-		Where("conversation_messages.seq >= accessible_search_conversations.visible_from_seq").
-		Where("conversation_messages.summary LIKE ? ESCAPE '\\'", literalLikePattern(query.Keyword)).
-		Order(candidateOrder("conversation_messages", true)).
-		Limit(query.Limit)
+		Where("conversation_messages.seq >= accessible_search_conversations.visible_from_seq")
+	conversationMessages = matchingCandidates(conversationMessages, query, true, "conversation_messages")
 
 	var candidates []searchapp.Candidate
 	err := db.Table("(?) AS accessible_search_conversations", accessibleConversations).
@@ -107,13 +104,30 @@ func scanPartitionedCandidates(
 
 func scanCandidates(db *gorm.DB, query searchapp.CandidateQuery, partitioned bool) ([]searchapp.Candidate, error) {
 	var candidates []searchapp.Candidate
-	err := db.
-		Select("search_messages.id, search_messages.conversation_id, search_messages.seq, search_messages.created_at").
-		Where("search_messages.summary LIKE ? ESCAPE '\\'", literalLikePattern(query.Keyword)).
-		Order(candidateOrder("search_messages", partitioned)).
-		Limit(query.Limit).
-		Scan(&candidates).Error
+	err := matchingCandidates(db, query, partitioned, "search_messages").Scan(&candidates).Error
 	return candidates, err
+}
+
+func matchingCandidates(db *gorm.DB, query searchapp.CandidateQuery, partitioned bool, alias string) *gorm.DB {
+	pattern := literalLikePattern(query.Keyword)
+	// Each text predicate can use its own trigram index. Only summary matches
+	// need the exclusion lookup; UI text replaces, rather than extends, summary.
+	summaries := db.Session(&gorm.Session{}).
+		Select(candidateSelect(alias, partitioned)).
+		Where(alias+".summary LIKE ? ESCAPE '\\'", pattern).
+		Where("NOT EXISTS (SELECT 1 FROM message_ui_search ui WHERE ui.message_id = " + alias + ".id)").
+		Order(candidateOrder(alias, partitioned)).
+		Limit(query.Limit)
+	ui := db.Session(&gorm.Session{}).
+		Select(candidateSelect(alias, partitioned)).
+		Joins("JOIN message_ui_search matching_ui ON matching_ui.message_id = "+alias+".id").
+		Where("matching_ui.search_text LIKE ? ESCAPE '\\'", pattern).
+		Order(candidateOrder(alias, partitioned)).
+		Limit(query.Limit)
+	return db.Session(&gorm.Session{NewDB: true}).
+		Table("(SELECT * FROM (?) AS summary_candidates UNION ALL SELECT * FROM (?) AS ui_candidates) AS matching_messages", summaries, ui).
+		Order(candidateOrder("matching_messages", partitioned)).
+		Limit(query.Limit)
 }
 
 func userAccessibleConversations(db *gorm.DB, accountID string, conversationID string) *gorm.DB {

@@ -37,21 +37,15 @@ https://{$PUBLIC_HOSTNAME:localhost} {
 		not path /api/client/push/routes/resolve
 	}
 	log_skip @legacy_push_route
+	@oidc_credentials path /oidc/*
+	log_skip @oidc_credentials
 
 	route {
 		handle /gateway-healthz {
 			respond "ok" 200
 		}
 
-		handle /api/client/document/collaboration/* {
-			reverse_proxy document-server:20100
-		}
-
-		handle /api/client/document/collaboration {
-			reverse_proxy document-server:20100
-		}
-
-		@client_api path /api/client/* /api/app/*
+		@client_api path /api/client/* /api/app/* /.well-known/openid-configuration /oidc/* /integrations/v1/*
 		handle @client_api {
 			request_body {
 				max_size 501MiB

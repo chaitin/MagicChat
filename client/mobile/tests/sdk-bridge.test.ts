@@ -218,3 +218,54 @@ test("旧包不启用识别，原生通道只接受本实例的音频及一次�
   await end
   assert.equal(listeners.size, 0)
 })
+
+for (const timing of ["before", "same-turn"] as const) {
+  test(
+    "cancelled native download releases its file exactly once: " + timing,
+    async () => {
+      const { bridge, native } = fixture();
+      bridge.openEngine(target, null, () => {});
+      const released: string[] = [];
+      native.releaseAppFile = async (uri) => {
+        released.push(uri);
+      };
+      let finish!: (value: string) => void;
+      native.readAppData = () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        });
+      const cancel = new AbortController();
+      const download = bridge.appReader(target)(
+        "documentDownload",
+        "document",
+        cancel.signal,
+      );
+      if (timing === "same-turn") finish("file:///native/download");
+      cancel.abort();
+      await assert.rejects(download, /cancelled/);
+      if (timing === "before") finish("file:///native/download");
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(released, ["file:///native/download"]);
+    },
+  );
+}
+
+test("a successful native download transfers file ownership to its caller", async () => {
+  const { bridge, native } = fixture();
+  bridge.openEngine(target, null, () => {});
+  const released: string[] = [];
+  native.releaseAppFile = async (uri) => {
+    released.push(uri);
+  };
+  native.readAppData = async () => "file:///native/download";
+  const cancel = new AbortController();
+  const uri = await bridge.appReader(target)(
+    "documentOriginal",
+    "document",
+    cancel.signal,
+  );
+  cancel.abort();
+  assert.deepEqual(released, []);
+  await bridge.releaseAppFile(uri);
+  assert.deepEqual(released, [uri]);
+});

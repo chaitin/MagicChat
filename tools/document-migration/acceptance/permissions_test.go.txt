@@ -1,0 +1,175 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+type acceptanceTransport struct {
+	target *url.URL
+	base   http.RoundTripper
+}
+
+func (a acceptanceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	copy := r.Clone(r.Context())
+	u := *r.URL
+	u.Scheme = a.target.Scheme
+	u.Host = a.target.Host
+	copy.URL = &u
+	return a.base.RoundTrip(copy)
+}
+
+// Overlay-only test: exercises real MagicDoc request authorization against the
+// documents created by the external migration command. No source edits needed.
+func TestMigratedResourceAcceptance(t *testing.T) {
+	db := testDatabase(t)
+	raw, err := os.ReadFile(os.Getenv("MIGRATION_ACCEPTANCE_RECEIPT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report struct {
+		Identity  struct{ Owner, Creator, Group string }
+        IsolatedDocuments []struct{ ID, Owner string } `json:"isolated_documents"`
+		Media []struct{ Href, SHA256 string }
+		Resources map[string]struct {
+			ID, Owner, Creator string
+			URL                string `json:"web_url"`
+		}
+	}
+	// Receipt identity fields are standard lower-case JSON; metadata is queried
+	// below using IDs, never inferred from title.
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
+	var removed, inactive bool
+	memberID := "acceptance-member-" + id()
+	outsiderID := "acceptance-outsider-" + id()
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/oidc/token":
+			respond(w, 200, M{"access_token": r.FormValue("scope"), "expires_in": 300})
+		case "/integrations/v1/sessions/check":
+			var req struct{ Sessions []checkKey }
+			check(json.NewDecoder(r.Body).Decode(&req))
+			items := []M{}
+			for _, k := range req.Sessions {
+				active := !(inactive && k.Subject == memberID)
+				items = append(items, M{"subject": k.Subject, "sid": k.SID, "active": active, "account_active": active, "parent_active": true, "client_approved": true, "parent_valid_until": time.Now().Add(time.Minute), "valid_until": time.Now().Add(5 * time.Second)})
+			}
+			respond(w, 200, M{"sessions": items, "valid_until": time.Now().Add(5 * time.Second)})
+		case "/integrations/v1/memberships/check":
+			var req struct{ Checks []checkKey }
+			check(json.NewDecoder(r.Body).Decode(&req))
+			items := []M{}
+			for _, k := range req.Checks {
+				items = append(items, M{"subject": k.Subject, "sid": k.SID, "group_id": k.Group, "member": !removed && k.Subject == memberID && k.Group == report.Identity.Group, "valid_until": time.Now().Add(5 * time.Second)})
+			}
+			respond(w, 200, M{"items": items})
+		default:
+			respond(w, 404, M{})
+		}
+	}))
+	defer mock.Close()
+	target, _ := url.Parse(mock.URL)
+	issuer := "https://issuer.invalid"
+	login := func(subject string) browser {
+		// New provider instance for each phase avoids conflating revocation checks
+		// with the independent 5-second membership cache tests.
+		p := &provider{issuer: issuer, origin: "https://docs.invalid", client: "acceptance", cookie: "unit", directory: true, http: &http.Client{Transport: acceptanceTransport{target, http.DefaultTransport}}, groupCache: map[string]*directorySession{}}
+		p.sessions.token = serviceToken{value: "unit", until: now() + 60000}
+		p.memberships.token = serviceToken{value: "unit", until: now() + 60000}
+		var uid string
+		err := db.QueryRow("SELECT user_id FROM oidc_users WHERE issuer=$1 AND subject=$2", issuer, subject).Scan(&uid)
+		if err != nil {
+			uid = id()
+			_, e := db.Exec("INSERT INTO workspace_users VALUES($1,$2)", uid, subject)
+			check(e)
+			_, e = db.Exec("INSERT INTO oidc_users VALUES($1,$2,$3)", issuer, subject, uid)
+			check(e)
+		}
+		code := token()
+		sk := digest(p.origin + "|" + code)
+		_, e := db.Exec("INSERT INTO oidc_sessions VALUES($1,$2,'acceptance',$3,'test',$4,'',$5,$5)", sk, issuer, subject, uid, time.Now().Unix()+120)
+		check(e)
+		tx, e := db.Begin()
+		check(e)
+		p.remember(tx, sk, M{"access_token": "fake", "expires_in": float64(300)})
+		check(tx.Commit())
+		return browser{t, &app{db: db, auth: p, storage: newStorage(db)}, map[string]*http.Cookie{"unit": {Name: "unit", Value: code}}}
+	}
+	var richRoute, personalRoute string
+	for identity, resource := range report.Resources {
+		if !strings.HasPrefix(identity, "document:") {
+			continue
+		}
+		var kind, node, owner string
+		check(db.QueryRow("SELECT kind,node,owner_id FROM file_scope WHERE id=$1", resource.ID).Scan(&kind, &node, &owner))
+		route := "/" + resource.ID
+		if kind == "rich" {
+			route = "/rich/" + resource.ID
+			richRoute = route
+		}
+		login(report.Identity.Owner).api(route, nil, 200)
+		login(outsiderID).api(route, nil, 403)
+		login(report.Identity.Creator).api(route, nil, 403)
+		if node == "default" {
+			personalRoute = route
+			login(memberID).api(route, nil, 403)
+		} else {
+			if role := login(memberID).api(route, nil, 200)["role"]; role != "admin" {
+				t.Fatal("group member role", role)
+			}
+			member := login(memberID)
+			if obj(member.api(route, nil, 200)["rights"])["delete"] != true {
+				t.Fatal("group member missing document management permission")
+			}
+			key := kind + ":" + resource.ID
+			member.api("/knowledge/", M{"action": "trash-file", "key": key}, 200)
+			member.api(route, nil, 404)
+			member.api("/knowledge/", M{"action": "restore-file", "key": key}, 200)
+			member.api(route, nil, 200)
+		}
+	}
+	if richRoute == "" || personalRoute == "" {
+		t.Fatal("missing migrated rich or personal document")
+	}
+	if len(report.Media) < 4 { t.Fatal("missing migrated rich and Markdown media receipts") }
+	for _, media := range report.Media {
+		route := strings.Replace(media.Href, "/studio/api/documents/", "/rich/", 1)
+		body := login(memberID).send(route, nil, 200).Body.Bytes()
+		sum := sha256.Sum256(body)
+		if hex.EncodeToString(sum[:]) != media.SHA256 { t.Fatal("migrated media bytes changed") }
+		login(outsiderID).send(route, nil, 403)
+		var unlinked bool
+		parts := strings.Split(media.Href, "/")
+		check(db.QueryRow("SELECT unlinked_at IS NOT NULL FROM document_attachments WHERE id=$1", parts[len(parts)-1]).Scan(&unlinked))
+		if unlinked { t.Fatal("referenced media marked for garbage collection") }
+	}
+    if len(report.IsolatedDocuments) != 2 { t.Fatal("missing isolated project/personal acceptance documents") }
+    for _, resource := range report.IsolatedDocuments {
+        route := "/" + resource.ID
+        login(resource.Owner).api(route, nil, 200)
+        login(report.Identity.Owner).api(route, nil, 403)
+        login(memberID).api(route, nil, 403)
+        login(outsiderID).api(route, nil, 403)
+    }
+	member := login(memberID)
+	doc := member.api(richRoute, nil, 200)
+	member.api(richRoute, M{"version": number(doc["version"]), "content": doc["content"], "name": doc["name"], "icon": doc["icon"]}, 200)
+	removed = true
+	for _, media := range report.Media { login(memberID).send(strings.Replace(media.Href, "/studio/api/documents/", "/rich/", 1), nil, 403) }
+	login(memberID).api(richRoute, nil, 403)
+	login(report.Identity.Owner).api(richRoute, nil, 200)
+	removed = false
+	inactive = true
+	login(memberID).send(richRoute, nil, 403)
+	t.Log("PASS owner access, member admin/read/write/trash/restore, outsider denied, personal isolation, leave-group revocation and disabled-account rejection")
+}

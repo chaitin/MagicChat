@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"app/internal/store"
 	"fmt"
 	"net/http"
 	"sort"
@@ -64,6 +65,19 @@ func (s *Server) mobilePushMetrics(c echo.Context) error {
 	output.WriteString("# HELP magicchat_mobile_push_oldest_pending_job_age_seconds Age of the oldest pending push job.\n")
 	output.WriteString("# TYPE magicchat_mobile_push_oldest_pending_job_age_seconds gauge\n")
 	fmt.Fprintf(&output, "magicchat_mobile_push_oldest_pending_job_age_seconds %.0f\n", metrics.OldestPendingJobAgeSeconds)
+
+	var counts []struct {
+		Status string
+		Count  int64
+	}
+	if err := s.db.WithContext(c.Request().Context()).Model(&store.RTCNotificationDelivery{}).Select("status,count(*) AS count").Group("status").Scan(&counts).Error; err != nil {
+		return err
+	}
+	states := map[string]int64{}
+	for _, row := range counts {
+		states[row.Status] = row.Count
+	}
+	writePushStatusMetric(&output, "magicchat_rtc_notifications", "RTC notification delivery by status.", states)
 	return c.Blob(
 		http.StatusOK,
 		"text/plain; version=0.0.4; charset=utf-8",

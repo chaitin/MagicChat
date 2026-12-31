@@ -57,6 +57,7 @@ type LastMessageSender struct {
 }
 
 type Message struct {
+	ContentVersion   int64
 	ClientMessageID  string
 	Body             json.RawMessage
 	ConversationID   string

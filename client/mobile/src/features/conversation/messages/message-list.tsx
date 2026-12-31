@@ -37,6 +37,7 @@ import type {
 import {
   formatClientMessageBodySummary,
   formatMessageTimeMarker,
+  getMessageImageResourceIds,
 } from "@/domain/messages/message-presenter"
 import type { ServerTarget } from "@/core/server-target"
 import type { ClientVideoMessageBody } from "@/core/models"
@@ -51,19 +52,24 @@ type CellProps = React.ComponentProps<NonNullable<FlatListProps<MessageListItem>
 function MessageCell({ item, style, children, onLayout, onFocusCapture }: CellProps) {
   const images = useContext(ImageWindowContext)
   const message = item.type === "message" ? item.message : undefined
-  const fileId = message?.body.type === "image" ? message.body.fileId : undefined
+  const resourceKey = message ? getMessageImageResourceIds(message.body).join("\0") : ""
+  const fileIds = useMemo(() => resourceKey ? resourceKey.split("\0") : [], [resourceKey])
   const id = message?.id
+  const measured = useRef<{ y: number; height: number } | null>(null)
   useLayoutEffect(() => {
-    if (images && id && fileId) return () => images.remove(id)
-  }, [images, id, fileId])
+    if (!images || !id || !fileIds.length) return
+    if (measured.current) images.measure(id, { ...measured.current, fileIds })
+    return () => images.remove(id)
+  }, [images, id, fileIds])
 
   // 保留 FlatList 自己的倒序样式、测量与焦点回调，不在气泡内测量相对坐标。
   const bindings = { style, onFocusCapture, onLayout }
-  if (images && id && fileId) {
+  if (images && id && fileIds.length) {
     bindings.onLayout = (event) => {
       onLayout?.(event)
       const { y, height } = event.nativeEvent.layout
-      images.measure(id, { fileId, y, height })
+      measured.current = { y, height }
+      images.measure(id, { fileIds, y, height })
     }
   }
   return <View {...bindings}>{children}</View>
@@ -415,6 +421,18 @@ export function MessageList({
     [images, updateMetrics]
   )
 
+  // 逐页翻到末条后，用户滚到底才交回实时列表，布局变化或初始定位不能抢走阅读位置。
+  function finishHistoryScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (
+      event.nativeEvent.contentOffset.y <= 1 &&
+      pagingWindow &&
+      !pagingWindow.more &&
+      !pagingWindow.loading &&
+      !pagingWindow.gap &&
+      !selection
+    ) onReturnToLatest?.()
+  }
+
   const handleContentSizeChange = useCallback((_width: number, height: number) => {
     performPendingScroll(listRef, pendingScrollRef)
     updateMetrics({ contentHeight: height })
@@ -545,6 +563,8 @@ export function MessageList({
         }}
         onEndReachedThreshold={0.2}
         onScroll={handleScroll}
+        onScrollEndDrag={onReturnToLatest ? finishHistoryScroll : undefined}
+        onMomentumScrollEnd={onReturnToLatest ? finishHistoryScroll : undefined}
         onScrollToIndexFailed={handleScrollToIndexFailed}
         onTouchStart={onContentTouch}
         viewabilityConfigCallbackPairs={viewabilityPairs}
@@ -610,7 +630,7 @@ export function MessageList({
               onVoiceResourcePress={onVoiceResourcePress}
               onVideoPress={onVideoPress}
               resolveMentionLabel={resolveMentionLabel}
-              resourceStates={compactRenderWindow && !("fileId" in item.message.body) ? noResources : resourceStates}
+              resourceStates={compactRenderWindow && !("fileId" in item.message.body) && !getMessageImageResourceIds(item.message.body).length ? noResources : resourceStates}
               server={server}
             />
           )

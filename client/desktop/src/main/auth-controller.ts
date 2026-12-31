@@ -1,3 +1,5 @@
+import { createDesktopIntegrations, fetchOIDCBootstrap, fetchDocumentCode } from "./integration-sdk"
+import type { IntegrationClient } from "../../../integrations/typescript/integrations"
 import { randomUUID } from "node:crypto"
 import { BrowserWindow, type Session } from "electron"
 import {
@@ -74,6 +76,9 @@ export class AuthController {
   private readonly accountData: AccountDataFacade
   private readonly servers: ServerManager
   private readonly settings: AppSettingsManager
+  private integrationRuntime?: { active: ActiveConnection; client: Promise<IntegrationClient> }
+  private presenceReader?: (targetId: string, configuration: import("../../../shared/meeting-page").MeetingLaunch, offset: number) => Promise<unknown>
+  setMeetingPresenceReader(reader: NonNullable<AuthController["presenceReader"]>) { this.presenceReader = reader }
   private busy = false
   private readonly cooldowns = new Map<string, number>()
   private refreshTask: {
@@ -235,12 +240,7 @@ export class AuthController {
       } catch (error) {
         if (
           error instanceof AuthFailure &&
-          [
-            "unauthorized",
-            "invalid_session",
-            "expired_session",
-            "secure_storage_unavailable",
-          ].includes(error.code)
+          ["unauthorized", "invalid_session", "expired_session"].includes(error.code)
         ) {
           await this.forgetStoredAccount(accountKey)
           return { catalog: this.servers.catalog(), connection: null }
@@ -315,6 +315,21 @@ export class AuthController {
     }
     // 刷新已登录账号时，普通同步错误不能触发初始化失败的登出清理。
     return this.initializeAccountRuntime(active, runtime, () => runtime.refreshAll(), false)
+  }
+
+  async rtc(...args: Parameters<AccountDataFacade["rtc"]>) {
+    const input = args[0]
+    await this.initialized
+    const active = this.requireTarget(input?.targetId)
+    if (input.method === "GET" && ["/rtc/launch", "/rtc/presence"].includes(input.path)) {
+      const client = await this.integrations(active)
+      await client.modules.watch()
+      if (input.path === "/rtc/presence") return client.meetings.presence.watch()
+      const snapshot = await client.modules.get()
+      if (!snapshot.meetings || snapshot.meetingError) throw new AuthFailure("unavailable", "会议配置暂时不可用")
+      return snapshot.meetings
+    }
+    return this.accountData.rtc(...args)
   }
 
   async getProfile(targetId: string) {
@@ -647,6 +662,21 @@ export class AuthController {
     return this.exclusive(() => this.servers.delete(id))
   }
 
+  async getInfo(targetId: unknown) {
+    await this.initialized
+    const active = this.requireTarget(targetId)
+    const data = await request(
+      active.session,
+      active.server.url,
+      "/api/client/info",
+      undefined,
+      3_000,
+      { omitOrigin: true },
+    )
+    if (this.active !== active) throw new AuthFailure("stale_target", "账号已切换")
+    return parseAppInfo(data)
+  }
+
   async checkServer(id: string): Promise<ServerCheck> {
     await this.initialized
     return this.servers.inspect(this.servers.getProfile(id))
@@ -784,9 +814,11 @@ export class AuthController {
         },
         active,
       )
+
       try {
         await this.configStore.save(config)
         this.config = config
+
         active.savedLogin = readSavedLogin(this.config.serverLogins[active.server.id])
       } catch {
         // 登录信息记忆失败不影响已建立的认证会话。
@@ -850,6 +882,7 @@ export class AuthController {
         active.credential = credential
         active.user = user
         await clearServerAuthCookies(active.session, active.server.url)
+
         try {
           const config = this.withRememberedAccount(this.config, active)
           await this.configStore.save(config)
@@ -1022,12 +1055,124 @@ export class AuthController {
   }
 
   private destroyAccountRuntime() {
+    const integration = this.integrationRuntime
+    this.integrationRuntime = undefined
+    void integration?.client.then((client) => client.close()).catch(() => {})
     if (!this.accountRuntime) return
     // 换服、登录失效和登出都会丢弃旧账号的运行时。
     const cleanup = this.accountEvents.onAccountInvalidated?.()
     this.accountRuntime.close()
     this.accountRuntime = undefined
     return cleanup
+  }
+
+  private integrations(active: ActiveConnection) {
+    if (this.integrationRuntime?.active === active) return this.integrationRuntime.client
+    void this.integrationRuntime?.client.then((client) => client.close()).catch(() => {})
+    const target = {
+      serverId: active.server.id,
+      serverUrl: active.server.url,
+      userId: active.user!.id,
+    }
+    const assertCurrent = () => {
+      if (
+        this.active !== active ||
+        active.server.url !== target.serverUrl ||
+        active.user?.id !== target.userId
+      )
+        throw new AuthFailure("stale_target", "账号已切换")
+    }
+    const client = createDesktopIntegrations(target, async (operation, signal) => {
+      assertCurrent()
+      if (operation.action === "browser") {
+        const config = operation.body?.configuration as import("../../../shared/meeting-page").MeetingLaunch | undefined
+        const match = /^\/api\/v1\/meetings\/active\?offset=(\d+)$/.exec(operation.path)
+        if (!this.presenceReader || !config || !match || operation.url !== config.url + operation.path || operation.method !== "GET")
+          throw new AuthFailure("invalid_request", "会议读取请求无效")
+        const result = await this.presenceReader(active.targetId, config, Number(match[1]))
+        assertCurrent()
+        if (signal.aborted) throw new AuthFailure("cancelled", "请求已取消")
+        return result
+      }
+      if (operation.action === "external") {
+        const result = await fetchDocumentCode(operation, signal)
+        assertCurrent()
+        return result
+      }
+      if (operation.action !== "chat") throw new Error("unsupported_host")
+      const send = async (token: string) => {
+        assertCurrent()
+        const options: RequestInit = {
+          method: operation.method,
+          credentials: "omit",
+          redirect: "error",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: operation.body ? JSON.stringify(operation.body) : undefined,
+        }
+        if (operation.method === "POST" && operation.path === "/auth/oidc-bootstrap")
+          return fetchOIDCBootstrap(target.serverUrl, options)
+        return active.session.fetch(target.serverUrl + "/api/client" + operation.path, options)
+      }
+      const token = await this.accessToken(active)
+      let response = await send(token)
+      if (response.status === 401) {
+        await response.body?.cancel()
+        response = await send(await this.accessToken(active, token))
+      }
+      const payload = (await response.json()) as {
+        success?: boolean
+        data?: unknown
+        error?: string | { code?: string; message?: string }
+      }
+      assertCurrent()
+      if (!response.ok || (!operation.raw && !payload.success))
+        throw new AuthFailure(
+          typeof payload.error === "string" ? payload.error : (payload.error?.code ?? "network"),
+          (typeof payload.error === "object" && payload.error?.message) || "服务暂不可用",
+        )
+      return operation.raw ? payload : payload.data
+    })
+    this.integrationRuntime = { active, client }
+    void client.then((sdk) => sdk.subscribe((event) => {
+      if (this.active !== active) return
+      if (event.name === "meeting.presence") this.accountEvents.onDataChanged({
+        targetId: active.targetId, revision: 0, domains: [], conversationIds: [], meetingPresence: event.data,
+      })
+      if (event.name === "integrations.changed" && !event.data.meetingError && event.data.meetings)
+        this.accountEvents.onDataChanged({ targetId: active.targetId, revision: 0, domains: [], conversationIds: [], meetingConfiguration: event.data.meetings })
+    })).catch(() => {})
+    void client.catch(() => {
+      if (this.integrationRuntime?.client === client) this.integrationRuntime = undefined
+    })
+    return client
+  }
+
+  documentWorkspaceCredentials(targetId: unknown) {
+    const active = this.requireTarget(targetId)
+    if (!active.user || !active.credential) throw new AuthFailure("unauthorized", "请先登录")
+    const current = async () => {
+      if (this.active !== active) throw new AuthFailure("stale_target", "账号已切换")
+      const sdk = await this.integrations(active)
+      if (this.active !== active) throw new AuthFailure("stale_target", "账号已切换")
+      return sdk
+    }
+    return {
+      targetId: active.targetId,
+      serverUrl: active.server.url,
+      userId: active.user.id,
+      workspace: async () => (await current()).documents.workspace(),
+      reauthenticate: async (authorizeUrl: string, transaction: string, signal: AbortSignal) =>
+        (await current()).documents.reauthenticate({ authorizeUrl, transaction }, { signal }),
+      launch: async () => (await current()).meetings.launch(),
+      openMeeting: async (path?: string, params?: Record<string, string>) =>
+        (await current()).meetings.open({ path, params }),
+      bootstrap: async (authorizeUrl: string, transaction: string, issuer: string) =>
+        (await current()).identity.bootstrap({ authorizeUrl, transaction, issuer }),
+      assertCurrent: async () => {
+        await current()
+      },
+    }
   }
 
   private requireTarget(targetId: unknown): ActiveConnection {

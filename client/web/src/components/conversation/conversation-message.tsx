@@ -1,5 +1,10 @@
 import * as React from "react"
-import { AlertCircle, Bot, LoaderCircle, UploadCircle } from "@/components/icons"
+import {
+  AlertCircle,
+  Bot,
+  LoaderCircle,
+  UploadCircle,
+} from "@/components/icons"
 import { getAvatarInitial } from "@/lib/avatar"
 import { cn } from "@/lib/utils"
 import { type MentionLabelResolver } from "@/lib/message-mentions"

@@ -460,3 +460,117 @@ func failureCode(err error) string {
 	}
 	return "unknown"
 }
+
+func TestRTCCancellationPreventsDelayedRinging(t *testing.T) {
+	s, db, p, _ := newTestService(t)
+	credential, err := s.RegisterInstallation(t.Context(), RegisterInstallationInput{Provider: "fake", Platform: "ios", Environment: "production", ProviderToken: "rtc-token", AppVersion: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := s.CreateActiveGrant(t.Context(), credential.InstallationID, credential.ManagementToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := NotificationInput{Event: "rtc.invitation.created", RouteToken: "rtc-route-token", CollapseKey: "rtc-invitation", IdempotencyKey: "rtc-created-event", TTLSeconds: 300}
+	first, err := s.EnqueueNotification(t.Context(), grant.GrantID, grant.SendToken, testServerKey, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var job model.Job
+	if err = db.First(&job, "id = ?", first.JobID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if job.ExpiresAt.Sub(job.CreatedAt) > 30*time.Second {
+		t.Fatal("RTC exceeded 30 second cap")
+	}
+	s.maxJobsPerGrantMinute = 1
+	s.maxNotificationsGlobalMinute = 1
+	if err := db.Model(&model.Server{}).Where("id = ?", *job.ServerID).Update("daily_quota", 1).Error; err != nil {
+		t.Fatal(err)
+	}
+	input.Event = "rtc.invitation.cancelled"
+	input.IdempotencyKey = "rtc-cancelled-event"
+	if _, err = s.EnqueueNotification(t.Context(), grant.GrantID, grant.SendToken, testServerKey, input); err != nil {
+		t.Fatal(err)
+	}
+	input.IdempotencyKey = "rtc-duplicate-cancel"
+	duplicate, err := s.EnqueueNotification(t.Context(), grant.GrantID, grant.SendToken, testServerKey, input)
+	if err != nil || !duplicate.Duplicate {
+		t.Fatal("cancel duplicated or quota blocked", err)
+	}
+	if _, err = s.DispatchBatch(t.Context(), 10); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.notifications) != 1 || p.notifications[0].Event != "rtc.invitation.cancelled" {
+		t.Fatal(p.notifications)
+	}
+	input.Event = "rtc.invitation.created"
+	input.IdempotencyKey = "rtc-late-created-event"
+	if _, err = s.EnqueueNotification(t.Context(), grant.GrantID, grant.SendToken, testServerKey, input); err == nil {
+		t.Fatal("late ring accepted after cancel")
+	}
+}
+
+func TestRTCCancellationBeforeIncomingRequest(t *testing.T) {
+	for _, delivery := range []string{"queued", "delivered", "expired"} {
+		t.Run(delivery, func(t *testing.T) {
+			s, db, p, now := newTestService(t)
+			credential, err := s.RegisterInstallation(t.Context(), RegisterInstallationInput{Provider: "fake", Platform: "ios", ProviderToken: "rtc-reordered-token"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			grant, err := s.CreateActiveGrant(t.Context(), credential.InstallationID, credential.ManagementToken)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Cancellation must be retained even with exhausted notification limits.
+			s.maxJobsPerGrantMinute = 0
+			s.maxNotificationsGlobalMinute = 0
+			if err = db.Model(&model.Server{}).Where("status = ?", model.ServerStatusActive).Update("daily_quota", 0).Error; err != nil {
+				t.Fatal(err)
+			}
+			input := NotificationInput{
+				Event: "rtc.invitation.cancelled", CallUUID: uuid.NewString(), EventID: uuid.NewString(),
+				CallExpiresAt: now.Add(30 * time.Second).UnixMilli(), RouteToken: "rtc-reordered-route",
+				CollapseKey: "rtc-reordered-invitation", IdempotencyKey: "rtc-cancel-first", TTLSeconds: 1,
+			}
+			first, err := s.EnqueueNotification(t.Context(), grant.GrantID, grant.SendToken, testServerKey, input)
+			if err != nil || !first.Accepted {
+				t.Fatalf("cancellation rejected before incoming: %+v %v", first, err)
+			}
+			if delivery == "expired" {
+				*now = now.Add(2 * time.Second)
+			}
+			if delivery != "queued" {
+				if _, err = s.DispatchBatch(t.Context(), 10); err != nil {
+					t.Fatal(err)
+				}
+			}
+			input.IdempotencyKey = "rtc-cancel-first-retry"
+			duplicate, err := s.EnqueueNotification(t.Context(), grant.GrantID, grant.SendToken, testServerKey, input)
+			if err != nil || !duplicate.Duplicate || duplicate.JobID != first.JobID {
+				t.Fatalf("cancellation retry: %+v %v", duplicate, err)
+			}
+			input.Event = "rtc.invitation.created"
+			input.IdempotencyKey = "rtc-delayed-incoming"
+			if _, err = s.EnqueueNotification(t.Context(), grant.GrantID, grant.SendToken, testServerKey, input); failureCode(err) != "invitation_cancelled" {
+				t.Fatalf("late incoming was not suppressed: %v", err)
+			}
+			if _, err = s.DispatchBatch(t.Context(), 10); err != nil {
+				t.Fatal(err)
+			}
+			var jobs []model.Job
+			if err = db.Find(&jobs).Error; err != nil || len(jobs) != 1 || jobs[0].QuotaDate != nil {
+				t.Fatalf("cancellation tombstone or quota incorrect: %+v %v", jobs, err)
+			}
+			for _, notification := range p.notifications {
+				if notification.Event != "rtc.invitation.cancelled" {
+					t.Fatalf("ended call rang: %+v", notification)
+				}
+			}
+			if delivery != "expired" && len(p.notifications) != 1 {
+				t.Fatalf("cancellation deliveries: %d", len(p.notifications))
+			}
+		})
+	}
+}

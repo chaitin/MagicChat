@@ -344,6 +344,7 @@ func postMultipartVoiceMessage(
 	}
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 	request.AddCookie(cookie)
+	request.Header.Set("Origin", request.URL.Scheme+"://"+request.URL.Host)
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
 		t.Fatalf("send request: %v", err)

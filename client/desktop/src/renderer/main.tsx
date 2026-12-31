@@ -1,6 +1,7 @@
 import { StrictMode, Suspense, lazy } from "react"
 import { createRoot } from "react-dom/client"
 import { TaskWindowLoading, TaskWindowStartupBoundary } from "./task-window-startup"
+import { StartupLoading } from "./components/loading-state"
 import "./styles.css"
 
 const AppPages = lazy(() => import("./app-pages").then(({ AppPages }) => ({ default: AppPages })))
@@ -13,7 +14,7 @@ const mediaPreviewMode = window.location.hash === "#/media-preview"
 const taskWindowMode = window.location.hash === "#/task-window"
 
 const pages = (
-  <Suspense fallback={taskWindowMode ? <TaskWindowLoading /> : null}>
+  <Suspense fallback={taskWindowMode ? <TaskWindowLoading /> : window.trayUnread ? null : <StartupLoading />}>
     {window.trayUnread ? (
       <TrayUnread bridge={window.trayUnread} />
     ) : (

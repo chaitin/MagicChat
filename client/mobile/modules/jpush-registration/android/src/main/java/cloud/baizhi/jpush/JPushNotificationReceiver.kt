@@ -14,6 +14,7 @@ class JPushNotificationReceiver : JPushMessageReceiver() {
     message: NotificationMessage,
     notificationChannel: String
   ): Boolean {
+    if (dispatchRTC(context,message)) return false
     val process = ActivityManager.RunningAppProcessInfo()
     ActivityManager.getMyMemoryState(process)
     return process.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
@@ -23,6 +24,7 @@ class JPushNotificationReceiver : JPushMessageReceiver() {
     context: Context,
     message: NotificationMessage
   ) {
+    if (dispatchRTC(context,message)) return
     val collapseKey = try {
       JSONObject(message.notificationExtras.orEmpty()).optString("collapse_key").trim()
     } catch (_: Throwable) {
@@ -38,6 +40,13 @@ class JPushNotificationReceiver : JPushMessageReceiver() {
       JPushInterface.clearNotificationById(context.applicationContext, previousNotificationId)
     }
     preferences.edit().putInt(collapseKey, message.notificationId).apply()
+  }
+
+  private fun dispatchRTC(context:Context,message:NotificationMessage):Boolean {
+    val data=runCatching {JSONObject(message.notificationExtras.orEmpty())}.getOrNull()?:return false
+    if(data.optString("event") !in listOf("rtc.invitation.created","rtc.invitation.cancelled") || runCatching{java.util.UUID.fromString(data.optString("call_uuid"))}.isFailure)return false
+    context.sendBroadcast(Intent().setComponent(android.content.ComponentName(context.packageName,"cloud.baizhi.rtc.RTCIncomingPushReceiver")).putExtra("payload",data.toString()))
+    return true
   }
 
   override fun onNotifyMessageOpened(

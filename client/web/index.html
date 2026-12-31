@@ -5,6 +5,7 @@
     <link rel="icon" type="image/webp" href="/favicon.webp" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>即应 AI 企业 IM</title>
+    <link rel="stylesheet" href="/src/startup.css" />
     <meta
       name="description"
       content="即应是面向企业团队的 AI 原生即时通讯与协作平台，提供企业聊天、AI 助手、通讯录、项目管理和任务协作能力。"
@@ -31,7 +32,12 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="client-startup-loading" role="status" aria-live="polite">
+        <span class="client-startup-spinner" aria-hidden="true"></span>
+        <p>正在打开即应…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

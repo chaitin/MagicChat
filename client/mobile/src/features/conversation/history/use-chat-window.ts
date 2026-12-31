@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useCallback, useState } from "react"
 import { Alert } from "react-native"
 import type { ClientConversation } from "@/core/models"
 import { useTargetMessageNavigation } from "../messages/use-target-message-navigation"
@@ -12,7 +12,9 @@ export function useChatWindow(
   resetInput: () => void,
 ) {
   const [anchor, setAnchor] = useState(initialMessageId)
-  const history = useSDKHistory(session, conversation, anchor)
+  // 只解除历史窗口，不清空高亮目标，也不碰输入框草稿。
+  const followLatest = useCallback(() => setAnchor(""), [])
+  const history = useSDKHistory(session, conversation, anchor, routeActive, followLatest)
   const [location, setLocation] = useState({ id: initialMessageId, request: 0 })
   function showLatest() {
     if (!anchor) return

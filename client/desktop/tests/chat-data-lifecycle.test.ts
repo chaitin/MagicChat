@@ -248,6 +248,12 @@ function fixture(focused = true) {
     get data() {
       return data
     },
+    async section(section: string, viewport: unknown = null) {
+      data.historyRef.current = viewport
+      props.activeSection = section
+      dirty = true
+      await flush()
+    },
     conversationRequests,
     messageRequests,
     contextRequests,
@@ -641,4 +647,51 @@ test("首次读取期间收到实时消息：取消旧读取后仍按首次加�
   )
   assert.deepEqual(f.readCalls, [4])
   assert.equal(f.data.selected.unreadCount, 0)
+})
+
+test("切换左侧标签后恢复聊天阅读锚点，底部阅读则继续停在底部", async (t) => {
+  const f = fixture()
+  t.after(f.cleanup)
+  await f.enter()
+  await f.messages()
+  await f.lists()
+  function viewport(height = 1000) {
+    const view = {
+      scrollTop: 0,
+      scrollHeight: height,
+      clientHeight: 200,
+      getBoundingClientRect: () => ({ top: 0, bottom: 200 }),
+      querySelectorAll: () => [
+        {
+          dataset: { messageId: "reading-anchor" },
+          getBoundingClientRect: () => ({
+            top: 310 - view.scrollTop,
+            bottom: 350 - view.scrollTop,
+          }),
+        },
+      ],
+    }
+    return view
+  }
+  const first = viewport()
+  f.data.historyRef.current = first
+  f.data.scrollToLatestMessage()
+  first.scrollTop = 300
+  f.data.updateHistoryScrollPosition(first)
+  await f.section("documents")
+  const restored = viewport()
+  await f.section("chat", restored)
+  await f.frame()
+  assert.equal(
+    restored.scrollTop,
+    300,
+    "must retain the visible message rather than jumping to the start",
+  )
+  restored.scrollTop = 800
+  f.data.updateHistoryScrollPosition(restored)
+  await f.section("contacts")
+  const withNewMessages = viewport(1200)
+  await f.section("chat", withNewMessages)
+  await f.frame()
+  assert.ok(withNewMessages.scrollTop >= 1000, "bottom readers should follow new messages")
 })

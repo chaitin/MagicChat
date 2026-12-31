@@ -22,8 +22,8 @@
   },
   "types": "./dist/typescript/index.d.ts",
   "scripts": {
-    "build:core": "node scripts/cargo.mjs build --locked --target wasm32-unknown-unknown --release && node scripts/copy.mjs",
-    "build": "npm run build:core && tsc",
+    "build:core": "node scripts/build-core.mjs",
+    "build": "npm run build:core && tsc && node scripts/build-portable.mjs",
     "check:api": "node scripts/check-api.mjs",
     "check:consumer": "tsc --ignoreConfig --noEmit --strict --skipLibCheck --module nodenext --target es2022 tests/api/consumer.mts tests/api/0.19.mts tests/api/0.20.mts tests/api/0.21.mts tests/api/0.22.mts tests/api/0.23.mts tests/api/0.24.mts",
     "test:electron": "node --test tests/electron-package.mjs",
@@ -31,6 +31,7 @@
     "test:web": "node tests/browser.mjs",
     "test:server": "node tests/server/run.mjs",
     "test:native": "cargo test --locked --release --manifest-path native/Cargo.toml",
+    "test:ios:sqlite": "node tests/ios-sqlite.mjs",
     "build:android": "npm run build:core && sh scripts/build-mobile.sh android && python3 scripts/package-mobile.py android",
     "build:ios": "npm run build:core && sh scripts/build-mobile.sh ios && python3 scripts/package-mobile.py ios",
     "bench:history": "node benchmarks/history.mjs",
@@ -39,11 +40,14 @@
   },
   "dependencies": {
     "@sqlite.org/sqlite-wasm": "3.55.0-build1",
+    "markdown-it": "14.4.1",
     "ws": "^8.21.0"
   },
   "devDependencies": {
+    "@types/markdown-it": "14.2.0",
     "@types/node": "^24.10.0",
     "@types/ws": "^8.18.0",
+    "esbuild": "0.27.4",
     "playwright-core": "^1.58.0",
     "prettier": "3.6.2",
     "typescript": "6.0.3"

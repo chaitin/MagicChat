@@ -1,3 +1,13 @@
+import { DocumentWorkspace } from "./document-workspace"
+import { MeetingWindow } from "./meeting-window"
+import { MeetingSettingsView } from "./meeting-settings-view"
+import { integrationErrorMessage } from "../../../shared/integration-error"
+import { documentWorkspacePath } from "../../../shared/document-workspace"
+import { createRTCDisplayMediaHandler, orderDisplaySources } from "./rtc-display-capture"
+import { DesktopRTCSystem } from "./rtc-system"
+import { bindRTCSystemLifecycle } from "./rtc-system-lifecycle"
+import { createRTCIncomingWindow } from "./rtc-incoming-window"
+import { RTC_SYSTEM_CHANNELS, type DesktopRTCSystemState } from "../shared/rtc-system"
 import { lstat, readFile, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import {
@@ -9,6 +19,7 @@ import {
   Menu,
   nativeImage,
   powerMonitor,
+  powerSaveBlocker,
   Notification as SystemNotification,
   session,
   screen,
@@ -95,6 +106,7 @@ let mainWindow: BrowserWindow | null = null
 let onChatDocumentGone: (() => void) | undefined
 const mainWindowMessages = new MainWindowMessages(() => mainWindow)
 const rendererEventChannels = new Set<string>([
+  RTC_SYSTEM_CHANNELS.action,
   DESKTOP_CHANNELS.screenCaptureChanged,
   DESKTOP_CHANNELS.openSettings,
   DESKTOP_CHANNELS.requestSignOut,
@@ -143,6 +155,7 @@ function createWindow() {
       sandbox: true,
       nodeIntegration: false,
       webSecurity: true,
+      backgroundThrottling: false,
     },
   })
   mainWindow = window
@@ -248,7 +261,6 @@ function requestQuit() {
 }
 
 function quitApp() {
-  isQuitting = true
   app.quit()
 }
 
@@ -356,6 +368,15 @@ void app.whenReady().then(async () => {
     if (!app.isPackaged) app.dock?.setIcon(developmentDockIconPath)
     await app.dock?.show()
   }
+  const documentWorkspace = new DocumentWorkspace(
+    () => mainWindow,
+    path.join(__dirname, "../preload/documentWorkspace.cjs"),
+    () => auth.getAppSettings().then((settings) => settings.theme),
+  )
+  const meetingWindow = new MeetingWindow(() =>
+    auth.getAppSettings().then((settings) => settings.theme),
+  )
+  const meetingSettings = new MeetingSettingsView()
   let notificationSettings: NotificationSettings = DEFAULT_NOTIFICATION_SETTINGS
   let activeConversation: { targetId: string; conversationId: string } | null = null
   const activeNotifications = new Set<SystemNotification>()
@@ -465,6 +486,41 @@ void app.whenReady().then(async () => {
   })
   app.on("browser-window-focus", () => auth.refreshPushPresence())
   app.on("browser-window-blur", () => auth.refreshPushPresence())
+  const suspendPresence = () => {
+    desktopUnavailable = true
+    auth.refreshPushPresence()
+  }
+  const resumePresence = () => {
+    desktopUnavailable = false
+    auth.refreshPushPresence()
+  }
+  powerMonitor.on("lock-screen", suspendPresence)
+  powerMonitor.on("suspend", suspendPresence)
+  powerMonitor.on("unlock-screen", resumePresence)
+  powerMonitor.on("resume", resumePresence)
+  const rtcSystem = new DesktopRTCSystem({
+    isActiveTarget: (id) => auth.isActiveTarget(id),
+    createWindow: (call, action, closed) =>
+      createRTCIncomingWindow(
+        path.join(__dirname, "../preload/rtcIncoming.cjs"),
+        call,
+        action,
+        closed,
+      ),
+    preventSleep: () => powerSaveBlocker.start("prevent-app-suspension"),
+    allowSleep: (id) => {
+      if (powerSaveBlocker.isStarted(id)) powerSaveBlocker.stop(id)
+    },
+    backgroundThrottling: (enabled) => {
+      if (mainWindow && !mainWindow.isDestroyed())
+        mainWindow.webContents.setBackgroundThrottling(enabled)
+    },
+    action: (event) => {
+      showMainWindow()
+      mainWindowMessages.send(RTC_SYSTEM_CHANNELS.action, event)
+    },
+  })
+  const disposeRTCSystemLifecycle = bindRTCSystemLifecycle(rtcSystem, () => mainWindow)
   const mediaPreview = new MediaPreviewWindow(
     path.join(__dirname, "../preload/mediaPreview.cjs"),
     path.join(__dirname, "../renderer/index.html"),
@@ -579,6 +635,19 @@ void app.whenReady().then(async () => {
       }),
     )
   }
+  handleIpc(RTC_SYSTEM_CHANNELS.sync, async (input) => {
+    rtcSystem.sync(input as DesktopRTCSystemState)
+    return null
+  })
+  handleIpc(RTC_SYSTEM_CHANNELS.clear, async (input) => {
+    if (
+      isRecord(input) &&
+      typeof input.targetId === "string" &&
+      typeof input.controllerId === "string"
+    )
+      rtcSystem.clear(input.targetId, input.controllerId)
+    return null
+  })
   ipcMain.on(DESKTOP_CHANNELS.rendererReady, (event, channel: unknown, ready: unknown) => {
     if (
       typeof channel !== "string" ||
@@ -734,11 +803,19 @@ void app.whenReady().then(async () => {
     }),
   )
   registerMediaIpc({ handle: handleIpc, auth, mediaPreview })
+  auth.setMeetingPresenceReader((targetId, configuration, offset) =>
+    meetingSettings.activeMeetings({ ...auth.documentWorkspaceCredentials(targetId), launch: async () => configuration }, offset),
+  )
   registerAccountDataIpc({
     handle: handleIpc,
     auth,
     selectedMessageFiles,
     getMainWindow: () => mainWindow,
+    onMeetingLaunch: (targetId, launch) => {
+      if (auth.isActiveTarget(targetId)) meetingWindow.rememberConfiguration(targetId, launch)
+    },
+    readActiveMeetings: (targetId, offset) =>
+      meetingSettings.activeMeetings(auth.documentWorkspaceCredentials(targetId), offset),
   })
   registerContactIpc({
     handle: handleIpc,
@@ -784,16 +861,101 @@ void app.whenReady().then(async () => {
     handle: handleIpc,
     auth,
     getMainWindow: () => mainWindow,
+    onDocumentsEnabled: (targetId) => {
+      // Info is also available before sign-in; only a current account may warm.
+      void Promise.resolve()
+        .then(() => documentWorkspace.warm(auth.documentWorkspaceCredentials(targetId)))
+        .catch(() => undefined)
+    },
     onSignOut: () => {
       activeConversation = null
       invalidateCaptures()
       clearUnreadAttention()
       taskWindows.closeAll()
+      documentWorkspace.closeAll()
+      meetingWindow.closeAll()
+      meetingSettings.close()
     },
+  })
+  handleIpc(DESKTOP_CHANNELS.layoutDocuments, async (input) => {
+    if (
+      !isRecord(input) ||
+      typeof input.targetId !== "string" ||
+      (input.bounds !== null && !isRecord(input.bounds))
+    )
+      throw new AuthFailure("invalid_request", "文档区域无效")
+    auth.documentWorkspaceCredentials(input.targetId)
+    return documentWorkspace.layout(
+      input.targetId,
+      input.bounds as import("./document-workspace").WorkspaceBounds | null,
+    )
+  })
+  handleIpc(DESKTOP_CHANNELS.openDocuments, async (input) => {
+    if (!isRecord(input)) throw new AuthFailure("invalid_request", "文档请求无效")
+    const target = {
+      projectId: input.projectId as string | undefined,
+      documentId: input.documentId as string | undefined,
+      documentType: input.documentType as string | undefined,
+      integrationId: input.integrationId as string | undefined,
+      resourceId: input.resourceId as string | undefined,
+    }
+    documentWorkspacePath(target)
+    if (!isRecord(input.bounds)) throw new AuthFailure("invalid_request", "文档区域尺寸无效")
+    return documentWorkspace.open(auth.documentWorkspaceCredentials(input.targetId), {
+      ...target,
+      bounds: input.bounds as unknown as import("./document-workspace").WorkspaceBounds,
+    })
   })
   handleIpc(DESKTOP_CHANNELS.openHomepage, async () => {
     await shell.openExternal(JIYING_HOMEPAGE)
     return null
+  })
+  handleIpc(DESKTOP_CHANNELS.meetingPreferences, async (input) => {
+    if (
+      !isRecord(input) ||
+      typeof input.targetId !== "string" ||
+      (input.change !== undefined && !isRecord(input.change))
+    )
+      throw new AuthFailure("invalid_request", "会议设置无效")
+    try {
+      const credentials = auth.documentWorkspaceCredentials(input.targetId)
+      return await meetingSettings.preferences(
+        {
+          ...credentials,
+          launch: async () => {
+            const configuration = await credentials.launch()
+            await credentials.assertCurrent()
+            meetingWindow.rememberConfiguration(credentials.targetId, configuration)
+            return configuration
+          },
+        },
+        input.change as import("../shared/desktop").MeetingNotificationPreferences | undefined,
+      )
+    } catch (error) {
+      if (error instanceof AuthFailure) throw error
+      throw new AuthFailure(
+        "meeting_preferences_failed",
+        integrationErrorMessage(error, "会议通知设置暂不可用，请重试"),
+      )
+    }
+  })
+  handleIpc(DESKTOP_CHANNELS.openMeeting, async (input) => {
+    if (
+      !isRecord(input) ||
+      typeof input.targetId !== "string" ||
+      (input.path !== undefined && typeof input.path !== "string") ||
+      (input.params !== undefined &&
+        (!isRecord(input.params) ||
+          !Object.values(input.params).every((value) => typeof value === "string")))
+    )
+      throw new AuthFailure("invalid_request", "会议入口无效")
+    const targetId = input.targetId
+    const credentials = auth.documentWorkspaceCredentials(targetId)
+    return meetingWindow.open(
+      credentials,
+      input.path,
+      input.params as Record<string, string> | undefined,
+    )
   })
   handleIpc(DESKTOP_CHANNELS.openExternalLink, async (input) => {
     if (
@@ -903,6 +1065,8 @@ void app.whenReady().then(async () => {
     await auth.setTheme(theme)
     mediaPreview.notifyThemeChanged(theme)
     taskWindows.notifyThemeChanged(theme)
+    await documentWorkspace.syncTheme(theme).catch(() => undefined)
+    await meetingWindow.syncTheme(theme).catch(() => undefined)
     return null
   })
   handleIpc(DESKTOP_CHANNELS.setContentZoom, async (input) => {
@@ -1019,13 +1183,44 @@ void app.whenReady().then(async () => {
       details.isMainFrame,
     ),
   )
+  session.defaultSession.setDisplayMediaRequestHandler(
+    createRTCDisplayMediaHandler({
+      platform: process.platform,
+      isMainFrame: (frame) => frame === mainWindow?.webContents.mainFrame,
+      selectSource: async () => {
+        const { desktopCapturer, dialog } = await import("electron")
+        const sources = orderDisplaySources(
+          await desktopCapturer.getSources({ types: ["screen", "window"] }),
+        ).slice(0, 8)
+        if (sources.length === 0) return undefined
+        const { response } = await dialog.showMessageBox(mainWindow!, {
+          type: "question",
+          title: "共享屏幕",
+          message: "选择要共享的屏幕或窗口",
+          buttons: [...sources.map((source) => source.name), "取消"],
+          cancelId: sources.length,
+          defaultId: sources.length,
+        })
+        return sources[response]
+      },
+    }),
+    { useSystemPicker: true },
+  )
   session.defaultSession.on("will-download", (event) => event.preventDefault())
 
   createWindow()
   createTray()
   app.on("activate", showMainWindow)
+  app.prependListener("before-quit", (event) => {
+    if (!documentWorkspace.canClose() || !meetingWindow.canQuit()) event.preventDefault()
+  })
   let waitingForCleanup = false
   function beforeQuit(event: Electron.Event) {
+    if (event.defaultPrevented) return
+    documentWorkspace.closeAll()
+    meetingWindow.closeAll()
+    meetingSettings.close()
+    disposeRTCSystemLifecycle()
     if (waitingForCleanup) {
       event.preventDefault()
       return
@@ -1102,7 +1297,8 @@ function getSystemInfo(): SystemInfo {
   return { type, version: process.getSystemVersion(), architecture: process.arch }
 }
 
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
+  if (event.defaultPrevented) return
   isQuitting = true
   tray?.destroy()
   tray = null

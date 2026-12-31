@@ -82,6 +82,7 @@ type messageReplyToResponse struct {
 }
 
 type messageResponse struct {
+	ContentVersion   int64                       `json:"content_version"`
 	Summary          string                      `json:"summary,omitempty" example:"[表情] 🥳"`
 	ClientMessageID  string                      `json:"client_message_id" example:"9c08f2dd-0af6-4e99-b486-2f0c841822be"`
 	Body             json.RawMessage             `json:"body,omitempty" swaggertype:"object"`
@@ -167,6 +168,8 @@ type markdownMessageBody struct {
 }
 
 type cardMessageBody struct {
+	Format      string `json:"format,omitempty"`
+	Source      string `json:"source,omitempty"`
 	Description string `json:"description"`
 	Title       string `json:"title"`
 	Type        string `json:"type"`
@@ -630,7 +633,7 @@ func newRealtimeMessageChoiceState(value messageapp.ChoiceState) realtimeMessage
 		options[index] = realtimeMessageChoiceOptionState{ID: option.ID, ResponseCount: option.ResponseCount}
 	}
 	return realtimeMessageChoiceState{
-		MyOptionIDs: []string{}, Options: options, ResponseCount: value.ResponseCount,
+		Private: value.Private, MyOptionIDs: []string{}, Options: options, ResponseCount: value.ResponseCount,
 	}
 }
 
@@ -660,6 +663,7 @@ type messageChoiceUpdatedEventPayload struct {
 }
 
 type realtimeMessageChoiceState struct {
+	Private       bool                               `json:"-"`
 	MyOptionIDs   []string                           `json:"my_option_ids"`
 	Options       []realtimeMessageChoiceOptionState `json:"options"`
 	ResponseCount int64                              `json:"response_count"`
@@ -702,4 +706,14 @@ func realtimeConversationMemberChoiceReceivedEvent(conversationID string, lastCh
 		ConversationID: conversationID,
 		LastChoiceSeq:  lastChoiceSeq,
 	})
+}
+
+func (v realtimeMessageChoiceState) MarshalJSON() ([]byte, error) {
+	if v.Private {
+		return json.Marshal(struct {
+			MyOptionIDs []string `json:"my_option_ids"`
+		}{MyOptionIDs: v.MyOptionIDs})
+	}
+	type public realtimeMessageChoiceState
+	return json.Marshal(public(v))
 }

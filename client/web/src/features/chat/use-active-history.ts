@@ -54,7 +54,8 @@ export function useActiveHistory(
     ensureConversationMessages,
   ])
   const visibleSeq = activeMessageState?.page?.newestSeq
-  const hasGap = activeMessageState?.page?.hasMoreAfter
+  const hasGap =
+    activeMessageState?.page?.hasMoreAfter || activeMessageState?.syncPending
   const activeConversationHasUnreadProgress = Boolean(
     activeConversation &&
     (activeConversation.unreadCount > 0 ||

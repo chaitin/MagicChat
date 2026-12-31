@@ -150,3 +150,71 @@ func newTestProvider(t *testing.T, endpoint string) *Provider {
 	}
 	return result
 }
+
+func TestRTCCancelWakesNativeBackgroundHandlerSilently(t *testing.T) {
+	var payload map[string]any
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || r.ProtoMajor != 2 {
+			t.Error("expected TLS HTTP/2 APNs delivery")
+		}
+		if r.Header.Get("apns-push-type") != "background" || r.Header.Get("apns-priority") != "5" {
+			t.Error("cancellation must use background APNs delivery")
+		}
+		if r.Header.Get("apns-topic") != "cloud.baizhi.chat" {
+			t.Error("cancellation must use the ordinary notification topic")
+		}
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		w.WriteHeader(200)
+	}))
+	server.EnableHTTP2 = true
+	server.StartTLS()
+	defer server.Close()
+	p := newTestProvider(t, server.URL)
+	p.httpClient = server.Client()
+	_, err := p.Send(t.Context(), provider.Notification{Token: strings.Repeat("ab", 32), Platform: "ios", Environment: "production", Event: "rtc.invitation.cancelled", CallUUID: "4f8f9f84-1302-4c40-af80-5d37bb7f3f6c", GrantID: "grant", EventID: "cancellation-event", Title: "即应来电", Body: "来电已结束"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload["event"] != "rtc.invitation.cancelled" || payload["call_uuid"] != "4f8f9f84-1302-4c40-af80-5d37bb7f3f6c" || payload["grant_id"] != "grant" || payload["event_id"] != "cancellation-event" {
+		t.Fatal("native cancellation identifiers missing", payload)
+	}
+	aps := payload["aps"].(map[string]any)
+	if _, exists := aps["sound"]; exists {
+		t.Fatal("cancel made another ringing sound")
+	}
+	if aps["content-available"] != float64(1) || aps["alert"] != nil {
+		t.Fatal(aps)
+	}
+}
+
+func TestVoIPUsesSeparateTopicAndRequiresLiveInitialInvitation(t *testing.T) {
+	var captured *http.Request
+	var payload map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		captured = r.Clone(r.Context())
+		_ = json.NewDecoder(r.Body).Decode(&payload)
+		w.WriteHeader(200)
+	}))
+	defer server.Close()
+	p := newTestProvider(t, server.URL)
+	n := provider.Notification{TokenKind: "voip", CallUUID: "4f8f9f84-1302-4c40-af80-5d37bb7f3f6c", CallExpiresAt: p.now().Add(25 * time.Second).UnixMilli(), EventID: "event", Token: strings.Repeat("ab", 32), Platform: "ios", Environment: "development", Event: "rtc.invitation.created", GrantID: "grant", RouteToken: "opaque", ExpiresAt: p.now().Add(25 * time.Second)}
+	if _, err := p.Send(t.Context(), n); err != nil {
+		t.Fatal(err)
+	}
+	if captured.Header.Get("apns-topic") != "cloud.baizhi.chat.voip" || captured.Header.Get("apns-push-type") != "voip" || captured.Header.Get("apns-priority") != "10" {
+		t.Fatalf("headers=%+v", captured.Header)
+	}
+	aps := payload["aps"].(map[string]any)
+	if aps["content-available"] != float64(1) || aps["alert"] != nil || aps["sound"] != nil || payload["call_uuid"] != n.CallUUID || payload["route_token"] != "opaque" {
+		t.Fatalf("payload=%+v", payload)
+	}
+	n.Event = "rtc.invitation.cancelled"
+	if _, err := p.Send(t.Context(), n); err == nil {
+		t.Fatal("VoIP cancellation accepted")
+	}
+	n.Event = "rtc.invitation.created"
+	n.CallExpiresAt = p.now().UnixMilli()
+	if _, err := p.Send(t.Context(), n); err == nil {
+		t.Fatal("expired VoIP accepted")
+	}
+}

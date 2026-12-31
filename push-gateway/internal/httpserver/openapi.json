@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "MagicChat Push Gateway API",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "description": "Anonymous capability-based push gateway. JSON APIs return {success:true,data:...} on success and {success:false,error:{code,message}} on failure; 204 responses have no body."
   },
   "components": {
@@ -42,11 +42,12 @@
   "paths": {
     "/api/v1/installations": {"post": {"summary": "Register an app installation", "responses": {"201": {"description": "Registered"}}}},
     "/api/v1/installations/{installation_id}/provider-token": {"put": {"summary": "Rotate a provider token", "responses": {"204": {"description": "Updated"}}}},
+    "/api/v1/installations/{installation_id}/voip-token": {"put": {"summary": "Register or revoke the installation's independent iOS VoIP token", "security": [{"installationToken": []}], "parameters": [{"name": "installation_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["provider_token"], "properties": {"provider_token": {"type": "string", "description": "Empty string revokes only VoIP; environment is inherited from the installation"}}}}}}, "responses": {"204": {"description": "Updated"}, "401": {"description": "Installation authentication required"}}}},
     "/api/v1/installations/{installation_id}/active-grant": {"post": {"summary": "Replace the active grant", "responses": {"201": {"description": "Created"}}}},
     "/api/v1/grants/{grant_id}/status": {"get": {"summary": "Read installation-scoped delivery diagnostics without tokens or message content", "security": [{"installationToken": []}], "parameters": [{"name": "grant_id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}], "responses": {"200": {"description": "Grant, installation, provider/environment and latest job status; accepted is not a handset delivery receipt"}, "401": {"description": "Installation management authentication required"}, "404": {"description": "Grant not found"}}}},
     "/api/v1/grants/{grant_id}/renew": {"post": {"summary": "Renew an active grant", "responses": {"200": {"description": "Renewed"}}}},
     "/api/v1/grants/{grant_id}": {"delete": {"summary": "Revoke a grant", "responses": {"204": {"description": "Revoked"}}}},
-    "/api/v1/grants/{grant_id}/notifications": {"post": {"summary": "Enqueue a quota-charged notification", "security": [{"grantToken": [], "serverKey": []}], "responses": {"202": {"description": "Accepted"}, "401": {"description": "Grant or server authentication failed"}, "403": {"description": "Server disabled"}, "429": {"description": "Rate or daily quota exceeded"}}}},
+    "/api/v1/grants/{grant_id}/notifications": {"post": {"summary": "Enqueue a notification", "description": "Events: message.created, rtc.invitation.created, rtc.invitation.cancelled. RTC uses a fixed invitation collapse_key and at most 30s TTL. Optional call_uuid (invitation UUID), event_id (UUID), call_expires_at (Unix milliseconds) retain the absolute deadline. prefer_voip=true is allowed only for initial rtc.invitation.created; it selects a registered VoIP token or falls back to ordinary alert. One initial call per grant/server/call_uuid is accepted. Cancellation uses ordinary delivery and can bypass exhausted quota for an existing call.", "security": [{"grantToken": [], "serverKey": []}], "responses": {"202": {"description": "Accepted"}, "401": {"description": "Grant or server authentication failed"}, "403": {"description": "Server disabled"}, "429": {"description": "Rate or daily quota exceeded"}}}},
     "/api/admin/v1/session": {
       "post": {"summary": "Create an admin session", "responses": {"200": {"description": "Authenticated"}}},
       "get": {"summary": "Read the admin session", "security": [{"adminSession": []}], "responses": {"200": {"description": "Authenticated"}}},

@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["app-entry.tsx", "../../expo-env.d.ts", "../android/env.d.ts"],
+  "exclude": []
+}

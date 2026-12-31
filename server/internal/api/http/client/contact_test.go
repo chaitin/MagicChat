@@ -140,6 +140,7 @@ func TestContactAPIListsUsers(t *testing.T) {
 }
 
 type contactServiceStub struct {
+	contactapp.ClientService
 	listCommand    contactapp.ListCommand
 	listResult     contactapp.ListResult
 	listErr        error

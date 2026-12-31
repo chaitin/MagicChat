@@ -63,6 +63,7 @@ func New(db *gorm.DB, service *gateway.Service, options ...Options) *echo.Echo {
 	v1.Use(noStore)
 	v1.POST("/installations", server.registerInstallation)
 	v1.PUT("/installations/:installation_id/provider-token", server.updateProviderToken)
+	v1.PUT("/installations/:installation_id/voip-token", server.updateVoIPToken)
 	v1.POST("/installations/:installation_id/active-grant", server.createActiveGrant)
 	v1.POST("/grants/:grant_id/renew", server.renewGrant)
 	v1.GET("/grants/:grant_id/status", server.deliveryStatus)
@@ -115,6 +116,19 @@ func (s *Server) updateProviderToken(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+func (s *Server) updateVoIPToken(c echo.Context) error {
+	var request struct {
+		ProviderToken string `json:"provider_token"`
+	}
+	if err := decodeJSON(c, &request); err != nil {
+		return err
+	}
+	if err := s.gateway.UpdateVoIPToken(c.Request().Context(), c.Param("installation_id"), installationToken(c), request.ProviderToken); err != nil {
+		return err
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
 func (s *Server) createActiveGrant(c echo.Context) error {
 	credential, err := s.gateway.CreateActiveGrant(
 		c.Request().Context(), c.Param("installation_id"), installationToken(c),
@@ -149,10 +163,14 @@ func (s *Server) revokeGrant(c echo.Context) error {
 }
 
 type enqueueNotificationRequest struct {
-	Event       string `json:"event"`
-	RouteToken  string `json:"route_token"`
-	CollapseKey string `json:"collapse_key"`
-	TTLSeconds  int    `json:"ttl_seconds"`
+	PreferVoIP    bool   `json:"prefer_voip"`
+	CallUUID      string `json:"call_uuid"`
+	CallExpiresAt int64  `json:"call_expires_at"`
+	EventID       string `json:"event_id"`
+	Event         string `json:"event"`
+	RouteToken    string `json:"route_token"`
+	CollapseKey   string `json:"collapse_key"`
+	TTLSeconds    int    `json:"ttl_seconds"`
 }
 
 func (s *Server) enqueueNotification(c echo.Context) error {
@@ -162,6 +180,7 @@ func (s *Server) enqueueNotification(c echo.Context) error {
 	}
 	result, err := s.gateway.EnqueueNotification(c.Request().Context(), c.Param("grant_id"), bearerToken(c), c.Request().Header.Get("X-MagicChat-Server-Key"), gateway.NotificationInput{
 		Event: request.Event, RouteToken: request.RouteToken,
+		PreferVoIP: request.PreferVoIP, CallUUID: request.CallUUID, CallExpiresAt: request.CallExpiresAt, EventID: request.EventID,
 		CollapseKey: request.CollapseKey, TTLSeconds: request.TTLSeconds,
 		IdempotencyKey: c.Request().Header.Get("Idempotency-Key"),
 	})

@@ -20,6 +20,9 @@ func AppendMessagesTx(tx *gorm.DB, conversation *Conversation, messages ...*Mess
 		if err := tx.Create(message).Error; err != nil {
 			return err
 		}
+		if err := indexUIMessageTx(tx, message); err != nil {
+			return err
+		}
 	}
 	last := messages[len(messages)-1]
 	result := tx.Model(&Conversation{}).Where("id = ?", conversation.ID).Updates(map[string]any{

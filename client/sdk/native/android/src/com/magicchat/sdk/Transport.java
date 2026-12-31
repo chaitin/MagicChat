@@ -91,6 +91,7 @@ final class Transport {
         return new Request.Builder()
                 .url(base + path)
                 .header("X-MagicChat-Native-Session", "2")
+                .header("X-MagicChat-UI-Version", "1")
                 .header("Authorization", "Bearer " + credential.getString("token"));
     }
 
@@ -101,6 +102,18 @@ final class Transport {
     }
 
     private String fetch(String path, String method, RequestBody content, boolean retry) throws Exception {
+        return fetch(path, method, content, retry, null, 0);
+    }
+    void downloadApplicationFile(String path, java.io.File destination, long limit) throws Exception {
+        try {
+            verify();
+            fetch(path, "GET", (RequestBody)null, true, destination, limit);
+        } catch (InvalidSession error) {
+            clearCredentials();
+            throw error;
+        }
+    }
+    private String fetch(String path, String method, RequestBody content, boolean retry, java.io.File destination, long limit) throws Exception {
         if (signedOut)
             throw new InvalidSession();
         if (retry)
@@ -126,6 +139,23 @@ final class Transport {
                     throw new IOException();
                 if (res.body() == null)
                     throw new IOException();
+                if (destination != null) {
+                    if (!res.isSuccessful()) throw new IOException(res.code() == 403 ? "forbidden" : res.code() == 404 ? "not_found" : "network");
+                    if (res.body().contentLength() > limit) throw new IOException("request_too_large");
+                    try (java.io.InputStream input = res.body().byteStream(); java.io.OutputStream output = new java.io.FileOutputStream(destination)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        long bytes = 0;
+                        for (int n; (n = input.read(buffer)) != -1;) {
+                            bytes += n;
+                            if (bytes > limit) throw new IOException("request_too_large");
+                            output.write(buffer, 0, n);
+                        }
+                    } catch (Exception error) {
+                        destination.delete();
+                        throw error;
+                    }
+                    return "";
+                }
                 return res.body().string();
             }
             if (path.equals("/me/deactivation") && res.body() != null) {
@@ -143,7 +173,7 @@ final class Transport {
         if (!retry || path.equals("/auth/logout"))
             throw new InvalidSession();
         renew(used, true);
-        return fetch(path, method, content, false);
+        return fetch(path, method, content, false, destination, limit);
     }
 
     private void renew(JSONObject used, boolean force) throws Exception {

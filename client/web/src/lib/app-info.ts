@@ -17,6 +17,7 @@ type ClientInfoErrorEnvelope = {
 }
 
 type ClientInfoResponse = {
+  documents_enabled?: boolean
   app_name?: string
   authenticated?: boolean
   email_code_login_enabled?: boolean
@@ -37,6 +38,7 @@ export type AppInfoThirdPartyProvider = {
 }
 
 export type AppInfo = {
+  documentsEnabled?: boolean
   appName: string
   authenticated: boolean
   emailCodeLoginEnabled: boolean
@@ -47,6 +49,7 @@ export type AppInfo = {
 }
 
 export const defaultAppInfo: AppInfo = {
+  documentsEnabled: false,
   appName: "即应",
   authenticated: false,
   emailCodeLoginEnabled: false,
@@ -112,6 +115,7 @@ function normalizeClientInfo(info: ClientInfoResponse | undefined): AppInfo {
   )
 
   return {
+    documentsEnabled: info.documents_enabled === true,
     appName: info.app_name,
     authenticated: info.authenticated === true,
     emailCodeLoginEnabled: info.email_code_login_enabled === true,

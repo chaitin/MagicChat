@@ -1,0 +1,102 @@
+[
+  {
+    "url": "https://example.com/%E9",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%FF",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%80",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%C2",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%ED%A0%80",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%C0%AF",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%E9%9B%AA",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/?q=%E9#%FF",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%20",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%250a",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%25C2%2580",
+    "valid": true
+  },
+  {
+    "url": "https://example.com/%",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%0",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%zz",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/?q=%zz",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/#%zz",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%00",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%0a",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%1F",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%7f",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%5c",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%C2%80",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%c2%9f",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%E9%0a",
+    "valid": false
+  },
+  {
+    "url": "https://example.com/%FF%5c",
+    "valid": false
+  }
+]

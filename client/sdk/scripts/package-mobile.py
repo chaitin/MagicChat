@@ -1,5 +1,6 @@
 """将本仓库构建的原生库封装为 Android AAR 和本地 Swift Package。"""
 import os
+import json
 from pathlib import Path
 import plistlib
 import shutil

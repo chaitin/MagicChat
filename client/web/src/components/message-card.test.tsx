@@ -1,3 +1,4 @@
+import { normalizeClientMessageBody } from "@/lib/client-api/message-normalizers"
 import { render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { describe, expect, it } from "vitest"
@@ -152,6 +153,46 @@ describe("MessageCard", () => {
     ).not.toBeInTheDocument()
   })
 })
+
+it.each([
+  ["rich", "native", "在线文档"],
+  ["xlsx", "native", "在线表格"],
+  ["pptx", "native", "在线幻灯片"],
+  ["docx", "upload", "Word 文档"],
+  ["xlsx", "upload", "Excel 表格"],
+  ["pptx", "upload", "PowerPoint 演示文稿"],
+  ["md", undefined, "Markdown 文档"],
+  ["pdf", undefined, "PDF 文档"],
+] as const)(
+  "document card shows %s/%s with its own type and keeps its resource target",
+  (format, source, label) => {
+    const normalized = normalizeClientMessageBody({
+      type: "card",
+      title: "一份很长的产品规划与团队协作文件",
+      description: label,
+      url: "/documents/external/docs/roadmap",
+      format,
+      source,
+    })
+    if (normalized.type !== "card")
+      throw new Error("document card was not normalized")
+    expect(normalized.format).toBe(format)
+    expect(normalized.source).toBe(source)
+    const { container } = renderCard(normalized)
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(container.querySelector("[data-resource-card]")).not.toBeNull()
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "href",
+      "/documents/external/docs/roadmap"
+    )
+    expect(screen.getByRole("link")).toHaveAttribute("target", "_blank")
+    expect(screen.getByRole("link")).toHaveAttribute(
+      "rel",
+      "noopener noreferrer"
+    )
+    expect(screen.getByText("打开文档")).toBeInTheDocument()
+  }
+)
 
 function renderCard(card: ClientCardMessageBody) {
   return render(

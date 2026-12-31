@@ -32,6 +32,10 @@ coverage/
 *.out
 coverage.out
 
+# Local RTC raw measurements and generated media
+/artifacts/
+__pycache__/
+
 # Local binaries and temporary files
 /bin/
 /tmp/
@@ -49,3 +53,7 @@ openspec/
 .qoder
 .monkeycode/
 .ohmyagent/
+
+# Generated shared WASM host assets
+/client/mobile/public/sdk/
+/client/mobile/modules/client-sdk/ios/build/

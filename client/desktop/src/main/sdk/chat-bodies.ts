@@ -1,5 +1,8 @@
 import { parseContactLink } from "../../../../shared/contact-links.ts"
 import { parseTaskLink } from "../../../../shared/task-links.ts"
+import { parseDocumentLink } from "../../../../shared/document-workspace.ts"
+import { normalizeMeetingReference } from "../../../../shared/meeting-reference.ts"
+import { normalizeDocumentCardMetadata } from "../../../../sdk/typescript/document-card.ts"
 import { isSafeWebUrl } from "../../shared/desktop.ts"
 import { normalizeSingleLinkMessageURL, projectIdFromCardURL } from "../../shared/message-link.ts"
 import type { RichBody } from "../../shared/sdk-chat.ts"
@@ -19,19 +22,24 @@ export function draftLink(message: string) {
 // 不把原始记录、任意协议或任意站内路径交给渲染进程。
 export function richBody(body: RichBody | Link): RichBody | undefined {
   switch (body.type) {
+    case "ui":
+      return body
     case "link":
       if (webAddress(body.url))
         return { type: "link", title: body.title || body.url, url: body.url }
       return
     case "card": {
       const { title, description, url } = body
+      const rtc = normalizeMeetingReference(body.rtc)
       if (
         webAddress(url) ||
+        parseDocumentLink(url) ||
+        (rtc && url === `/meetings/${rtc.session_id}`) ||
         parseContactLink(url) ||
         parseTaskLink(url) ||
         projectIdFromCardURL(url)
       )
-        return { type: "card", title, description, url }
+        return { type: "card", title, description, url, ...normalizeDocumentCardMetadata(body), ...(rtc ? { rtc } : {}) }
       return
     }
     case "choice":

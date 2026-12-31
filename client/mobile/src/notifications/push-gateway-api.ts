@@ -100,6 +100,12 @@ export async function updatePushProviderToken(
   )
 }
 
+export async function updatePushVoIPToken(installationId: string, managementToken: string, token: string, options: { fetcher?: ApiFetch } = {}) {
+ await gatewayRequest(`/api/v1/installations/${encodeURIComponent(installationId)}/voip-token`, {
+  authorization: `Installation ${managementToken}`, body: JSON.stringify({provider_token: token}), fetcher: options.fetcher, method: "PUT",
+ })
+}
+
 export async function createActivePushGrant(
   installationId: string,
   managementToken: string,

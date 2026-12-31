@@ -35,6 +35,7 @@ describe("client app info", () => {
 
     expect(info).toEqual({
       appName: "星环协作",
+      documentsEnabled: false,
       authenticated: true,
       emailCodeLoginEnabled: true,
       oidcProviders: [

@@ -1,0 +1,56 @@
+appId: cloud.baizhi.chat
+---
+- launchApp
+- extendedWaitUntil:
+    visible: "单选确认"
+    timeout: 60000
+- tapOn: "单选确认"
+- tapOn: "选项1"
+- scrollUntilVisible:
+    element: "提交选择"
+    direction: DOWN
+- tapOn: "提交选择"
+- assertVisible: "已提交选择"
+- assertVisible: "提交次数：1"
+- tapOn: "单选直提"
+- tapOn: "选项2"
+- assertVisible: "已提交选择"
+- assertVisible: "提交次数：1"
+- tapOn: "多选"
+- tapOn: "选项1"
+- tapOn: "选项2"
+- scrollUntilVisible:
+    element: "提交选择"
+    direction: DOWN
+- tapOn: "提交选择"
+- assertVisible: "已提交选择"
+- assertVisible: "提交次数：1"
+- tapOn: "单选确认"
+- tapOn: "切换排列"
+- assertVisible: "选项1"
+- tapOn: "切换主题"
+- tapOn: "会议首页"
+- assertVisible: "语音会议"
+- assertVisible: "视频会议"
+- assertVisible: "预约会议"
+- assertVisible: "加入会议"
+- scrollUntilVisible:
+    element: "预约会议"
+    direction: DOWN
+- tapOn: "预约会议"
+- assertVisible: "打开操作：schedule"
+- scrollUntilVisible:
+    element: "加入会议"
+    direction: DOWN
+- tapOn: "加入会议"
+- assertVisible: "打开操作：join"
+- scrollUntilVisible:
+    element: "语音会议"
+    direction: UP
+- tapOn: "语音会议"
+- assertVisible: "打开操作：audio"
+- scrollUntilVisible:
+    element: "视频会议"
+    direction: DOWN
+- tapOn: "视频会议"
+- assertVisible: "打开操作：video"

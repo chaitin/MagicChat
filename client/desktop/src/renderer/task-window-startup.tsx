@@ -15,6 +15,10 @@ function TaskWindowShell({ children }: { children: ReactNode }) {
 export function TaskWindowLoading() {
   return (
     <TaskWindowShell>
+      <span
+        aria-hidden="true"
+        className="size-6 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
+      />
       <p role="status">正在打开任务…</p>
     </TaskWindowShell>
   )

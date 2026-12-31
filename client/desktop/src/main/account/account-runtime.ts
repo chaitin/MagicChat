@@ -9,6 +9,7 @@ import {
 import type { Session } from "electron"
 import type {
   AvatarRequest,
+ RTCRequestInput,
   AccountDataChangedEvent,
   AccountDataDomain,
   AccountDataSyncEvent,
@@ -121,6 +122,13 @@ export class AccountRuntime {
   async refreshAll() {
     this.assertInitialized()
     await this.synchronize()
+  }
+
+  async rtc(input: RTCRequestInput) {
+    if (this.closed || !this.client) throw new AuthFailure("stale_target", "账号已切换")
+    const result = await this.client.rtc(input.path, input.method, input.body, input.key, input.deviceId, input.ringDeviceId)
+    if (this.closed) throw new AuthFailure("stale_target", "账号已切换")
+    return result
   }
 
   async getProfile() {
@@ -849,6 +857,7 @@ export class AccountRuntime {
             ? credential
             : (previousToken) => credential(previousToken),
         synchronize: () => this.synchronize(),
+        onRTC: () => { if (!this.closed) this.input.onDataChanged({targetId:this.input.targetId,revision:++this.revision,domains:[],conversationIds:[],rtc:true}) },
         applyPresenceEvent: (event) => this.applyPresenceEvent(event),
         applyEvent: (event) => this.applyRealtimeEvent(event),
         onStateChange: (state, details) => {

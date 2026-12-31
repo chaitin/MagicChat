@@ -521,6 +521,13 @@ function AccountData({ children, workspace = false }: ProviderProps) {
     registerConversationMessageView,
     conversationMessageStatesRef
   )
+  useEffect(() => {
+    if (!sdkChat) return
+    for (const row of conversations) {
+      const state = conversationMessageStates[row.id]
+      if (state) sdkChat.reconcile(row.id, row.lastMessageSeq, state)
+    }
+  }, [sdkChat, conversations, conversationMessageStates])
   const consumeConversationMessageFocus = useCallback(
     (conversationId: string, requestKey: number) => {
       updateConversationMessageState(conversationId, (currentState) =>
@@ -567,7 +574,8 @@ function AccountData({ children, workspace = false }: ProviderProps) {
           messageId,
           optionIds,
         })
-        normalizeChoiceResponse(response, conversationId, messageId)
+        if (response.my_choice_version === undefined)
+          normalizeChoiceResponse(response, conversationId, messageId)
       } catch (error) {
         throw handleError(error, "提交选择失败")
       }
@@ -786,6 +794,7 @@ function AccountData({ children, workspace = false }: ProviderProps) {
           !sdk ||
           !state?.page ||
           state.viewMode === "history" ||
+          state.syncPending ||
           state.page.hasMoreAfter
         )
           return

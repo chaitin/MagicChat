@@ -14,6 +14,7 @@ import (
 )
 
 type Dependencies struct {
+	MessageAccess            MessageAttachmentAccess
 	DB                       *gorm.DB
 	Storage                  BlobStorage
 	Now                      func() time.Time
@@ -23,6 +24,7 @@ type Dependencies struct {
 }
 
 type Service struct {
+	messageAccess            MessageAttachmentAccess
 	db                       *gorm.DB
 	storage                  BlobStorage
 	now                      func() time.Time
@@ -49,6 +51,7 @@ func NewService(deps Dependencies) *Service {
 		largeExpireDays = DefaultLargeTemporaryExpireDays
 	}
 	return &Service{
+		messageAccess:            deps.MessageAccess,
 		db:                       deps.DB,
 		storage:                  deps.Storage,
 		now:                      now,
@@ -115,7 +118,22 @@ func (s *Service) UploadTemporary(ctx context.Context, cmd UploadTemporaryComman
 		CreatedAt: now,
 		ExpiresAt: expiresAt,
 	}
-	if err := s.db.WithContext(ctx).Create(&stored).Error; err != nil {
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&stored).Error; err != nil {
+			return err
+		}
+		if cmd.UIProtected {
+			return tx.Create(&store.MessageUIAsset{FileID: stored.ID, CreatedAt: now}).Error
+		}
+		return nil
+	}); err != nil {
+		if cmd.UIProtected {
+			if deleter, ok := s.storage.(temporaryDeleter); ok {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				_ = deleter.DeleteTemporary(cleanup, objectKey)
+				cancel()
+			}
+		}
 		return TemporaryFile{}, newError(CodeInternal, "保存临时文件失败", err)
 	}
 	return newTemporaryFile(stored), nil
@@ -134,6 +152,13 @@ func (s *Service) ResolveTemporaryURLs(ctx context.Context, rawFileIDs []string)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.authorizeUIFiles(ctx, fileIDs, "", "", ""); err != nil {
+		return nil, err
+	}
+	return s.resolveTemporaryURLs(ctx, fileIDs)
+}
+
+func (s *Service) resolveTemporaryURLs(ctx context.Context, fileIDs []string) ([]ResolvedTemporaryURL, error) {
 	files, err := s.loadAvailableTemporaryFiles(ctx, fileIDs)
 	if err != nil {
 		return nil, err

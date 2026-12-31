@@ -1,0 +1,40 @@
+// Run from the disposable MagicDoc Go module; outputs real image bytes without
+// changing the external source tree. Used by the migration API integration.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/color"
+	"os"
+
+	"github.com/gen2brain/avif"
+	"github.com/gen2brain/webp"
+)
+
+func main() {
+	picture := image.NewNRGBA(image.Rect(0, 0, 24, 18))
+	for y := 0; y < 18; y++ {
+		for x := 0; x < 24; x++ {
+			picture.Set(x, y, color.NRGBA{25, 100, 200, 200})
+		}
+	}
+	output := map[string][]byte{}
+	for _, format := range []string{"webp", "avif"} {
+		var encoded bytes.Buffer
+		var err error
+		if format == "webp" {
+			err = webp.Encode(&encoded, picture)
+		} else {
+			err = avif.Encode(&encoded, picture)
+		}
+		if err != nil {
+			panic(err)
+		}
+		output[format] = encoded.Bytes()
+	}
+	if err := json.NewEncoder(os.Stdout).Encode(output); err != nil {
+		panic(err)
+	}
+}

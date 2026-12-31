@@ -6,6 +6,10 @@
 
 **0.24.0 同版本重建提示：** `client.request` 不再提供项目、任务、群与项目关联、文档路由和筛选。通过该入口调用旧路由时，不会联网，返回 `request_not_allowed`。桌面项目封面读取方法已移至应用层。请重新构建并配套替换 JS、Worker、WASM、声明及移动端原生库；不要混用旧版同号包。聊天里的实体名片仍按消息协议解析，不加载对应业务数据。
 
+当前账号数据库为 SQLite v9，升级保留既有消息和草稿，升级后的账号库不能用旧内核打开。JS、Worker、WASM、声明和移动端原生包须配套更新；下文历史版本说明仅描述对应版本的升级要求。
+
+公开消息联合类型新增 UI 正文及转发子项的摘要回退分支，消费方的穷尽匹配需增加相应处理。
+
 ## 1. 发行包与运行环境
 
 构建的 `magicchat-client-sdk-0.24.0.tgz` 包含内核、ESM、类型声明和 Web SQLite WASM。Android AAR 和 iOS Swift Package 需分别重建。浏览器请整体替换 Worker、相对目录和 WASM，移动端同步替换原生包。
@@ -365,6 +369,7 @@ stop()
 
 - `current()` 是同步、不可变的只读快照，不触发网络或数据库操作。`lifecycle` 依次表示 `idle`、`starting`、`active`、`closing`、`closed`，认证失效或终止故障分别保留 `expired`、`failed`；终止后不再推送变化。切换账号使用新实例的状态。快照不代替关闭回执。
 - `online` 表示当前实例是否允许联网，`connection` 是 `offline / connecting / ready / disconnected`。套接字临时断开时仍允许 HTTP，主动离线则立即停用。`lastFullSync` 只记录最近一次带 `scope: 'all'` 的完整报告：`null`（尚无）、`complete`（无失败项）、`partial`（有失败项）。不把局部补拉、登录或断线重连当作完成全量同步。
+- 先部署支持 10 秒 Ping、30 秒 Pong 超时和 V2 `system.ping` 的服务端。桌面 25 秒收不到 Ping 或业务数据时终止连接；Web 空闲 10 秒发一次应用探测，15 秒无响应触发断线。Android 仅聊天连接使用 OkHttp 的 10 秒 Ping 间隔，下一周期未收到 Pong 则断开；iOS 使用 URLSession 主动探测。各宿主复用内核的重连和补同步，不以设备前台上报作为连接存活依据。
 - `SDKError.outcome` 仍表示命令有没有交给内部通道。新增 `execution` 说明**这次调用失败时能确认什么**：`not_started` 尚未进入实际操作，`rejected` 有明确拒绝证据，`unknown` 无法确认。旧宿主没有传递证据、提交后取消等待、异常回执或多步骤已有副作用时保守处理。文本草稿只有在确认未受理时才直接恢复，回执丢失仍要核对。
 - `SDKError.recovery` 只提供下一步建议，不自动执行：`none` 不直接重试，`retry` 故障解除后可重试，`retry_with_same_key` 使用原幂等键及相同操作参数（例如转发），`reconcile` 先核对原操作，`reauthenticate` 先重新认证。`retryable` 仍只描述故障的可恢复性。重新认证也不代表允许重放写入。消息发送成功仍只表示**本地受理**，最终投递看原有状态事件；已有本地任务应使用 `messages.retry(localId)`，不要再调一次 `send`。
 - 会话查询和订阅新增 `historyVisibleFromSeq`、`lastEventSeq`、`lastMessageAt`、`lastMentionedSeq`、`lastChoiceSeq`、`topicName`。`lastReadSeq` 是本地有效位置（包括待上报和历史起点约束），`confirmedReadSeq` 只表示服务端已确认位置，不能互换。
@@ -385,7 +390,7 @@ stop()
 | 在线状态 | `presence.get(kind, id)`、`presence.watch(kind, id, handler)` | `kind` 为 `user` 或 `app`，未知时 `online: null`。资料和列表不包含在线状态 |
 | 会话 | `conversations.list`、`get`、`create`、`markRead`、`pin`、`mute`、`dismiss`、`restore` | 默认完整轻量数组；可选 offset、limit、includeHidden、parentId 和 refresh |
 | 会话订阅 | `conversations.watch(query, handler, onError?)`、`getUnreadSummary()`、`watchUnreadSummary(handler, onError?)` | 先读初值，后续自动更新，返回取消函数 |
-| 聊天记录 | `messages.list({conversationId, limit, beforeSeq?, afterSeq?, refresh?, localOnly?})` | 两个序号互斥，分别查严格早于或晚于该位置的记录。正序返回，带 hasMoreBefore、hasMoreAfter 和 gap。话题源消息单独返回 sourceMessage。localOnly 为 true 时仅读本地，不触发补拉；仅供 list，watch 自行管理刷新。 |
+| 聊天记录 | `messages.list({conversationId, limit, beforeSeq?, afterSeq?, refresh?, localOnly?})` | 两个序号互斥，分别查严格早于或晚于该位置的记录。正序返回，带 hasMoreBefore、hasMoreAfter 和 gap。话题源消息单独返回 sourceMessage。localOnly 为 true 时仅读本地历史，不补拉消息；活动窗口中新显示的选择仍会后台校准。仅供 list，watch 自行管理刷新。 |
 | 查询 | `messages.locate`、`search`、`listAttachments`、`listReactionUsers` | 定位可联网补齐；搜索与附件记录仅覆盖已同步内容；回应人员需联网 |
 | 在线查询 | `messages.searchCloud`、`messages.listCloudAttachments` | 查询服务端可见的消息或文件记录，不要求本地已有历史 |
 | 转发 | `messages.forward` | 逐条或合并，按目标返回 sent / failed；不进入离线发送队列 |
@@ -398,6 +403,14 @@ stop()
 | 话题 | `topics.list`、`get`、`create`、`participate`、`archive` | 列表和详情只读；参与、归档必须显式操作 |
 | 同步 | `sync()`、`sync([conversationId])` | 全量状态校准只主动追赶已打开并建立进度的会话。可指定会话触发定向校准，不自动下载全部历史 |
 | 订阅 | `subscribe`、`messages.subscribe`、`messages.watch` | 前两者只收变化；watch 先建立监听，再读取首个消息窗口，有并发变化时合并重读。均返回取消函数 |
+
+`messages.watch` 自动管理 UI 选择观察。自行组合读取和订阅时，调用 `const window = messages.observeUIWindow(conversationId)`，通过 `window.list(query)`、`window.locate(query)` 读取各页，页面关闭或失焦时调用 `window()` 释放；再次展示时创建新句柄并重读展示页。同一会话的多个窗口分别使用各自句柄。
+
+UI 选择先返回缓存状态并在后台校准，`uiChoice.status` 为 `loading` 时禁用提交，通过 `messages.changed` 通知重读。`localOnly` 不补拉历史；绑定活动窗口时，新显示的选择仍会后台校准，没有窗口绑定时不联网。普通查询不建立持续观察。
+
+UI 消息记录完整保留服务器摘要，未知正文使用摘要回退；会话和通知预览独立截短。
+
+UI 选择提交期间禁止改选和重复提交。首次明确拒绝后可重新选择；结果未知时 SDK 持久化原选项，仅允许重试同一答案，后续重试被拒绝仍须等待状态确认。
 
 ```typescript
 const stop = client.messages.watch(
@@ -581,6 +594,7 @@ cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
 | `CHROMIUM=/path/to/chromium npm run test:web` | 本地 Chromium 的 Web Worker、OPFS 写入、关闭恢复和账号写入互斥 |
 | `npm run test:server` | 从 `client/sdk/` 通过 Go 测试覆盖层使用仓库根目录 `server/` 的真实路由和内存 SQLite。需 Go 及本地已有依赖，不修改服务端源码，不使用生产数据库 |
 | `npm run bench:history` | 临时数据库写入 100 万条合成消息，验证 200 次按 Seq 读取 30 条的索引和 P95。不代表完整 SDK 或手机交互性能 |
+| `npm run test:ios:sqlite` | 在 iOS 模拟器的系统 SQLite 上执行全部迁移，并验证转发文本、公开选项索引和撤回清理；需要 macOS 与 Xcode |
 | `npm run test:native` | 构建后运行移动宿主的实际 wasmi + SQLite 测试及 C 句柄测试 |
 | `npm run bench:history -- 10000000` | 千万条合成消息压力测试，需额外预留数据库、索引和 WAL 空间 |
 | `npm pack` | 将已构建的 JS、WASM 与说明封装成 npm 包，原生库单独交付 |
@@ -604,7 +618,7 @@ dependencies {
 
 ### iOS
 
-在 Xcode 中添加压缩包的 `ios/` 目录为本地 Swift Package，依赖 `MagicChatSDK`。最低 iOS 16；包含 arm64 设备、arm64 和 x86_64 模拟器的静态库以及 Swift 源码。在应用目标中使用 `import MagicChatSDK`，通过 `try Engine(serverID:serverURL:userID:sessionJSON:receive:)` 创建引擎。网络由 URLSession 与 URLSessionWebSocketTask 执行，凭据存入当前设备 Keychain，使用系统 SQLite。交付包不是已经编译、签名和真机测试过的应用。
+在 Xcode 中添加压缩包的 `ios/` 目录为本地 Swift Package，依赖 `MagicChatSDK`。最低 iOS 16；包含 arm64 设备、arm64 和 x86_64 模拟器的静态库以及 Swift 源码。在应用目标中使用 `import MagicChatSDK`，通过 `try Engine(serverID:serverURL:userID:sessionJSON:receive:)` 创建引擎。网络由 URLSession 与 URLSessionWebSocketTask 执行，凭据存入当前设备 Keychain，使用系统 SQLite。搜索迁移通过相关 CTE 分层提取消息正文，兼容系统 SQLite 的解析栈限制；只索引公开文本和选项标签，转发顺序与撤回清理规则保持一致。交付包不是已经编译、签名和真机测试过的应用。
 
 ### TypeScript 与原生边界
 

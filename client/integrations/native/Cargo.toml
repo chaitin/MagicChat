@@ -1,0 +1,17 @@
+[package]
+name = "magicchat-integrations-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[workspace]
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+[dependencies]
+serde_json = "1"
+wasmi = "0.46"
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+[profile.release]
+opt-level = "s"
+lto = "thin"
+panic = "abort"

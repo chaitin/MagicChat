@@ -82,7 +82,7 @@ function fixture(options: Record<string, unknown> = {}) {
           ? FakeSocket
           : name === "node:crypto"
             ? { randomUUID: () => "id" }
-            : { AuthFailure, isRecord },
+            : name === "node:tls" ? { getCACertificates: () => [] } : { AuthFailure, isRecord },
     },
   )
   const manager = new exports.RealtimeManager({

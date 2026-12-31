@@ -49,8 +49,8 @@ async function fixture(blockDurable = false) {
       require: (name: string) =>
         name === "node:crypto"
           ? { randomUUID }
-          : name === "ws"
-            ? require("ws")
+          : name === "ws" || name === "node:tls"
+            ? require(name)
             : { AuthFailure, isRecord },
     },
   )

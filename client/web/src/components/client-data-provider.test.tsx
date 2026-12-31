@@ -19,7 +19,11 @@ vi.mock("@/sdk/runtime", () => ({
 it("主窗口缺少 SDK 时阻止业务装配，不发起旧 HTTP 请求", () => {
   const request = vi.spyOn(globalThis, "fetch")
   try {
-    render(<MemoryRouter><Provider>聊天内容</Provider></MemoryRouter>)
+    render(
+      <MemoryRouter>
+        <Provider>聊天内容</Provider>
+      </MemoryRouter>
+    )
     expect(screen.getByRole("alert")).toHaveTextContent("聊天 SDK 未就绪")
     expect(screen.queryByText("聊天内容")).toBeNull()
     expect(request).not.toHaveBeenCalled()
@@ -38,111 +42,226 @@ describe("ClientDataProvider 无聊天 SDK 的独立装配", () => {
     vi.useRealTimers()
   })
 
-  it.each(["/api/client/projects?limit=100"])("首屏不等待后台请求 %s，也没有固定一秒等待", async (blockedUrl) => {
-    vi.useFakeTimers()
-    let finish!: () => void
-    const blocked = new Promise<void>((resolve) => { finish = resolve })
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === blockedUrl) await blocked
-      if (url === "/api/client/me") return jsonResponse(createCurrentUserResponse())
-      if (url === "/api/client/conversations") return jsonResponse(createConversationsResponse([]))
-      if (url === "/api/client/projects?limit=100") return jsonResponse(createProjectsResponse())
-      if (url === "/api/client/contacts") return jsonResponse(createDiscoveryContactsResponse(true))
-      if (url === "/api/client/users/resolve") return jsonResponse(createDiscoveryUsersResponse(init))
-      throw new Error(`unexpected request: ${url}`)
-    }))
-    function Probe() {
-      const { me, contactsLoading } = useClientData()
-      const { projectsLoading } = useProjects()
-      return <div data-testid="startup">{me?.id}:{String(contactsLoading)}:{String(projectsLoading)}</div>
+  it.each(["/api/client/projects?limit=100"])(
+    "首屏不等待后台请求 %s，也没有固定一秒等待",
+    async (blockedUrl) => {
+      vi.useFakeTimers()
+      let finish!: () => void
+      const blocked = new Promise<void>((resolve) => {
+        finish = resolve
+      })
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          if (url === blockedUrl) await blocked
+          if (url === "/api/client/me")
+            return jsonResponse(createCurrentUserResponse())
+          if (url === "/api/client/conversations")
+            return jsonResponse(createConversationsResponse([]))
+          if (url === "/api/client/projects?limit=100")
+            return jsonResponse(createProjectsResponse())
+          if (url === "/api/client/contacts")
+            return jsonResponse(createDiscoveryContactsResponse(true))
+          if (url === "/api/client/users/resolve")
+            return jsonResponse(createDiscoveryUsersResponse(init))
+          throw new Error(`unexpected request: ${url}`)
+        })
+      )
+      function Probe() {
+        const { me, contactsLoading } = useClientData()
+        const { projectsLoading } = useProjects()
+        return (
+          <div data-testid="startup">
+            {me?.id}:{String(contactsLoading)}:{String(projectsLoading)}
+          </div>
+        )
+      }
+      render(
+        <MemoryRouter initialEntries={["/chat"]}>
+          <ClientDataProvider>
+            <Probe />
+          </ClientDataProvider>
+        </MemoryRouter>
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      await vi.waitFor(
+        () => expect(screen.getByTestId("startup")).toHaveTextContent("user-1"),
+        { timeout: 500 }
+      )
+      expect(screen.getByTestId("startup").textContent).toContain("true")
+      await act(async () => {
+        finish()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByTestId("startup")).toHaveTextContent(
+        "user-1:false:false"
+      )
     }
-    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><Probe /></ClientDataProvider></MemoryRouter>)
-    await act(async () => vi.advanceTimersByTimeAsync(0))
-    await vi.waitFor(() => expect(screen.getByTestId("startup")).toHaveTextContent("user-1"), { timeout: 500 })
-    expect(screen.getByTestId("startup").textContent).toContain("true")
-    await act(async () => { finish(); await vi.advanceTimersByTimeAsync(0) })
-    expect(screen.getByTestId("startup")).toHaveTextContent("user-1:false:false")
-  })
+  )
 
   it("项目后台失败不会触发通讯录加载或退回初始化错误页", async () => {
     vi.useFakeTimers()
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url === "/api/client/me") return jsonResponse(createCurrentUserResponse())
-      if (url === "/api/client/conversations") return jsonResponse(createConversationsResponse([]))
-      throw new Error("secondary offline")
-    }))
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === "/api/client/me")
+          return jsonResponse(createCurrentUserResponse())
+        if (url === "/api/client/conversations")
+          return jsonResponse(createConversationsResponse([]))
+        throw new Error("secondary offline")
+      })
+    )
     function Probe() {
       const { contactsError } = useClientData()
       const { projectsError } = useProjects()
-      return <div data-testid="startup">ready:{String(Boolean(contactsError))}:{String(Boolean(projectsError))}</div>
+      return (
+        <div data-testid="startup">
+          ready:{String(Boolean(contactsError))}:
+          {String(Boolean(projectsError))}
+        </div>
+      )
     }
-    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><Probe /></ClientDataProvider></MemoryRouter>)
+    render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <ClientDataProvider>
+          <Probe />
+        </ClientDataProvider>
+      </MemoryRouter>
+    )
     await act(async () => vi.advanceTimersByTimeAsync(0))
-    await vi.waitFor(() => expect(screen.getByTestId("startup")).toHaveTextContent("ready:false:true"), { timeout: 500 })
+    await vi.waitFor(
+      () =>
+        expect(screen.getByTestId("startup")).toHaveTextContent(
+          "ready:false:true"
+        ),
+      { timeout: 500 }
+    )
   })
 
-  it.each([false, true])("主动刷新普通资料并保留实体版本，实时新版本优先=%s", async (racing) => {
-    vi.useFakeTimers()
-    let lookups = 0
-    let finish!: (value: Response) => void
-    let nextResponse!: Response
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === "/api/client/me") return Promise.resolve(jsonResponse(createCurrentUserResponse()))
-      if (url === "/api/client/conversations") return Promise.resolve(jsonResponse(createConversationsResponse([])))
-      if (url === "/api/client/projects?limit=100") return Promise.resolve(jsonResponse(createProjectsResponse()))
-      if (url === "/api/client/contacts") return Promise.resolve(jsonResponse(createDiscoveryContactsResponse(true)))
-      if (url === "/api/client/users/resolve") {
-        lookups++
-        const response = createDiscoveryUsersResponse(init)
-        for (const profile of response.data.users) profile.online = lookups > 1
-        if (lookups === 2) {
-          nextResponse = jsonResponse(response)
-          return new Promise<Response>((resolve) => { finish = resolve })
-        }
-        return Promise.resolve(jsonResponse(response))
-      }
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    }))
-    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><DirectoryDiscoveryProbe /></ClientDataProvider></MemoryRouter>)
-    await act(async () => vi.advanceTimersByTimeAsync(1_000))
-    expect(lookups).toBe(1)
-    fireEvent.click(screen.getByRole("button", { name: "apply user revision 3" }))
-    await act(async () => vi.advanceTimersByTimeAsync(1))
-    fireEvent.click(screen.getByRole("button", { name: "refresh fresh profiles" }))
-    await act(async () => vi.advanceTimersByTimeAsync(0))
-    expect(lookups).toBe(2)
-    if (racing) fireEvent.click(screen.getByRole("button", { name: "apply user revision 4" }))
-    await act(async () => { finish(nextResponse); await vi.advanceTimersByTimeAsync(0) })
-    expect(lookups).toBe(2)
-    expect(screen.getByTestId("directory-user-version")).toHaveTextContent(racing ? "4:false" : "3:true")
-  })
+  it.each([false, true])(
+    "主动刷新普通资料并保留实体版本，实时新版本优先=%s",
+    async (racing) => {
+      vi.useFakeTimers()
+      let lookups = 0
+      let finish!: (value: Response) => void
+      let nextResponse!: Response
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          if (url === "/api/client/me")
+            return Promise.resolve(jsonResponse(createCurrentUserResponse()))
+          if (url === "/api/client/conversations")
+            return Promise.resolve(
+              jsonResponse(createConversationsResponse([]))
+            )
+          if (url === "/api/client/projects?limit=100")
+            return Promise.resolve(jsonResponse(createProjectsResponse()))
+          if (url === "/api/client/contacts")
+            return Promise.resolve(
+              jsonResponse(createDiscoveryContactsResponse(true))
+            )
+          if (url === "/api/client/users/resolve") {
+            lookups++
+            const response = createDiscoveryUsersResponse(init)
+            for (const profile of response.data.users)
+              profile.online = lookups > 1
+            if (lookups === 2) {
+              nextResponse = jsonResponse(response)
+              return new Promise<Response>((resolve) => {
+                finish = resolve
+              })
+            }
+            return Promise.resolve(jsonResponse(response))
+          }
+          return Promise.reject(new Error(`unexpected request: ${url}`))
+        })
+      )
+      render(
+        <MemoryRouter initialEntries={["/chat"]}>
+          <ClientDataProvider>
+            <DirectoryDiscoveryProbe />
+          </ClientDataProvider>
+        </MemoryRouter>
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+      expect(lookups).toBe(1)
+      fireEvent.click(
+        screen.getByRole("button", { name: "apply user revision 3" })
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(1))
+      fireEvent.click(
+        screen.getByRole("button", { name: "refresh fresh profiles" })
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(lookups).toBe(2)
+      if (racing)
+        fireEvent.click(
+          screen.getByRole("button", { name: "apply user revision 4" })
+        )
+      await act(async () => {
+        finish(nextResponse)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(lookups).toBe(2)
+      expect(screen.getByTestId("directory-user-version")).toHaveTextContent(
+        racing ? "4:false" : "3:true"
+      )
+    }
+  )
 
   it("目录刷新被资料事件打断后重新读取，仍能发现新用户和应用", async () => {
     vi.useFakeTimers()
     let requests = 0
     let finish!: (value: Response) => void
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === "/api/client/me") return Promise.resolve(jsonResponse(createCurrentUserResponse()))
-      if (url === "/api/client/conversations") return Promise.resolve(jsonResponse(createConversationsResponse([])))
-      if (url === "/api/client/projects?limit=100") return Promise.resolve(jsonResponse(createProjectsResponse()))
-      if (url === "/api/client/contacts") {
-        if (++requests === 2) return new Promise<Response>((resolve) => { finish = resolve })
-        return Promise.resolve(jsonResponse(createDiscoveryContactsResponse(requests > 2)))
-      }
-      if (url === "/api/client/users/resolve") return Promise.resolve(jsonResponse(createDiscoveryUsersResponse(init)))
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    }))
-    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><DirectoryDiscoveryProbe /></ClientDataProvider></MemoryRouter>)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === "/api/client/me")
+          return Promise.resolve(jsonResponse(createCurrentUserResponse()))
+        if (url === "/api/client/conversations")
+          return Promise.resolve(jsonResponse(createConversationsResponse([])))
+        if (url === "/api/client/projects?limit=100")
+          return Promise.resolve(jsonResponse(createProjectsResponse()))
+        if (url === "/api/client/contacts") {
+          if (++requests === 2)
+            return new Promise<Response>((resolve) => {
+              finish = resolve
+            })
+          return Promise.resolve(
+            jsonResponse(createDiscoveryContactsResponse(requests > 2))
+          )
+        }
+        if (url === "/api/client/users/resolve")
+          return Promise.resolve(
+            jsonResponse(createDiscoveryUsersResponse(init))
+          )
+        return Promise.reject(new Error(`unexpected request: ${url}`))
+      })
+    )
+    render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <ClientDataProvider>
+          <DirectoryDiscoveryProbe />
+        </ClientDataProvider>
+      </MemoryRouter>
+    )
     await act(async () => vi.advanceTimersByTimeAsync(1_000))
     fireEvent.click(screen.getByRole("button", { name: "refresh directory" }))
-    fireEvent.click(screen.getByRole("button", { name: "change directory metadata" }))
-    await act(async () => { finish(jsonResponse(createDiscoveryContactsResponse(false))); await vi.advanceTimersByTimeAsync(0) })
+    fireEvent.click(
+      screen.getByRole("button", { name: "change directory metadata" })
+    )
+    await act(async () => {
+      finish(jsonResponse(createDiscoveryContactsResponse(false)))
+      await vi.advanceTimersByTimeAsync(0)
+    })
     expect(requests).toBe(3)
-    expect(screen.getByTestId("directory-users")).toHaveTextContent("user-2:New user")
+    expect(screen.getByTestId("directory-users")).toHaveTextContent(
+      "user-2:New user"
+    )
     expect(screen.getByTestId("directory-apps")).toHaveTextContent("new-app")
   })
 
@@ -150,82 +269,166 @@ describe("ClientDataProvider 无聊天 SDK 的独立装配", () => {
     vi.useFakeTimers()
     let requests = 0
     let finish!: (value: Response) => void
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === "/api/client/me") return Promise.resolve(jsonResponse(createCurrentUserResponse()))
-      if (url === "/api/client/conversations") return Promise.resolve(jsonResponse(createConversationsResponse([])))
-      if (url === "/api/client/projects?limit=100") return Promise.resolve(jsonResponse(createProjectsResponse()))
-      if (url === "/api/client/contacts") {
-        if (++requests === 2) return new Promise<Response>((resolve) => { finish = resolve })
-        return Promise.resolve(jsonResponse(createDiscoveryContactsResponse(requests > 2)))
-      }
-      if (url === "/api/client/users/resolve") return Promise.resolve(jsonResponse(createDiscoveryUsersResponse(init)))
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    }))
-    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><DirectoryDiscoveryProbe /></ClientDataProvider></MemoryRouter>)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        if (url === "/api/client/me")
+          return Promise.resolve(jsonResponse(createCurrentUserResponse()))
+        if (url === "/api/client/conversations")
+          return Promise.resolve(jsonResponse(createConversationsResponse([])))
+        if (url === "/api/client/projects?limit=100")
+          return Promise.resolve(jsonResponse(createProjectsResponse()))
+        if (url === "/api/client/contacts") {
+          if (++requests === 2)
+            return new Promise<Response>((resolve) => {
+              finish = resolve
+            })
+          return Promise.resolve(
+            jsonResponse(createDiscoveryContactsResponse(requests > 2))
+          )
+        }
+        if (url === "/api/client/users/resolve")
+          return Promise.resolve(
+            jsonResponse(createDiscoveryUsersResponse(init))
+          )
+        return Promise.reject(new Error(`unexpected request: ${url}`))
+      })
+    )
+    render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <ClientDataProvider>
+          <DirectoryDiscoveryProbe />
+        </ClientDataProvider>
+      </MemoryRouter>
+    )
     await act(async () => vi.advanceTimersByTimeAsync(1_000))
     fireEvent.click(screen.getByRole("button", { name: "refresh directory" }))
     fireEvent.click(screen.getByRole("button", { name: "refresh directory" }))
     await act(async () => vi.advanceTimersByTimeAsync(0))
     expect(screen.getByTestId("directory-apps")).toHaveTextContent("new-app")
-    await act(async () => { finish(jsonResponse(createDiscoveryContactsResponse(false))); await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => {
+      finish(jsonResponse(createDiscoveryContactsResponse(false)))
+      await vi.advanceTimersByTimeAsync(0)
+    })
     expect(requests).toBe(3)
-    expect(screen.getByTestId("directory-users")).toHaveTextContent("user-2:New user")
+    expect(screen.getByTestId("directory-users")).toHaveTextContent(
+      "user-2:New user"
+    )
     expect(screen.getByTestId("directory-apps")).toHaveTextContent("new-app")
   })
 
-  it.each(["cached", "pending"])("用户激活后立即绕过%s的负资料缓存", async (mode) => {
-    vi.useFakeTimers()
-    let active = false
-    let lookups = 0
-    let finish!: (value: Response) => void
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === "/api/client/me") return Promise.resolve(jsonResponse(createCurrentUserResponse()))
-      if (url === "/api/client/conversations") return Promise.resolve(jsonResponse(createConversationsResponse([])))
-      if (url === "/api/client/projects?limit=100") return Promise.resolve(jsonResponse(createProjectsResponse()))
-      if (url === "/api/client/contacts") return Promise.resolve(jsonResponse(createDiscoveryContactsResponse(active)))
-      if (url === "/api/client/users/resolve") {
-        lookups++
-        if (!active && mode === "pending") return new Promise<Response>((resolve) => { finish = resolve })
-        return Promise.resolve(jsonResponse(active ? createDiscoveryUsersResponse(init) : { success: true, data: { users: [] } }))
-      }
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    }))
-    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><DirectoryDiscoveryProbe /></ClientDataProvider></MemoryRouter>)
-    await act(async () => vi.advanceTimersByTimeAsync(1_000))
-    fireEvent.click(screen.getByRole("button", { name: "lookup inactive user" }))
-    await act(async () => vi.advanceTimersByTimeAsync(0))
-    expect(lookups).toBe(1)
-    active = true
-    fireEvent.click(screen.getByRole("button", { name: "refresh directory" }))
-    await act(async () => {
-      if (mode === "pending") finish(jsonResponse({ success: true, data: { users: [] } }))
-      await vi.advanceTimersByTimeAsync(0)
-    })
-    expect(lookups).toBe(2)
-    expect(screen.getByTestId("directory-users")).toHaveTextContent("user-2:New user")
-  })
+  it.each(["cached", "pending"])(
+    "用户激活后立即绕过%s的负资料缓存",
+    async (mode) => {
+      vi.useFakeTimers()
+      let active = false
+      let lookups = 0
+      let finish!: (value: Response) => void
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          if (url === "/api/client/me")
+            return Promise.resolve(jsonResponse(createCurrentUserResponse()))
+          if (url === "/api/client/conversations")
+            return Promise.resolve(
+              jsonResponse(createConversationsResponse([]))
+            )
+          if (url === "/api/client/projects?limit=100")
+            return Promise.resolve(jsonResponse(createProjectsResponse()))
+          if (url === "/api/client/contacts")
+            return Promise.resolve(
+              jsonResponse(createDiscoveryContactsResponse(active))
+            )
+          if (url === "/api/client/users/resolve") {
+            lookups++
+            if (!active && mode === "pending")
+              return new Promise<Response>((resolve) => {
+                finish = resolve
+              })
+            return Promise.resolve(
+              jsonResponse(
+                active
+                  ? createDiscoveryUsersResponse(init)
+                  : { success: true, data: { users: [] } }
+              )
+            )
+          }
+          return Promise.reject(new Error(`unexpected request: ${url}`))
+        })
+      )
+      render(
+        <MemoryRouter initialEntries={["/chat"]}>
+          <ClientDataProvider>
+            <DirectoryDiscoveryProbe />
+          </ClientDataProvider>
+        </MemoryRouter>
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(1_000))
+      fireEvent.click(
+        screen.getByRole("button", { name: "lookup inactive user" })
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(lookups).toBe(1)
+      active = true
+      fireEvent.click(screen.getByRole("button", { name: "refresh directory" }))
+      await act(async () => {
+        if (mode === "pending")
+          finish(jsonResponse({ success: true, data: { users: [] } }))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(lookups).toBe(2)
+      expect(screen.getByTestId("directory-users")).toHaveTextContent(
+        "user-2:New user"
+      )
+    }
+  )
 
   it("实体权限和头像快照立即更新，不覆盖期间的新消息与置顶", async () => {
     vi.useFakeTimers()
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
-      const url = String(input)
-      if (url === "/api/client/me") return Promise.resolve(jsonResponse(createCurrentUserResponse()))
-      if (url === "/api/client/contacts") return Promise.resolve(jsonResponse(createContactsResponse()))
-      if (url === "/api/client/conversations") return Promise.resolve(jsonResponse(createConversationsResponse([
-        { ...createConversationResponse("group-1"), type: "group" },
-      ])))
-      if (url === "/api/client/projects?limit=100") return Promise.resolve(jsonResponse(createProjectsResponse()))
-      return Promise.reject(new Error(`unexpected request: ${url}`))
-    }))
-    render(<MemoryRouter initialEntries={["/chat"]}><ClientDataProvider><EntitySnapshotProbe /></ClientDataProvider></MemoryRouter>)
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url === "/api/client/me")
+          return Promise.resolve(jsonResponse(createCurrentUserResponse()))
+        if (url === "/api/client/contacts")
+          return Promise.resolve(jsonResponse(createContactsResponse()))
+        if (url === "/api/client/conversations")
+          return Promise.resolve(
+            jsonResponse(
+              createConversationsResponse([
+                { ...createConversationResponse("group-1"), type: "group" },
+              ])
+            )
+          )
+        if (url === "/api/client/projects?limit=100")
+          return Promise.resolve(jsonResponse(createProjectsResponse()))
+        return Promise.reject(new Error(`unexpected request: ${url}`))
+      })
+    )
+    render(
+      <MemoryRouter initialEntries={["/chat"]}>
+        <ClientDataProvider>
+          <EntitySnapshotProbe />
+        </ClientDataProvider>
+      </MemoryRouter>
+    )
     await act(async () => vi.advanceTimersByTimeAsync(1_000))
     fireEvent.click(screen.getByRole("button", { name: "prepare local state" }))
-    fireEvent.click(screen.getByRole("button", { name: "apply entity permissions" }))
-    expect(screen.getByTestId("entity-state")).toHaveTextContent("admin:new.webp:8:true")
-    fireEvent.click(screen.getByRole("button", { name: "apply old entity permissions" }))
-    expect(screen.getByTestId("entity-state")).toHaveTextContent("admin:new.webp:8:true")
+    fireEvent.click(
+      screen.getByRole("button", { name: "apply entity permissions" })
+    )
+    expect(screen.getByTestId("entity-state")).toHaveTextContent(
+      "admin:new.webp:8:true"
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "apply old entity permissions" })
+    )
+    expect(screen.getByTestId("entity-state")).toHaveTextContent(
+      "admin:new.webp:8:true"
+    )
   })
 
   it("starts with conversation summaries without preloading 30 message pages", async () => {
@@ -336,7 +539,9 @@ describe("ClientDataProvider 无聊天 SDK 的独立装配", () => {
     expect(screen.getByTestId("conversation-count")).toHaveTextContent("1")
     expect(meRequestCount).toBe(1)
     expect(conversationRequestCount).toBe(1)
-    await act(async () => { document.dispatchEvent(new Event("visibilitychange")) })
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"))
+    })
     expect(meRequestCount).toBe(1)
     expect(conversationRequestCount).toBe(1)
     expect(contactsRequestCount).toBe(0)
@@ -399,51 +604,97 @@ describe("ClientDataProvider 无聊天 SDK 的独立装配", () => {
   })
 
   it.each([
-    [500, [500]], [501, [500, 1]], [1322, [500, 500, 322]],
-  ] as const)("%i人按500分批串行加载，并复用已获取资料", async (count, expected) => {
-    vi.useFakeTimers()
-    const ids = Array.from({ length: count }, (_, i) => `batch-user-${i}`)
-    const requests: string[][] = []
-    let release!: () => void
-    const blocked = new Promise<void>((resolve) => { release = resolve })
-    let active = 0
-    let peak = 0
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input)
-      if (url === "/api/client/me") return jsonResponse(createCurrentUserResponse())
-      if (url === "/api/client/contacts") return jsonResponse(createContactsResponse())
-      if (url === "/api/client/projects?limit=100") return jsonResponse(createProjectsResponse())
-      if (url === "/api/client/users/resolve") {
-        const batch = (JSON.parse(String(init?.body)) as { user_ids: string[] }).user_ids
-        requests.push(batch)
-        peak = Math.max(peak, ++active)
-        await blocked
-        active -= 1
-        return jsonResponse({ success: true, data: { users: batch.map((id) => ({
-          id, name: id, email: `${id}@example.com`, avatar: "", type: "user", online: false,
-          updated_at: "2026-07-09T01:00:00Z",
-        })) } })
+    [500, [500]],
+    [501, [500, 1]],
+    [1322, [500, 500, 322]],
+  ] as const)(
+    "%i人按500分批串行加载，并复用已获取资料",
+    async (count, expected) => {
+      vi.useFakeTimers()
+      const ids = Array.from({ length: count }, (_, i) => `batch-user-${i}`)
+      const requests: string[][] = []
+      let release!: () => void
+      const blocked = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let active = 0
+      let peak = 0
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input)
+          if (url === "/api/client/me")
+            return jsonResponse(createCurrentUserResponse())
+          if (url === "/api/client/contacts")
+            return jsonResponse(createContactsResponse())
+          if (url === "/api/client/projects?limit=100")
+            return jsonResponse(createProjectsResponse())
+          if (url === "/api/client/users/resolve") {
+            const batch = (
+              JSON.parse(String(init?.body)) as { user_ids: string[] }
+            ).user_ids
+            requests.push(batch)
+            peak = Math.max(peak, ++active)
+            await blocked
+            active -= 1
+            return jsonResponse({
+              success: true,
+              data: {
+                users: batch.map((id) => ({
+                  id,
+                  name: id,
+                  email: `${id}@example.com`,
+                  avatar: "",
+                  type: "user",
+                  online: false,
+                  updated_at: "2026-07-09T01:00:00Z",
+                })),
+              },
+            })
+          }
+          throw new Error(`unexpected request: ${url}`)
+        })
+      )
+      function Probe() {
+        const { ensureUsers, usersById } = useClientData()
+        return (
+          <>
+            <button onClick={() => void ensureUsers([...ids, ids[0]!, " "])}>
+              加载批次
+            </button>
+            <span data-testid="batch-last">
+              {usersById[ids[count - 1]!]?.name}
+            </span>
+          </>
+        )
       }
-      throw new Error(`unexpected request: ${url}`)
-    }))
-    function Probe() {
-      const { ensureUsers, usersById } = useClientData()
-      return <><button onClick={() => void ensureUsers([...ids, ids[0]!, " "])}>加载批次</button>
-        <span data-testid="batch-last">{usersById[ids[count - 1]!]?.name}</span></>
+      render(
+        <MemoryRouter initialEntries={["/tasks/project-1/task-1"]}>
+          <ClientDataProvider>
+            <Probe />
+          </ClientDataProvider>
+        </MemoryRouter>
+      )
+      await act(async () => vi.advanceTimersByTimeAsync(1000))
+      fireEvent.click(screen.getByRole("button", { name: "加载批次" }))
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(requests).toHaveLength(1)
+      await act(async () => {
+        release()
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      await vi.waitFor(() =>
+        expect(screen.getByTestId("batch-last")).toHaveTextContent(
+          ids[count - 1]!
+        )
+      )
+      expect(requests.map((batch) => batch.length)).toEqual(expected)
+      expect(peak).toBe(1)
+      fireEvent.click(screen.getByRole("button", { name: "加载批次" }))
+      await act(async () => vi.advanceTimersByTimeAsync(0))
+      expect(requests).toHaveLength(expected.length)
     }
-    render(<MemoryRouter initialEntries={["/tasks/project-1/task-1"]}><ClientDataProvider><Probe /></ClientDataProvider></MemoryRouter>)
-    await act(async () => vi.advanceTimersByTimeAsync(1000))
-    fireEvent.click(screen.getByRole("button", { name: "加载批次" }))
-    await act(async () => vi.advanceTimersByTimeAsync(0))
-    expect(requests).toHaveLength(1)
-    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0) })
-    await vi.waitFor(() => expect(screen.getByTestId("batch-last")).toHaveTextContent(ids[count - 1]!))
-    expect(requests.map((batch) => batch.length)).toEqual(expected)
-    expect(peak).toBe(1)
-    fireEvent.click(screen.getByRole("button", { name: "加载批次" }))
-    await act(async () => vi.advanceTimersByTimeAsync(0))
-    expect(requests).toHaveLength(expected.length)
-  })
+  )
 
   it("batches and caches user profile resolution", async () => {
     vi.useFakeTimers()
@@ -658,7 +909,6 @@ describe("ClientDataProvider 无聊天 SDK 的独立装配", () => {
     act(() => screen.getByRole("button", { name: "archive topic" }).click())
     expect(screen.getByTestId("topic-count")).toHaveTextContent("0")
   })
-
 })
 
 function UserDirectoryProbe() {
@@ -725,54 +975,191 @@ function RestoreProbe() {
 
 function createDiscoveryContactsResponse(visible: boolean) {
   const base = createContactsResponse()
-  return { ...base, data: { ...base.data, user_ids: visible ? ["user-2"] : [], apps: visible ? [{ id: "new-app", type: "app", name: "New app", description: "", avatar: "", creator_user_id: null, online: false }] : [] } }
+  return {
+    ...base,
+    data: {
+      ...base.data,
+      user_ids: visible ? ["user-2"] : [],
+      apps: visible
+        ? [
+            {
+              id: "new-app",
+              type: "app",
+              name: "New app",
+              description: "",
+              avatar: "",
+              creator_user_id: null,
+              online: false,
+            },
+          ]
+        : [],
+    },
+  }
 }
 
 function createDiscoveryUsersResponse(init?: RequestInit) {
   const body = JSON.parse(String(init?.body)) as { user_ids: string[] }
-  return { success: true, data: { users: body.user_ids.map((id) => ({ id, type: "user", name: "New user", nickname: "", email: `${id}@example.com`, phone: "", avatar: "", online: false, last_online_at: null, updated_at: "2026-10-14T00:00:00Z" })) } }
+  return {
+    success: true,
+    data: {
+      users: body.user_ids.map((id) => ({
+        id,
+        type: "user",
+        name: "New user",
+        nickname: "",
+        email: `${id}@example.com`,
+        phone: "",
+        avatar: "",
+        online: false,
+        last_online_at: null,
+        updated_at: "2026-10-14T00:00:00Z",
+      })),
+    },
+  }
 }
 
 function DirectoryDiscoveryProbe() {
-  const { applyEntitySnapshot, contacts, contactApps, ensureUsers, getUser, refreshContacts } = useClientData()
-  const load = React.useEffectEvent(() => { void refreshContacts() })
-  React.useEffect(() => { load() }, [])
+  const {
+    applyEntitySnapshot,
+    contacts,
+    contactApps,
+    ensureUsers,
+    getUser,
+    refreshContacts,
+  } = useClientData()
+  const load = React.useEffectEvent(() => {
+    void refreshContacts()
+  })
+  React.useEffect(() => {
+    load()
+  }, [])
   function applyUser(revision: number) {
     const profile = getUser("user-2")
     if (!profile) return
-    applyEntitySnapshot({ users: [{ ...profile, online: false, entityRevision: revision, updatedAt: "2026-10-14T00:00:00Z" }], apps: [], groups: [], conversations: [], removed: [], versions: { "user:user-2": revision } }, [{ type: "user", id: "user-2" }], () => true)
+    applyEntitySnapshot(
+      {
+        users: [
+          {
+            ...profile,
+            online: false,
+            entityRevision: revision,
+            updatedAt: "2026-10-14T00:00:00Z",
+          },
+        ],
+        apps: [],
+        groups: [],
+        conversations: [],
+        removed: [],
+        versions: { "user:user-2": revision },
+      },
+      [{ type: "user", id: "user-2" }],
+      () => true
+    )
   }
-  return <>
-    <button onClick={() => void refreshContacts()}>refresh directory</button>
-    <button onClick={() => void refreshContacts({ forceUsers: true })}>refresh fresh profiles</button>
-    <button onClick={() => applyUser(3)}>apply user revision 3</button>
-    <button onClick={() => applyUser(4)}>apply user revision 4</button>
-    <output data-testid="directory-user-version">{getUser("user-2")?.entityRevision}:{String(getUser("user-2")?.online)}</output>
-    <button onClick={() => void ensureUsers(["user-2"])}>lookup inactive user</button>
-    <button onClick={() => applyEntitySnapshot({ users: [], apps: [], groups: [], conversations: [], removed: [], versions: {} }, [{ type: "user", id: "user-1" }], () => true)}>change directory metadata</button>
-    <output data-testid="directory-users">{contacts.map(({ id, name }) => `${id}:${name}`).join(",")}</output>
-    <output data-testid="directory-apps">{contactApps.map(({ id }) => id).join(",")}</output>
-  </>
+  return (
+    <>
+      <button onClick={() => void refreshContacts()}>refresh directory</button>
+      <button onClick={() => void refreshContacts({ forceUsers: true })}>
+        refresh fresh profiles
+      </button>
+      <button onClick={() => applyUser(3)}>apply user revision 3</button>
+      <button onClick={() => applyUser(4)}>apply user revision 4</button>
+      <output data-testid="directory-user-version">
+        {getUser("user-2")?.entityRevision}:{String(getUser("user-2")?.online)}
+      </output>
+      <button onClick={() => void ensureUsers(["user-2"])}>
+        lookup inactive user
+      </button>
+      <button
+        onClick={() =>
+          applyEntitySnapshot(
+            {
+              users: [],
+              apps: [],
+              groups: [],
+              conversations: [],
+              removed: [],
+              versions: {},
+            },
+            [{ type: "user", id: "user-1" }],
+            () => true
+          )
+        }
+      >
+        change directory metadata
+      </button>
+      <output data-testid="directory-users">
+        {contacts.map(({ id, name }) => `${id}:${name}`).join(",")}
+      </output>
+      <output data-testid="directory-apps">
+        {contactApps.map(({ id }) => id).join(",")}
+      </output>
+    </>
+  )
 }
 
 function EntitySnapshotProbe() {
-  const { applyEntitySnapshot, getConversation, updateConversationLastReadSeq, updateConversationPinned } = useClientData()
+  const {
+    applyEntitySnapshot,
+    getConversation,
+    updateConversationLastReadSeq,
+    updateConversationPinned,
+  } = useClientData()
   const conversation = getConversation("group-1")
   function apply(revision: number) {
     if (!conversation) return
-    applyEntitySnapshot({
-      users: [], apps: [], groups: [], removed: [], versions: { "group:group-1": revision },
-      conversations: [{ ...conversation, entityRevision: revision, avatar: revision === 3 ? "new.webp" : "old.webp",
-        members: [{ id: "user-1", type: "user", avatar: "", email: "", name: "User", nickname: "", phone: "", role: revision === 3 ? "admin" : "member" }],
-        lastMessageSeq: 1, lastReadSeq: 0, pinned: false }],
-    }, [{ type: "group", id: "group-1" }], () => true)
+    applyEntitySnapshot(
+      {
+        users: [],
+        apps: [],
+        groups: [],
+        removed: [],
+        versions: { "group:group-1": revision },
+        conversations: [
+          {
+            ...conversation,
+            entityRevision: revision,
+            avatar: revision === 3 ? "new.webp" : "old.webp",
+            members: [
+              {
+                id: "user-1",
+                type: "user",
+                avatar: "",
+                email: "",
+                name: "User",
+                nickname: "",
+                phone: "",
+                role: revision === 3 ? "admin" : "member",
+              },
+            ],
+            lastMessageSeq: 1,
+            lastReadSeq: 0,
+            pinned: false,
+          },
+        ],
+      },
+      [{ type: "group", id: "group-1" }],
+      () => true
+    )
   }
-  return <>
-    <button onClick={() => { updateConversationLastReadSeq("group-1", 8); updateConversationPinned("group-1", true) }}>prepare local state</button>
-    <button onClick={() => apply(3)}>apply entity permissions</button>
-    <button onClick={() => apply(2)}>apply old entity permissions</button>
-    <div data-testid="entity-state">{conversation?.members?.[0]?.role}:{conversation?.avatar}:{conversation?.lastReadSeq}:{String(conversation?.pinned)}</div>
-  </>
+  return (
+    <>
+      <button
+        onClick={() => {
+          updateConversationLastReadSeq("group-1", 8)
+          updateConversationPinned("group-1", true)
+        }}
+      >
+        prepare local state
+      </button>
+      <button onClick={() => apply(3)}>apply entity permissions</button>
+      <button onClick={() => apply(2)}>apply old entity permissions</button>
+      <div data-testid="entity-state">
+        {conversation?.members?.[0]?.role}:{conversation?.avatar}:
+        {conversation?.lastReadSeq}:{String(conversation?.pinned)}
+      </div>
+    </>
+  )
 }
 
 function ConversationCount() {

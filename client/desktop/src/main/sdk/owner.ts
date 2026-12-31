@@ -25,6 +25,7 @@ type Manager = Pick<
 >
 type Recovery = { read(): Promise<unknown>; save(key: string | null): Promise<void> }
 type Options = {
+  beforeLeave?: (targetId: string) => void | Promise<void>
   onBound?: (session: import("./reminders.ts").DesktopSession) => void
   focusedWriter?: () => boolean
   manager: Manager
@@ -157,6 +158,7 @@ export function createAccountOwner({
   ended,
   focusedWriter,
   onBound,
+  beforeLeave,
 }: Options) {
   let active: Binding | undefined
   let selection: { connection: Connection; service: ReturnType<typeof createAuth> } | undefined
@@ -253,6 +255,7 @@ export function createAccountOwner({
           manager.current()?.client === session.client &&
           !lifetime.signal.aborted,
         selected: () => binding.reader?.foreground(),
+        resumeMessages: () => binding.reader?.resumeMessages(),
       })
     return connection
   }
@@ -263,6 +266,7 @@ export function createAccountOwner({
     expected?: Account,
   ) {
     const previous = active
+    if (previous) await beforeLeave?.(previous.connection.targetId)
     // 新选择未落盘时，冷启动宁可不恢复也不能误登上一个账号。
     await recovery.save(null)
     try {
@@ -381,6 +385,7 @@ export function createAccountOwner({
     async thirdParty(
       input: ThirdPartySignInInput,
       authorize: (server: ServerProfile, name: string) => NativeAuthorize,
+      signal?: AbortSignal,
     ) {
       const {
         connection: { server, info },
@@ -392,7 +397,7 @@ export function createAccountOwner({
           target(server),
           input.providerKey,
           authorize(server, provider.name),
-          lifetime.signal,
+          signal ? AbortSignal.any([lifetime.signal, signal]) : lifetime.signal,
         ),
       ).catch((error) => loginFailure(error, "third-party"))
     },
@@ -428,12 +433,16 @@ export function createAccountOwner({
       requireActive(targetId)
       return null
     },
+    info(targetId: string) {
+      return requireActive(targetId).connection.info
+    },
     workspace(targetId: string) {
       if (!focusedWriter) throw stale()
       const binding = requireActive(targetId)
       return {
         client: binding.session.client,
         accountKey: binding.session.account.key,
+        serverId: binding.session.account.serverId,
         userId: binding.session.account.userId,
         serverUrl: binding.session.account.serverUrl,
         signal: binding.scope.signal,
@@ -462,6 +471,7 @@ export function createAccountOwner({
     },
     async leave(targetId: string, logout: boolean) {
       const previous = requireActive(targetId)
+      await beforeLeave?.(targetId)
       // 恢复偏好写入失败不能阻止明确的远端撤销；添加账号时则保留原实例。
       let preferenceFailed = false
       try {

@@ -5,6 +5,8 @@ import { TransportError, type Platform, type Request } from '../common/protocol.
 
 /** 仅由可信宿主的操作映射生成；路径不含基址或查询串。 */
 export type ApplicationRequest = {
+  /** Only a trusted main-process mapper may opt into host-owned service routes. */
+  scope?: 'host'
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   path: string
   query?: [string, string][]
@@ -65,11 +67,13 @@ export function applicationTransport(worker: Worker): ApplicationTransport {
 function requestFor(input: ApplicationRequest): Request {
   const { path, method, query, body } = input
   if (
-    Object.keys(input).some((k) => !['path', 'method', 'query', 'body'].includes(k)) ||
+    Object.keys(input).some((k) => !['path', 'method', 'query', 'body', 'scope'].includes(k)) ||
     typeof path !== 'string' ||
-    path.length > 256 ||
-    !/^(?:\/[a-zA-Z0-9_-]+)+$/.test(path) ||
-    /^\/(?:auth|me|api|apps|push|blocked-users|temporary-files)(?:\/|$)/i.test(path) ||
+    path.length > 512 ||
+    path.split('/').some(part => part === '.' || part === '..') ||
+    !/^(?:\/[a-zA-Z0-9_.:-]+)+$/.test(path) ||
+    (input.scope !== undefined && input.scope !== 'host') ||
+    (input.scope !== 'host' && /^\/(?:auth|me|api|apps|push|blocked-users|temporary-files)(?:\/|$)/i.test(path)) ||
     /\/(?:messages|reports)(?:\/|$)/i.test(path) ||
     !['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method) ||
     (body !== undefined &&

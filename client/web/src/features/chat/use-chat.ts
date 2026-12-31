@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react"
 import { toast } from "sonner"
-import type { Client } from "@sdk"
+import type { Client, Page } from "@sdk"
+import { createMessageTail } from "../../../../shared/message-tail"
 import type {
   ClientConversationMessageState as State,
   ClientDataContextValue as Data,
@@ -55,6 +56,7 @@ export function workspaceMessageActions(
 
 type Views = { current: Record<string, State> }
 type View = {
+  tail?: ReturnType<typeof createMessageTail<Page>>
   stop: () => void
   refs: number
   version: number
@@ -89,13 +91,20 @@ function createWindows(
   }
   let focusKey = 0
   function stop(id: string) {
+    windows.get(id)?.tail?.close()
     windows.get(id)?.stop()
     windows.delete(id)
   }
   function open(id: string) {
     const current = windows.get(id)
     if (current) return current
-    const view = { stop: () => {}, refs: 0, version: 0, busy: false, floor: 1 }
+    const view: View = {
+      stop: () => {},
+      refs: 0,
+      version: 0,
+      busy: false,
+      floor: 1,
+    }
     windows.set(id, view)
     update(id, (s) => ({ ...s, loading: !s.loaded, error: null }))
     watch(id, view)
@@ -122,17 +131,58 @@ function createWindows(
     view.version++
     view.busy = false
     view.floor = floor
+    view.tail?.close()
+    view.tail = undefined
     view.stop()
     update(id, (s) => restrictWindow(s, floor))
     watch(id, view)
   }
+  function reconcile(id: string, lastSeq: number, state: State) {
+    const view = windows.get(id)
+    if (!view) return
+    if (
+      state.viewMode !== "latest" ||
+      !state.page ||
+      state.loading ||
+      state.error
+    ) {
+      // 最新页由临时断档转为跨页时，从原游标补读一次本地库。手动定位没有活跃的尾页检查器。
+      const bridge =
+        view.tail && state.syncPending && state.viewMode === "history"
+      view.tail?.close()
+      view.tail = undefined
+      if (bridge) void navigate(id, "after", undefined, true)
+      return
+    }
+    view.tail ??= createMessageTail<Page>(
+      client,
+      id,
+      () => limit,
+      (page) => {
+        if (windows.get(id) !== view) return
+        update(id, (s) =>
+          s.viewMode === "latest" ? mergeWindow(retry, s, page, "latest") : s
+        )
+      }
+    )
+    // 已收到的跳序行由 SDK 校准，不能反复用同一份未补齐的本地快照触发补读。
+    view.tail.update(
+      lastSeq < view.floor ? 0 : lastSeq,
+      state.syncPending ? state.latestKnownSeq : state.page.newestSeq
+    )
+  }
   async function navigate(
     id: string,
     action: "before" | "after" | "latest" | "locate",
-    target?: string
+    target?: string,
+    localBridge = false
   ) {
     const view = open(id)
     const more = action === "before" || action === "after"
+    if (!more) {
+      view.tail?.close()
+      view.tail = undefined
+    }
     if (more && view.busy) return
     const version = ++view.version
     const current = () => windows.get(id) === view && version === view.version
@@ -158,11 +208,11 @@ function createWindows(
         }))
         const page = await client.messages.list({
           conversationId: id,
-          limit,
+          ...(localBridge ? { limit: 100, localOnly: true } : { limit }),
           ...edge,
         })
         if (current() && page.gap) {
-          toast.error("消息尚未补齐，请联网后重试")
+          if (!localBridge) toast.error("消息尚未补齐，请联网后重试")
           return
         }
         if (current()) update(id, (s) => mergeWindow(retry, s, page, action))
@@ -201,7 +251,7 @@ function createWindows(
         }))
       }
     } catch (e) {
-      if (current())
+      if (current() && !localBridge)
         toast.error(target ? "无法定位消息，消息可能已不可见" : sdkError(e))
     } finally {
       if (current()) {
@@ -240,6 +290,20 @@ function createWindows(
     ...messageSenders(client, retry),
   }
   function listen() {
+    let hiddenAt: number | undefined
+    function away() {
+      hiddenAt ??= Date.now()
+    }
+    function visibility() {
+      if (document.visibilityState !== "visible") return away()
+      if (hiddenAt !== undefined && Date.now() - hiddenAt >= 25000) {
+        for (const view of windows.values()) if (view.refs) view.tail?.resume()
+      }
+      hiddenAt = undefined
+    }
+    document.addEventListener("visibilitychange", visibility)
+    window.addEventListener("blur", away)
+    window.addEventListener("focus", visibility)
     const off = client.subscribe((e) => {
       if (e.name === "conversations.changed")
         for (const id of e.data.removed) {
@@ -275,9 +339,12 @@ function createWindows(
       }
     })
     return () => {
+      document.removeEventListener("visibilitychange", visibility)
+      window.removeEventListener("blur", away)
+      window.removeEventListener("focus", visibility)
       off()
       for (const id of windows.keys()) stop(id)
     }
   }
-  return { actions, listen, setHistoryFloor }
+  return { actions, listen, setHistoryFloor, reconcile }
 }

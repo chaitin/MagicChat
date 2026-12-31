@@ -53,6 +53,7 @@ export function toConversationPanelMessage(
     body: message.body,
     summary: message.summary,
     choice: message.choice,
+    uiChoice: message.uiChoice,
     canRevoke:
       message.virtualType !== "topic_source" &&
       canRevokeMessage(message, conversation, currentUser.id),
@@ -106,7 +107,10 @@ function getMessageTopic(
     archived: message.topic.archived,
     conversationId: message.topic.conversationId,
     recentReplies: message.topic.recentReplies.map((reply) => ({
-      sender: reply.sender.type === "system" ? undefined : { id: reply.sender.id, type: reply.sender.type },
+      sender:
+        reply.sender.type === "system"
+          ? undefined
+          : { id: reply.sender.id, type: reply.sender.type },
       author: getTopicReplyAuthor(
         reply.sender,
         conversation,

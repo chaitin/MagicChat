@@ -3,6 +3,9 @@ import test from "node:test"
 import { readFileSync } from "node:fs"
 import { runInNewContext } from "node:vm"
 import ts from "typescript"
+import { uiChoice } from "../src/core/ui-message.ts"
+import { isMessageChoiceAnswered } from "../src/domain/messages/message-choices.ts"
+import { formatClientMessageBodySummary } from "../src/domain/messages/message-presenter.ts"
 import * as stickers from "../src/features/conversation/stickers/sticker-resources.ts"
 import { forwardableIds } from "../src/features/send-to/forward-batch.ts"
 import type { MessageSelectionActionEvent } from "../src/native/message-selection-actions.ts"
@@ -14,7 +17,7 @@ import {
 const group = { type: "group", canSend: true } as const
 const message = { role: "me", body: { type: "text", content: "测试" }, canRevoke: true } as const
 
-function menuFixture(body: object = message.body) {
+function menuFixture(body: object = message.body, platform = "android") {
   const file = "../src/features/conversation/messages/use-sdk-message-actions.tsx"
   const code = ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), {
     fileName: file,
@@ -29,6 +32,8 @@ function menuFixture(body: object = message.body) {
   const writes: boolean[] = []
   const favorites: string[] = [], notices: string[] = []
   const topics: string[] = []
+  const votes: { conversationId: string; messageId: string; optionIds: string[] }[] = []
+  const copied: string[] = []
   let listener: ((event: MessageSelectionActionEvent) => void) | undefined
   const dismissals: string[] = []
   const row = { ...message, body, id: "one", reactions: [{ text: "赞", reactedByMe: true }] }
@@ -53,10 +58,13 @@ function menuFixture(body: object = message.body) {
       useCallback: (fn: unknown) => fn,
       useLayoutEffect: (fn: () => void) => fn(),
     },
-    "react-native": { AppState: { currentState: "active" }, Keyboard: { dismiss: () => dismissals.push("键盘") } },
+    "react-native": { Platform: { OS: platform }, AppState: { currentState: "active" }, Keyboard: { dismiss: () => dismissals.push("键盘") } },
+    "expo-clipboard": { async setStringAsync(text: string) { copied.push(text); return true } },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "@/domain/messages/conversation-permissions": { allowsMessageAction },
-    "@/domain/messages/message-presenter": { formatClientMessageBodySummary: () => "测试" },
+    "@/domain/messages/message-presenter": { formatClientMessageBodySummary },
+    "@/domain/messages/message-choices": { isMessageChoiceAnswered },
+    "@/core/ui-message": { uiChoice },
     "@/features/conversation/composer/emoji-catalog": { emojiItems: [] },
     "@/features/conversation/composer/composer-accessory-panel": { EmojiSection: "emoji" },
     "@/features/conversation/messages/message-haptics": { triggerMessageActionHaptic() {} },
@@ -72,6 +80,7 @@ function menuFixture(body: object = message.body) {
   const client = {
     messages: {
       react: async ({ reacted }: { reacted: boolean }) => writes.push(reacted),
+      vote: async (input: typeof votes[number]) => { votes.push(input) },
       revoke: () => assert.fail("不能撤回"),
     },
     stickers: { async add(id: string) { favorites.push(id); return { syncPending: false } } },
@@ -88,7 +97,53 @@ function menuFixture(body: object = message.body) {
       async (id: string) => { topics.push(id) },
     )
   }
-  return { client, row, history, render, writes, topics, notices, favorites, dismissals, nativeAction: () => listener }
+  return { client, row, history, render, writes, topics, notices, favorites, votes, copied, dismissals, nativeAction: () => listener }
+}
+
+for (const platform of ["android", "ios"]) {
+  const choice = {
+    type: "choice", title: "何时？", selection: "single",
+    options: [{ id: "a", label: "今天" }, { id: "b", label: "明天" }],
+  }
+  const body = { type: "ui", version: 1, blocks: [{ type: "text", text: "正文" }, { type: "row", items: [choice] }] }
+
+  test(`${platform}: UI choices submit through the action hook and recheck permissions`, async () => {
+    const f = menuFixture(body, platform)
+    const actions = f.render(true)
+    await actions.vote("one", ["a"])
+    assert.deepEqual(JSON.parse(JSON.stringify(f.votes)), [{ conversationId: "room", messageId: "one", optionIds: ["a"] }])
+    for (const invalid of [[], ["unknown"], ["a", "b"], ["a", "a"]]) await actions.vote("one", invalid)
+    f.render(false)
+    await actions.vote("one", ["b"])
+    f.render(true, false)
+    await actions.vote("one", ["b"])
+    f.render(true, true, { ...f.client })
+    await actions.vote("one", ["b"])
+    f.render(true)
+    f.history.confirmed[0] = { ...f.history.confirmed[0], seq: 0 }
+    await actions.vote("one", ["b"])
+    assert.equal(f.votes.length, 1)
+    const plain = menuFixture({ type: "ui", version: 1, blocks: [{ type: "text", text: "正文" }] }, platform)
+    await plain.render(true).vote("one", ["a"])
+    assert.equal(plain.votes.length, 0)
+  })
+
+  test(`${platform}: UI message menu copies the public projection and rechecks visibility`, async () => {
+    const text = "正文".repeat(500) + "末尾仍可复制"
+    const f = menuFixture({ ...body, blocks: [{ type: "text", text }, choice] }, platform)
+    f.render(true).onLongPress(f.row)
+    const copy = f.render(true).sheets.props.children[0].props.actions.find((item: any) => item.label === "复制")
+    assert.ok(copy)
+    copy.onPress()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual(f.copied, [formatClientMessageBodySummary(f.row.body as Parameters<typeof formatClientMessageBodySummary>[0], () => undefined)])
+    assert.ok(f.copied[0].includes("末尾仍可复制"))
+    assert.ok(f.copied[0].includes("今天"))
+    f.render(true, false)
+    copy.onPress()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(f.copied.length, 1)
+  })
 }
 
 test("原生文本和 Markdown 菜单的多选从当前消息开始，可继续勾选和取消，不直接转发", () => {

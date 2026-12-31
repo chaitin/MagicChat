@@ -2,7 +2,7 @@ use super::*;
 use std::cmp::Reverse;
 
 // 服务端时间是 RFC3339，既有 Z 也有带时区偏移的时间，不能直接按字符串排序。
-pub(super) fn instant(v: &Value) -> Option<i64> {
+pub(crate) fn instant(v: &Value) -> Option<i64> {
     let s = v.as_str()?;
     let num = |a, b| s.get(a..b)?.parse::<i64>().ok();
     let mut y = num(0, 4)?;

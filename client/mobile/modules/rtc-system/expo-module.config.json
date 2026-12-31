@@ -1,0 +1,19 @@
+{
+  "platforms": [
+    "apple",
+    "android"
+  ],
+  "apple": {
+    "modules": [
+      "RTCSystemModule"
+    ],
+    "appDelegateSubscribers": [
+      "RTCAppDelegateSubscriber"
+    ]
+  },
+  "android": {
+    "modules": [
+      "cloud.baizhi.rtc.RTCSystemModule"
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 import type {
   AddGroupMembersInput,
+ RTCRequestInput,
   AddProjectTaskCommentInput,
   AvatarRequest,
   CreateProjectInput,
@@ -50,6 +51,7 @@ import type {
 import { AuthFailure } from "../../shared/auth"
 import type { MediaCacheRequest } from "../../shared/media"
 import type { AccountRuntime } from "../account/account-runtime"
+import { isRTCRequestAllowed } from "../rtc-request-policy"
 
 function localOffset(value: unknown) {
   if (value === undefined) return 0
@@ -65,6 +67,12 @@ export class AccountDataFacade {
     private readonly requireTarget: (targetId: unknown) => void,
     private readonly requireRuntime: () => AccountRuntime,
   ) {}
+
+  async rtc(input: RTCRequestInput) {
+    await this.ready(input?.targetId)
+    if (!isRTCRequestAllowed(input)) throw new AuthFailure("invalid_rtc_request", "通话请求不正确")
+    return this.requireRuntime().rtc(input)
+  }
 
   async getProfile(targetId: string) {
     await this.ready(targetId)

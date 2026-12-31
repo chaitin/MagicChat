@@ -36,7 +36,6 @@ import {
   listClientDocuments,
   moveClientDocument,
   updateClientDocument,
-  updateCollaborativeDocumentTitle,
 } from "@/lib/document-data-api"
 import { useUserLookup } from "@/features/profile/user-lookup"
 import {
@@ -179,11 +178,11 @@ export function ProjectDocumentsTab({ projectId }: { projectId: string }) {
         }
         toast.success(created.kind === "folder" ? "目录已创建" : "文档已创建")
       } else {
-        if (editDialog.node.kind === "document") {
-          await updateCollaborativeDocumentTitle(editDialog.node.id, title)
-        } else {
-          await updateClientDocument(editDialog.node.id, { title })
-        }
+        const node = editDialog.node
+        await updateClientDocument(node.id, {
+          title,
+          expectedVersion: node.metadataVersion,
+        })
         toast.success("名称已更新")
       }
       setEditDialog(null)

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
+import { nativeProjectFixture } from "./native-project-fixture.ts"
 
 const root = new URL("../", import.meta.url)
 const photoLibraryUsage =
@@ -9,9 +10,10 @@ const photoLibraryAddUsage =
   "即应需要将您主动保存的图片和视频写入相册，例如将聊天中的视频保存到系统“照片”。"
 
 test("iOS 相册权限文案说明具体用途和使用示例", async () => {
+  const nativeRoot = await nativeProjectFixture()
   const [appConfig, iosInfo] = await Promise.all([
     readFile(new URL("app.json", root), "utf8").then(JSON.parse),
-    readFile(new URL("ios/app/Info.plist", root), "utf8"),
+    readFile(new URL("ios/app/Info.plist", nativeRoot), "utf8"),
   ])
   const plugins = new Map(
     appConfig.expo.plugins

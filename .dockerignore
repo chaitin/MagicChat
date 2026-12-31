@@ -13,3 +13,7 @@ data
 
 *.log
 .DS_Store
+
+**/target
+**/.build
+artifacts

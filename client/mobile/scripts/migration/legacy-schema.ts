@@ -2,6 +2,16 @@
 export const DATABASE_VERSION = 7
 
 export const DATABASE_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS message_update_watermarks (
+    server_key TEXT NOT NULL, user_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+    message_id TEXT NOT NULL, seq INTEGER NOT NULL, payload_json TEXT NOT NULL,
+    PRIMARY KEY (server_key, user_id, conversation_id, message_id)
+  );
+  CREATE TABLE IF NOT EXISTS message_event_sync (
+    server_key TEXT NOT NULL, user_id TEXT NOT NULL, conversation_id TEXT NOT NULL,
+    event_seq INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (server_key, user_id, conversation_id)
+  );
   CREATE TABLE IF NOT EXISTS cached_messages (
     server_key TEXT NOT NULL,
     user_id TEXT NOT NULL,

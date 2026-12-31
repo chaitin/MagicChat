@@ -2092,6 +2092,7 @@ func requestRawProjectJSON(t *testing.T, serverURL string, client *http.Client, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(cookie)
+	req.Header.Set("Origin", req.URL.Scheme+"://"+req.URL.Host)
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("send raw project request: %v", err)

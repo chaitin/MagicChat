@@ -4,9 +4,7 @@ Public, capability-based push notification gateway for the MagicChat mobile app 
 
 The gateway stores no MagicChat account, conversation, server URL, or message content. A mobile installation creates a short capability (`grant_id` + `send_token`) and delegates it to the private server it is currently signed in to. The private server can only enqueue fixed-template notifications for that installation.
 
-## Current milestone
-
-Implemented:
+## Capabilities
 
 - PostgreSQL migrations embedded in the binary
 - plaintext provider-token storage for direct provider delivery
@@ -29,10 +27,9 @@ Implemented:
 
 The private MagicChat server integration is implemented with a fixed production Gateway URL, encrypted delegated grants, durable local jobs, and authenticated notification-route resolution.
 
-Not implemented yet:
+## Validation and limitations
 
-- JPush OEM-channel real-device validation and Getui fallback evaluation
-- provider delivery-receipt polling
+JPush OEM-channel delivery requires [real-device validation](../docs/push/jpush.md) for each supported vendor. Provider delivery-receipt polling is not supported.
 
 ## Run locally
 

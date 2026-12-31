@@ -40,7 +40,7 @@ import { TopicControl } from "./sdk-message-tools"
 import { displayMessage, displayPending, mergeOutgoing } from "./sdk-display-model"
 import { searchText, type MentionCandidate } from "./conversation-mentions"
 import type { useSdkReader } from "./use-sdk-reader"
-import { useChatViewport } from "./use-chat-viewport"
+import { focusVisibleMessage, useChatViewport } from "./use-chat-viewport"
 import { unwrap } from "../contacts/sdk-directory"
 
 type MessageOperation =
@@ -318,15 +318,8 @@ export function SdkConversation({
     }
   }
   function locate(messageId: string) {
-    const node = Array.from(
-      area.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [],
-    ).find((n) => n.dataset.messageId === messageId)
-    if (node) {
-      node.scrollIntoView({ block: "center" })
-      node.animate([{ backgroundColor: "var(--muted)" }, { backgroundColor: "transparent" }], {
-        duration: 900,
-      })
-    } else reader.select(room.id, { mode: "locate", messageId })
+    if (!focusVisibleMessage(area.current, messageId))
+      reader.select(room.id, { mode: "locate", messageId })
   }
   function accepted() {
     // 只响应当前页面主动提交的成功回执，收信、编辑、取消或未确认的提交都不改变阅读位置。
@@ -443,6 +436,7 @@ export function SdkConversation({
                   topic: !m.topic && !!info?.canStartTopic,
                   revoke: !!info?.canRevoke,
                   react: !!info?.canReact,
+                  vote: !!info && room.canRead && room.canSend,
                 }
               },
             }}
@@ -467,7 +461,13 @@ export function SdkConversation({
                 onMentionSender={(m) => composer.current?.mention(m)}
                 pendingReactionKeys={reactions}
                 revokingMessageIds={new Set()}
-                highlightedMessageId={query.mode === "locate" ? query.messageId : null}
+                highlightedMessageId={
+                  query.mode === "locate"
+                    ? query.messageId
+                    : query.mode === "latest"
+                      ? (query.focusMessageId ?? null)
+                      : null
+                }
                 newMessageCount={0}
                 messageGap={null}
                 loadingGap={false}
@@ -480,6 +480,15 @@ export function SdkConversation({
                 }}
                 onSetReaction={react}
                 onSubmitChoice={async (m, optionIds) => {
+                  if (
+                    !room.canRead ||
+                    !room.canSend ||
+                    !byId.has(m.id) ||
+                    m.virtualType ||
+                    m.deliveryStatus ||
+                    m.seq <= 0
+                  )
+                    throw Error("当前消息不可提交选择")
                   await unwrap(writer.vote({ ...target, messageId: m.id, optionIds }))
                 }}
                 onOpenTopic={(id) => {

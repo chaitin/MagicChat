@@ -26,7 +26,7 @@ export default defineConfig({
       },
     },
   ],
-  resolve: { alias: { "@": path.join(directory, "src/renderer") } },
+  resolve: { alias: { "@": path.join(directory, "src/renderer") }, dedupe: ["livekit-client"] },
   server: {
     host: "127.0.0.1",
     port: 20110,
@@ -36,6 +36,7 @@ export default defineConfig({
         directory,
         path.resolve(directory, "../../assets"),
         path.resolve(directory, "../shared"),
+        path.resolve(directory, "../integrations"),
       ],
     },
   },

@@ -48,6 +48,7 @@ type UploadPublicCommand struct {
 }
 
 type UploadTemporaryCommand struct {
+	UIProtected bool
 	Content     io.Reader
 	ContentType string
 	SizeBytes   int64
@@ -63,6 +64,14 @@ type PublicUploader interface {
 	UploadPublic(context.Context, UploadPublicCommand) (PublicFile, error)
 }
 
+type MessageAttachmentAccess interface {
+	CanReadMessageAttachment(context.Context, string, string, int64) (bool, error)
+	CanReadAppMessageAttachment(context.Context, string, string, int64) (bool, error)
+}
+type UserFileService interface {
+	UploadTemporary(context.Context, UploadTemporaryCommand) (TemporaryFile, error)
+	ResolveTemporaryURLsForUser(context.Context, string, []string) ([]ResolvedTemporaryURL, error)
+}
 type ClientService interface {
 	UploadTemporary(context.Context, UploadTemporaryCommand) (TemporaryFile, error)
 	ResolveTemporaryURL(context.Context, string) (ResolvedTemporaryURL, error)

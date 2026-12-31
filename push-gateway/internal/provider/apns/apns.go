@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"push-gateway/internal/provider"
 )
 
@@ -115,18 +116,34 @@ func (p *Provider) Send(ctx context.Context, notification provider.Notification)
 	}); err != nil {
 		return provider.Receipt{}, &provider.SendError{Kind: provider.ErrorInvalidDevice, Code: "bad_device_token"}
 	}
+	if notification.TokenKind == "voip" {
+		_, idErr := uuid.Parse(notification.CallUUID)
+		if notification.Event != "rtc.invitation.created" || idErr != nil || notification.CallExpiresAt <= p.now().UnixMilli() {
+			return provider.Receipt{}, &provider.SendError{Kind: provider.ErrorPermanent, Code: "invalid_voip_call"}
+		}
+	}
 	jwt, err := p.authorizationToken()
 	if err != nil {
 		return provider.Receipt{}, &provider.SendError{Kind: provider.ErrorPermanent, Code: "apns_authentication_key_invalid", Err: err}
 	}
-	payload, err := json.Marshal(map[string]any{
-		"aps": map[string]any{
-			"alert": map[string]string{"title": notification.Title, "body": notification.Body},
-			"sound": "default",
-		},
+	aps := map[string]any{"alert": map[string]string{"title": notification.Title, "body": notification.Body}, "sound": "default"}
+	if notification.Event == "rtc.invitation.cancelled" {
+		aps = map[string]any{"content-available": 1}
+	}
+	if notification.TokenKind == "voip" {
+		aps = map[string]any{"content-available": 1}
+	}
+	data := map[string]any{
+		"aps":   aps,
 		"event": notification.Event, "grant_id": notification.GrantID,
 		"route_token": notification.RouteToken,
-	})
+	}
+	if notification.CallUUID != "" {
+		data["call_uuid"] = notification.CallUUID
+		data["call_expires_at"] = notification.CallExpiresAt
+		data["event_id"] = notification.EventID
+	}
+	payload, err := json.Marshal(data)
 	if err != nil {
 		return provider.Receipt{}, &provider.SendError{Kind: provider.ErrorPermanent, Code: "payload_encoding_failed", Err: err}
 	}
@@ -146,6 +163,14 @@ func (p *Provider) Send(ctx context.Context, notification provider.Notification)
 	request.Header.Set("apns-topic", p.bundleID)
 	request.Header.Set("apns-push-type", "alert")
 	request.Header.Set("apns-priority", "10")
+	if notification.Event == "rtc.invitation.cancelled" {
+		request.Header.Set("apns-push-type", "background")
+		request.Header.Set("apns-priority", "5")
+	}
+	if notification.TokenKind == "voip" {
+		request.Header.Set("apns-topic", p.bundleID+".voip")
+		request.Header.Set("apns-push-type", "voip")
+	}
 	if !notification.ExpiresAt.IsZero() {
 		request.Header.Set("apns-expiration", strconv.FormatInt(notification.ExpiresAt.Unix(), 10))
 	}

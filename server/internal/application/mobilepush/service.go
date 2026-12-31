@@ -25,21 +25,25 @@ const (
 )
 
 type Dependencies struct {
-	DB      *gorm.DB
-	Cipher  *TokenCipher
-	Gateway GatewayClient
-	Enabled bool
-	Now     func() time.Time
+	RTCEnabled       bool
+	RTCMaxDeliveries int
+	DB               *gorm.DB
+	Cipher           *TokenCipher
+	Gateway          GatewayClient
+	Enabled          bool
+	Now              func() time.Time
 }
 
 type Service struct {
-	db      *gorm.DB
-	cipher  *TokenCipher
-	gateway GatewayClient
-	grants  *grantService
-	routes  *routeService
-	enabled bool
-	now     func() time.Time
+	rtcEnabled       bool
+	rtcMaxDeliveries int
+	db               *gorm.DB
+	cipher           *TokenCipher
+	gateway          GatewayClient
+	grants           *grantService
+	routes           *routeService
+	enabled          bool
+	now              func() time.Time
 }
 
 func NewService(deps Dependencies) (*Service, error) {
@@ -55,7 +59,7 @@ func NewService(deps Dependencies) (*Service, error) {
 	}
 	service := &Service{
 		db: deps.DB, cipher: deps.Cipher, gateway: deps.Gateway,
-		enabled: deps.Enabled, now: now,
+		enabled: deps.Enabled, rtcEnabled: deps.RTCEnabled, rtcMaxDeliveries: deps.RTCMaxDeliveries, now: now,
 	}
 	service.grants = &grantService{
 		db: deps.DB, cipher: deps.Cipher, enabled: deps.Enabled, now: now,
@@ -80,7 +84,11 @@ func (s *Service) RevokeGrant(ctx context.Context, userID, installationID, gatew
 }
 
 func (s *Service) ResolveRoute(ctx context.Context, userID, routeToken string) (Route, error) {
-	return s.routes.Resolve(ctx, userID, routeToken)
+	route, err := s.routes.Resolve(ctx, userID, routeToken)
+	if err != nil && s.rtcEnabled && ErrorCodeOf(err) == "route_not_found" {
+		return s.resolveRTC(ctx, userID, routeToken)
+	}
+	return route, err
 }
 
 func lockRegistrationKey(tx *gorm.DB, value string) error {

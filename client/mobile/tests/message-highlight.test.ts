@@ -104,6 +104,7 @@ test("待发与失败视频使用同一视频气泡，失败重试原任务，�
   const hooks = {
     memo: (component: unknown) => component, useRef: (current: unknown) => ({ current }),
     useXGUITheme: () => ({ colors: {} }), useXGUIToast: () => ({}),
+    useRouter: () => ({ push() {} }),
     useMessageRendering: () => ({ compactText: true }),
     View: "View", Text: "Text", Pressable: "Pressable", MessageVideo: "Video",
   }

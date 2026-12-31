@@ -854,6 +854,10 @@ definitions:
         enum:
         - document
         - markdown
+        - spreadsheet
+        - presentation
+        - pdf
+        - diagram
         type: string
         x-nullable: true
       kind:
@@ -1052,6 +1056,10 @@ definitions:
     type: object
   client.documentResponse:
     properties:
+      content_engine:
+        type: string
+      content_epoch:
+        type: integer
       contributor_count:
         type: integer
       contributors:
@@ -1065,12 +1073,20 @@ definitions:
       document_type:
         type: string
         x-nullable: true
+      external_service:
+        type: boolean
+      file_type:
+        type: string
       id:
         type: string
       kind:
         enum:
         - document
         - folder
+        type: string
+      metadata_version:
+        type: integer
+      original_file_type:
         type: string
       parent_id:
         type: string
@@ -1079,6 +1095,8 @@ definitions:
         type: string
       schema_version:
         type: integer
+      shared_only:
+        type: boolean
       sort_order:
         type: integer
       title:
@@ -1231,6 +1249,10 @@ definitions:
         type: string
       authenticated:
         example: false
+        type: boolean
+      desktop_browser_login:
+        type: boolean
+      documents_enabled:
         type: boolean
       email_code_login_enabled:
         example: false
@@ -1520,6 +1542,8 @@ definitions:
       client_message_id:
         example: 9c08f2dd-0af6-4e99-b486-2f0c841822be
         type: string
+      content_version:
+        type: integer
       conversation_id:
         example: 7f8d8b84-6d2c-4b12-9a8a-019a7e2787d4
         type: string
@@ -1878,6 +1902,10 @@ definitions:
         type: string
       message_id:
         type: string
+      rtc_invitation_id:
+        type: string
+      rtc_session_id:
+        type: string
     type: object
   client.pushStatusResponse:
     properties:
@@ -1917,6 +1945,8 @@ definitions:
       installation_id:
         type: string
       platform:
+        type: string
+      rtc_device_id:
         type: string
       send_token:
         type: string
@@ -2225,6 +2255,8 @@ definitions:
     type: object
   client.updateDocumentRequest:
     properties:
+      expected_version:
+        type: integer
       parent_id:
         type: string
         x-nullable: true
@@ -7402,7 +7434,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: 在项目根目录或指定父目录下创建富文本文档、Markdown 文档或目录；document_type 省略时默认为 document。
+      description: 在项目根目录或指定父目录下创建文字文档、电子表格、演示文稿、Markdown 文档或目录；document_type 省略时默认为
+        document。
       parameters:
       - description: 项目 ID
         in: path

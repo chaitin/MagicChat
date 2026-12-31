@@ -148,6 +148,39 @@ func TestPostgresMessageBackendTreatsLikeMetacharactersLiterally(t *testing.T) {
 	}
 }
 
+func TestMessageSearchMergesUIAndSummaryCandidatesBeforePagination(t *testing.T) {
+	db := openSearchBackendTestDB(t)
+	now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
+	accountID, conversationID, senderID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	conversation := searchTestConversation(conversationID, store.ConversationKindGroup, now)
+	member := store.ConversationMember{ConversationID: conversationID, MemberType: store.ConversationMemberTypeUser, MemberID: accountID, Role: store.ConversationMemberRoleOwner, JoinedAt: now, HistoryVisibleFromSeq: 1}
+	messages := []store.Message{
+		searchTestMessage(uuid.NewString(), conversationID, 1, senderID, "命中普通消息", now.Add(-3*time.Minute)),
+		searchTestMessage(uuid.NewString(), conversationID, 2, senderID, "命中卡片摘要", now.Add(-2*time.Minute)),
+		searchTestMessage(uuid.NewString(), conversationID, 3, senderID, "命中旧摘要", now.Add(-time.Minute)),
+	}
+	projections := []store.MessageUISearch{{MessageID: messages[1].ID, SearchText: "命中卡片全文"}, {MessageID: messages[2].ID, SearchText: "独立全文"}}
+	for _, value := range []any{&conversation, &member, &messages, &projections} {
+		if err := db.Create(value).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	backend := NewPostgresMessageBackend(db)
+	query := searchapp.CandidateQuery{AccountID: accountID, Keyword: "命中", From: now.Add(-time.Hour), To: now, Limit: 1}
+	for _, want := range []int{1, 0} {
+		page, err := backend.SearchCandidates(t.Context(), query)
+		if err != nil || len(page.Candidates) != 1 || page.Candidates[0].ID != messages[want].ID {
+			t.Fatalf("page = %+v, error = %v", page, err)
+		}
+		last := page.Candidates[0]
+		query.Before = &searchapp.CandidateCursor{ID: last.ID, CreatedAt: last.CreatedAt}
+	}
+	page, err := backend.SearchCandidates(t.Context(), query)
+	if err != nil || len(page.Candidates) != 0 || !page.Exhausted {
+		t.Fatalf("final page = %+v, error = %v", page, err)
+	}
+}
+
 func openSearchBackendTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(
@@ -162,7 +195,7 @@ func openSearchBackendTestDB(t *testing.T) *gorm.DB {
 		&store.ConversationMember{},
 		&store.ConversationTopic{},
 		&store.ConversationTopicParticipant{},
-		&store.Message{},
+		&store.Message{}, &store.MessageUISearch{},
 	); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}

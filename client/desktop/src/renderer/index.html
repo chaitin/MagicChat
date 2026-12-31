@@ -5,13 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http: jiying-avatar: jiying-media:; media-src 'self' blob: jiying-media:; font-src 'self' data:; connect-src 'self' jiying-media:; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http: jiying-avatar: jiying-media:; media-src 'self' blob: jiying-media:; font-src 'self' data:; connect-src 'self' jiying-media: https: http: wss: ws:; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <meta name="color-scheme" content="light dark" />
     <title>即应</title>
+    <link rel="stylesheet" href="/startup.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="client-startup-loading" role="status" aria-live="polite">
+        <span class="client-startup-spinner" aria-hidden="true"></span>
+        <p>正在打开即应…</p>
+      </div>
+    </div>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>

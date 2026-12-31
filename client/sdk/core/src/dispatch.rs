@@ -76,7 +76,22 @@ impl Client {
             "topic.list" => self.topic_list(&a).await,
             "messages.searchCloud" => self.cloud_search(&a).await,
             "messages.cloudAttachments" => self.cloud_attachments(&a).await,
-            "messages.list" => self.list_messages(&a, p).await,
+            "messages.uiWindow.open" | "messages.uiWindow.close" => {
+                self.ui_window(&a, op.ends_with("open"))
+            }
+            "messages.list" => {
+                let cid = id(&a, "conversationId")?;
+                let epoch = self.ui_window_epoch(&cid);
+                let mut page = self.list_messages(&a, p).await?;
+                page["windowId"] = a["windowId"].clone();
+                let cid = id(&a, "conversationId")?;
+                if epoch == self.ui_window_epoch(&cid) {
+                    self.verify_ui_window(&cid, &mut page, a["localOnly"] == true)
+                        .await?;
+                }
+                page.as_object_mut().unwrap().remove("windowId");
+                Ok(page)
+            }
             "messages.get" => self.message_by_id(&a).await,
             "messages.forward" => self.forward(&a, p).await,
             "messages.reactionUsers" => self.reaction_users(&a, p).await,
@@ -84,7 +99,18 @@ impl Client {
                 self.search_messages(&a, op == "messages.attachments", request)
                     .await
             }
-            "messages.locate" => self.locate(&a, p).await,
+            "messages.locate" => {
+                let cid = id(&a, "conversationId")?;
+                let epoch = self.ui_window_epoch(&cid);
+                let mut page = self.locate(&a, p).await?;
+                page["windowId"] = a["windowId"].clone();
+                let cid = id(&a, "conversationId")?;
+                if epoch == self.ui_window_epoch(&cid) {
+                    self.verify_ui_window(&cid, &mut page, false).await?;
+                }
+                page.as_object_mut().unwrap().remove("windowId");
+                Ok(page)
+            }
             "messages.pending" => self.pending_messages().await,
             "messages.send" | "messages.sendAttachment" => self.send(&a, p).await,
             "messages.sendWithDraft" if a["consumeDraft"].is_object() => self.send(&a, p).await,

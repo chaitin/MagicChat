@@ -105,6 +105,7 @@ export async function installMedia(
   office: (targetId: string) => OfficeContext,
   developmentUrl?: string,
   systemServices = false,
+  privateCallMicrophone: () => boolean = () => false,
 ) {
   const store = createMediaStore(controller.resources)
   const savedFiles = new SavedFileManager(app.getPath("userData"), controller.resources)
@@ -455,18 +456,19 @@ export async function installMedia(
   function mayUseMic(wc: Electron.WebContents | null, isFrame: boolean) {
     const win = main()
     return (
-      !isolatedTest &&
       !closed &&
       !blocked &&
-      !!mic &&
-      !mic.signal.aborted &&
-      Date.now() < mic.deadline &&
       !!win &&
       !win.isDestroyed() &&
-      win.isFocused() &&
       wc === win.webContents &&
       isFrame &&
-      wc.getURL() === pageURL
+      wc.getURL() === pageURL &&
+      (privateCallMicrophone() ||
+        (!isolatedTest &&
+          !!mic &&
+          !mic.signal.aborted &&
+          Date.now() < mic.deadline &&
+          win.isFocused()))
     )
   }
   session.defaultSession.setPermissionCheckHandler(

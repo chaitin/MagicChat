@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"app/internal/config"
 	"app/internal/store"
 
 	"github.com/glebarez/sqlite"
@@ -12,12 +13,34 @@ import (
 	"gorm.io/gorm"
 )
 
+func externalTestOffice(db *gorm.DB) *ExternalDocumentService {
+	return NewExternalDocumentService(db, config.MagicDocConfig{Enabled: true, ExternalURL: "https://docs.example"}, nil)
+}
+
+// Old Yjs data is seeded directly: current creation must never select an
+// undeployed collaboration provider, while upgrade tests still need old rows.
+func seedLegacyDocument(ctx context.Context, service *Service, cmd CreateCommand) (Document, error) {
+	kind := store.DocumentTypeDocument
+	if cmd.DocumentType.Present {
+		kind = cmd.DocumentType.Value
+	}
+	engine := EngineYjs
+	value := store.Document{ID: uuid.NewString(), ProjectID: cmd.ProjectID, Kind: KindDocument,
+		DocumentType: &kind, ContentEngine: &engine, Title: cmd.Title.Value, SchemaVersion: 1,
+		ContentEpoch: 1, MetadataVersion: 1, CreatedByUserID: cmd.AccountID, UpdatedByUserID: cmd.AccountID,
+		CreatedAt: service.now(), UpdatedAt: service.now()}
+	if err := service.db.WithContext(ctx).Create(&value).Error; err != nil {
+		return Document{}, err
+	}
+	return service.Get(ctx, GetCommand{AccountID: cmd.AccountID, DocumentID: value.ID})
+}
+
 func TestServiceDocumentTreeLifecycle(t *testing.T) {
 	db := openDocumentTestDB(t)
 	now := time.Date(2026, 8, 5, 8, 0, 0, 0, time.UTC)
 	owner := insertDocumentTestUser(t, db, "document-owner@example.com", now)
 	project := insertDocumentTestProject(t, db, owner, "Product", now)
-	service := NewService(Dependencies{DB: db, Now: func() time.Time { return now }})
+	service := NewService(Dependencies{DB: db, Provider: externalTestOffice(db), Now: func() time.Time { return now }})
 
 	folder, err := service.Create(context.Background(), CreateCommand{
 		AccountID: owner.ID, ProjectID: project.ID,
@@ -118,7 +141,7 @@ func TestServiceCreatesMarkdownDocumentsAndValidatesDocumentType(t *testing.T) {
 	now := time.Date(2026, 8, 5, 8, 0, 0, 0, time.UTC)
 	owner := insertDocumentTestUser(t, db, "document-markdown@example.com", now)
 	project := insertDocumentTestProject(t, db, owner, "Markdown", now)
-	service := NewService(Dependencies{DB: db, Now: func() time.Time { return now }})
+	service := NewService(Dependencies{DB: db, Provider: externalTestOffice(db), Now: func() time.Time { return now }})
 
 	markdown, err := service.Create(context.Background(), CreateCommand{
 		AccountID: owner.ID, ProjectID: project.ID,
@@ -136,7 +159,7 @@ func TestServiceCreatesMarkdownDocumentsAndValidatesDocumentType(t *testing.T) {
 	_, err = service.Create(context.Background(), CreateCommand{
 		AccountID: owner.ID, ProjectID: project.ID,
 		Kind:         Field[string]{Present: true, Value: KindDocument},
-		DocumentType: Field[string]{Present: true, Value: "spreadsheet"},
+		DocumentType: Field[string]{Present: true, Value: "unsupported-format"},
 		Title:        Field[string]{Present: true, Value: "Unsupported"},
 	})
 	if ErrorCodeOf(err) != CodeInvalidRequest {
@@ -160,7 +183,7 @@ func TestServiceRejectsUnsupportedKindsAndInvalidParents(t *testing.T) {
 	owner := insertDocumentTestUser(t, db, "document-validation@example.com", now)
 	project := insertDocumentTestProject(t, db, owner, "One", now)
 	otherProject := insertDocumentTestProject(t, db, owner, "Two", now)
-	service := NewService(Dependencies{DB: db})
+	service := NewService(Dependencies{DB: db, Provider: externalTestOffice(db)})
 
 	_, err := service.Create(context.Background(), CreateCommand{
 		AccountID: owner.ID, ProjectID: project.ID,
@@ -238,7 +261,7 @@ func TestServiceAllowsDerivedProjectMembersToManageDocuments(t *testing.T) {
 	}
 
 	currentTime := now
-	service := NewService(Dependencies{DB: db, Now: func() time.Time { return currentTime }})
+	service := NewService(Dependencies{DB: db, Provider: externalTestOffice(db), Now: func() time.Time { return currentTime }})
 	created, err := service.Create(context.Background(), CreateCommand{
 		AccountID: member.ID, ProjectID: project.ID,
 		Kind:  Field[string]{Present: true, Value: KindFolder},
@@ -286,7 +309,7 @@ func TestServiceHidesDocumentsFromInaccessibleUsers(t *testing.T) {
 	owner := insertDocumentTestUser(t, db, "document-private-owner@example.com", now)
 	outsider := insertDocumentTestUser(t, db, "document-outsider@example.com", now)
 	project := insertDocumentTestProject(t, db, owner, "Private", now)
-	service := NewService(Dependencies{DB: db})
+	service := NewService(Dependencies{DB: db, Provider: externalTestOffice(db)})
 	created, err := service.Create(context.Background(), CreateCommand{
 		AccountID: owner.ID, ProjectID: project.ID,
 		Kind:  Field[string]{Present: true, Value: KindDocument},
@@ -313,6 +336,10 @@ func openDocumentTestDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(
 		&store.User{}, &store.Project{}, &store.Conversation{}, &store.ConversationMember{},
 		&store.ProjectGroup{}, &store.Document{}, &store.DocumentContributor{}, &store.DocumentCollabState{},
+		&store.Message{}, &store.ConversationTopic{}, &store.ConversationTopicParticipant{},
+		&store.DocumentExternalBinding{},
+		&store.DocumentExternalMigration{},
+		&store.DocumentMigration{},
 	); err != nil {
 		t.Fatalf("migrate database: %v", err)
 	}

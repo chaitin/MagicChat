@@ -99,6 +99,7 @@ func TestDeactivationBearerCookieErrorsAndClearCookie(t *testing.T) {
 	router := deactivationRouter(service)
 	req := httptest.NewRequest(http.MethodPost, "/api/client/me/deactivation/code", nil)
 	req.AddCookie(&http.Cookie{Name: UserSessionCookieName, Value: "cookie-token"})
+	req.Header.Set("Origin", "http://example.com")
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 	if rec.Code != 429 || rec.Header().Get("Retry-After") != "4" {
@@ -107,6 +108,7 @@ func TestDeactivationBearerCookieErrorsAndClearCookie(t *testing.T) {
 	service.requestErr = nil
 	req = httptest.NewRequest(http.MethodPost, "/api/client/me/deactivation", strings.NewReader(`{"code":"12345678"}`))
 	req.AddCookie(&http.Cookie{Name: UserSessionCookieName, Value: "cookie-token"})
+	req.Header.Set("Origin", "http://example.com")
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec = httptest.NewRecorder()
 	router.ServeHTTP(rec, req)

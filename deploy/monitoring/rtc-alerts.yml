@@ -1,0 +1,10 @@
+groups:
+  - name: magicchat-rtc-notifications
+    rules:
+      - alert: MagicChatRTCNotificationFailure
+        expr: magicchat_rtc_notifications{status="failed"} > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: RTC call notification deliveries have failed

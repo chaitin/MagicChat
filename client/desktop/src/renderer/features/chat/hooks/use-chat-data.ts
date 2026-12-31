@@ -97,6 +97,12 @@ export function useChatData({
   const locatingWindowRef = useRef<number | null>(null)
   const browsingOlderWindowRef = useRef(false)
   const scrollSnapshotRef = useRef<MessageScrollSnapshot | null>(null)
+  const sectionScrollRef = useRef<{
+    targetId: string
+    conversationId: string
+    snapshot: MessageScrollSnapshot
+    atBottom: boolean
+  } | null>(null)
   const scrollToBottomRef = useRef(true)
   const isAtBottomRef = useRef(true)
   const messagesRef = useRef(messages)
@@ -140,18 +146,26 @@ export function useChatData({
   }, [openReadIntent])
 
   useEffect(() => {
-    const clearOpenRead = () => setOpenReadIntent((current) => current === openReadIntent ? null : current)
-    const matchesOpenReadIntent = openReadIntent?.targetId === targetId && openReadIntent.conversationId === selectedId
+    const clearOpenRead = () =>
+      setOpenReadIntent((current) => (current === openReadIntent ? null : current))
+    const matchesOpenReadIntent =
+      openReadIntent?.targetId === targetId && openReadIntent.conversationId === selectedId
     const openReadMessageId = matchesOpenReadIntent ? openReadIntent.messageId : undefined
-    const explicitlyOpened = matchesOpenReadIntent && (
-      !openReadMessageId || messages.some((message) =>
-        message.conversationId === selectedId && message.id === openReadMessageId &&
-        !message.virtualType && !message.deliveryStatus,
-      )
+    const explicitlyOpened =
+      matchesOpenReadIntent &&
+      (!openReadMessageId ||
+        messages.some(
+          (message) =>
+            message.conversationId === selectedId &&
+            message.id === openReadMessageId &&
+            !message.virtualType &&
+            !message.deliveryStatus,
+        ))
+    if (
+      openReadIntent &&
+      (!matchesOpenReadIntent || activeSection !== "chat" || document.visibilityState !== "visible")
     )
-    if (openReadIntent && (
-      !matchesOpenReadIntent || activeSection !== "chat" || document.visibilityState !== "visible"
-    )) clearOpenRead()
+      clearOpenRead()
     const readKey = `${targetId}:${selectedId}`
     if (
       !window.desktop ||
@@ -181,7 +195,10 @@ export function useChatData({
         )
         .map((message) => message.seq),
     )
-    if (upToSeq <= Math.max(selected.lastReadSeq ?? 0, acknowledgedReadSeqRef.current.get(readKey) ?? 0)) {
+    if (
+      upToSeq <=
+      Math.max(selected.lastReadSeq ?? 0, acknowledgedReadSeqRef.current.get(readKey) ?? 0)
+    ) {
       if (explicitlyOpened) clearOpenRead()
       return
     }
@@ -201,9 +218,13 @@ export function useChatData({
       .then((result) => {
         finishRead(!result.ok)
         if (result.ok) {
-          acknowledgedReadSeqRef.current.set(readKey, Math.max(acknowledgedReadSeqRef.current.get(readKey) ?? 0, upToSeq))
+          acknowledgedReadSeqRef.current.set(
+            readKey,
+            Math.max(acknowledgedReadSeqRef.current.get(readKey) ?? 0, upToSeq),
+          )
           // 列表快照可晚于IPC确认到达，不能据旧未读数重复提交同一序号。
-          if (requestIntent) setOpenReadIntent((current) => current === requestIntent ? null : current)
+          if (requestIntent)
+            setOpenReadIntent((current) => (current === requestIntent ? null : current))
           setFocusRevision((revision) => revision + 1)
         }
       })
@@ -238,9 +259,11 @@ export function useChatData({
         loadedConversationIdRef.current = null
         loadedConversationTargetRef.current = null
       }
-      setOpenReadIntent(conversationId && document.visibilityState === "visible"
-        ? { targetId, conversationId, messageId: options?.readMessageId }
-        : null)
+      setOpenReadIntent(
+        conversationId && document.visibilityState === "visible"
+          ? { targetId, conversationId, messageId: options?.readMessageId }
+          : null,
+      )
       setTransientConversation(null)
       setSelectedIdState(conversationId)
     },
@@ -282,9 +305,11 @@ export function useChatData({
     if (!window.desktop) return
     return window.desktop.accountData.onChanged((event) => {
       if (
-        event.targetId !== targetId || event.targetId !== realtimeTargetRef.current ||
+        event.targetId !== targetId ||
+        event.targetId !== realtimeTargetRef.current ||
         event.revision <= realtimeRevisionRef.current
-      ) return
+      )
+        return
       realtimeRevisionRef.current = event.revision
       if (event.messageSendFailure) {
         showToast({
@@ -687,15 +712,25 @@ export function useChatData({
       return
     }
     let cancelled = false
-    const switchingConversation = loadedConversationIdRef.current !== selectedId || loadedConversationTargetRef.current !== targetId
-    const latestConfirmedSeq = messagesRef.current
-      .filter((message) => message.conversationId === selectedId && !message.virtualType && !message.deliveryStatus)
-      .at(-1)?.seq ?? 0
+    const switchingConversation =
+      loadedConversationIdRef.current !== selectedId ||
+      loadedConversationTargetRef.current !== targetId
+    const latestConfirmedSeq =
+      messagesRef.current
+        .filter(
+          (message) =>
+            message.conversationId === selectedId &&
+            !message.virtualType &&
+            !message.deliveryStatus,
+        )
+        .at(-1)?.seq ?? 0
     // 摘要快照也能带来新消息序号；已覆盖的快照不重复读取，但消息编辑通知仍须刷新。
     if (
-      !switchingConversation && loadedMessageRevisionRef.current === messageRevision &&
+      !switchingConversation &&
+      loadedMessageRevisionRef.current === messageRevision &&
       latestConfirmedSeq >= (selected?.lastMessageSeq ?? 0)
-    ) return
+    )
+      return
     if (switchingConversation) {
       browsingOlderWindowRef.current = false
       pendingHistoryRefreshRef.current = false
@@ -787,11 +822,23 @@ export function useChatData({
     }
   }, [messageRevision, selectedId, selected?.lastMessageSeq, showToast, targetId])
 
-  const updateHistoryScrollPosition = useCallback((viewport: HTMLDivElement) => {
-    const atBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 48
-    isAtBottomRef.current = !browsingOlderWindowRef.current && atBottom
-    if (atBottom && !browsingOlderWindowRef.current) setNewMessageCount(0)
-  }, [])
+  const updateHistoryScrollPosition = useCallback(
+    (viewport: HTMLDivElement) => {
+      if (viewport.clientHeight === 0) return
+      const atBottom = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 48
+      isAtBottomRef.current = !browsingOlderWindowRef.current && atBottom
+      if (selectedIdRef.current) {
+        sectionScrollRef.current = {
+          targetId,
+          conversationId: selectedIdRef.current,
+          snapshot: captureMessageScroll(viewport),
+          atBottom: isAtBottomRef.current,
+        }
+      }
+      if (atBottom && !browsingOlderWindowRef.current) setNewMessageCount(0)
+    },
+    [targetId],
+  )
 
   const jumpToLocalMessage = useCallback(
     async (messageId: string, beforeSeq?: number, isCurrent?: () => boolean) => {
@@ -994,6 +1041,7 @@ export function useChatData({
   }, [hasMoreAfterMessages, selectedId, showToast, targetId])
 
   useEffect(() => {
+    if (activeSection !== "chat" || loadingMessages) return
     const viewport = historyRef.current
     const content = viewport?.firstElementChild
     if (!viewport || !content || typeof ResizeObserver === "undefined") return
@@ -1004,10 +1052,10 @@ export function useChatData({
     })
     observer.observe(content)
     return () => observer.disconnect()
-  }, [selectedId])
+  }, [selectedId, activeSection, loadingMessages])
 
   useLayoutEffect(() => {
-    if (!selected || loadingMessages) return
+    if (activeSection !== "chat" || !selected || loadingMessages) return
     const viewport = historyRef.current
     if (!viewport) return
     const snapshot = scrollSnapshotRef.current
@@ -1024,7 +1072,17 @@ export function useChatData({
       scrollToBottomRef.current = false
     })
     return () => window.cancelAnimationFrame(frame)
-  }, [loadingMessages, messages, selected])
+  }, [activeSection, loadingMessages, messages, selected])
+
+  useLayoutEffect(() => {
+    if (activeSection !== "chat" || loadingMessages) return
+    const viewport = historyRef.current
+    const saved = sectionScrollRef.current
+    if (!viewport || !saved || saved.targetId !== targetId || saved.conversationId !== selectedId)
+      return
+    if (saved.atBottom) viewport.scrollTop = viewport.scrollHeight
+    else restoreMessageScroll(viewport, saved.snapshot)
+  }, [activeSection, loadingMessages, selectedId, targetId])
 
   const loadBeforeMessages = useCallback(async () => {
     const currentMessages = messagesRef.current

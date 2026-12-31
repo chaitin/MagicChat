@@ -8,6 +8,7 @@ import (
 
 	"app/internal/application/conversationaccess"
 	"app/internal/store"
+	"app/internal/uimessage"
 
 	"gorm.io/gorm"
 )
@@ -26,13 +27,33 @@ type choiceDefinition struct {
 }
 
 func isChoiceMessageBody(body json.RawMessage) bool {
+	_, err := parseChoiceDefinition(body)
+	return err == nil
+}
+
+func isUIMessageBody(body json.RawMessage) bool {
 	var envelope struct {
 		Type string `json:"type"`
 	}
-	return json.Unmarshal(body, &envelope) == nil && strings.TrimSpace(envelope.Type) == "choice"
+	return json.Unmarshal(body, &envelope) == nil && envelope.Type == "ui"
 }
 
 func parseChoiceDefinition(body json.RawMessage) (choiceDefinition, error) {
+	if isUIMessageBody(body) {
+		value, err := uimessage.ParseStored(body)
+		if err != nil {
+			return choiceDefinition{}, err
+		}
+		choice := value.Choice()
+		if choice == nil {
+			return choiceDefinition{}, errors.New("ui has no choice")
+		}
+		result := choiceDefinition{Type: "ui", Content: choice.Title, ContentType: "text", Selection: choice.Selection}
+		for _, option := range choice.Options {
+			result.Options = append(result.Options, choiceDefinitionOption{ID: option.ID, Label: option.Label})
+		}
+		return result, nil
+	}
 	var value choiceDefinition
 	if err := json.Unmarshal(body, &value); err != nil || strings.TrimSpace(value.Type) != "choice" {
 		return choiceDefinition{}, errors.New("message is not a choice")
@@ -49,7 +70,7 @@ func emptyChoiceState(body json.RawMessage) *ChoiceState {
 	for index, option := range definition.Options {
 		options[index] = ChoiceOptionState{ID: option.ID}
 	}
-	return &ChoiceState{MyOptionIDs: []string{}, Options: options}
+	return &ChoiceState{Private: definition.Type == "ui", MyOptionIDs: []string{}, Options: options}
 }
 
 func attachMessageChoices(db *gorm.DB, messages []Message, currentUserID string) error {
@@ -72,17 +93,21 @@ func attachMessageChoices(db *gorm.DB, messages []Message, currentUserID string)
 		return nil
 	}
 	var responses []store.MessageChoiceResponse
-	if err := db.Where("message_id IN ?", messageIDs).Order("created_at ASC, id ASC").Find(&responses).Error; err != nil {
+	if err := db.Where("message_id IN ?", messageIDs).Where("user_id = ? OR message_id IN ?", currentUserID, publicChoiceMessageIDs(messages)).Order("created_at ASC, id ASC").Find(&responses).Error; err != nil {
 		return err
 	}
 	for _, response := range responses {
 		message := byID[response.MessageID]
-		if message == nil || message.Choice == nil {
+		if message == nil || message.Choice == nil || (message.Choice.Private && response.UserID != currentUserID) {
 			continue
 		}
 		var optionIDs []string
 		if err := json.Unmarshal(response.OptionIDs, &optionIDs); err != nil {
 			return err
+		}
+		if message.Choice.Private {
+			message.Choice.MyOptionIDs = append([]string{}, optionIDs...)
+			continue
 		}
 		message.Choice.ResponseCount++
 		counts := make(map[string]*ChoiceOptionState, len(message.Choice.Options))
@@ -256,4 +281,20 @@ func updateChoiceSeqRecipients(db *gorm.DB, access conversationaccess.Context, t
 		}
 	}
 	return nil
+}
+
+func publicChoiceMessageIDs(messages []Message) []string {
+	ids := []string{}
+	for _, m := range messages {
+		if m.Choice != nil && !m.Choice.Private {
+			ids = append(ids, m.ID)
+		}
+	}
+	return ids
+}
+
+func readMyChoiceVersion(db *gorm.DB, cid, uid string) (int64, error) {
+	var row store.MessageUIChoiceVersion
+	err := db.Where("conversation_id = ? AND user_id = ?", cid, uid).Limit(1).Find(&row).Error
+	return row.Version, err
 }

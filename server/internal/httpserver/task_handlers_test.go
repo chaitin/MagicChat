@@ -1099,6 +1099,7 @@ func requestRawTaskJSON(t *testing.T, server *httptest.Server, method string, pa
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.AddCookie(cookie)
+	req.Header.Set("Origin", req.URL.Scheme+"://"+req.URL.Host)
 	resp, err := server.Client().Do(req)
 	if err != nil {
 		t.Fatalf("send raw task request: %v", err)

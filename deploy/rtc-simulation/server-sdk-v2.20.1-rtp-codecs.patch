@@ -1,0 +1,50 @@
+diff --git a/room.go b/room.go
+--- a/room.go
++++ b/room.go
+@@ -261,6 +261,23 @@
+ 	return func(p *connParams) {
+ 		p.Capabilities = append(p.Capabilities, caps...)
+ 	}
++}
++
++// WithRTPCodecParameters registers an explicit RTP codec set. It preserves
++// caller-supplied payload types, RTX associations and RTCP feedback.
++func WithRTPCodecParameters(codecs []webrtc.RTPCodecParameters) ConnectOption {
++    copied := make([]webrtc.RTPCodecParameters, len(codecs))
++    for i, codec := range codecs {
++        copied[i] = codec
++        copied[i].RTCPFeedback = append([]webrtc.RTCPFeedback(nil), codec.RTCPFeedback...)
++    }
++    return func(p *connParams) {
++        p.Codecs = make([]webrtc.RTPCodecParameters, len(copied))
++        for i, codec := range copied {
++            p.Codecs[i] = codec
++            p.Codecs[i].RTCPFeedback = append([]webrtc.RTCPFeedback(nil), codec.RTCPFeedback...)
++        }
++    }
+ }
+ 
+ func WithCodecs(codecs []livekit.Codec) ConnectOption {
+diff --git a/rtp_codecs_test.go b/rtp_codecs_test.go
+new file mode 100644
+--- /dev/null
++++ b/rtp_codecs_test.go
+@@ -0,0 +1,18 @@
++package lksdk
++
++import (
++ "testing"
++ "github.com/livekit/server-sdk-go/v2/signalling"
++ "github.com/pion/webrtc/v4"
++)
++
++func TestExplicitRTPCodecsPreserveAndOwnParameters(t *testing.T) {
++ original:=[]webrtc.RTPCodecParameters{{RTPCodecCapability:webrtc.RTPCodecCapability{MimeType:webrtc.MimeTypeH264,ClockRate:90000,RTCPFeedback:[]webrtc.RTCPFeedback{{Type:"nack",Parameter:"pli"}}},PayloadType:106},{RTPCodecCapability:webrtc.RTPCodecCapability{MimeType:webrtc.MimeTypeRTX,ClockRate:90000,SDPFmtpLine:"apt=106"},PayloadType:107}}
++ option:=WithRTPCodecParameters(original)
++ original[0].PayloadType=120;original[0].RTCPFeedback[0].Type="changed"
++ first:=&connParams{ConnectParams:&signalling.ConnectParams{}}
++ second:=&connParams{ConnectParams:&signalling.ConnectParams{}}
++ option(first);option(second)
++ first.Codecs[0].RTCPFeedback[0].Type="changed again"
++ if second.Codecs[0].PayloadType!=106 || second.Codecs[0].RTCPFeedback[0].Type!="nack" || second.Codecs[1].PayloadType!=107 || second.Codecs[1].SDPFmtpLine!="apt=106" {t.Fatal("codec parameters changed or alias caller state")}
++}

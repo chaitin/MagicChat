@@ -78,6 +78,7 @@ actor Transport {
         r.httpMethod = method
         r.setValue("Bearer " + token,forHTTPHeaderField:"Authorization")
         r.setValue("2",forHTTPHeaderField:"X-MagicChat-Native-Session")
+        r.setValue("1",forHTTPHeaderField:"X-MagicChat-UI-Version")
         r.setValue("application/json",forHTTPHeaderField:"Content-Type")
         r.httpBody = body
         return r
@@ -135,6 +136,64 @@ actor Transport {
         guard !signedOut, !stopped else { throw TransportError("closed") }
         try vault.save(JSONEncoder().encode(credentials))
         verified = true
+    }
+    private func downloadFile(path: String, token: String, maxBytes: Int64) async throws -> (URL?, URLResponse) {
+        // Stream through the account session: headers are available before the
+        // body, and cancellation never needs a second authentication owner.
+        let (bytes, response) = try await session.bytes(for: build(path, "GET", nil, token))
+        defer { bytes.task.cancel() }
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw TransportError("network") }
+        if !(200..<300).contains(status) { return (nil, response) }
+        guard response.expectedContentLength <= maxBytes else { throw TransportError("request_too_large") }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".download")
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { throw TransportError("storage") }
+        do {
+            let output = try FileHandle(forWritingTo: file)
+            defer { try? output.close() }
+            var buffer = Data()
+            buffer.reserveCapacity(65536)
+            var count: Int64 = 0
+            for try await byte in bytes {
+                guard count < maxBytes else { throw TransportError("request_too_large") }
+                count += 1
+                buffer.append(byte)
+                if buffer.count == 65536 {
+                    try output.write(contentsOf: buffer)
+                    buffer.removeAll(keepingCapacity: true)
+                }
+            }
+            if !buffer.isEmpty { try output.write(contentsOf: buffer) }
+            return (file, response)
+        } catch {
+            try? FileManager.default.removeItem(at: file)
+            throw error
+        }
+    }
+    func downloadApplicationFile(path: String, destination: URL, maxBytes: Int64) async throws {
+        do {
+            guard maxBytes >= 0 else { throw TransportError("invalid_size") }
+            if !verified { try await verify() }
+            try await refreshIfNeeded()
+            let token = credentials.token
+            var (temporary, response) = try await downloadFile(path: path, token: token, maxBytes: maxBytes)
+            if (response as? HTTPURLResponse)?.statusCode == 401 {
+                if let temporary { try? FileManager.default.removeItem(at: temporary) }
+                try await rotate(token)
+                (temporary, response) = try await downloadFile(path: path, token: credentials.token, maxBytes: maxBytes)
+            }
+            defer { if let temporary { try? FileManager.default.removeItem(at: temporary) } }
+            guard !stopped, !signedOut else { throw TransportError("closed") }
+            guard let status = (response as? HTTPURLResponse)?.statusCode else { throw TransportError("network") }
+            if status == 401 { throw TransportError("unauthorized") }
+            guard (200..<300).contains(status) else { throw TransportError(status == 403 ? "forbidden" : status == 404 ? "not_found" : "network") }
+            guard let temporary else { throw TransportError("network") }
+            let size = (try FileManager.default.attributesOfItem(atPath: temporary.path)[.size] as? NSNumber)?.int64Value ?? -1
+            guard size >= 0, size <= maxBytes else { throw TransportError("request_too_large") }
+            try FileManager.default.moveItem(at: temporary, to: destination)
+        } catch let error as TransportError {
+            if error.code == "unauthorized" || error.code == "account_mismatch" { clearCredentials() }
+            throw error
+        }
     }
     func request(path:String, method:String, body:Data?) async throws -> String {
         if path == "/auth/logout" {

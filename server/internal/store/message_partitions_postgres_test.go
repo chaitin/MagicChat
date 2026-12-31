@@ -59,7 +59,12 @@ func TestPostgresMessagePartitionsRouteRetainAndDownMigrate(t *testing.T) {
 		CreatedByUserID: user.ID, Status: ConversationStatusActive, PostingPolicy: ConversationPostingPolicyOpen,
 		Visibility: ConversationVisibilityPrivate, CreatedAt: now, UpdatedAt: now,
 	}
-	if err := db.Create(&conversation).Error; err != nil {
+	// This fixture runs at migration 14. Limit writes to its schema instead of
+	// including fields added to the current model by later migrations.
+	if err := db.Select(
+		"ID", "Kind", "Name", "CreatedByUserID", "Status", "PostingPolicy",
+		"Visibility", "CreatedAt", "UpdatedAt",
+	).Create(&conversation).Error; err != nil {
 		t.Fatalf("create conversation: %v", err)
 	}
 	oldClientMessageID := "old-partitioned-message"

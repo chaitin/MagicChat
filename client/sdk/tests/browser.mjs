@@ -12,7 +12,11 @@ let fileRequests = 0,
   avatarRequests = 0
 let deviceRequests = 0
 const remoteId = crypto.randomUUID()
-const remoteSticker = { id: remoteId, name: '跨域图片', url: 'https://assets.example.test/mygod-public/stickers/' + remoteId + '.webp' }
+const remoteSticker = {
+  id: remoteId,
+  name: '跨域图片',
+  url: 'https://assets.example.test/mygod-public/stickers/' + remoteId + '.webp',
+}
 let currentUser,
   switchDuringResponse,
   requests = 0
@@ -26,7 +30,12 @@ const server = createServer(async (req, res) => {
   if (req.url === '/api/client/me/stickers') {
     const builtin = { id: 'builtin:0002', name: '收到', url: '/assets/sticker.webp' }
     if (req.method === 'GET') {
-      res.end(JSON.stringify({ success: true, data: { builtin_items: [builtin], items: [remoteSticker] } }))
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: { builtin_items: [builtin], items: [remoteSticker] },
+        }),
+      )
       return
     }
     const parts = []
@@ -36,7 +45,12 @@ const server = createServer(async (req, res) => {
     }).formData()
     assert.equal(form.get('name'), '上传表情')
     assert.equal(form.get('file').type, 'image/webp')
-    res.end(JSON.stringify({ success: true, data: { id: crypto.randomUUID(), name: '上传表情', url: '/assets/not-needed.webp' } }))
+    res.end(
+      JSON.stringify({
+        success: true,
+        data: { id: crypto.randomUUID(), name: '上传表情', url: '/assets/not-needed.webp' },
+      }),
+    )
     return
   }
   if (req.url === '/assets/sticker.webp') {
@@ -52,7 +66,9 @@ const server = createServer(async (req, res) => {
     assert.equal(req.headers.authorization, undefined)
     if (avatarRequests === 2) {
       res.setHeader('content-type', 'image/svg+xml')
-      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="12"/></svg>')
+      res.end(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="12"/></svg>',
+      )
       return
     }
     res.setHeader('content-type', 'image/webp')
@@ -93,7 +109,11 @@ const server = createServer(async (req, res) => {
         success: true,
         data: {
           urls: [
-            { file_id: fileId, size_bytes: 5, url: 'http://127.0.0.1:' + server.address().port + '/file' },
+            {
+              file_id: fileId,
+              size_bytes: 5,
+              url: 'http://127.0.0.1:' + server.address().port + '/file',
+            },
           ],
         },
       }),
@@ -130,8 +150,15 @@ const server = createServer(async (req, res) => {
   if (req.url === '/api/client/v2/resolve/apps') {
     let raw = ''
     for await (const chunk of req) raw += chunk
-    const apps = JSON.parse(raw).items.map(({ id }) => ({ id, version: 1, name: '合成应用', online: true }))
-    res.end(JSON.stringify({ success: true, data: { apps, removed: [], unchanged: [], deferred: [] } }))
+    const apps = JSON.parse(raw).items.map(({ id }) => ({
+      id,
+      version: 1,
+      name: '合成应用',
+      online: true,
+    }))
+    res.end(
+      JSON.stringify({ success: true, data: { apps, removed: [], unchanged: [], deferred: [] } }),
+    )
     return
   }
   if (req.url === '/api/client/v2/resolve/users') {
@@ -165,7 +192,10 @@ const server = createServer(async (req, res) => {
   }
   try {
     const data = await readFile(file)
-    res.setHeader('content-type', extname(file) === '.wasm' ? 'application/wasm' : 'text/javascript')
+    res.setHeader(
+      'content-type',
+      extname(file) === '.wasm' ? 'application/wasm' : 'text/javascript',
+    )
     res.end(data)
   } catch {
     res.writeHead(404)
@@ -202,7 +232,11 @@ try {
     const { auth } = window.runtime
     const user = await auth.login({ email: 'sdk@example.test', code: '01234567' })
     const restored = await auth.restore()
-    return { id: user.userId, restored: restored.userId, leak: 'session' in user || 'token' in user.user }
+    return {
+      id: user.userId,
+      restored: restored.userId,
+      leak: 'session' in user || 'token' in user.user,
+    }
   })
   assert.deepEqual(account, { id: currentUser, restored: currentUser, leak: false })
   const result = await page.evaluate(async () => {
@@ -217,10 +251,13 @@ try {
     }
     const c = await createClient(target)
     await c.start()
-    if(!c.speech.available) throw Error('复用 Worker 的 Host 未注入语音传输')
+    if (!c.speech.available) throw Error('复用 Worker 的 Host 未注入语音传输')
     const conversation = crypto.randomUUID()
     await c.drafts.save(conversation, { content: '重启仍可用' })
-    const upload = await c.messages.sendFile({conversationId:conversation, source:new File(['preview'], 'selected.txt')})
+    const upload = await c.messages.sendFile({
+      conversationId: conversation,
+      source: new File(['preview'], 'selected.txt'),
+    })
     let locked = false
     try {
       await createClient(target)
@@ -235,10 +272,15 @@ try {
     const draft = await second.drafts.get(conversation)
     const preview = await second.attachments.acquire(upload.attachmentRef)
     try {
-      if (!preview.localUri.startsWith('blob:') || await (await fetch(preview.localUri)).text() !== 'preview') {
+      if (
+        !preview.localUri.startsWith('blob:') ||
+        (await (await fetch(preview.localUri)).text()) !== 'preview'
+      ) {
         throw Error('重开后的离线暂存预览无效')
       }
-    } finally { await preview.release() }
+    } finally {
+      await preview.release()
+    }
     await second.close()
     return { locked, draft }
   })
@@ -248,13 +290,22 @@ try {
     async ({ currentUser, fileId }) => {
       const { webHost } = await import('/hosts/web.js')
       const { createClient } = await import('/typescript/index.js')
-      const target = { userId: currentUser, serverId: 'media', serverUrl: location.origin, host: webHost() }
+      const target = {
+        userId: currentUser,
+        serverId: 'media',
+        serverUrl: location.origin,
+        host: webHost(),
+      }
       const c = await createClient(target)
       await c.start()
-      if (c.state.current().lifecycle !== 'active' || !c.state.current().online) throw Error('Web 实例状态不正确')
-      const denied = await c.request({method:'GET',path:'/not-allowed'}).catch(error=>error)
-      if (denied.execution !== 'not_started' || denied.recovery !== 'none') throw Error('Web Worker 未传递执行证据')
-      if(!c.speech.available) throw Error('独立 Worker 的 Host 未注入语音传输')
+      if (c.state.current().lifecycle !== 'active' || !c.state.current().online)
+        throw Error('Web 实例状态不正确')
+      const denied = await c
+        .request({ method: 'GET', path: '/not-allowed' })
+        .catch((error) => error)
+      if (denied.execution !== 'not_started' || denied.recovery !== 'none')
+        throw Error('Web Worker 未传递执行证据')
+      if (!c.speech.available) throw Error('独立 Worker 的 Host 未注入语音传输')
       await c.device.setForeground(false)
       await c.device.setForeground(true)
       const status = await c.request({ method: 'GET', path: '/push/status' })
@@ -272,9 +323,14 @@ try {
       await photo.decode()
       if (photo.naturalWidth !== 32) throw new Error('SVG 头像未解码')
       const state = Promise.withResolvers()
-      const stop = c.presence.watch('app', crypto.randomUUID(), (v) => {
-        if (v.online !== null) state.resolve(v.online)
-      }, state.reject)
+      const stop = c.presence.watch(
+        'app',
+        crypto.randomUUID(),
+        (v) => {
+          if (v.online !== null) state.resolve(v.online)
+        },
+        state.reject,
+      )
       const timeout = setTimeout(() => state.reject(Error('Web 在线状态补查超时')), 8000)
       try {
         if ((await state.promise) !== true) throw Error('Web 应用在线状态不正确')
@@ -285,7 +341,8 @@ try {
       const file = await c.attachments.get(fileId)
       const { builtinItems, items } = await c.stickers.refresh()
       const remote = await c.stickers.getImage(items[0].id)
-      if ((await (await fetch(remote.localUri)).blob()).type !== 'image/webp') throw new Error('跨域表情类型错误')
+      if ((await (await fetch(remote.localUri)).blob()).type !== 'image/webp')
+        throw new Error('跨域表情类型错误')
       const sticker = await c.stickers.acquireImage(builtinItems[0].id)
       const webp = await (await fetch(sticker.localUri)).blob()
       if (webp.type !== 'image/webp') throw new Error('表情文件类型错误')
@@ -297,12 +354,14 @@ try {
       await c.close()
       const offline = await createClient({ ...target, online: false })
       await offline.start()
-      if ((await offline.contacts.listUsers())[0]?.id !== currentUser) throw new Error('目录未持久化')
+      if ((await offline.contacts.listUsers())[0]?.id !== currentUser)
+        throw new Error('目录未持久化')
       const restored = await offline.avatars.get('user', currentUser)
       const pinned = await offline.stickers.acquireImage(added.sticker.id)
       const cleared = await offline.stickers.clearCache()
       if (cleared.removed !== 2 || cleared.skipped !== 1) throw new Error('表情缓存保护失败')
-      if ((await (await fetch(pinned.localUri)).blob()).size !== webp.size) throw new Error('离线表情不一致')
+      if ((await (await fetch(pinned.localUri)).blob()).size !== webp.size)
+        throw new Error('离线表情不一致')
       await pinned.release()
       const cachedAvatar = await (await fetch(restored.localUri)).blob()
       if (cachedAvatar.type !== 'image/svg+xml' || cachedAvatar.size !== avatar.sizeBytes)
@@ -381,6 +440,20 @@ try {
     }
   }, currentUser)
   assert.equal(mismatch, 'account_mismatch')
+  const ui = await page.evaluate(async () => {
+    const { readUIMessage, uiPublicText } = await import('/typescript/messages/public.js')
+    const body = readUIMessage({
+      type: 'ui',
+      version: 1,
+      blocks: [
+        { type: 'markdown', text: '- [x] 已完成\n- [ ] 待办' },
+        { type: 'button', title: '查看', url: 'https://example.com/%E9' },
+      ],
+    })
+    return body && uiPublicText(body)
+  })
+  assert.match(ui, /已完成/)
+  assert.match(ui, /https:\/\/example.com\/%E9/)
   console.log('通过：Chromium Worker、WASM、SQLite OPFS 目录离线恢复与账号隔离。')
 } finally {
   await browser?.close()

@@ -104,6 +104,11 @@ export type SystemInfo = {
 }
 
 export const DESKTOP_CHANNELS = {
+  openMeeting: "desktop-next:v1:open-meeting",
+  meetingPreferences: "desktop-next:v1:meeting-preferences",
+  openDocuments: "desktop-next:v1:open-documents",
+  layoutDocuments: "desktop-next:v1:layout-documents",
+  documentOpenFailed: "desktop-next:v1:document-open-failed",
   rendererReady: "desktop-next:v1:renderer-ready",
   openHomepage: "desktop-next:v1:open-homepage",
   openExternalLink: "desktop-next:v1:open-external-link",
@@ -166,7 +171,26 @@ export type SdkDesktopStatus = {
   suspended: boolean
 }
 export const SDK_DESKTOP_STATUS = "desktop-sdk:v1:desktop-status"
-export interface DesktopBridge {
+export type DesktopBridge = {
+  readonly documents: {
+    open(
+      input: import("../../../shared/document-workspace").DocumentWorkspaceTarget & {
+        targetId: string
+        bounds: { x: number; y: number; width: number; height: number }
+      },
+    ): Promise<AuthResult<null>>
+    layout(input: {
+      targetId: string
+      bounds: { x: number; y: number; width: number; height: number } | null
+    }): Promise<AuthResult<null>>
+    onOpenFailed(callback: (failure: { targetId: string; message: string }) => void): () => void
+  }
+  readonly rtcSystem: {
+    sync(value: import("./rtc-system").DesktopRTCSystemState): Promise<AuthResult<null>>
+    clear(targetId: string, controllerId: string): Promise<AuthResult<null>>
+    onAction(callback: (value: import("./rtc-system").DesktopRTCAction) => void): () => void
+  }
+
   readonly chatTools?: import("./sdk-tools").ChatTools
   readonly sdkPrimary?: boolean
   readonly sdkDesktop?: { status(): Promise<AuthResult<SdkDesktopStatus>> }
@@ -179,6 +203,15 @@ export interface DesktopBridge {
   readonly accountData: AccountDataBridge
   readonly media: MediaBridge
   openHomepage(): Promise<AuthResult<null>>
+  openMeeting(input: {
+    targetId: string
+    path?: string
+    params?: Record<string, string>
+  }): Promise<AuthResult<null>>
+  meetingPreferences(input: {
+    targetId: string
+    change?: Partial<MeetingNotificationPreferences>
+  }): Promise<AuthResult<MeetingNotificationPreferences>>
   captureScreenshot(): Promise<AuthResult<null>>
   recordScreen(input: {
     targetId: string
@@ -227,4 +260,10 @@ export interface DesktopBridge {
     quit(): Promise<void>
     onMaximizedChange(callback: (maximized: boolean) => void): () => void
   }
+}
+
+export type MeetingNotificationPreferences = {
+  receive_calls: "members" | "friends" | "nobody"
+  do_not_disturb: boolean
+  device_ring_enabled: boolean
 }

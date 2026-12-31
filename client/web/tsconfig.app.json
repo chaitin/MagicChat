@@ -1,5 +1,5 @@
 {
-  "references": [{"path":"./tsconfig.sdk.json"}],
+  "references": [{ "path": "./tsconfig.sdk.json" }, { "path": "./tsconfig.integrations.json" }],
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
     "target": "es2023",
@@ -25,8 +25,12 @@
     "paths": {
       "@sdk": ["./node_modules/.tmp/sdk/typescript/index.d.ts"],
       "@sdk/web": ["./node_modules/.tmp/sdk/hosts/web.d.ts"],
-      "@magicchat/client-sdk/messages": ["./node_modules/.tmp/sdk/typescript/messages/public.d.ts"],
-      "@magicchat/client-sdk/web/preferences": ["./node_modules/.tmp/sdk/hosts/web/preferences.d.ts"],
+      "@magicchat/client-sdk/messages": [
+        "./node_modules/.tmp/sdk/typescript/messages/public.d.ts"
+      ],
+      "@magicchat/client-sdk/web/preferences": [
+        "./node_modules/.tmp/sdk/hosts/web/preferences.d.ts"
+      ],
       "@/*": ["./src/*"]
     }
   },

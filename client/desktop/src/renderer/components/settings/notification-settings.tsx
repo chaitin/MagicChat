@@ -1,15 +1,9 @@
+import { RTCNotificationSettings } from "@/features/rtc/rtc-provider"
 import { useEffect, useState } from "react"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
-import { Switch } from "@/components/motion/switch"
 import { useNotificationPermission } from "@/notification-permission-provider"
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemTitle,
-} from "@/components/ui/item"
+import { ItemGroup } from "@/components/ui/item"
+import { NotificationSettingItem } from "./notification-setting-item"
 import {
   DEFAULT_NOTIFICATION_SETTINGS,
   type NotificationSettings as NotificationPreferences,
@@ -67,7 +61,7 @@ export function NotificationSettings({ disabled }: { disabled: boolean }) {
   const switchDisabled = disabled || loading || saving
   return (
     <section aria-label="通知设置">
-      <ItemGroup className="gap-3">
+      <ItemGroup className="gap-2">
         <NotificationSettingItem
           title="通知铃声"
           description="收到新消息时播放提示音"
@@ -93,38 +87,7 @@ export function NotificationSettings({ disabled }: { disabled: boolean }) {
           onCheckedChange={(checked) => void update({ ...settings, showMessagePreview: checked })}
         />
       </ItemGroup>
+      <RTCNotificationSettings disabled={disabled} />
     </section>
-  )
-}
-
-function NotificationSettingItem({
-  title,
-  description,
-  checked,
-  disabled,
-  onCheckedChange,
-}: {
-  title: string
-  description: string
-  checked: boolean
-  disabled: boolean
-  onCheckedChange: (checked: boolean) => void
-}) {
-  return (
-    <Item variant="outline" size="sm">
-      <ItemContent className="min-w-0">
-        <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{description}</ItemDescription>
-      </ItemContent>
-      <ItemActions className="shrink-0">
-        <Switch
-          size="sm"
-          checked={checked}
-          disabled={disabled}
-          onCheckedChange={onCheckedChange}
-          ariaLabel={title}
-        />
-      </ItemActions>
-    </Item>
   )
 }

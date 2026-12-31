@@ -42,6 +42,7 @@ type Reply struct {
 }
 
 type Message struct {
+	ContentVersion   int64
 	Body             json.RawMessage
 	Choice           *ChoiceState
 	ClientMessageID  string
@@ -69,6 +70,7 @@ type ChoiceOptionState struct {
 }
 
 type ChoiceState struct {
+	Private       bool
 	MyOptionIDs   []string
 	Options       []ChoiceOptionState
 	ResponseCount int64
@@ -82,11 +84,12 @@ type SubmitChoiceResponseCommand struct {
 }
 
 type SubmitChoiceResponseResult struct {
-	Choice         ChoiceState
-	ConversationID string
-	Created        bool
-	MessageID      string
-	Response       ChoiceResponse
+	MyChoiceVersion *int64
+	Choice          ChoiceState
+	ConversationID  string
+	Created         bool
+	MessageID       string
+	Response        ChoiceResponse
 }
 
 type ChoiceResponse struct {
@@ -97,12 +100,13 @@ type ChoiceResponse struct {
 }
 
 type ChoiceUpdatedEvent struct {
-	Change         store.ConversationEvent
-	ActorOptionIDs []string
-	ActorUserID    string
-	Choice         ChoiceState
-	ConversationID string
-	MessageID      string
+	MyChoiceVersion *int64
+	Change          store.ConversationEvent
+	ActorOptionIDs  []string
+	ActorUserID     string
+	Choice          ChoiceState
+	ConversationID  string
+	MessageID       string
 }
 
 type ListChoiceSnapshotsCommand struct {
@@ -118,8 +122,9 @@ type ChoiceSnapshot struct {
 }
 
 type ListChoiceSnapshotsResult struct {
-	ConversationID string
-	Snapshots      []ChoiceSnapshot
+	MyChoiceVersion int64
+	ConversationID  string
+	Snapshots       []ChoiceSnapshot
 }
 
 type ReactionSummary struct {
@@ -274,6 +279,7 @@ type CreateCommand struct {
 type CreateResult struct {
 	Created bool
 	Message Message
+	Change  store.ConversationEvent
 }
 
 type PrepareUploadCommand struct {
@@ -337,6 +343,10 @@ type ForwardTargetError struct {
 type FinalizeBody func(context.Context, json.RawMessage) (json.RawMessage, string, error)
 
 type CreateAsAppCommand struct {
+	UIRequestLeaseID string
+	// ActorID is an optional user delegation, validated with the message write.
+	ActorID          string
+	AfterCommit      func(func())
 	AppID            string
 	Body             json.RawMessage
 	ClientMessageID  string

@@ -75,7 +75,7 @@ test("进入聊天的会话信息和首屏消息共用 500ms，提前完成会�
     useIsFocused: () => true, useRef: (current: unknown) => ({ current }),
     useMemo: (fn: Function) => fn(), useCallback: (fn: Function) => fn,
     useState: (init: unknown) => [typeof init === "function" ? init() : init, noop],
-    useEffect: noop,
+    useEffect: noop, useConversationBack: noop,
   }
   runInNewContext(compiled, { exports: api, require: () => scope, Date, setTimeout, clearTimeout })
   const route = api.SDKConversationRoute({ session: {} })

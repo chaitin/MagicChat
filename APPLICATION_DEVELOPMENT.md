@@ -167,7 +167,7 @@ const ws = new WebSocket(process.env.MAGICCHAT_APP_WS_URL, {
   "event": "message.created",
   "payload": {
     "conversation": {
-      "id": "f967369f-9fd3-4058-92f0-b1960b5ea783",
+      "id": "10000000-0000-4000-8000-000000000001",
       "name": "报表机器人",
       "type": "app"
     },

@@ -193,6 +193,175 @@ const start = mergeWindow(
   "latest"
 )
 
+it("HTTP 校准在途时立即展示 WS 已入库行，保留翻页记录且补齐后不重复", () => {
+  const delayed = { ...page(82, 101), gap: true }
+  const pushed = mergeWindow(retry, start, delayed, "latest")
+  expect(pushed.page?.newestSeq).toBe(101)
+  expect(pushed.syncPending).toBe(true)
+  expect(pushed.messages.at(-1)?.seq).toBe(101)
+  const older = mergeWindow(retry, pushed, page(61, 80), "before")
+  expect(older.syncPending).toBe(true)
+  const completed = mergeWindow(retry, older, page(82, 101), "latest")
+  expect(completed.syncPending).toBe(false)
+  expect(completed.messages.map((m) => m.seq)).toEqual(
+    Array.from({ length: 41 }, (_, i) => i + 61)
+  )
+  const history = mergeWindow(
+    retry,
+    { ...start, viewMode: "history" },
+    delayed,
+    "latest"
+  )
+  expect(history.messages.at(-1)?.seq).toBe(100)
+  expect(history.pendingLatestMessageCount).toBe(1)
+})
+
+it("从 3 跳到 35 的推送不能越过未补齐的区间，后翻从 3 继续而不是从 35 继续", () => {
+  const first = page(1, 3)
+  let state = mergeWindow(
+    retry,
+    createConversationMessageState(),
+    first,
+    "latest"
+  )
+  const jump = {
+    ...first,
+    gap: true,
+    messages: [...first.messages, ...page(35, 35).messages],
+  }
+  state = mergeWindow(retry, state, jump, "latest")
+  expect(state.syncPending).toBe(true)
+  expect(state.page?.newestSeq).toBe(3)
+  state = mergeWindow(retry, state, page(16, 35), "latest")
+  expect(state.viewMode).toBe("history")
+  expect(state.page).toMatchObject({ newestSeq: 3, hasMoreAfter: true })
+  expect(state.pendingLatestMessageCount).toBe(32)
+  state = mergeWindow(retry, state, page(4, 23, true), "after")
+  expect(state.viewMode).toBe("history")
+  state = mergeWindow(retry, state, page(24, 35), "after")
+  expect(state.viewMode).toBe("latest")
+  expect(state.syncPending).toBe(false)
+  expect(state.messages.map((m) => m.seq)).toEqual(
+    Array.from({ length: 35 }, (_, i) => i + 1)
+  )
+})
+
+it("跨页补同步结束后只从本地衔接一次，不需要自己发送或切换会话", async () => {
+  const list = vi.fn(async () => page(4, 35))
+  let push!: (value: Page) => void
+  const client = {
+    subscribe: () => () => {},
+    messages: {
+      list,
+      watch: (_: unknown, cb: (value: Page) => void) => {
+        push = cb
+        return () => {}
+      },
+    },
+  } as unknown as Client
+  const views = { current: { c: createConversationMessageState() } }
+  const hook = renderHook(() =>
+    useSdkChat(
+      client,
+      (_, fn) => {
+        views.current.c = fn(views.current.c)
+      },
+      () => () => {},
+      views
+    )
+  )
+  const chat = hook.result.current!
+  const release = chat.actions.registerConversationMessageView("c")
+  try {
+    const first = page(1, 3)
+    push(first)
+    chat.reconcile("c", 3, views.current.c)
+    push({
+      ...first,
+      gap: true,
+      messages: [...first.messages, ...page(35, 35).messages],
+    })
+    chat.reconcile("c", 35, views.current.c)
+    expect(list).not.toHaveBeenCalled()
+    push(page(16, 35))
+    chat.reconcile("c", 35, views.current.c)
+    chat.reconcile("c", 35, views.current.c)
+    expect(list).toHaveBeenCalledExactlyOnceWith({
+      conversationId: "c",
+      afterSeq: 3,
+      limit: 100,
+      localOnly: true,
+    })
+    await list.mock.results[0].value
+    expect(views.current.c.messages.map((m) => m.seq)).toEqual(
+      Array.from({ length: 35 }, (_, i) => i + 1)
+    )
+    expect(views.current.c.viewMode).toBe("latest")
+    expect(views.current.c.syncPending).toBe(false)
+  } finally {
+    release()
+    hook.unmount()
+  }
+})
+
+it("临时断档只追加连续部分，SDK 确认的稀疏序号不阻塞最新页", () => {
+  const partial = page(100, 104)
+  partial.messages = partial.messages.filter((row) => row.seq !== 103)
+  const pushed = mergeWindow(retry, start, { ...partial, gap: true }, "latest")
+  expect(pushed.messages.at(-1)?.seq).toBe(102)
+  expect(pushed.syncPending).toBe(true)
+  const complete = mergeWindow(retry, pushed, partial, "latest")
+  expect(complete.messages.at(-1)?.seq).toBe(104)
+  expect(complete.viewMode).toBe("latest")
+  expect(complete.syncPending).toBe(false)
+})
+
+it("只有会话摘要推进时补读最新消息；历史页或已退出的窗口不补拉", async () => {
+  vi.useFakeTimers()
+  const list = vi.fn(async () => page(82, 101))
+  const sync = vi.fn()
+  const sdk = {
+    subscribe: () => () => {},
+    messages: { list, watch: () => () => {} },
+    sync,
+    state: {
+      current: () => ({
+        online: true,
+        connection: "ready",
+        lifecycle: "active",
+      }),
+    },
+  } as unknown as Client
+  const views = { current: { c: start } }
+  const hook = renderHook(() =>
+    useSdkChat(
+      sdk,
+      (_, apply) => {
+        views.current.c = apply(views.current.c)
+      },
+      () => () => {},
+      views
+    )
+  )
+  try {
+    const chat = hook.result.current!
+    const release = chat.actions.registerConversationMessageView("c")
+    chat.reconcile("c", 101, start)
+    await vi.advanceTimersByTimeAsync(500)
+    expect(views.current.c.messages.at(-1)?.seq).toBe(101)
+    chat.reconcile("c", 102, { ...start, viewMode: "history" })
+    await vi.advanceTimersByTimeAsync(1000)
+    chat.reconcile("c", 102, views.current.c)
+    release()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(list).toHaveBeenCalledTimes(1)
+    expect(sync).not.toHaveBeenCalled()
+  } finally {
+    hook.unmount()
+    vi.useRealTimers()
+  }
+})
+
 it("权限收缩仅保留可见行，清除失效的定位和加载状态", () => {
   const state = restrictWindow(
     {

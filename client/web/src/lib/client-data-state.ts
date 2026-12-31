@@ -164,6 +164,7 @@ function deduplicateAndSortMessages(messages: ClientMessage[]) {
     if (existing && !existing.deliveryStatus && message.deliveryStatus) {
       continue
     }
+    if (existing?.body.type === "revoked" && message.body.type !== "revoked") continue
     if (optimisticId && optimisticId !== message.id) {
       messagesById.delete(optimisticId)
     }
@@ -171,6 +172,9 @@ function deduplicateAndSortMessages(messages: ClientMessage[]) {
       existing?.topic && !message.topic
         ? { ...message, topic: existing.topic }
         : message
+    if (existing && existing.conversationId === message.conversationId && message.body.type !== "revoked") {
+      mergedMessage = preserveNewerMessageContent(existing, mergedMessage)
+    }
     // A send confirmation can arrive after a newer realtime reaction update.
     if (
       existing &&
@@ -442,3 +446,4 @@ export function getClientDataErrorMessage(
 
   return fallbackMessage
 }
+import { preserveNewerMessageContent } from "../../../shared/message-content-version"

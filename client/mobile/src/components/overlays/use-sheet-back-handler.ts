@@ -1,5 +1,6 @@
 import { useEffect } from "react"
 import { BackHandler } from "react-native"
+import { nativeModalPresentation } from "@/xgui/components/xgui-native-modal-state"
 
 export function useSheetBackHandler({
   disabled = false,
@@ -16,6 +17,7 @@ export function useSheetBackHandler({
     const subscription = BackHandler.addEventListener(
       "hardwareBackPress",
       () => {
+        if (nativeModalPresentation.getSnapshot()) return false
         if (!disabled) onDismiss()
         return true
       }

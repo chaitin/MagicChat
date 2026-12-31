@@ -1,6 +1,7 @@
 export type JPushNotificationResponse = {
   data: {
-    event: "message.created"
+    event:
+      "message.created" | "rtc.invitation.created" | "rtc.invitation.cancelled"
     grant_id: string
     route_token: string
   }
@@ -17,11 +18,15 @@ export type NativeJPushNotificationResponse = {
 }
 
 export function normalizeJPushNotificationResponse(
-  value: NativeJPushNotificationResponse | null
+  value: NativeJPushNotificationResponse | null,
 ): JPushNotificationResponse | null {
   if (
     !value ||
-    value.event !== "message.created" ||
+    ![
+      "message.created",
+      "rtc.invitation.created",
+      "rtc.invitation.cancelled",
+    ].includes(String(value.event)) ||
     typeof value.grantId !== "string" ||
     !value.grantId.trim() ||
     typeof value.routeToken !== "string" ||
@@ -33,7 +38,7 @@ export function normalizeJPushNotificationResponse(
   }
   return {
     data: {
-      event: "message.created",
+      event: value.event as JPushNotificationResponse["data"]["event"],
       grant_id: value.grantId.trim(),
       route_token: value.routeToken.trim(),
     },

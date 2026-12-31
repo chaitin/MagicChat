@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"app/internal/application/account"
+	"app/internal/auth"
 
 	"github.com/labstack/echo/v4"
 )
@@ -138,6 +139,7 @@ func (a *AccountAPI) RegisterPublicRoutes(router *echo.Echo) {
 
 func (a *AccountAPI) RegisterProtectedRoutes(group *echo.Group) {
 	group.GET("/me", a.getCurrentAccount)
+	group.GET("/auth/document-session", a.documentWorkspace)
 	group.PATCH("/me", a.updateCurrentAccount)
 	group.POST("/me/avatar", a.uploadCurrentAccountAvatar)
 }
@@ -147,6 +149,9 @@ func (a *AccountAPI) RequireSession(next echo.HandlerFunc) echo.HandlerFunc {
 		credential, valid := sessionCredentialFromRequest(c.Request())
 		if !valid || credential.token == "" {
 			return writeFailure(c, http.StatusUnauthorized, string(account.CodeUnauthorized), "未登录")
+		}
+		if !trustedCookieRequest(c, credential) {
+			return writeFailure(c, http.StatusForbidden, "untrusted_origin", "请求来源无效")
 		}
 
 		session, err := a.sessions.AuthenticateSession(c.Request().Context(), credential.token)
@@ -225,6 +230,9 @@ func (a *AccountAPI) logout(c echo.Context) error {
 	credential, valid := sessionCredentialFromRequest(c.Request())
 	if !valid {
 		return writeFailure(c, http.StatusUnauthorized, string(account.CodeUnauthorized), "未登录")
+	}
+	if !trustedCookieRequest(c, credential) {
+		return writeFailure(c, http.StatusForbidden, "untrusted_origin", "请求来源无效")
 	}
 	if err := a.accounts.Logout(c.Request().Context(), account.LogoutCommand{
 		Token: credential.token, InstallationID: c.Request().Header.Get(PushInstallationIDHeader),
@@ -376,6 +384,11 @@ func setSessionCookie(c echo.Context, token string, expiresAt time.Time) {
 		Secure:   requestUsesHTTPS(c.Request()),
 		SameSite: http.SameSiteLaxMode,
 	})
+	// A successful login may switch accounts. Do not leave an older parent's
+	// OIDC presentation available before the next workspace fetch seeds it.
+	if _, err := c.Request().Cookie(auth.OIDCBrowserSessionCookie); err == nil && requestUsesHTTPS(c.Request()) {
+		auth.SetOIDCBrowserSessionCookie(c.Response(), "")
+	}
 }
 
 func clearSessionCookie(c echo.Context) {
@@ -389,6 +402,9 @@ func clearSessionCookie(c echo.Context) {
 		Secure:   requestUsesHTTPS(c.Request()),
 		SameSite: http.SameSiteLaxMode,
 	})
+	if _, err := c.Request().Cookie(auth.OIDCBrowserSessionCookie); err == nil && requestUsesHTTPS(c.Request()) {
+		auth.SetOIDCBrowserSessionCookie(c.Response(), "")
+	}
 }
 
 func requestUsesHTTPS(request *http.Request) bool {

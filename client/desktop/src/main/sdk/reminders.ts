@@ -12,6 +12,7 @@ export type DesktopSession = {
   signal: AbortSignal
   current: () => boolean
   selected: () => string | undefined
+  resumeMessages?: () => void
 }
 export type Destination = { targetId: string; conversationId: string; messageId: string }
 type Host = {

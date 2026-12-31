@@ -43,7 +43,7 @@ import DotIcon from "@hugeicons/core-free-icons/dist/esm/DotIcon"
 import Download01Icon from "@hugeicons/core-free-icons/dist/esm/Download01Icon"
 import EllipsisIcon from "@hugeicons/core-free-icons/dist/esm/EllipsisIcon"
 import EqualIcon from "@hugeicons/core-free-icons/dist/esm/EqualIcon"
-import ExternalLinkIcon from "@hugeicons/core-free-icons/dist/esm/ExternalLinkIcon"
+import ExternalLinkIconData from "@hugeicons/core-free-icons/dist/esm/ExternalLinkIcon"
 import EyeIcon from "@hugeicons/core-free-icons/dist/esm/EyeIcon"
 import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
 import FileCodeIcon from "@hugeicons/core-free-icons/dist/esm/FileCodeIcon"
@@ -82,7 +82,7 @@ import MessageSquareIcon from "@hugeicons/core-free-icons/dist/esm/MessageSquare
 import MessageSquareOffIcon from "@hugeicons/core-free-icons/dist/esm/MessageSquareOffIcon"
 import MessageMultiple02Icon from "@hugeicons/core-free-icons/dist/esm/MessageMultiple02Icon"
 import Mic01Icon from "@hugeicons/core-free-icons/dist/esm/Mic01Icon"
-import MinusIcon from "@hugeicons/core-free-icons/dist/esm/MinusIcon"
+import MinusIconData from "@hugeicons/core-free-icons/dist/esm/MinusIcon"
 import SquareMinusIcon from "@hugeicons/core-free-icons/dist/esm/SquareMinusIcon"
 import MonitorIcon from "@hugeicons/core-free-icons/dist/esm/MonitorIcon"
 import MoonIcon from "@hugeicons/core-free-icons/dist/esm/MoonIcon"
@@ -96,7 +96,7 @@ import PanelLeftIcon from "@hugeicons/core-free-icons/dist/esm/PanelLeftIcon"
 import Attachment01Icon from "@hugeicons/core-free-icons/dist/esm/Attachment01Icon"
 import PauseCircleIcon from "@hugeicons/core-free-icons/dist/esm/PauseCircleIcon"
 import PencilIcon from "@hugeicons/core-free-icons/dist/esm/PencilIcon"
-import PhoneIcon from "@hugeicons/core-free-icons/dist/esm/PhoneIcon"
+import PhoneIconData from "@hugeicons/core-free-icons/dist/esm/PhoneIcon"
 import PilcrowIcon from "@hugeicons/core-free-icons/dist/esm/PilcrowIcon"
 import PinIcon from "@hugeicons/core-free-icons/dist/esm/PinIcon"
 import PinOffIcon from "@hugeicons/core-free-icons/dist/esm/PinOffIcon"
@@ -146,7 +146,7 @@ import VideoOffIcon from "@hugeicons/core-free-icons/dist/esm/VideoOffIcon"
 import ViewIcon from "@hugeicons/core-free-icons/dist/esm/ViewIcon"
 import ViewOffSlashIcon from "@hugeicons/core-free-icons/dist/esm/ViewOffSlashIcon"
 import Volume02Icon from "@hugeicons/core-free-icons/dist/esm/Volume02Icon"
-import XIcon from "@hugeicons/core-free-icons/dist/esm/XIcon"
+import XIconData from "@hugeicons/core-free-icons/dist/esm/XIcon"
 import { createIcon } from "./create-icon"
 
 export type { IconComponent, IconProps } from "./create-icon"
@@ -195,7 +195,7 @@ export const Dot = createIcon(DotIcon)
 export const Download = createIcon(Download01Icon)
 export const Ellipsis = createIcon(EllipsisIcon)
 export const Equal = createIcon(EqualIcon)
-export const ExternalLink = createIcon(ExternalLinkIcon)
+export const ExternalLink = createIcon(ExternalLinkIconData)
 export const Eye = createIcon(EyeIcon)
 export const FileCode = createIcon(FileCodeIcon)
 export const FileIcon = createIcon(File01Icon)
@@ -234,7 +234,7 @@ export const MessageSquare = createIcon(MessageSquareIcon)
 export const MessageSquareOff = createIcon(MessageSquareOffIcon)
 export const MessagesSquare = createIcon(MessageMultiple02Icon)
 export const Mic = createIcon(Mic01Icon)
-export const Minus = createIcon(MinusIcon)
+export const Minus = createIcon(MinusIconData)
 export const MinusSquare = createIcon(SquareMinusIcon)
 export const Monitor = createIcon(MonitorIcon)
 export const Moon = createIcon(MoonIcon)
@@ -248,7 +248,7 @@ export const PanelLeft = createIcon(PanelLeftIcon)
 export const Paperclip = createIcon(Attachment01Icon)
 export const PauseCircle = createIcon(PauseCircleIcon)
 export const Pencil = createIcon(PencilIcon)
-export const Phone = createIcon(PhoneIcon)
+export const Phone = createIcon(PhoneIconData)
 export const Pilcrow = createIcon(PilcrowIcon)
 export const Pin = createIcon(PinIcon)
 export const PinOff = createIcon(PinOffIcon)
@@ -298,4 +298,54 @@ export const VideoOff = createIcon(VideoOffIcon)
 export const View = createIcon(ViewIcon)
 export const ViewOff = createIcon(ViewOffSlashIcon)
 export const Voice = createIcon(Volume02Icon)
-export const X = createIcon(XIcon)
+export const X = createIcon(XIconData)
+
+import IntegrationArrowUpRightData from "@hugeicons/core-free-icons/dist/esm/ArrowUpRight01Icon"
+export const ArrowUpRight = createIcon(IntegrationArrowUpRightData)
+
+import IntegrationExternalLinkIconData from "@hugeicons/core-free-icons/dist/esm/ExternalLinkIcon"
+export const ExternalLinkIcon = createIcon(IntegrationExternalLinkIconData)
+
+import IntegrationFileCode2Data from "@hugeicons/core-free-icons/dist/esm/FileCodeIcon"
+export const FileCode2 = createIcon(IntegrationFileCode2Data)
+
+import IntegrationFileType2Data from "@hugeicons/core-free-icons/dist/esm/File01Icon"
+export const FileType2 = createIcon(IntegrationFileType2Data)
+
+import IntegrationLoader2Data from "@hugeicons/core-free-icons/dist/esm/Loading03Icon"
+export const Loader2 = createIcon(IntegrationLoader2Data)
+
+import IntegrationMaximize2IconData from "@hugeicons/core-free-icons/dist/esm/MaximizeScreenIcon"
+export const Maximize2Icon = createIcon(IntegrationMaximize2IconData)
+
+import IntegrationMinimize2IconData from "@hugeicons/core-free-icons/dist/esm/MinimizeScreenIcon"
+export const Minimize2Icon = createIcon(IntegrationMinimize2IconData)
+
+import IntegrationMinusIconData from "@hugeicons/core-free-icons/dist/esm/MinusIcon"
+export const MinusIcon = createIcon(IntegrationMinusIconData)
+
+import IntegrationMoveDiagonal2IconData from "@hugeicons/core-free-icons/dist/esm/ArrowUpRight01Icon"
+export const MoveDiagonal2Icon = createIcon(IntegrationMoveDiagonal2IconData)
+
+import IntegrationPhoneIconData from "@hugeicons/core-free-icons/dist/esm/PhoneIcon"
+export const PhoneIcon = createIcon(IntegrationPhoneIconData)
+
+import IntegrationPictureInPicture2IconData from "@hugeicons/core-free-icons/dist/esm/PictureInPictureOnIcon"
+export const PictureInPicture2Icon = createIcon(
+  IntegrationPictureInPicture2IconData
+)
+
+import IntegrationPresentationData from "@hugeicons/core-free-icons/dist/esm/Presentation01Icon"
+export const Presentation = createIcon(IntegrationPresentationData)
+
+import IntegrationTable2Data from "@hugeicons/core-free-icons/dist/esm/Table01Icon"
+export const Table2 = createIcon(IntegrationTable2Data)
+
+import IntegrationVideoIconData from "@hugeicons/core-free-icons/dist/esm/Video01Icon"
+export const VideoIcon = createIcon(IntegrationVideoIconData)
+
+import IntegrationWorkflowData from "@hugeicons/core-free-icons/dist/esm/WorkflowIcon"
+export const Workflow = createIcon(IntegrationWorkflowData)
+
+import IntegrationXIconData from "@hugeicons/core-free-icons/dist/esm/XIcon"
+export const XIcon = createIcon(IntegrationXIconData)

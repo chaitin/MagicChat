@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import {
   CirclePlusIcon,
   FolderClosedIcon,
@@ -30,6 +30,7 @@ export function SidebarSearchHeader({
   onCreateApp,
   onCreateProject,
   onRefresh,
+  meetingMenuItems,
 }: {
   searchLabel: string
   targetId: string
@@ -41,6 +42,7 @@ export function SidebarSearchHeader({
   onCreateApp: () => void
   onCreateProject: () => void
   onRefresh: () => void
+  meetingMenuItems?: ReactNode
 }) {
   const [searchOpen, setSearchOpen] = useState(false)
   const shortcuts = useAppShortcuts()
@@ -94,6 +96,7 @@ export function SidebarSearchHeader({
             </BeButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {meetingMenuItems}
             <DropdownMenuItem onSelect={onCreateGroup}>
               <HugeiconsIcon icon={UserMultiple02Icon} aria-hidden />
               创建群聊

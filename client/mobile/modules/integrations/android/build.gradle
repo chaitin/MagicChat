@@ -1,0 +1,26 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'cloud.baizhi'
+version = '1.0.0'
+def sdkDir = file('../../../../integrations')
+android {
+  namespace 'cloud.baizhi.integrations'
+  ndkVersion rootProject.ext.ndkVersion
+  defaultConfig { versionCode 1; versionName '1.0.0'; consumerProguardFiles 'consumer-rules.pro'; testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner' }
+  sourceSets.main.jniLibs.srcDirs = [new File(sdkDir, 'dist/mobile/android/jni')]
+}
+tasks.register('buildSharedClientCore', Exec) {
+  workingDir sdkDir
+  doFirst { environment 'ANDROID_NDK_HOME', android.ndkDirectory.absolutePath; environment 'ANDROID_MIN_SDK', rootProject.ext.minSdkVersion.toString() }
+  commandLine 'sh', 'scripts/build-mobile.sh', 'android'
+  inputs.files(fileTree(new File(sdkDir, 'native/src')), new File(sdkDir, 'dist/integrations.wasm'), new File(sdkDir, 'native/Cargo.lock'))
+  outputs.dir(new File(sdkDir, 'dist/mobile/android/jni'))
+}
+preBuild.dependsOn buildSharedClientCore
+
+dependencies {
+  androidTestImplementation 'androidx.test:runner:1.6.2'
+  androidTestImplementation 'junit:junit:4.13.2'
+}

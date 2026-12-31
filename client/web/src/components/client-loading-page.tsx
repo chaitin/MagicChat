@@ -4,7 +4,7 @@ export function ClientLoadingPage() {
   return (
     <>
       <ClientDocumentTitle title="正在加载" disableMessageAlert />
-      <div className="flex h-svh items-center justify-center bg-background text-foreground">
+      <div className="flex h-dvh items-center justify-center bg-background text-foreground">
         <div className="flex w-56 flex-col items-center gap-3">
           <div className="text-sm text-muted-foreground">正在为你加载数据</div>
           <div

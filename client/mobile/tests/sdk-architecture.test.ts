@@ -115,3 +115,73 @@ test("越界检查能拦下相对路径、别名、类型导入和动态加载",
   ])
     assert.equal(problems(file, code).length, 1, code)
 })
+
+// Follow repository-local re-exports, including shared modules and import types.
+function transitiveSDKLeaks(entries: string[], source: (file: string) => string | undefined) {
+  const failures: string[] = []
+  const references = (code: string) => {
+    const names = new Set(ts.preProcessFile(code, true, true).importedFiles.map((v) => v.fileName))
+    const ast = ts.createSourceFile("module.tsx", code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    function visit(node: ts.Node) {
+      if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal))
+        names.add(node.argument.literal.text)
+      ts.forEachChild(node, visit)
+    }
+    visit(ast)
+    return [...names]
+  }
+  for (const entry of entries) {
+    const visited = new Set<string>()
+    function walk(file: string, chain: string[]) {
+      if (file.startsWith("src/adapters/sdk/") || visited.has(file)) return
+      visited.add(file)
+      const code = source(file)
+      if (code === undefined) return
+      for (const ref of references(code)) {
+        const target = ref.startsWith("@/") ? "src/" + ref.slice(2)
+          : ref.startsWith(".") ? posix.normalize(posix.join(posix.dirname(file), ref)) : ref
+        const path = [...chain, target]
+        if (/^(?:\.\.\/(?:sdk|integrations)\/|@magicchat\/|modules\/(?:magicchat-sdk|integrations)\/)/.test(target)) {
+          failures.push(path.join(" → "))
+          continue
+        }
+        if (!ref.startsWith(".") && !ref.startsWith("@/")) continue
+        const resolved = [target, target + ".ts", target + ".tsx", target + "/index.ts"]
+          .find((candidate) => source(candidate) !== undefined)
+        if (resolved) walk(resolved, [...chain, resolved])
+      }
+    }
+    walk(entry, [entry])
+  }
+  return failures
+}
+
+test("shared 转导出和类型引用必须经过移动 SDK 适配层", () => {
+  const cache = new Map<string, string | undefined>()
+  const source = (file: string) => {
+    if (!cache.has(file)) {
+      try { cache.set(file, readFileSync(join(root, file), "utf8")) }
+      catch { cache.set(file, undefined) }
+    }
+    return cache.get(file)
+  }
+  const entries = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.tsx?$/.test(file)).map((file) => "src/" + file)
+  assert.deepEqual(transitiveSDKLeaks(entries, source), [])
+})
+
+test("传递边界检查拦下 shared 导出及 import 类型，允许适配层", () => {
+  for (const code of [
+    'export * from "../sdk/typescript/ui-message.ts"',
+    'export type Body = import("../sdk/typescript/ui-message.ts").UIMessage',
+  ]) {
+    const sources: Record<string, string> = {
+      "src/core/model.ts": 'export * from "../../../shared/contract"',
+      "../shared/contract.ts": code,
+    }
+    assert.equal(transitiveSDKLeaks(["src/core/model.ts"], (file) => sources[file]).length, 1)
+    sources["src/core/model.ts"] = 'export * from "@/adapters/sdk/contract"'
+    sources["src/adapters/sdk/contract.ts"] = code
+    assert.deepEqual(transitiveSDKLeaks(["src/core/model.ts"], (file) => sources[file]), [])
+  }
+})

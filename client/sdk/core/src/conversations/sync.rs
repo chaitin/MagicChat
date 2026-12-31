@@ -52,6 +52,9 @@ impl Client {
                 }
                 seq(&row["last_message_seq"])?;
                 seq(&row["last_event_seq"])?;
+                if let Some(v) = row.get("my_choice_version") {
+                    seq(v)?;
+                }
                 if row["type"] == "topic" {
                     id(row, "parent_conversation_id")?;
                     id(row, "source_message_id")?;

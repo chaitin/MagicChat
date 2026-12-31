@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"app/internal/uimessage"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -204,6 +205,21 @@ func collectForwardTemporaryFileIDs(raw json.RawMessage, fileIDs map[string]stru
 		return
 	}
 	switch envelope.Type {
+	case "ui":
+		body, err := uimessage.ParseStored(raw)
+		if err != nil {
+			return
+		}
+		_ = body.Walk(func(b *uimessage.Block) error {
+			if b.FileID != "" {
+				fileIDs[b.FileID] = struct{}{}
+			}
+			if b.IconFileID != "" {
+				fileIDs[b.IconFileID] = struct{}{}
+			}
+			return nil
+		})
+
 	case messageTypeFile:
 		var body fileMessageBody
 		if json.Unmarshal(raw, &body) == nil && body.FileID != "" {

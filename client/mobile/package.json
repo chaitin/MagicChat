@@ -3,21 +3,36 @@
   "main": "expo-router/entry",
   "expo": {
     "autolinking": {
-      "android": { "exclude": ["magicchat-jpush-registration", "expo-notifications"] }
+      "android": {
+        "exclude": [
+          "magicchat-jpush-registration",
+          "expo-notifications"
+        ]
+      }
     }
   },
   "enriched-markdown": {
     "enableMath": true,
     "enableVideo": false,
     "enableCodeHighlight": true,
-    "codeHighlightLanguages": ["javascript", "typescript", "json", "python", "go", "bash"]
+    "codeHighlightLanguages": [
+      "javascript",
+      "typescript",
+      "json",
+      "python",
+      "go",
+      "bash"
+    ]
   },
-  "version": "3.1.0",
+  "version": "3.2.0",
   "engines": {
     "node": ">=22 <26"
   },
   "dependencies": {
     "@hugeicons/core-free-icons": "4.3.2",
+    "@livekit/react-native": "3.2.0",
+    "@livekit/react-native-expo-plugin": "1.2.0",
+    "@livekit/react-native-webrtc": "150.2.0",
     "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~57.0.7",
     "expo-application": "~57.0.2",
@@ -27,6 +42,7 @@
     "expo-camera": "~57.0.6",
     "expo-clipboard": "~57.0.1",
     "expo-constants": "~57.0.6",
+    "expo-crypto": "~57.0.4",
     "expo-document-picker": "~57.0.1",
     "expo-file-system": "~57.0.1",
     "expo-font": "~57.0.1",
@@ -58,7 +74,8 @@
     "react-native-svg": "15.15.4",
     "react-native-view-shot": "5.1.0",
     "react-native-webview": "13.16.1",
-    "react-native-worklets": "0.10.0"
+    "react-native-worklets": "0.10.0",
+    "livekit-client": "2.25.0"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",
@@ -79,7 +96,17 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "lint": "expo lint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sdk:build": "node ../../scripts/build-client-sdk.mjs",
+    "prestart": "pnpm sdk:build",
+    "preandroid": "pnpm sdk:build",
+    "preios": "pnpm sdk:build",
+    "preweb": "pnpm sdk:build",
+    "test:rtc:android:app": "node tests/android/rtc-app.mjs",
+    "test:rtc:ios:app:build": "node tests/ios/build-app.mjs",
+    "test:rtc:ios:app": "node tests/ios/rtc-app.mjs",
+    "test:rtc:ios": "node tests/ios/rtc-smoke.mjs"
   },
-  "private": true
+  "private": true,
+  "packageManager": "pnpm@10.32.1"
 }

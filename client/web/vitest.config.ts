@@ -7,6 +7,7 @@ import { sdkEntries } from "./sdk-entries"
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
+    dedupe: ["react", "react-dom", "lucide-react"],
     alias: {
       ...sdkEntries,
       "@sdk": path.resolve(__dirname, "../sdk/dist/typescript/index.js"),

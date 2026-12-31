@@ -62,6 +62,26 @@ func TestPostgresMigrationsRoundTrip(t *testing.T) {
 	}
 	migrateUp()
 	assertColumnExists(t, db, schema, "push_installations", "provider_token", true)
+	assertTableExists(t, db, schema, "push_installation_tokens", true)
+	assertColumnExists(t, db, schema, "push_jobs", "token_kind", true)
+	ids := []string{uuid.NewString(), uuid.NewString(), uuid.NewString()}
+	for i, id := range ids {
+		env := "production"
+		if i == 1 {
+			env = "development"
+		}
+		if _, err := db.ExecContext(t.Context(), `INSERT INTO push_installations(id,provider,provider_token,platform,environment,app_version,management_token_hash,status,last_seen_at,created_at,updated_at) VALUES($1,'apns',$2,'ios',$3,'', $4,'active',now(),now(),now())`, id, strings.Repeat(string(rune('a'+i)), 64), env, []byte("hash")); err != nil {
+			t.Fatal(err)
+		}
+		_, err := db.ExecContext(t.Context(), `INSERT INTO push_installation_tokens(installation_id,token_kind,environment,provider_token,updated_at) VALUES($1,'voip',$2,$3,now())`, id, env, strings.Repeat("v", 64))
+		if i < 2 && err != nil {
+			t.Fatalf("environment isolation: %v", err)
+		}
+		if i == 2 && err == nil {
+			t.Fatal("duplicate VoIP token accepted in same environment")
+		}
+	}
+
 	assertColumnExists(t, db, schema, "push_installations", "provider_token_ciphertext", false)
 	assertColumnExists(t, db, schema, "push_servers", "server_key", true)
 	assertTableExists(t, db, schema, "push_server_keys", false)

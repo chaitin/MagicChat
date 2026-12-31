@@ -351,6 +351,10 @@ func (s *Service) RevokeGrant(ctx context.Context, grantID, managementToken stri
 }
 
 type NotificationInput struct {
+	PreferVoIP     bool
+	CallUUID       string
+	CallExpiresAt  int64
+	EventID        string
 	Event          string
 	RouteToken     string
 	CollapseKey    string
@@ -373,7 +377,7 @@ func (s *Service) EnqueueNotification(ctx context.Context, grantID, sendToken, s
 	input.RouteToken = strings.TrimSpace(input.RouteToken)
 	input.CollapseKey = strings.TrimSpace(input.CollapseKey)
 	input.IdempotencyKey = strings.TrimSpace(input.IdempotencyKey)
-	if input.Event != EventMessageCreated {
+	if input.Event != EventMessageCreated && input.Event != "rtc.invitation.created" && input.Event != "rtc.invitation.cancelled" {
 		return JobResult{}, newFailure("unsupported_event", "不支持的推送事件")
 	}
 	if len(input.RouteToken) < 8 || len(input.RouteToken) > maxRouteTokenBytes ||
@@ -389,10 +393,32 @@ func (s *Service) EnqueueNotification(ctx context.Context, grantID, sendToken, s
 		}
 		ttl = time.Duration(input.TTLSeconds) * time.Second
 	}
+	if strings.HasPrefix(input.Event, "rtc.") && ttl > 30*time.Second {
+		ttl = 30 * time.Second
+	}
 	if ttl <= 0 || ttl > s.maxNotificationTTL {
 		return JobResult{}, newFailure("invalid_request", "推送有效期格式错误")
 	}
 
+	if input.PreferVoIP && input.Event != "rtc.invitation.created" {
+		return JobResult{}, newFailure("invalid_request", "VoIP 只允许首次来电")
+	}
+	if input.CallUUID != "" || input.PreferVoIP {
+		if !strings.HasPrefix(input.Event, "rtc.") {
+			return JobResult{}, newFailure("invalid_request", "系统呼叫字段只允许来电事件")
+		}
+		if _, err := uuid.Parse(input.CallUUID); err != nil {
+			return JobResult{}, newFailure("invalid_request", "系统呼叫标识错误")
+		}
+		if _, err := uuid.Parse(input.EventID); err != nil {
+			return JobResult{}, newFailure("invalid_request", "来电事件标识错误")
+		}
+		deadline := time.UnixMilli(input.CallExpiresAt)
+		if !deadline.After(now) || deadline.After(now.Add(30*time.Second)) {
+			return JobResult{}, newFailure("invalid_request", "来电截止错误")
+		}
+		ttl = min(ttl, deadline.Sub(now))
+	}
 	var result JobResult
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		server, err := authenticateServer(tx, serverKey)
@@ -428,29 +454,82 @@ func (s *Service) EnqueueNotification(ctx context.Context, grantID, sendToken, s
 		if !errors.Is(existingErr, gorm.ErrRecordNotFound) {
 			return existingErr
 		}
+		if input.Event == "rtc.invitation.created" && input.CallUUID != "" {
+			var prior model.Job
+			if err := tx.Where("grant_id = ? AND server_id = ? AND call_uuid = ? AND event_type = ?", grant.ID, server.ID, input.CallUUID, input.Event).Limit(1).Find(&prior).Error; err != nil {
+				return err
+			}
+			if prior.ID != "" {
+				result = JobResult{JobID: prior.ID, Accepted: true, Duplicate: true}
+				return nil
+			}
+		}
+		if strings.HasPrefix(input.Event, "rtc.") {
+			if input.CollapseKey == "" {
+				return newFailure("invalid_request", "来电通知需要固定的折叠标识")
+			}
+			if input.Event == "rtc.invitation.created" {
+				var cancelled int64
+				if err := tx.Model(&model.Job{}).Where("grant_id = ? AND server_id = ? AND collapse_key = ? AND event_type = ?", grant.ID, server.ID, input.CollapseKey, "rtc.invitation.cancelled").Count(&cancelled).Error; err != nil {
+					return err
+				}
+				if cancelled > 0 {
+					return newFailure("invitation_cancelled", "来电已取消")
+				}
+			} else {
+				var cancellation model.Job
+				if err := tx.Where("grant_id = ? AND server_id = ? AND collapse_key = ? AND event_type = ?", grant.ID, server.ID, input.CollapseKey, "rtc.invitation.cancelled").Limit(1).Find(&cancellation).Error; err != nil {
+					return err
+				}
+				if cancellation.ID != "" {
+					result = JobResult{JobID: cancellation.ID, Accepted: true, Duplicate: true}
+					return nil
+				}
+				if err := tx.Model(&model.Job{}).Where("grant_id = ? AND server_id = ? AND collapse_key = ? AND event_type = ? AND status IN ?", grant.ID, server.ID, input.CollapseKey, "rtc.invitation.created", []string{model.JobStatusQueued, model.JobStatusRetry}).Updates(map[string]any{"status": model.JobStatusExpired, "last_error_code": "invitation_cancelled", "updated_at": now}).Error; err != nil {
+					return err
+				}
+			}
+		}
 		if server.Status != model.ServerStatusActive {
 			return newFailure("server_disabled", "服务器已禁用")
 		}
-		if err := s.enforceRateLimit(tx, "notification_global", "global", s.maxNotificationsGlobalMinute, now); err != nil {
-			return err
+		var quotaDate *string
+		// Persist cancellation jobs even if the incoming request has not arrived.
+		// The retained job is also a tombstone checked by delayed incoming requests.
+		// Cancellations must remain possible when notification quotas are exhausted.
+		if input.Event != "rtc.invitation.cancelled" {
+			if err := s.enforceRateLimit(tx, "notification_global", "global", s.maxNotificationsGlobalMinute, now); err != nil {
+				return err
+			}
+			var recentCount int64
+			if err := tx.Model(&model.Job{}).Where("grant_id = ? AND created_at >= ?", grant.ID, now.Add(-time.Minute)).Count(&recentCount).Error; err != nil {
+				return err
+			}
+			if recentCount >= s.maxJobsPerGrantMinute {
+				return newFailure("rate_limited", "推送请求过于频繁")
+			}
+			charged, err := chargeServerQuota(tx, server, now)
+			if err != nil {
+				return err
+			}
+			quotaDate = &charged
 		}
-		var recentCount int64
-		if err := tx.Model(&model.Job{}).Where("grant_id = ? AND created_at >= ?", grant.ID, now.Add(-time.Minute)).Count(&recentCount).Error; err != nil {
-			return err
-		}
-		if recentCount >= s.maxJobsPerGrantMinute {
-			return newFailure("rate_limited", "推送请求过于频繁")
-		}
-
-		quotaDate, err := chargeServerQuota(tx, server, now)
-		if err != nil {
-			return err
+		tokenKind := "alert"
+		if input.PreferVoIP && grant.Installation.Provider == "apns" && grant.Installation.Platform == "ios" {
+			var count int64
+			if err := tx.Model(&model.InstallationToken{}).Where("installation_id = ? AND token_kind = 'voip' AND environment = ?", grant.InstallationID, grant.Installation.Environment).Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				tokenKind = "voip"
+			}
 		}
 		job := model.Job{
+			TokenKind: tokenKind, CallUUID: input.CallUUID, CallExpiresAt: input.CallExpiresAt, EventID: input.EventID,
 			ID: uuid.NewString(), GrantID: grant.ID, IdempotencyKey: input.IdempotencyKey,
 			EventType: input.Event, RouteToken: input.RouteToken, CollapseKey: input.CollapseKey,
 			Status: model.JobStatusQueued, NextAttemptAt: now, ExpiresAt: now.Add(ttl),
-			CreatedAt: now, UpdatedAt: now, ServerID: &server.ID, QuotaDate: &quotaDate,
+			CreatedAt: now, UpdatedAt: now, ServerID: &server.ID, QuotaDate: quotaDate,
 		}
 		// The grant row is locked above, so requests for the same grant are
 		// serialized before this insert and the idempotency lookup is race-free.

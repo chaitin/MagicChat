@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"app/internal/application/account"
+	"app/internal/auth"
 
 	"github.com/labstack/echo/v4"
 )
@@ -53,14 +54,34 @@ func TestSessionCookieUsesSecureFlagForHTTPSAndForwardedHTTPS(t *testing.T) {
 		func(request *http.Request) { request.Header.Set("X-Forwarded-Proto", "https") },
 	} {
 		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.AddCookie(&http.Cookie{Name: auth.OIDCBrowserSessionCookie, Value: "previous-parent"})
 		configure(request)
 		recorder := httptest.NewRecorder()
 		context := echo.New().NewContext(request, recorder)
 		setSessionCookie(context, "fixture-session", time.Now().Add(time.Hour))
 		cookies := recorder.Result().Cookies()
-		if len(cookies) != 1 || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode {
+		if len(cookies) != 2 || !cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteLaxMode {
 			t.Fatalf("secure cookie flags missing")
 		}
+		if cookies[1].Name != auth.OIDCBrowserSessionCookie || cookies[1].Value != "" || cookies[1].MaxAge != -1 || !cookies[1].Secure || !cookies[1].HttpOnly {
+			t.Fatal("login did not retire the previous OIDC browser presentation")
+		}
+	}
+}
+
+func TestLogoutClearsOIDCBrowserCookie(t *testing.T) {
+	r := httptest.NewRequest("POST", "https://chat.example/api/client/auth/logout", nil)
+	r.AddCookie(&http.Cookie{Name: auth.OIDCBrowserSessionCookie, Value: "parent"})
+	w := httptest.NewRecorder()
+	clearSessionCookie(echo.New().NewContext(r, w))
+	cleared := false
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == auth.OIDCBrowserSessionCookie && cookie.Value == "" && cookie.MaxAge == -1 && cookie.Secure && cookie.HttpOnly {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatal("logout left OIDC browser presentation active")
 	}
 }
 
@@ -145,6 +166,7 @@ func TestAccountAPILogoutUsesExactCredential(t *testing.T) {
 
 	service.invalidToken = "expired-cookie-placeholder"
 	expiredCookie := httptest.NewRequest(http.MethodPost, "/api/client/auth/logout", nil)
+	expiredCookie.Header.Set("Origin", "http://example.com")
 	expiredCookie.AddCookie(&http.Cookie{
 		Name:  UserSessionCookieName,
 		Value: "expired-cookie-placeholder",

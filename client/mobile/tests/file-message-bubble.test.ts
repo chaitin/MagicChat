@@ -39,8 +39,8 @@ test("文件气泡复用 Desktop 的四款图标，并只加载单个图标模�
 
 test("文件布局为左图标、中间上名称下大小、右按钮，保持 Mobile 宽度", async () => {
   const body = await fileBodySource()
-  assert.match(body, /alignItems: "center", flexDirection: "row", gap: 12, width: "100%"/)
-  assert.match(body, /color=\{colors\.textPrimary\} kind="attachment" size=\{28\}/)
+  assert.match(body, /alignItems: "center",\s*flexDirection: "row",\s*gap: 12,\s*width: "100%"/)
+  assert.match(body, /color=\{colors\.textPrimary\}\s+kind="attachment"\s+size=\{28\}/)
   assert.match(body, /<View style=\{\{ flex: 1, minWidth: 0 \}\}>[\s\S]*?numberOfLines=\{1\}[\s\S]*?color: colors\.textPrimary[\s\S]*?\{body\.name\}[\s\S]*?color: colors\.textSecondary[\s\S]*?formatFileSize\(body\.sizeBytes\)/)
   assert.match(body, /kind=\{isLoading \? "loading" : isDownloaded \? "open" : "download"\}/)
   const action = await source("src/features/conversation/messages/message-action-button.tsx")
@@ -70,7 +70,7 @@ test("缓存文件显示打开图标，未缓存显示下载，下载中禁用�
   const body = await fileBodySource()
   assert.match(body, /const isDownloaded = state\?\.status === "ready" && Boolean\(state\.resource\)/)
   assert.match(body, /kind=\{isLoading \? "loading" : isDownloaded \? "open" : "download"\}/)
-  assert.match(body, /isDownloaded \? `打开文件 \$\{body\.name\}` : `下载并打开文件 \$\{body\.name\}`/)
+  assert.match(body, /isDownloaded\s*\? `打开文件 \$\{body\.name\}`\s*:\s*`下载并打开文件 \$\{body\.name\}`/)
   const action = await source("src/features/conversation/messages/message-action-button.tsx")
   assert.match(action, /accessibilityState=\{\{ disabled, busy: kind === "loading" \}\}/)
 })
@@ -87,7 +87,7 @@ test("文件按钮按下仅用正文色5%圆角覆盖层，不改变其他按钮
 
 test("文件按钮保留系统打开入口与长按防误触，不改为打开文件夹", async () => {
   const body = await fileBodySource()
-  assert.match(body, /if \(didLongPressResourceRef\.current\) \{\s*didLongPressResourceRef\.current = false\s*return\s*\}\s*onResourcePress\(body\.fileId\)/)
+  assert.match(body, /if \(didLongPressResourceRef\.current\) \{\s*didLongPressResourceRef\.current = false;?\s*return;?\s*\}\s*onResourcePress\(body\.fileId\)/)
   assert.equal(body.match(/didLongPressResourceRef\.current = true/g)?.length, 2)
   assert.match(body, /onPressIn=\{\(\) => \{\s*didLongPressResourceRef\.current = false/)
   assert.match(body, /`打开文件 \$\{body\.name\}`/)

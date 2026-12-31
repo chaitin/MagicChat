@@ -1,3 +1,4 @@
+import { RTCNotificationSettings } from "@/features/rtc/rtc-provider"
 import { useState } from "react"
 import { X } from "@/components/icons"
 
@@ -93,7 +94,7 @@ function UserSettingsDialogContent() {
   return (
     <DialogContent
       showCloseButton={false}
-      className="flex w-[calc(100vw-2rem)] max-w-md flex-col gap-5 rounded-md border bg-background p-5 text-foreground shadow-lg ring-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+      className="flex max-h-[85dvh] w-[calc(100vw-2rem)] max-w-md flex-col gap-5 overflow-y-auto rounded-md border bg-background p-5 text-foreground shadow-lg ring-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
     >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
@@ -114,6 +115,7 @@ function UserSettingsDialogContent() {
         </DialogClose>
       </div>
 
+      <h3 className="text-sm font-medium">通知</h3>
       <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/20 px-3 py-2">
         <div className="min-w-0">
           <div className="text-sm font-medium">桌面通知</div>
@@ -159,6 +161,7 @@ function UserSettingsDialogContent() {
         />
       </div>
 
+      <RTCNotificationSettings />
       <div className="flex justify-end">
         <DialogClose asChild>
           <Button type="button">关闭</Button>

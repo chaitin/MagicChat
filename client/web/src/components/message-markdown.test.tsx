@@ -19,18 +19,80 @@ describe("MessageMarkdown", () => {
   })
 
   it("独立任务窗口使用业务图片接口，不占用聊天附件租约", async () => {
-    const resolve = vi.spyOn(documentImages, "resolveDocumentImageURLs").mockResolvedValue({
-      missingFileIds: [],
-      urls: [{ fileId: "task-1", url: "https://example.com/task.png", expiresAt: "2030-01-01T00:00:00Z" }],
-    })
+    const resolve = vi
+      .spyOn(documentImages, "resolveDocumentImageURLs")
+      .mockResolvedValue({
+        missingFileIds: [],
+        urls: [
+          {
+            fileId: "task-1",
+            url: "https://example.com/task.png",
+            expiresAt: "2030-01-01T00:00:00Z",
+          },
+        ],
+      })
     try {
-      render(<WorkspaceContext.Provider value={true}>
-        <MessageMarkdown content="![任务](attachment:task-1)" />
-      </WorkspaceContext.Provider>)
-      expect(await screen.findByRole("img", { name: "任务" })).toHaveAttribute("src", "https://example.com/task.png")
+      render(
+        <WorkspaceContext.Provider value={true}>
+          <MessageMarkdown content="![任务](attachment:task-1)" />
+        </WorkspaceContext.Provider>
+      )
+      expect(await screen.findByRole("img", { name: "任务" })).toHaveAttribute(
+        "src",
+        "https://example.com/task.png"
+      )
       expect(acquire).not.toHaveBeenCalled()
     } finally {
       resolve.mockRestore()
+    }
+  })
+
+  it("任务图片读取及过期重试通过 UI 版本检查", async () => {
+    const fileId = "550e8400-e29b-41d4-a716-446655440021"
+    let reads = 0
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url, init) => {
+        expect(url).toBe("/api/client/temporary-files/read-urls")
+        expect(JSON.parse(init?.body as string)).toEqual({ file_ids: [fileId] })
+        if (new Headers(init?.headers).get("X-MagicChat-UI-Version") !== "1") {
+          return Response.json(
+            { success: false, error: { code: "client_upgrade_required" } },
+            { status: 426 }
+          )
+        }
+        reads++
+        return Response.json({
+          success: true,
+          data: {
+            urls: [
+              {
+                file_id: fileId,
+                url: `https://example.com/task-${reads}.png`,
+                expires_at: "2099-01-01T00:00:00Z",
+                size_bytes: 4,
+              },
+            ],
+          },
+        })
+      })
+    try {
+      render(
+        <WorkspaceContext.Provider value={true}>
+          <MessageMarkdown content={`![任务附件](attachment:${fileId})`} />
+        </WorkspaceContext.Provider>
+      )
+      const image = await screen.findByRole("img", { name: "任务附件" })
+      expect(image).toHaveAttribute("src", "https://example.com/task-1.png")
+      fireEvent.error(image)
+      fireEvent.click(await screen.findByRole("button", { name: "重试" }))
+      expect(
+        await screen.findByRole("img", { name: "任务附件" })
+      ).toHaveAttribute("src", "https://example.com/task-2.png")
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(acquire).not.toHaveBeenCalled()
+    } finally {
+      fetch.mockRestore()
     }
   })
 

@@ -1,3 +1,6 @@
+import { DocumentsPage } from "../documents/documents-page"
+import { MeetingsHome } from "../rtc/meetings-home"
+import { useDocumentModule } from "../documents/use-document-module"
 import {
   useCallback,
   useEffect,
@@ -27,6 +30,7 @@ import { AppRail, SectionPlaceholder, type AppSection } from "./components/app-n
 import { hasUnmutedUnreadConversations, unmutedUnreadCount } from "./conversation-unread"
 import { ClientAppDialog } from "../contacts/client-app-dialog"
 import { ContactsPage } from "../contacts/contacts-page"
+import { openDocumentEvent, type OpenDocumentDetail } from "../documents/document-navigation"
 import { ProjectsPage } from "../projects/projects-page"
 import { ProjectCreateDialog } from "../projects/project-create-dialog"
 import { ChatHeader } from "./components/chat-header"
@@ -84,6 +88,7 @@ type ForwardOperation = {
 const noMentionCandidates: MentionCandidate[] = []
 
 export function ChatPage({
+  documentsEnabled: initialDocumentsEnabled = false,
   targetId,
   serverUrl,
   userId,
@@ -103,6 +108,7 @@ export function ChatPage({
   notificationTarget,
   onNotificationHandled,
 }: {
+  documentsEnabled?: boolean
   targetId: string
   serverUrl: string
   userId: string
@@ -123,7 +129,22 @@ export function ChatPage({
   onNotificationHandled: () => void
 }) {
   const { showToast } = useAnimatedToast()
+  const documentsEnabled = useDocumentModule(targetId, initialDocumentsEnabled)
   const [activeSection, setActiveSection] = useState<AppSection>("chat")
+  useEffect(() => {
+    const open = (event: Event) => {
+      const detail = (event as CustomEvent<OpenDocumentDetail>).detail
+      if (detail.targetId !== targetId || !documentsEnabled) return
+      void window.desktop?.documents
+        .open({ targetId, ...detail.document, bounds: { x: 0, y: 0, width: 1200, height: 850 } })
+        .then((result) => {
+          if (!result.ok) showToast({ status: "error", title: result.error.message })
+        })
+        .catch(() => showToast({ status: "error", title: "无法打开文档，请重试" }))
+    }
+    window.addEventListener(openDocumentEvent, open)
+    return () => window.removeEventListener(openDocumentEvent, open)
+  }, [targetId, documentsEnabled, showToast])
   const [contactSelection, setContactSelection] = useState<{
     targetId: string
     target: ContactLinkTarget
@@ -272,19 +293,33 @@ export function ChatPage({
       window.removeEventListener("focus", openNotificationConversation)
     }
   }, [notificationTarget, targetId, setSelectedId, onNotificationHandled])
-  const groupProfileConversationId = selected?.type === "group" || selected?.type === "topic" ? selected.id : ""
+  const groupProfileConversationId =
+    selected?.type === "group" || selected?.type === "topic" ? selected.id : ""
   useEffect(() => {
     if (activeSection !== "chat" || !groupProfileConversationId || !window.desktop) return
-    const refresh = () => { void window.desktop!.accountData.refreshGroupProfile({ targetId, conversationId: groupProfileConversationId }).catch(() => undefined) }
+    const refresh = () => {
+      void window
+        .desktop!.accountData.refreshGroupProfile({
+          targetId,
+          conversationId: groupProfileConversationId,
+        })
+        .catch(() => undefined)
+    }
     refresh()
     let disconnected = false
     window.addEventListener("focus", refresh)
     const unsubscribe = window.desktop.accountData.onSyncStateChange((event) => {
       if (event.targetId !== targetId) return
       if (event.state === "loading") disconnected = true
-      else if (disconnected) { disconnected = false; refresh() }
+      else if (disconnected) {
+        disconnected = false
+        refresh()
+      }
     })
-    return () => { unsubscribe(); window.removeEventListener("focus", refresh) }
+    return () => {
+      unsubscribe()
+      window.removeEventListener("focus", refresh)
+    }
   }, [activeSection, groupProfileConversationId, targetId])
   const conversationStatus = useConversationStatus({
     targetId,
@@ -809,9 +844,10 @@ export function ChatPage({
         }
         return
       }
+      if (section === "documents" && !documentsEnabled) return
       setActiveSection(section)
     },
-    [activeSection],
+    [activeSection, documentsEnabled],
   )
   const selectConversation = useCallback(
     (conversationId: string) => {
@@ -852,6 +888,7 @@ export function ChatPage({
   return (
     <main className="flex h-full min-h-0 overflow-hidden bg-background text-foreground">
       <AppRail
+        documentsEnabled={documentsEnabled}
         targetId={targetId}
         serverUrl={serverUrl}
         userId={userId}
@@ -1102,6 +1139,10 @@ export function ChatPage({
           onSearchResultCloseAutoFocus={focusComposer}
           mentionLabelResolver={resolveMentionLabel}
         />
+      ) : activeSection === "documents" ? (
+        <DocumentsPage key={targetId} targetId={targetId} />
+      ) : activeSection === "meetings" ? (
+        <MeetingsHome key={`meetings:${targetId}`} />
       ) : activeSection === "projects" ? (
         <ProjectsPage
           key={`projects:${targetId}`}

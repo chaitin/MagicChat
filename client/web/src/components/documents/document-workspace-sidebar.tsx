@@ -132,7 +132,14 @@ export function DocumentWorkspaceSidebar({
       const created = await createClientDocument(selectedProjectId, {
         documentType,
         kind: "document",
-        title: documentType === "markdown" ? "无标题 Markdown" : "无标题文档",
+        title: {
+          document: "无标题文档",
+          markdown: "无标题 Markdown",
+          spreadsheet: "无标题表格",
+          presentation: "无标题演示文稿",
+          pdf: "无标题 PDF",
+          diagram: "无标题图表",
+        }[documentType],
       })
       navigate(getClientDocumentPath(created.id, documentType))
     } catch (error) {
@@ -237,6 +244,20 @@ export function DocumentWorkspaceSidebar({
               <FileText />
               富文本文档
             </DropdownMenuItem>
+            {(
+              [
+                ["spreadsheet", "电子表格"],
+                ["presentation", "演示文稿"],
+              ] as const
+            ).map(([kind, label]) => (
+              <DropdownMenuItem
+                key={kind}
+                onSelect={() => void createDocument(kind)}
+              >
+                <FileText />
+                {label}
+              </DropdownMenuItem>
+            ))}
             <DropdownMenuItem onSelect={() => void createDocument("markdown")}>
               <FileCode />
               Markdown 文档

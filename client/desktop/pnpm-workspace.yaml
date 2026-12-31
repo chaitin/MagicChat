@@ -6,6 +6,7 @@ minimumReleaseAgeExclude:
   - "@chaitin/snapkit@0.5.2"
 
 allowBuilds:
+  agent-browser: false
   electron: true
   electron-winstaller: false
   esbuild: true

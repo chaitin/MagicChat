@@ -26,6 +26,8 @@ public final class Engine implements AutoCloseable {
     private final ScheduledThreadPoolExecutor loop = new ScheduledThreadPoolExecutor(1);
     private final ExecutorService io = Executors.newFixedThreadPool(4);
     private final OkHttpClient net = Transport.newClient();
+    // 仅聊天长连接主动探活。OkHttp 在下一次 Ping 时仍未收到 Pong 会回调 onFailure。
+    private final OkHttpClient realtime = net.newBuilder().pingInterval(10, TimeUnit.SECONDS).build();
     private final AtomicBoolean closed = new AtomicBoolean();
     private final Listener listener;
     private final String userId;
@@ -140,6 +142,33 @@ public final class Engine implements AutoCloseable {
             throw new IOException("unauthorized");
         } catch (Exception error) {
             throw new IOException("network");
+        }
+    }
+
+    /** Trusted application host only; the app owns the operation whitelist. */
+    public String requestApplicationJSON(String path, String method, JSONObject body) throws IOException {
+        if (closed.get() || handle == 0 || (!path.matches("(?:/[a-zA-Z0-9_.:-]+)+") || java.util.Arrays.stream(path.split("/")).anyMatch(p -> p.equals(".") || p.equals(".."))) || !java.util.Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE").contains(method)) throw new IOException("unavailable");
+        try {
+            String result = transport.request(obj("path", path, "method", method, "body", body), files);
+            if (closed.get()) throw new IOException("closed");
+            return result;
+        } catch (Transport.InvalidSession error) {
+            transport.clearCredentials();
+            submit(() -> pump(obj("t", "disconnect", "error", "unauthorized")));
+            throw new IOException("unauthorized");
+        } catch (Exception error) { throw new IOException("network"); }
+    }
+
+    public void downloadApplicationFile(String resource, String id, String variant, java.io.File destination, long maxBytes) throws Exception {
+        if (closed.get() || handle == 0 || !resource.matches("[a-z][a-z0-9_-]{0,63}") || !variant.matches("[a-z][a-z0-9_-]{0,63}")) throw new IOException("closed");
+        try {
+            transport.downloadApplicationFile("/" + resource + "/" + UUID.fromString(id) + "/" + variant, destination, maxBytes);
+            if (closed.get()) { destination.delete(); throw new IOException("closed"); }
+        } catch (Transport.InvalidSession error) {
+            destination.delete();
+            transport.clearCredentials();
+            submit(() -> pump(obj("t", "disconnect", "error", "unauthorized")));
+            throw new IOException("unauthorized");
         }
     }
 
@@ -320,7 +349,7 @@ public final class Engine implements AutoCloseable {
                 submit(() -> {
                     if (generation != epoch)
                         return;
-                    socket = net.newWebSocket(req, new WebSocketListener() {
+                    socket = realtime.newWebSocket(req, new WebSocketListener() {
                         public void onMessage(WebSocket ws, String raw) {
                             submit(() -> {
                                 if (epoch == generation)

@@ -7,6 +7,7 @@ mod forward;
 mod outbox;
 mod query;
 mod receipt;
+mod ui_choices;
 
 mod repository;
 mod search;

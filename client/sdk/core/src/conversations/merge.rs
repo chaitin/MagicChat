@@ -80,6 +80,19 @@ impl Client {
             if local.data.get(&cid) == Some(&v) {
                 continue;
             }
+            if let Some(version) = v["my_choice_version"].as_i64() {
+                if local
+                    .data
+                    .get(&cid)
+                    .and_then(|row| row["my_choice_version"].as_i64())
+                    .is_none_or(|old| version > old)
+                {
+                    writes.push(sql(
+                        "UPDATE messages SET data=json_set(data,'$.required_my_choice_version',CAST(? AS INTEGER)) WHERE conversation_id=? AND revoked=0 AND json_extract(data,'$.body.type')='ui' AND COALESCE(json_extract(data,'$.verified_my_choice_version'),-1) < ?",
+                        json!([version,blob(&cid),version]),
+                    ));
+                }
+            }
             writes.push(state_sql(&cid, &v));
             if v["type"] == "topic" {
                 writes.push(sql(
@@ -156,6 +169,9 @@ impl Client {
         }
         for (cid, row) in changed {
             local.data.insert(cid.clone(), row.clone());
+            if let Some(ids) = local.ui_loaded.get(cid) {
+                self.emit("messages.changed", json!({"conversationId":cid,"ids":ids}));
+            }
         }
         self.emit(
             "conversations.changed",
@@ -167,6 +183,14 @@ impl Client {
 
 fn merge_existing(v: &mut Value, old: &Value, cid: &str, from: i64, writes: &mut Vec<Value>) {
     reads::merge(v, old);
+    if let (Some(next), Some(previous)) = (
+        v["my_choice_version"].as_i64(),
+        old["my_choice_version"].as_i64(),
+    ) {
+        if previous > next {
+            v["my_choice_version"] = json!(previous);
+        }
+    }
     // 较早发出的状态查询不可覆盖已到达的更新消息。
     if old["last_message_seq"].as_i64() > v["last_message_seq"].as_i64() {
         v["last_message_seq"] = old["last_message_seq"].clone();
@@ -176,8 +200,11 @@ fn merge_existing(v: &mut Value, old: &Value, cid: &str, from: i64, writes: &mut
     }
     if old["last_message_seq"] == v["last_message_seq"]
         && (v.get("lastMessage").is_none()
-            || old["lastMessage"]["revoked"] == true
-                && old["lastMessage"]["id"] == v["lastMessage"]["id"])
+            || old["lastMessage"]["id"] == v["lastMessage"]["id"]
+                && (old["lastMessage"]["revoked"] == true
+                    || v["lastMessage"]["revoked"] != true
+                        && old["lastMessage"]["content_version"].as_i64().unwrap_or(0)
+                            > v["lastMessage"]["content_version"].as_i64().unwrap_or(0)))
     {
         if let Some(value) = old.get("lastMessage") {
             v["lastMessage"] = value.clone();

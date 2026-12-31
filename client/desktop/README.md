@@ -1,5 +1,8 @@
 # 即应 · 新桌面客户端
 
+共享客户端逻辑位于 `client/sdk`，开发和构建命令会先生成同版本 WASM 与 TypeScript。需安装 Rust stable 及 `wasm32-unknown-unknown` target；原生移动构建还需对应平台 Rust target。统一接口、账号与平台边界见[客户端 SDK 接入](../../docs/clients/integrations.md)。
+
+
 **Electron 桌面客户端**位于 `client/desktop/`，与移动客户端独立。
 
 ## 启动
@@ -64,14 +67,15 @@ pnpm dev:web
 - 聊天窗口打开即收到连接首值。Main 校验当前实例、历史起点、撤回和本人身份后，仅通过具名 IPC 交付展示字段。媒体结果不明时保留原件并要求核对，不能自动重放；原键消息重试和 D2 只读限制不变。项目与任务仍使用独立的应用传输。
 - 原生登录发送 `X-MagicChat-Native-Session: 2`，访问及刷新凭据仅在 Main 进程处理；登录页不额外显示协议确认行。
 - Renderer 通过限定能力的 Preload Bridge 调用 Main，不全局替换 `fetch`，不直接访问服务器或 Cookie。
-- 每个规范化服务器地址（含端口和部署路径）使用独立的持久 Session。登录后通过 Bearer 调用 `/api/client/me` 确认身份；第三方 OAuth 的临时 Cookie 仅用于一次性兑换原生凭据。
+- 每个规范化服务器地址（含端口和部署路径）使用独立的持久 Session。登录后通过 Bearer 调用 `/api/client/me` 确认身份。
+- 第三方登录：服务端部署迁移 00053 并声明 `desktop_browser_login` 后，桌面端打开系统默认浏览器，复用身份提供方的登录状态，不读取浏览器 Cookie。浏览器通过本机 127.0.0.1 随机端口回传短时授权码，由 SDK 使用 PKCE S256 兑换。请在 5 分钟内完成授权；关闭浏览器标签页后可在登录页点「取消登录」。旧服务器及隔离验收仍使用内置授权窗口。原身份提供方的回调 URL 不变。
 - 新目录的 `app-config.json` 保存服务器和桌面偏好，SDK 管理账号会话和聊天库。清理旧目录不会退出新版账号或删除服务端数据。
 - 密码、验证码及明文会话凭据不会写入日志或配置文件；可用的系统安全存储加密凭据后才能持久记住登录，否则仅保留当前运行会话。生产版本不允许通过测试环境变量更换数据目录。
 - 默认 HTTPS；HTTP 必须显式确认明文传输风险。不跳过证书验证，不自动跟随 API 重定向。
 - 退出时先以刷新凭据撤销服务端设备会话，再清除本地凭据；若远端撤销未确认，不把离线清理冒充完整退出。
 - 浏览器模式仅显示登录样式，禁用真实登录、发送验证码与服务器切换，不会模拟认证成功。
 
-使用接口：`GET /api/client/info`、`GET /api/client/me`、`POST /api/client/auth/login`、`POST /api/client/auth/email-code/request`、`POST /api/client/auth/email-code/login`、`POST /api/client/auth/logout`。
+基础认证接口包括 `GET /api/client/info`、`GET /api/client/me`、`POST /api/client/auth/login`、`POST /api/client/auth/email-code/request`、`POST /api/client/auth/email-code/login` 和 `POST /api/client/auth/logout`；第三方登录按服务端声明的提供方启动授权流程。
 
 ## 技术栈
 
@@ -84,10 +88,10 @@ Electron + React + TypeScript + electron-vite + Tailwind CSS。
 Vite / React 插件版本以 electron-vite 的 peerDependencies 为准，锁文件固定依赖。
 
 ```text
-src/main/          桌面启动、窗口、IPC 校验和认证控制器
-src/preload/       仅暴露限定的认证操作
-src/shared/        Bridge 契约、认证类型和输入校验
-src/renderer/      独立 React 页面、组件和主题
+src/main/          桌面窗口、认证、账号数据库与同步、媒体及系统集成
+src/preload/       暴露经过限定的认证、业务数据及系统操作
+src/shared/        Bridge 契约、业务类型和输入校验
+src/renderer/      React 页面、聊天、项目、文档、会议和主题
 src/renderer/components/login-form.tsx  官方 login-03 block 与业务字段
 src/renderer/components/settings-dialog.tsx  官方 sidebar-13 block 适配的设置对话框
 src/renderer/components/server-settings.tsx  服务器配置 CRUD 与可用性状态
@@ -295,7 +299,7 @@ pnpm typecheck
 pnpm format:check
 pnpm build
 
-# 在 Windows 或 WSL/Linux 生成未签名的 Windows x64 NSIS 预览安装包
+# 在 Windows 或 WSL/Linux 生成未签名的 Windows x64 NSIS 安装包
 # 默认 GitHub 下载源不可用时可临时使用与 Electron 相同的镜像策略
 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ \
 ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ \
@@ -306,10 +310,16 @@ pnpm setup:electron
 pnpm dev
 ```
 
-Windows 预览安装包输出到被 Git 忽略的 `dist/Jiying-Desktop-Preview-*-win-x64.exe`。它未做代码签名，仅用于本机体验，不能作为正式发布包。
+Windows 安装包输出到被 Git 忽略的 `dist/Jiying-Desktop-*-win-x64.exe`。它未做代码签名，仅用于本机体验，不能作为正式发布包。
 
 ## 桌面更新
 
 Windows、macOS 和 Linux 共用官网 `/releases/version.json`，按 `windows`、`macos`、`linux-amd`、`linux-arm` 字段的 `build` 检查更新。保留 `build`、`version`、`url`（Windows EXE / macOS DMG / Linux AppImage）；Windows/macOS 可增加 `updateFeed`，指向官网 HTTPS `/releases/` 下以 `/` 结尾的发布目录，其中分别包含 `latest.yml` + EXE + EXE.blockmap，或 `latest-mac.yml` + ZIP + ZIP.blockmap。路径由清单动态决定，客户端仍会限制来源与元数据文件名并核对清单版本。发布目录需支持对大文件的 HTTP Range 请求，否则差分下载可能回退全量。没有 `updateFeed` 的旧清单仍按完整安装包流程工作。Windows 当前预览包未签名：可先发布这些更新制品，但**不要在官网 Windows 清单加入 `updateFeed`**；配置正式签名、在 `electron-builder.yml` 启用签名校验并验收真机更新后才启用差分下载。
 
 启动时自动检查一次；“关于”页可手动检查。有新版时用户确认下载并查看进度。带 `updateFeed` 的正式 Windows 包用 electron-updater 尝试差分下载，失败则下载完整安装包；点击“安装更新包”打开可见 NSIS 安装向导，客户端不主动退出。macOS 从 ZIP 准备自动更新，用户正常退出时安装，也可自行选择“现在重启更新”；无 `updateFeed` 时仍打开 DMG 手动替换。Linux 仍打开 AppImage 所在目录供手动替换。开发模式下不应测试真实安装操作。`pnpm pack:mac` 需要在 macOS 上执行；`pnpm pack:linux` 在 Linux 上执行。上述本地预览包不等同于经过平台签名、公证及真机验收的正式安装包。
+
+## 屏幕共享选择
+
+会议中的共享按钮沿用当前窗口上次选择的方式，旁边的箭头可切换方式。macOS 15.2 及以上支持系统窗口高亮选择和预览卡片；Windows 支持移动到真实窗口后点击选择和预览卡片，按 Esc 或右键取消。Linux X11 安装 `xwininfo` 后提供点击窗口选择，也可使用预览卡片；Wayland 由桌面环境的授权选择器决定可共享的屏幕或窗口。
+
+退出会议、导航离开会议页面、关闭会议窗口或渲染进程退出都会取消当前选择任务。取消后保持未共享状态，稍后返回的选择结果不能重新开启共享。系统权限拒绝和正常取消保持静默；设备故障仍显示错误。平台提供的选择方式不同，无法保证不同系统拥有完全一致的界面。

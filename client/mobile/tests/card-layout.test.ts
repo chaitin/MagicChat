@@ -1,3 +1,5 @@
+import { normalizeClientMessageBody } from "../src/data/messages/message-normalizer.ts"
+import { documentCardPresentation } from "../../shared/resource-card.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import test from "node:test"
@@ -26,6 +28,8 @@ const exports = {} as any
 runInNewContext(js, {
   exports,
   cardSummary,
+  documentCardPresentation,
+  ResourceCardContent: "ResourceCardContent",
   parseTaskLink,
   parseContactLink,
   useXGUITheme: () => ({
@@ -141,4 +145,17 @@ test("长按菜单不误触导航，普通卡片仍显示三行", () => {
   assert.equal(presses, 1)
   const generic = render("https://example.test", "普通说明")
   assert.ok(nodes(generic).some((n) => n.type === "Text" && n.props.numberOfLines === 3))
+})
+
+test("文档卡片保留来源类型和打开、长按行为", () => {
+  let opened=0,held=0
+  const normalized=normalizeClientMessageBody({type:"card",url:"/documents/external/docs/budget",description:"在线表格",title:"年度预算",format:"xlsx",source:"native"})
+  assert.equal(normalized.type,"card")
+  const root=exports.MessageLinkCard({...normalized,onPress:()=>opened++,onLongPress:()=>held++})
+  const card=nodes(root).find(n=>n.type==="ResourceCardContent")
+  assert.equal(card.props.presentation.label,"在线表格")
+  assert.equal(card.props.presentation.icon,"table")
+  root.props.onPressIn();root.props.onLongPress();root.props.onPress()
+  assert.equal(held,1);assert.equal(opened,0)
+  root.props.onPressIn();root.props.onPress();assert.equal(opened,1)
 })

@@ -44,14 +44,16 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  portalContainer,
   onPointerDownOutside,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  portalContainer?: HTMLElement | null
 }) {
   return (
-    <DialogPortal>
-      <DialogOverlay />
+    <DialogPortal container={portalContainer}>
+      <DialogOverlay className={portalContainer ? "top-0" : undefined} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(

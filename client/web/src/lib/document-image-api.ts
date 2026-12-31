@@ -54,6 +54,7 @@ export async function uploadDocumentImage(
   const response = await fetcher("/api/client/temporary-files", {
     body,
     credentials: "include",
+    headers: { "X-MagicChat-UI-Version": "1" },
     method: "POST",
   })
   const payload = await readJson<

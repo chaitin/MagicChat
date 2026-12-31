@@ -1,0 +1,20 @@
+gradle.beforeProject { project ->
+  project.plugins.withId('com.android.application') {
+    project.android.buildTypes.create('rtcLayout') {
+      initWith project.android.buildTypes.release
+      signingConfig project.android.signingConfigs.debug
+      applicationIdSuffix '.rtc.layout'
+      matchingFallbacks = ['release']
+      minifyEnabled false
+      shrinkResources false
+      debuggable false
+    }
+  }
+}
+gradle.projectsEvaluated {
+  def app = gradle.rootProject.findProject(':app')
+  if (app == null) return
+  app.tasks.named('createBundleRtcLayoutJsAndAssets').configure {
+    entryFile.set(new File(app.rootDir.parentFile, 'tests/android/rtc-layout-entry.tsx'))
+  }
+}

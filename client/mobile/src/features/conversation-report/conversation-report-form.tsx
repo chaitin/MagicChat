@@ -1,59 +1,100 @@
-import ArrowRight01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowRight01Icon"
-import { AppIcon } from "@/components/icons/app-icon"
-import { iconSizes } from "@/components/icons/icon-metrics"
-import { useCallback, useImperativeHandle, useRef, useState, type Ref } from "react"
-import { Pressable, StyleSheet, View } from "react-native"
-import { Text, TextInput } from "@/components/mi-sans-text"
-import { AppAvatar } from "@/components/avatar/app-avatar"
-import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
-import { AppHeader } from "@/components/navigation/app-header"
-import type { ClientConversationMember } from "@/core/models"
-import type { ServerTarget } from "@/core/server-target"
-import { ApiRequestError } from "@/data/api-error"
-import { USER_REPORT_REASONS, type UserReportReason } from "@/data/reports/reasons"
-import { countReportDescriptionCharacters, limitReportDescription } from "@/data/reports/report-text"
-import { XGUIActionSheet, XGUIButton, XGUIDialog, XGUIInformationBar, XGUIList, XGUIListItem, useXGUITheme, useXGUIToast } from "@/xgui"
+import ArrowRight01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowRight01Icon";
+import { AppIcon } from "@/components/icons/app-icon";
+import { iconSizes } from "@/components/icons/icon-metrics";
+import {
+  useCallback,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text, TextInput } from "@/components/mi-sans-text";
+import { AppAvatar } from "@/components/avatar/app-avatar";
+import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen";
+import { AppHeader } from "@/components/navigation/app-header";
+import type { ClientConversationMember } from "@/core/models";
+import type { ServerTarget } from "@/core/server-target";
+import { ApiRequestError } from "@/data/api-error";
+import {
+  USER_REPORT_REASONS,
+  type UserReportReason,
+} from "@/data/reports/reasons";
+import {
+  countReportDescriptionCharacters,
+  limitReportDescription,
+} from "@/data/reports/report-text";
+import {
+  XGUIActionSheet,
+  XGUIButton,
+  XGUIDialog,
+  XGUIInformationBar,
+  XGUIList,
+  XGUIListItem,
+  useXGUITheme,
+  useXGUIToast,
+} from "@/xgui";
 
-const DESCRIPTION_MAX_LENGTH = 500
+const DESCRIPTION_MAX_LENGTH = 500;
 
-export function ConversationReportForm({ session, target, conversationId, createReportMutation, onBack, backRef, onResult }: {
-  session: ServerTarget
-  target?: ClientConversationMember
-  conversationId: string
-  createReportMutation: { isPending: boolean; mutateAsync(input: { conversationId: string; description: string; reason: UserReportReason }): Promise<unknown> }
-  onBack: () => void
-  backRef: Ref<() => boolean>
-  onResult?: (success: boolean, error?: unknown) => void
+export function ConversationReportForm({
+  session,
+  target,
+  conversationId,
+  createReportMutation,
+  onBack,
+  backRef,
+  onResult,
+}: {
+  session: ServerTarget;
+  target?: ClientConversationMember;
+  conversationId: string;
+  createReportMutation: {
+    isPending: boolean;
+    mutateAsync(input: {
+      conversationId: string;
+      description: string;
+      reason: UserReportReason;
+    }): Promise<unknown>;
+  };
+  onBack: () => void;
+  backRef: Ref<() => boolean>;
+  onResult?: (success: boolean, error?: unknown) => void;
 }) {
-  const { colors } = useXGUITheme()
-  const toast = useXGUIToast()
-  const submittingRef = useRef(false)
-  const targetName = target?.nickname.trim() || target?.name.trim() || "未知用户"
-  const [reason, setReason] = useState<UserReportReason | "">("")
-  const [description, setDescription] = useState("")
-  const [reasonSheetOpen, setReasonSheetOpen] = useState(false)
-  const [discardDialogOpen, setDiscardDialogOpen] = useState(false)
-  const hasDraft = Boolean(reason || description.trim())
-  const canSubmit = Boolean(target && reason && description.trim())
-  const descriptionLength = countReportDescriptionCharacters(description)
+  const { colors } = useXGUITheme();
+  const toast = useXGUIToast();
+  const submittingRef = useRef(false);
+  const targetName =
+    target?.nickname.trim() || target?.name.trim() || "未知用户";
+  const [reason, setReason] = useState<UserReportReason | "">("");
+  const [description, setDescription] = useState("");
+  const [reasonSheetOpen, setReasonSheetOpen] = useState(false);
+  const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+  const hasDraft = Boolean(reason || description.trim());
+  const canSubmit = Boolean(target && reason && description.trim());
+  const descriptionLength = countReportDescriptionCharacters(description);
   const reasonLabel = USER_REPORT_REASONS.find(
-    (item) => item.value === reason
-  )?.label
+    (item) => item.value === reason,
+  )?.label;
 
   const requestBack = useCallback(() => {
-    if (submittingRef.current) return
+    if (submittingRef.current) return;
     if (hasDraft) {
-      setDiscardDialogOpen(true)
-      return
+      setDiscardDialogOpen(true);
+      return;
     }
-    onBack()
-  }, [hasDraft, onBack])
+    onBack();
+  }, [hasDraft, onBack]);
 
-  useImperativeHandle(backRef, () => () => {
-    if (reasonSheetOpen || discardDialogOpen) return false
-    requestBack()
-    return true
-  }, [discardDialogOpen, reasonSheetOpen, requestBack])
+  useImperativeHandle(
+    backRef,
+    () => () => {
+      if (reasonSheetOpen || discardDialogOpen) return false;
+      requestBack();
+      return true;
+    },
+    [discardDialogOpen, reasonSheetOpen, requestBack],
+  );
 
   async function submitReport() {
     if (!reason) {
@@ -61,52 +102,52 @@ export function ConversationReportForm({ session, target, conversationId, create
         message: "请选择举报原因",
         modal: false,
         type: "error",
-      })
-      return
+      });
+      return;
     }
     if (!description.trim()) {
       toast.show({
         message: "请填写举报描述",
         modal: false,
         type: "error",
-      })
-      return
+      });
+      return;
     }
     if (!target) {
       toast.show({
         message: "无法确定举报用户，请返回聊天详情后重试",
         modal: false,
         type: "error",
-      })
-      return
+      });
+      return;
     }
-    if (submittingRef.current) return
-    submittingRef.current = true
+    if (submittingRef.current) return;
+    submittingRef.current = true;
 
     try {
       await createReportMutation.mutateAsync({
         conversationId,
         description,
         reason,
-      })
-      if (onResult) return onResult(true)
+      });
+      if (onResult) return onResult(true);
       toast.show({
         duration: 2_500,
         message: "举报已提交，我们将在 24 小时内处理",
         modal: false,
         type: "success",
-      })
-      onBack()
+      });
+      onBack();
     } catch (error: unknown) {
-      if (onResult) return onResult(false, error)
+      if (onResult) return onResult(false, error);
       toast.show({
         message:
           error instanceof ApiRequestError ? error.message : "提交举报失败",
         modal: false,
         type: "error",
-      })
+      });
     } finally {
-      submittingRef.current = false
+      submittingRef.current = false;
     }
   }
 
@@ -118,7 +159,9 @@ export function ConversationReportForm({ session, target, conversationId, create
         contentStyle={{ paddingHorizontal: 18, paddingVertical: 18 }}
         edges={["left", "right", "bottom"]}
       >
-        <View style={{ alignSelf: "center", gap: 18, maxWidth: 440, width: "100%" }}>
+        <View
+          style={{ alignSelf: "center", gap: 18, maxWidth: 440, width: "100%" }}
+        >
           {!target ? (
             <XGUIInformationBar
               floating={false}
@@ -187,7 +230,9 @@ export function ConversationReportForm({ session, target, conversationId, create
               </XGUIList>
 
               <View>
-                <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                <Text
+                  style={[styles.sectionTitle, { color: colors.textSecondary }]}
+                >
                   举报描述
                 </Text>
                 <View
@@ -201,16 +246,21 @@ export function ConversationReportForm({ session, target, conversationId, create
                     multiline
                     onChangeText={(value) =>
                       setDescription(
-                        limitReportDescription(value, DESCRIPTION_MAX_LENGTH)
+                        limitReportDescription(value, DESCRIPTION_MAX_LENGTH),
                       )
                     }
                     placeholder="请描述具体情况"
                     placeholderTextColor={colors.textPlaceholder}
-                    style={[styles.descriptionInput, { color: colors.textPrimary }]}
+                    style={[
+                      styles.descriptionInput,
+                      { color: colors.textPrimary },
+                    ]}
                     textAlignVertical="top"
                     value={description}
                   />
-                  <Text style={[styles.count, { color: colors.textPlaceholder }]}>
+                  <Text
+                    style={[styles.count, { color: colors.textPlaceholder }]}
+                  >
                     {descriptionLength}/{DESCRIPTION_MAX_LENGTH}
                   </Text>
                 </View>
@@ -256,7 +306,7 @@ export function ConversationReportForm({ session, target, conversationId, create
         title="放弃举报？"
       />
     </View>
-  )
+  );
 }
 
 const styles = StyleSheet.create({
@@ -304,4 +354,4 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     paddingHorizontal: 16,
   },
-})
+});

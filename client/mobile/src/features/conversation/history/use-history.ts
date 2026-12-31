@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { AppState } from "react-native"
+import { createMessageTail } from "../../../../../shared/message-tail"
 import { Image as PreviewImage, type ImageRef } from "expo-image"
 import { measureMobilePerf } from "@/diagnostics/mobile-perf"
 import { trackResource } from "@/diagnostics/mobile-memory"
@@ -9,8 +11,8 @@ import {
   createMessageMentionLabelResolver,
   type PresentedMessage,
 } from "@/domain/messages/message-presenter"
-import type { SDKClient, SDKSession } from "@/adapters/sdk/contracts"
-import { observeHistory, visibleHistoryTargets, type HistorySnapshot } from "./history"
+import type { SDKClient, SDKMessagePage, SDKSession } from "@/adapters/sdk/contracts"
+import { observeHistory, PAGE_SIZE, visibleHistoryTargets, type HistorySnapshot } from "./history"
 import { historyPageSource } from "./history-page-source"
 import { pendingPreviews, previewTargets } from "./pending-previews"
 import { observeLocated, type LocatedWindow } from "./message-search"
@@ -35,8 +37,8 @@ type ProfileScope = {
   client: { contacts: Pick<SDKClient["contacts"], "getUsers" | "getApps"> }
 }
 export type HistoryScope = ProfileScope & {
-  client: Pick<SDKClient, "subscribe" | "attachments"> & {
-    messages: Pick<SDKClient["messages"], "list" | "locate">
+  client: Pick<SDKClient, "subscribe" | "attachments" | "state" | "sync"> & {
+    messages: Pick<SDKClient["messages"], "list" | "locate" | "observeUIWindow">
   }
 }
 
@@ -44,6 +46,8 @@ export function useSDKHistory(
   { client, account }: HistoryScope,
   conversation: ClientConversation,
   anchor = "",
+  active = true,
+  followLatest?: () => void,
 ) {
   const [page, setPage] = useState<{ anchor: string; snapshot: HistorySnapshot; window?: LocatedWindow }>()
   const snapshot = page?.anchor === anchor ? page.snapshot : null
@@ -80,10 +84,54 @@ export function useSDKHistory(
   const [attempt, setAttempt] = useState(0)
   const reader = useRef<ReturnType<typeof observeHistory> | null>(null)
   const located = useRef<ReturnType<typeof observeLocated> | null>(null)
+  const uiWindow = useRef<ReturnType<NonNullable<SDKClient["messages"]["observeUIWindow"]>> | undefined>(undefined)
+  const refresh = useRef<(() => void) | undefined>(undefined)
   const parent = conversation.topic?.parentConversationId
+  const scoped = useMemo(() => ({ ...client, messages: {
+    ...client.messages,
+    list: (...args: Parameters<SDKClient["messages"]["list"]>) =>
+      (uiWindow.current?.list ?? client.messages.list)(...args),
+    locate: (...args: Parameters<SDKClient["messages"]["locate"]>) =>
+      (uiWindow.current?.locate ?? client.messages.locate)(...args),
+  } }), [client])
+  const source = useMemo(() => historyPageSource(scoped, conversation.id, parent), [scoped, conversation.id, parent])
+  // 路由预览失焦时只释放选择观察，历史读取器继续供预览翻页和接收权限变更。
+  useEffect(() => {
+    if (!active) return
+    const window = client.messages.observeUIWindow?.(conversation.id)
+    uiWindow.current = window
+    refresh.current?.()
+    return () => {
+      uiWindow.current = undefined
+      window?.()
+    }
+  }, [client, account.userId, conversation.id, parent, anchor, attempt, active])
+  const tail = useRef<ReturnType<typeof createMessageTail<SDKMessagePage>> | null>(null)
+  useEffect(() => {
+    if (anchor || !active) return
+    const current = createMessageTail<SDKMessagePage>(scoped, conversation.id, () => PAGE_SIZE, source.applyLatest)
+    tail.current = current
+    let away: number | undefined
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state !== "active") away ??= Date.now()
+      else {
+        if (away !== undefined && Date.now() - away >= 25000) current.resume()
+        away = undefined
+      }
+    })
+    return () => {
+      sub.remove()
+      current.close()
+      tail.current = null
+    }
+  }, [scoped, conversation.id, source, anchor, active, attempt])
+  useEffect(() => {
+    if (snapshot && !snapshot.isLoading && !snapshot.error)
+      tail.current?.update(conversation.lastMessageSeq, snapshot.messages[0]?.seq ?? 0)
+  }, [snapshot, conversation.lastMessageSeq, anchor, active, source])
   useEffect(() => {
     if (anchor) {
-      const sub = observeLocated(client, conversation.id, parent, anchor, (value) => {
+      const sub = observeLocated(scoped, conversation.id, parent, anchor, (value) => {
         if (value === undefined) {
           setPage(undefined)
           return
@@ -102,23 +150,26 @@ export function useSDKHistory(
             olderError: value?.failed === "older" ? Error("加载更早消息失败") : null,
           },
         })
-      })
+      }, followLatest)
       located.current = sub
+      refresh.current = sub.refresh
       return () => {
         located.current = null
+        refresh.current = undefined
         sub.close()
       }
     }
-    const source = historyPageSource(client, conversation.id, parent)
     const subscription = observeHistory(source, conversation.id, account.userId, (snapshot) => {
       setPage({ anchor, snapshot })
     })
     reader.current = subscription
+    refresh.current = source.refresh
     return () => {
       reader.current = null
+      refresh.current = undefined
       subscription.close()
     }
-  }, [client, account.userId, conversation.id, parent, anchor, attempt])
+  }, [scoped, account.userId, conversation.id, parent, anchor, attempt, source, followLatest])
 
   const display = useMemo(() => {
     const source = topicSource(snapshot?.sourceMessage, conversation.topic)

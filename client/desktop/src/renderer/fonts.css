@@ -3,27 +3,4 @@
 @import "@fontsource/jetbrains-mono/500.css";
 @import "@fontsource/jetbrains-mono/600.css";
 @import "@fontsource/jetbrains-mono/700.css";
-
-@font-face {
-  font-family: "MiSans";
-  src: url("../../../../assets/fonts/misans/MiSans-Regular.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "MiSans";
-  src: url("../../../../assets/fonts/misans/MiSans-Medium.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "MiSans";
-  src: url("../../../../assets/fonts/misans/MiSans-Demibold.woff2") format("woff2");
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-}
+@import "../../../../assets/fonts/misans/subsets.css";

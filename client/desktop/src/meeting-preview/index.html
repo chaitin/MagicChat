@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src blob:; script-src 'self'; style-src 'unsafe-inline'"
+    />
+    <title>共享屏幕</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 26px 28px 22px;
+        background: #242424;
+        color: #f5f5f5;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      h1 {
+        margin: 0 0 20px;
+        font-size: 24px;
+        font-weight: 650;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        grid-auto-rows: max-content;
+        align-content: start;
+        gap: 14px;
+        min-height: 0;
+        overflow: auto;
+        padding: 2px;
+      }
+      .source {
+        display: block;
+        color: inherit;
+        text-decoration: none;
+        border: 1px solid #4d4d4d;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #303030;
+      }
+      .source:hover,
+      .source:focus-visible {
+        border-color: #65a7ff;
+        background: #3a3a3a;
+        outline: none;
+      }
+      .preview {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 132px;
+        background: #181818;
+      }
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .name {
+        display: block;
+        padding: 10px 12px 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 14px;
+      }
+      .footer {
+        display: flex;
+        flex-shrink: 0;
+        justify-content: flex-end;
+        margin-top: 18px;
+      }
+      .cancel {
+        color: #f5f5f5;
+        background: #454545;
+        border: 0;
+        border-radius: 9px;
+        padding: 9px 22px;
+        font-size: 15px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      .cancel:hover,
+      .cancel:focus-visible {
+        background: #555;
+        outline: none;
+      }
+    </style>
+    <script src="index.js" defer></script>
+  </head>
+  <body>
+    <h1>选择要共享的屏幕或窗口</h1>
+    <div class="grid"></div>
+    <div class="footer"><a class="cancel" href="magicmeet-picker://cancel">取消</a></div>
+  </body>
+</html>

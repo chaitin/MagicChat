@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   createClientDocument,
   deleteClientDocument,
+  getClientDocument,
   listClientDocuments,
   updateClientDocument,
 } from "./document-data-api"
@@ -35,6 +36,33 @@ function jsonResponse(data: unknown, status = 200) {
 }
 
 describe("document data API", () => {
+  it("loads external document mappings without selecting a legacy editor", async () => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({
+          success: true,
+          data: {
+            ...documentResponse,
+            content_engine: "external",
+            external_service: true,
+          },
+        })
+      )
+    expect(await getClientDocument("doc-1", fetcher)).toMatchObject({
+      contentEngine: "external",
+      externalService: true,
+    })
+  })
+  it("preserves document-only shared access from the server", async () => {
+    const fetcher = vi.fn().mockResolvedValue(
+      jsonResponse({
+        success: true,
+        data: { ...documentResponse, shared_only: true },
+      })
+    )
+    expect((await getClientDocument("doc-1", fetcher)).sharedOnly).toBe(true)
+  })
   it("loads and normalizes project documents", async () => {
     const fetcher = vi
       .fn()

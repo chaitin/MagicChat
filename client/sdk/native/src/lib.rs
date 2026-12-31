@@ -112,7 +112,7 @@ impl Machine {
             let version: i64 = self
                 .db
                 .query_row("PRAGMA user_version", [], |row| row.get(0))?;
-            if (0..7).contains(&version) && args["version"] == 7 {
+            if (0..9).contains(&version) && args["version"] == 9 {
                 let tx = self.db.transaction()?;
                 if version == 0 {
                     tx.execute_batch(args["schema"].as_str().ok_or("schema")?)?;
@@ -132,7 +132,13 @@ impl Machine {
                 if version < 6 {
                     tx.execute_batch(args["stickers"].as_str().ok_or("stickers")?)?;
                 }
-                tx.execute_batch(args["stickerVariants"].as_str().ok_or("stickerVariants")?)?;
+                if version < 7 {
+                    tx.execute_batch(args["stickerVariants"].as_str().ok_or("stickerVariants")?)?;
+                }
+                if version < 8 {
+                    tx.execute_batch(args["uiSearch"].as_str().ok_or("uiSearch")?)?;
+                }
+                tx.execute_batch(args["uiResources"].as_str().ok_or("uiResources")?)?;
                 tx.commit()?;
             } else if args["version"] != version {
                 return Err("schema_version".into());
@@ -219,6 +225,88 @@ mod migration_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mobile_v7_forward_ui_search_backfill() -> Result<()> {
+        let mut core = Machine::open(":memory:")?;
+        for script in [
+            include_str!("../../core/src/store/migrations/001_base.sql"),
+            include_str!("../../core/src/store/migrations/002_attachments.sql"),
+            include_str!("../../core/src/store/migrations/003_contacts.sql"),
+            include_str!("../../core/src/store/migrations/004_read_and_search.sql"),
+            include_str!("../../core/src/store/migrations/005_avatars.sql"),
+            include_str!("../../core/src/store/migrations/006_stickers.sql"),
+            include_str!("../../core/src/store/migrations/007_sticker_variants.sql"),
+        ] {
+            core.db.execute_batch(script)?;
+        }
+        let cid = "a0000000-0000-4000-8000-000000000001";
+        let mid = "a0000000-0000-4000-8000-000000000002";
+        core.db.execute(
+            "INSERT INTO conversations(id,data) VALUES(x'a0000000000040008000000000000001',?)",
+            [json!({"id":cid,"type":"group","last_message_seq":1,"last_event_seq":0,"history_visible_from_seq":1}).to_string()],
+        )?;
+        core.db.execute(
+            "INSERT INTO messages(id,conversation_id,seq,sender_type,data,created) VALUES(x'a0000000000040008000000000000002',x'a0000000000040008000000000000001',1,'user',?,0)",
+            [json!({"id":mid,"conversation_id":cid,"seq":1,"body":{"type":"forward_bundle","item_count":1,"items":[{"body":{"type":"ui","version":1,"blocks":[{"type":"text","text":"forwardneedle"}]}}]},"created_at":"2026-12-16T01:00:00Z"}).to_string()],
+        )?;
+        let before: String = core
+            .db
+            .query_row("SELECT search_text FROM messages", [], |r| r.get(0))?;
+        assert_eq!(before, "");
+        core.pump(json!({"t":"call","id":1,"op":"start","args":{"userId":cid,"online":false}}))?;
+        let version: i64 = core.db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 9);
+        let out = core.pump(
+            json!({"t":"call","id":2,"op":"messages.search","args":{"keyword":"forwardneedle"}}),
+        )?;
+        let page = out
+            .iter()
+            .find(|v| v["value"]["items"].is_array())
+            .ok_or("missing_search_reply")?;
+        assert_eq!(page["value"]["items"][0]["id"], mid);
+        Ok(())
+    }
+
+    #[test]
+    fn mobile_v5_ui_search_backfill() -> Result<()> {
+        let mut core = Machine::open(":memory:")?;
+        for script in [
+            include_str!("../../core/src/store/migrations/001_base.sql"),
+            include_str!("../../core/src/store/migrations/002_attachments.sql"),
+            include_str!("../../core/src/store/migrations/003_contacts.sql"),
+            include_str!("../../core/src/store/migrations/004_read_and_search.sql"),
+            include_str!("../../core/src/store/migrations/005_avatars.sql"),
+        ] {
+            core.db.execute_batch(script)?;
+        }
+        let cid = "a0000000-0000-4000-8000-000000000001";
+        let mid = "a0000000-0000-4000-8000-000000000002";
+        core.db.execute(
+            "INSERT INTO conversations(id,data) VALUES(x'a0000000000040008000000000000001',?)",
+            [json!({"id":cid,"type":"group","last_message_seq":1,"last_event_seq":0,"history_visible_from_seq":1}).to_string()],
+        )?;
+        core.db.execute(
+            "INSERT INTO messages(id,conversation_id,seq,sender_type,data,created) VALUES(x'a0000000000040008000000000000002',x'a0000000000040008000000000000001',1,'app',?,0)",
+            [json!({"id":mid,"conversation_id":cid,"seq":1,"body":{"type":"ui","version":1,"blocks":[{"type":"text","text":"uniqueneedle"}]},"created_at":"2026-12-16T01:00:00Z"}).to_string()],
+        )?;
+        let before: String = core
+            .db
+            .query_row("SELECT search_text FROM messages", [], |r| r.get(0))?;
+        assert_eq!(before, "");
+        core.pump(json!({"t":"call","id":1,"op":"start","args":{"userId":cid,"online":false}}))?;
+        let version: i64 = core.db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        assert_eq!(version, 9);
+        let out = core.pump(
+            json!({"t":"call","id":2,"op":"messages.search","args":{"keyword":"uniqueneedle"}}),
+        )?;
+        let page = out
+            .iter()
+            .find(|v| v["value"]["items"].is_array())
+            .ok_or("missing_search_reply")?;
+        assert_eq!(page["value"]["items"][0]["id"], mid);
+        Ok(())
+    }
+
     #[test]
     fn mobile_wasm_sqlite_restart_and_outbox() -> Result<()> {
         let dir = std::env::temp_dir().join(format!(

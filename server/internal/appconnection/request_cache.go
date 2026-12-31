@@ -115,7 +115,7 @@ func (c *requestCache) Do(appID string, request realtime.Envelope, execute func(
 	close(entry.done)
 	// A transient refusal must be re-evaluated after the sender waits;
 	// successful responses retain the usual idempotency cache.
-	if response.Error != nil && response.Error.Code == "rate_limited" {
+	if response.Error != nil && (response.Error.Code == "rate_limited" || (isUIRequest(request) && (response.Error.Code == "forbidden" || response.Error.Code == "not_found" || response.Error.Code == "internal_error"))) {
 		c.removeLocked(key, entry)
 	}
 	c.enforceLimitsLocked()
@@ -180,4 +180,13 @@ func (c *requestCache) removeLocked(key requestCacheKey, entry *requestCacheEntr
 	if c.totalBytes < 0 {
 		c.totalBytes = 0
 	}
+}
+
+func isUIRequest(request realtime.Envelope) bool {
+	var value struct {
+		Message struct {
+			Type string `json:"type"`
+		} `json:"message"`
+	}
+	return request.Method == "message.send" && json.Unmarshal(request.Payload, &value) == nil && value.Message.Type == "ui"
 }

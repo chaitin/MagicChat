@@ -106,6 +106,7 @@ export function parseAppInfo(data: unknown): AppInfo {
     throw invalidResponse()
   }
   return {
+    documentsEnabled: data.documents_enabled === true,
     appName: data.app_name.trim(),
     organizationName: data.organization_name.trim(),
     emailCodeLoginEnabled: data.email_code_login_enabled === true,

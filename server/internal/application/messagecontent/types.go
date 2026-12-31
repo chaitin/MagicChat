@@ -1,6 +1,7 @@
 package messagecontent
 
 import (
+	"app/internal/meetingprotocol"
 	"context"
 	"encoding/json"
 
@@ -14,6 +15,7 @@ const (
 	TypeCard          = "card"
 	TypeChart         = "chart"
 	TypeChoice        = "choice"
+	TypeUI            = "ui"
 	TypeEntityCard    = "entity_card"
 	TypeFile          = "file"
 	TypeImage         = "image"
@@ -62,10 +64,13 @@ type linkBody struct {
 }
 
 type cardBody struct {
-	Description string `json:"description"`
-	Title       string `json:"title"`
-	Type        string `json:"type"`
-	URL         string `json:"url"`
+	RTC         *meetingprotocol.Reference `json:"rtc,omitempty"`
+	Format      string                     `json:"format,omitempty"`
+	Source      string                     `json:"source,omitempty"`
+	Description string                     `json:"description"`
+	Title       string                     `json:"title"`
+	Type        string                     `json:"type"`
+	URL         string                     `json:"url"`
 }
 
 type entityCardBody struct {

@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": [
+    "app-entry.tsx",
+    "../../expo-env.d.ts",
+    "env.d.ts"
+  ],
+  "exclude": []
+}

@@ -1,3 +1,4 @@
+import { documentCardPresentation } from "../../shared/resource-card.ts"
 import { cardDisplayTitle } from "../../shared/card-title.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -6,6 +7,7 @@ import { runInNewContext } from "node:vm"
 import ts from "typescript"
 import { parseTaskLink, taskLink } from "../../shared/task-links.ts"
 import { parseContactLink } from "../../shared/contact-links.ts"
+import { parseDocumentLink } from "../../shared/document-workspace.ts"
 
 const projectId = "550e8400-e29b-41d4-a716-446655440000"
 const taskId = "550e8400-e29b-41d4-a716-446655440001"
@@ -51,13 +53,18 @@ test("桌面端任务卡片使用消息所属账号开窗，新旧地址均不�
   }).outputText
   const opens: any[] = [],
     errors: any[] = []
+  const documents: any[] = []
   let fail = false,
     external = 0
   const exports = {} as any
   runInNewContext(code, {
     exports,
     cardDisplayTitle,
+    documentCardPresentation,
+    ResourceCardContent: "ResourceCardContent",
     parseContactLink,
+    parseDocumentLink,
+    openDocument: (targetId: string, document: unknown) => documents.push({ targetId, document }),
     parseTaskLink,
     HugeiconsIcon: "HugeiconsIcon",
     CalendarCheckIcon: "CalendarCheckIcon",
@@ -89,6 +96,18 @@ test("桌面端任务卡片使用消息所属账号开窗，新旧地址均不�
     JSON.parse(JSON.stringify(opens)),
     Array(2).fill({ targetId: "message-account", projectId, taskId }),
   )
+  assert.equal(external, 0)
+  exports
+    .CardBody({
+      title: "文档",
+      description: "",
+      url: `/documents/document/${taskId}`,
+      targetId: "message-account",
+    })
+    .props.onClick()
+  assert.deepEqual(documents, [
+    { targetId: "message-account", document: { documentType: "document", documentId: taskId } },
+  ])
   assert.equal(external, 0)
   fail = true
   exports

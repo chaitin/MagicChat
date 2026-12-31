@@ -1,4 +1,4 @@
-type ImageRow = { fileId: string; y: number; height: number }
+type ImageRow = { y: number; height: number } & ({ fileId: string } | { fileIds: readonly string[] })
 
 // 倒序列表中，单元格的 y 与滚动偏移都从最新一端计算。只跟踪已挂载的图片行。
 export function createImageWindow(publish: (fileIds: ReadonlySet<string>) => void) {
@@ -13,8 +13,10 @@ export function createImageWindow(publish: (fileIds: ReadonlySet<string>) => voi
     const end = offset + 2 * viewport
     const next = new Set<string>()
     if (viewport > 0) {
-      for (const { fileId, y, height } of rows.values()) {
-        if (height > 0 && y < end && y + height > start) next.add(fileId)
+      for (const row of rows.values()) {
+        if (row.height > 0 && row.y < end && row.y + row.height > start) {
+          for (const id of "fileIds" in row ? row.fileIds : [row.fileId]) next.add(id)
+        }
       }
     }
     if (current.size === next.size && [...next].every(id => current.has(id))) return

@@ -23,6 +23,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: 验证发布标签
         shell: bash
         run: node client/desktop/scripts/verify-release-tag.mjs --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA"
@@ -51,6 +54,8 @@ jobs:
       - name: 安装依赖
         working-directory: client/desktop
         run: pnpm install --frozen-lockfile
+      - name: 构建共享客户端 SDK
+        run: node scripts/build-client-sdk.mjs
       - name: 类型检查、测试与构建
         working-directory: client/desktop
         run: pnpm typecheck && pnpm test && pnpm test:release && pnpm build
@@ -96,6 +101,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3

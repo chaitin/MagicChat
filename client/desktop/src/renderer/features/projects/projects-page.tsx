@@ -132,7 +132,7 @@ function AccountProjectsPage({
           className="min-h-0 min-w-0 flex-1 overflow-hidden bg-xgui-background-1"
           viewportClassName="overflow-x-hidden [&>div]:block! [&>div]:w-full! [&>div]:min-w-0!"
         >
-          <nav className="min-h-full" aria-label="项目列表">
+          <nav className="relative min-h-full" aria-label="项目列表">
             {loading ? (
               <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
                 <HugeiconsIcon

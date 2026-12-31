@@ -1,3 +1,4 @@
+import type { UIMessage } from "../../../../sdk/typescript/ui-message.ts"
 export type ClientDataFetch = (
   input: RequestInfo | URL,
   init?: RequestInit
@@ -57,7 +58,6 @@ export type ContactUserResponse = {
 export type ResolveClientUsersResponse = {
   users?: ContactUserResponse[]
 }
-
 
 export type ListClientContactsResponse = {
   apps?: ContactAppResponse[]
@@ -313,12 +313,14 @@ export type LinkMessageBodyResponse = {
   url?: string
 }
 
-export type CardMessageBodyResponse = {
-  description?: string
-  title?: string
-  type?: "card"
-  url?: string
-}
+export type CardMessageBodyResponse =
+  import("../../../../shared/resource-card").DocumentCardMetadata & {
+    rtc?: import("../../../../shared/meeting-reference").MeetingReference
+    description?: string
+    title?: string
+    type?: "card"
+    url?: string
+  }
 
 export type ChartMessageBodyResponse = {
   chart_type?: string
@@ -369,6 +371,7 @@ export type VoiceMessageBodyResponse = {
 }
 
 export type ForwardBundleItemBodyResponse =
+  | UIMessage
   | StickerMessageBodyResponse
   | TextMessageBodyResponse
   | MarkdownMessageBodyResponse
@@ -479,6 +482,7 @@ export type FriendshipCreatedSystemEventBodyResponse = {
 }
 
 export type MessageBodyResponse =
+  | UIMessage
   | StickerMessageBodyResponse
   | TextMessageBodyResponse
   | MarkdownMessageBodyResponse
@@ -505,6 +509,7 @@ export type MessageBodyResponse =
   | FriendshipCreatedSystemEventBodyResponse
 
 export type MessageResponse = {
+  content_version?: number
   body?: MessageBodyResponse
   summary?: string
   choice?: MessageChoiceStateResponse | null
@@ -976,12 +981,14 @@ export type ClientLinkMessageBody = {
   url: string
 }
 
-export type ClientCardMessageBody = {
-  description: string
-  title: string
-  type: "card"
-  url: string
-}
+export type ClientCardMessageBody =
+  import("../../../../shared/resource-card").DocumentCardMetadata & {
+    rtc?: import("../../../../shared/meeting-reference").MeetingReference
+    description: string
+    title: string
+    type: "card"
+    url: string
+  }
 
 export type ClientChartSeries = {
   name: string
@@ -1100,6 +1107,8 @@ export type ClientVoiceMessageBody = {
 }
 
 export type ClientForwardableMessageBody =
+  | ClientUnsupportedMessageBody
+  | import("@magicchat/client-sdk/messages").UIMessage
   | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
@@ -1132,6 +1141,7 @@ export type ClientRevokedMessageBody = {
 }
 
 export type ClientUnsupportedMessageBody = {
+  summary?: string
   type: "unsupported"
 }
 
@@ -1219,6 +1229,7 @@ export type ClientFriendshipCreatedSystemEventBody = {
 }
 
 export type ClientMessageBody =
+  | import("@magicchat/client-sdk/messages").UIMessage
   | ClientStickerMessageBody
   | ClientTextMessageBody
   | ClientMarkdownMessageBody
@@ -1247,6 +1258,8 @@ export type ClientMessageBody =
   | ClientFriendshipCreatedSystemEventBody
 
 export type ClientMessage = {
+  contentVersion?: number
+  uiChoice?: import("@magicchat/client-sdk/messages").UIChoiceView
   summary?: string
   body: ClientMessageBody
   clientMessageId: string

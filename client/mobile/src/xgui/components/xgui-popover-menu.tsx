@@ -8,7 +8,6 @@ import {
 } from "react"
 import {
   Animated,
-  BackHandler,
   Dimensions,
   Pressable,
   StyleSheet,
@@ -166,15 +165,6 @@ export function XGUIPopoverMenu({
     return () => subscription.remove()
   }, [measure, open])
 
-  useEffect(() => {
-    if (!rendered) return
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      close()
-      return true
-    })
-    return () => subscription.remove()
-  }, [close, rendered])
-
   const pressItem = (item: XGUIPopoverMenuItem) => {
     if (item.disabled) return
     close()
@@ -190,7 +180,7 @@ export function XGUIPopoverMenu({
   })
 
   return (
-    <XGUIOverlay priority={100_000}>
+    <XGUIOverlay priority={100_000} onRequestClose={close}>
       <View accessibilityViewIsModal style={styles.portal}>
         <Pressable accessibilityRole="button" onPress={close} style={styles.fill} />
         <Animated.View

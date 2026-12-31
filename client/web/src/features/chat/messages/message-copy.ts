@@ -1,3 +1,4 @@
+import { uiPublicText } from "@magicchat/client-sdk/messages"
 import { toast } from "sonner"
 import { formatClientMessageBodySummary } from "@/lib/client-data-api"
 import {
@@ -63,6 +64,8 @@ export function getMessageCopyText(
   mentionLabelResolver: MentionLabelResolver
 ) {
   switch (message.body.type) {
+    case "ui":
+      return uiPublicText(message.body)
     case "file":
       return message.body.name
     case "sticker":

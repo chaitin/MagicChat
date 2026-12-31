@@ -1,9 +1,9 @@
 {
   "name": "jiying-desktop-next",
-  "version": "3.1.1",
-  "buildId": 42,
+  "version": "3.2.0",
+  "buildId": 45,
   "private": true,
-  "description": "即应新桌面客户端",
+  "description": "即应",
   "author": "即应",
   "type": "module",
   "main": "out/main/index.js",
@@ -23,6 +23,7 @@
     "pack:mac": "pnpm build && electron-builder --mac dmg zip --universal --config electron-builder.yml",
     "pack:linux": "pnpm build && electron-builder --linux AppImage --x64 --arm64 --config electron-builder.yml",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:rtc:electron": "node tests/electron/rtc-smoke.mjs",
     "test:release": "node --test scripts/tests/*.test.mjs",
     "verify:sdk": "node scripts/sdk-probe/run.mjs",
     "build:sdk": "electron-vite build --config electron.sdk.config.ts",
@@ -35,7 +36,12 @@
     "typecheck:sdk": "tsc --noEmit -p tsconfig.sdk.json",
     "typecheck": "tsc --noEmit",
     "format:check": "prettier --check .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:documents:electron": "node tests/electron/document-windows-smoke.mjs",
+    "sdk:build": "node ../../scripts/build-client-sdk.mjs",
+    "prebuild": "pnpm sdk:build",
+    "predev": "pnpm sdk:build",
+    "test:sdk:electron": "node tests/electron/sdk-runtime.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -83,6 +89,7 @@
     "@types/react-dom": "19.2.3",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "5.2.0",
+    "agent-browser": "0.45.0",
     "electron": "43.2.0",
     "electron-builder": "26.15.3",
     "electron-vite": "5.0.0",
@@ -90,6 +97,7 @@
     "tailwindcss": "4.2.1",
     "typescript": "6.0.2",
     "vite": "7.3.6",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "livekit-client": "2.25.0"
   }
 }

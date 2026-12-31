@@ -1,6 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
+sdk_dir="$(pwd)"
 [ -s dist/core.wasm ] || { echo '请先运行 npm run build'; exit 1; }
 case "$1" in
   android)
@@ -9,7 +10,7 @@ case "$1" in
     bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$system/bin"
     for pair in aarch64-linux-android:arm64-v8a x86_64-linux-android:x86_64; do
       target=${pair%:*}; abi=${pair#*:}
-      cc="$bin/${target}26-clang"
+      cc="$bin/${target}${ANDROID_MIN_SDK:-26}-clang"
       tag=$(echo "$target" | tr '-' '_' | tr '[:lower:]' '[:upper:]')
       export "CARGO_TARGET_${tag}_LINKER=$cc" TARGET_CC="$cc" TARGET_AR="$bin/llvm-ar"
       node scripts/cargo.mjs rustc --locked --release --manifest-path native/Cargo.toml --lib --target "$target" --crate-type cdylib -- -C link-arg=-Wl,-z,max-page-size=16384

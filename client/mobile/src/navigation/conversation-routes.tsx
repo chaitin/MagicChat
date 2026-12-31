@@ -1,7 +1,14 @@
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useNavigation, useRouter } from "expo-router"
+import {
+  useFocusEffect,
+  useIsFocused,
+  useLocalSearchParams,
+  useNavigation,
+  useRouter,
+} from "expo-router"
 import type { Href } from "expo-router"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { BackHandler, View } from "react-native"
+import { useConversationBack } from "./use-conversation-back"
+import { View } from "react-native"
 import { AppHeader } from "@/components/navigation/app-header"
 import { ContentState } from "@/components/feedback/content-state"
 import { MOBILE_PERF_ENABLED, recordConversationNavigation } from "@/diagnostics/mobile-perf"
@@ -35,7 +42,9 @@ export function useOpenConversation(session: SDKSession, replace = false) {
   return (card: ClientConversation, messageId?: string) => {
     if (opening.current || !navigation.isFocused() || !scope?.isCurrent(session)) return
     const parent = card.topic?.parentConversationId
-    const href = parent ? buildTopicConversationHref(parent, card.id) : buildConversationHref(card.id)
+    const href = parent
+      ? buildTopicConversationHref(parent, card.id)
+      : buildConversationHref(card.id)
     opening.current = true
     try {
       if (messageId && typeof href !== "string")
@@ -155,21 +164,20 @@ function ActiveConversation({
     if (!details || !focused || !id) return
     return session.client.subscribe(({ name, data }) => {
       if (name !== "members.revoked" && name !== "group.changed") return
-      if (data?.groupId === id && (name === "members.revoked" || data.left)) router.dismissTo("/messages")
+      if (data?.groupId === id && (name === "members.revoked" || data.left))
+        router.dismissTo("/messages")
     })
   }, [details, focused, id, session.client, router])
   const back = useCallback(() => {
     if (router.canGoBack()) router.back()
     else router.replace("/messages")
   }, [router])
-  useFocusEffect(
+  useConversationBack(
+    focused,
     useCallback(() => {
-      const listener = BackHandler.addEventListener("hardwareBackPress", () => {
-        if (!backRef.current) return false
-        backRef.current()
-        return true
-      })
-      return () => listener.remove()
+      if (!backRef.current) return false
+      backRef.current()
+      return true
     }, []),
   )
   useEffect(() => {
@@ -223,14 +231,23 @@ function ActiveConversation({
   if (report) {
     const peer =
       card.type === "direct"
-        ? card.members?.find((member) => member.type === "user" && member.id !== session.account.userId)
+        ? card.members?.find(
+            (member) => member.type === "user" && member.id !== session.account.userId,
+          )
         : undefined
     if (!peer) return <AppHeader title="举报对象不可用" onBackPress={back} />
     return (
-      <DirectControls key={peer.id} session={session} conversationId={id} peer={peer} reportBack={back} />
+      <DirectControls
+        key={peer.id}
+        session={session}
+        conversationId={id}
+        peer={peer}
+        reportBack={back}
+      />
     )
   }
-  if (details) return <DetailRoute session={session} conversation={card} onClose={back} onOpen={open} />
+  if (details)
+    return <DetailRoute session={session} conversation={card} onClose={back} onOpen={open} />
   return (
     <SDKConversation
       loading={loading}

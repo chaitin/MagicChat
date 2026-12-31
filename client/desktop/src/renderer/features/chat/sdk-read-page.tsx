@@ -1,3 +1,10 @@
+import { UIMessageCard } from "./ui-message"
+import { MessageBodyContent } from "./message-bodies/message-body-content"
+import { SdkBubbleTarget } from "./message-bodies/context"
+import { MeetingsHome } from "../rtc/meetings-home"
+import { openDocumentEvent, type OpenDocumentDetail } from "../documents/document-navigation"
+import { DocumentsPage } from "../documents/documents-page"
+import { DesktopRTC } from "../rtc/desktop-rtc"
 import {
   Activity,
   useEffect,
@@ -20,6 +27,7 @@ import type { ContactLinkTarget } from "../../../../../shared/contact-links"
 import { OpenProject } from "./message-bodies/context"
 import { useAnimatedToast } from "@/components/motion/animated-toast-provider"
 import { SdkConversation } from "./sdk-conversation"
+import { focusVisibleMessage } from "./use-chat-viewport"
 import { conversationRow, displayReply, sidebarConversations } from "./sdk-display-model"
 import { AppRail, SectionPlaceholder, type AppSection } from "./components/app-navigation"
 import { ConversationSidebar } from "./components/conversation-sidebar"
@@ -175,8 +183,41 @@ function RoomRow({
     </button>
   )
 }
-function RecordContent({ row, scope }: { row: ReadMessage | ForwardItem; scope: ChatTarget }) {
+function RecordContent({
+  row,
+  scope,
+  tools,
+}: {
+  row: ReadMessage | ForwardItem
+  scope: ChatTarget
+  tools?: Tools
+}) {
+  if (row.rich?.type === "ui")
+    return (
+      <UIMessageCard
+        body={row.rich}
+        scope={scope}
+        assets={row.uiAssets}
+        choice={"uiChoice" in row ? row.uiChoice : undefined}
+        messageId={"id" in row ? row.id : undefined}
+        canRespond={Boolean(tools?.room.canSend)}
+        onSubmitChoice={
+          tools && "id" in row
+            ? async (optionIds) => {
+                const result = await tools.writer.vote({
+                  ...tools.target,
+                  messageId: row.id,
+                  optionIds,
+                })
+                if (!result.ok) throw Error(result.error.message)
+              }
+            : undefined
+        }
+      />
+    )
   const chart = row.rich?.type === "chart" ? row.rich : undefined
+  if (row.rich?.type === "card" || row.rich?.type === "link")
+    return <SdkBubbleTarget.Provider value={scope}><MessageBodyContent body={row.rich} targetId={scope.targetId} /></SdkBubbleTarget.Provider>
   if (row.bundle?.length) {
     const preview = row.bundle[0]
     return (
@@ -306,7 +347,7 @@ function Bubble({
             {preview.author}：{preview.summary}
           </p>
         )}
-        <RecordContent row={row} scope={scope} />
+        <RecordContent row={row} scope={scope} tools={tools} />
         {tools && row.details?.choice && (
           <Poll vote={row.details.choice} tools={tools} messageId={row.id} />
         )}
@@ -483,7 +524,15 @@ type Rail = Pick<
 type ShellProps = { bridge: ReadBridge; connection: Connection; children: ReactNode; rail: Rail }
 export function SdkReadPage(props: ShellProps) {
   if (!window.desktop?.sdkOffice || !props.connection.user) return <ReadOnlyChat {...props} />
-  return <Workspace key={props.connection.targetId} {...props} />
+  return <MeetingWorkspace {...props} />
+}
+function MeetingWorkspace(props: ShellProps) {
+  const targetId = props.connection.targetId
+  return (
+    <DesktopRTC targetId={targetId} userId={props.connection.user!.id}>
+      <Workspace key={targetId} {...props} />
+    </DesktopRTC>
+  )
 }
 function Workspace(props: ShellProps) {
   const [tab, setTab] = useState<AppSection>("chat")
@@ -491,8 +540,19 @@ function Workspace(props: ShellProps) {
   const [project, selectProject] = useState<string | null>(null)
   const [contact, selectContact] = useState<ContactLinkTarget>()
   const [unread, setUnread] = useState(false)
+  const [documentRequest, setDocumentRequest] = useState<OpenDocumentDetail | null>(null)
   const { connection, rail } = props,
     user = connection.user!
+  useEffect(() => {
+    const open = (event: Event) => {
+      const detail = (event as CustomEvent<OpenDocumentDetail>).detail
+      if (!detail || detail.targetId !== connection.targetId) return
+      setDocumentRequest(detail)
+      setTab("documents")
+    }
+    window.addEventListener(openDocumentEvent, open)
+    return () => window.removeEventListener(openDocumentEvent, open)
+  }, [connection.targetId])
   const previous = useRef("")
   const [contacts, setContacts] = useState<DirectorySnapshot>({ pending: true })
   const directory = useRef<ReturnType<typeof observeContactDirectory> | null>(null)
@@ -557,7 +617,7 @@ function Workspace(props: ShellProps) {
       />
       <Section
         {...props}
-        {...{ go, tab, jump, setUnread, previous, contacts, refreshContacts }}
+        {...{ go, tab, jump, setUnread, previous, documentRequest, contacts, refreshContacts }}
         contact={contact}
         showContact={openContacts}
         handled={() => setJump(undefined)}
@@ -584,9 +644,11 @@ function Section({
   showProject,
   contact,
   showContact,
+  documentRequest,
   contacts,
   refreshContacts,
 }: ShellProps & {
+  documentRequest?: OpenDocumentDetail | null
   contacts: DirectorySnapshot
   refreshContacts: () => void
   contact?: ContactLinkTarget
@@ -606,6 +668,18 @@ function Section({
   const api = window.desktop!.sdkOffice!,
     chat = window.desktop!.chatTools!
   const reader = useSdkReader(bridge, targetId, tab === "chat")
+  const scope = reader.scope
+  useEffect(() => {
+    if (!scope) return
+    let last = -Infinity
+    const restored = () => {
+      if (Date.now() - last < 3000) return
+      last = Date.now()
+      void chat.retryConnection(scope).catch(() => {})
+    }
+    window.addEventListener("online", restored)
+    return () => window.removeEventListener("online", restored)
+  }, [chat, scope])
   const [resuming, setResuming] = useState(false)
   async function resumeQueue() {
     if (!reader.scope || resuming) return
@@ -651,12 +725,19 @@ function Section({
   }, [conversations, selected, tab, setUnread])
   useEffect(() => {
     if (tab !== "chat" || !jump || !reader.rooms?.some((r) => r.id === jump.conversationId)) return
-    reader.select(
-      jump.conversationId,
-      jump.messageId ? { mode: "locate", messageId: jump.messageId } : { mode: "latest" },
-    )
+    const visible =
+      jump.messageId &&
+      selected === jump.conversationId &&
+      reader.view?.query.mode === "latest" &&
+      focusVisibleMessage(document.querySelector("[data-chat-history]"), jump.messageId)
+    if (!visible) {
+      reader.select(
+        jump.conversationId,
+        jump.messageId ? { mode: "locate", messageId: jump.messageId } : { mode: "latest" },
+      )
+    }
     handled()
-  }, [reader.rooms, reader.select, tab, jump, handled])
+  }, [reader.rooms, reader.select, reader.view?.query.mode, selected, tab, jump, handled])
   useEffect(() => {
     if (!action) {
       setDialogDirectory(undefined)
@@ -813,6 +894,10 @@ function Section({
           onRefresh={refreshContacts}
           snapshot={contacts}
         />
+      ) : tab === "documents" ? (
+        <DocumentsPage targetId={targetId} request={documentRequest} />
+      ) : tab === "meetings" ? (
+        <MeetingsHome key={`meetings:${targetId}`} />
       ) : tab === "projects" ? (
         <ProjectsPage {...actions} createdProjectId={createdProjectId} />
       ) : (

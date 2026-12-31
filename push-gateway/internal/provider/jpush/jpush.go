@@ -119,6 +119,11 @@ func (p *Provider) Send(ctx context.Context, notification provider.Notification)
 		}},
 		Options: pushOptions{TimeToLive: notificationTTL(notification.ExpiresAt, p.now().UTC())},
 	}
+	if notification.CallUUID != "" {
+		payload.Notification.Android.Extras["call_uuid"] = notification.CallUUID
+		payload.Notification.Android.Extras["call_expires_at"] = fmt.Sprint(notification.CallExpiresAt)
+		payload.Notification.Android.Extras["event_id"] = notification.EventID
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return provider.Receipt{}, err

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math"
 	"strings"
+	"sync"
 	"time"
 
 	"push-gateway/internal/model"
@@ -42,11 +43,21 @@ func (s *Service) RunWorker(ctx context.Context, options WorkerOptions) {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	var workers sync.WaitGroup
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		s.runWorker(ctx, batchSize, pollInterval, logger, "rtc")
+	}()
+	s.runWorker(ctx, batchSize, pollInterval, logger, "chat")
+	workers.Wait()
+}
 
+func (s *Service) runWorker(ctx context.Context, batchSize int, pollInterval time.Duration, logger *slog.Logger, kind string) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	for {
-		processed, err := s.DispatchBatch(ctx, batchSize)
+		processed, err := s.dispatchBatch(ctx, batchSize, kind)
 		if err != nil && !errors.Is(err, context.Canceled) {
 			logger.Error("dispatch push jobs", "error", err)
 		}
@@ -65,7 +76,11 @@ func (s *Service) RunWorker(ctx context.Context, options WorkerOptions) {
 }
 
 func (s *Service) DispatchBatch(ctx context.Context, limit int) (int, error) {
-	jobs, err := s.claimJobs(ctx, limit)
+	return s.dispatchBatch(ctx, limit, "")
+}
+
+func (s *Service) dispatchBatch(ctx context.Context, limit int, kind string) (int, error) {
+	jobs, err := s.claimJobsByKind(ctx, limit, kind)
 	if err != nil {
 		return 0, err
 	}
@@ -78,6 +93,10 @@ func (s *Service) DispatchBatch(ctx context.Context, limit int) (int, error) {
 }
 
 func (s *Service) claimJobs(ctx context.Context, limit int) ([]model.Job, error) {
+	return s.claimJobsByKind(ctx, limit, "")
+}
+
+func (s *Service) claimJobsByKind(ctx context.Context, limit int, kind string) ([]model.Job, error) {
 	if limit <= 0 {
 		return nil, nil
 	}
@@ -129,10 +148,17 @@ func (s *Service) claimJobs(ctx context.Context, limit int) ([]model.Job, error)
 			Updates(map[string]any{"status": model.JobStatusExpired, "last_error_code": "ttl_expired", "updated_at": now}).Error; err != nil {
 			return err
 		}
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+		query := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+		switch kind {
+		case "rtc":
+			query = query.Where("push_jobs.event_type LIKE 'rtc.%'")
+		case "chat":
+			query = query.Where("push_jobs.event_type NOT LIKE 'rtc.%'")
+		}
+		if err := query.
 			Preload("Grant.Installation").
 			Where("push_jobs.status IN ? AND push_jobs.next_attempt_at <= ? AND push_jobs.expires_at > ?", []string{model.JobStatusQueued, model.JobStatusRetry}, now, now).
-			Order("push_jobs.created_at ASC").Limit(limit).Find(&jobs).Error; err != nil {
+			Order("CASE WHEN push_jobs.event_type LIKE 'rtc.%' THEN 0 ELSE 1 END, push_jobs.created_at ASC").Limit(limit).Find(&jobs).Error; err != nil {
 			return err
 		}
 		for index := range jobs {
@@ -182,12 +208,34 @@ func (s *Service) dispatchJob(ctx context.Context, job model.Job) error {
 	if !ok {
 		return s.finishJob(ctx, job, model.JobStatusFailed, "provider_unavailable", "")
 	}
+	if job.EventType == "rtc.invitation.created" {
+		var cancelled int64
+		if err := s.db.WithContext(ctx).Model(&model.Job{}).Where("grant_id = ? AND server_id = ? AND collapse_key = ? AND event_type = 'rtc.invitation.cancelled'", job.GrantID, *job.ServerID, job.CollapseKey).Count(&cancelled).Error; err != nil {
+			return err
+		}
+		if cancelled > 0 {
+			return s.finishJob(ctx, job, model.JobStatusExpired, "invitation_cancelled", "")
+		}
+	}
 	providerToken := job.Grant.Installation.ProviderToken
+	if job.TokenKind == "voip" {
+		var token model.InstallationToken
+		if err := s.db.WithContext(ctx).Where("installation_id = ? AND token_kind = 'voip' AND environment = ?", job.Grant.InstallationID, job.Grant.Installation.Environment).First(&token).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return s.finishJob(ctx, job, model.JobStatusFailed, "voip_token_unavailable", "")
+			}
+			return err
+		}
+		providerToken = token.ProviderToken
+		job.Grant.Installation.ProviderToken = providerToken
+	}
+
 	template, ok := notificationTemplates[job.EventType]
 	if !ok {
 		return s.finishJob(ctx, job, model.JobStatusFailed, "unsupported_event", "")
 	}
 	notification := provider.Notification{
+		TokenKind: job.TokenKind, CallUUID: job.CallUUID, CallExpiresAt: job.CallExpiresAt, EventID: job.EventID,
 		ID: job.ID, Token: providerToken, Platform: job.Grant.Installation.Platform,
 		Environment: job.Grant.Installation.Environment,
 		Title:       template.Title, Body: template.Body, Event: job.EventType,
@@ -210,7 +258,7 @@ func (s *Service) dispatchJob(ctx context.Context, job model.Job) error {
 		}
 		notification.RequestIdentifier = identifier
 	}
-	sendCtx, cancelSend := context.WithTimeout(ctx, providerSendLimit)
+	sendCtx, cancelSend := context.WithTimeout(ctx, min(providerSendLimit, job.ExpiresAt.Sub(s.now().UTC())))
 	defer cancelSend()
 	receipt, err := pushProvider.Send(sendCtx, notification)
 	if err == nil {
@@ -230,6 +278,9 @@ func (s *Service) handleProviderError(ctx context.Context, job model.Job, err er
 	}
 	switch sendErr.Kind {
 	case provider.ErrorInvalidDevice:
+		if job.TokenKind == "voip" {
+			return s.disableVoIPToken(ctx, job, errorCode)
+		}
 		return s.disableInstallation(ctx, job, errorCode)
 	case provider.ErrorTransient:
 		return s.retryJob(ctx, job, errorCode)
@@ -323,5 +374,7 @@ type notificationTemplate struct {
 }
 
 var notificationTemplates = map[string]notificationTemplate{
-	EventMessageCreated: {Title: "即应", Body: "你收到一条新消息"},
+	"rtc.invitation.created":   {Title: "即应来电", Body: "你收到一个通话或会议邀请"},
+	"rtc.invitation.cancelled": {Title: "即应来电", Body: "来电已结束或已在其他设备处理"},
+	EventMessageCreated:        {Title: "即应", Body: "你收到一条新消息"},
 }

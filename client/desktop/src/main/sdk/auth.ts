@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { safeStorage, session, type BrowserWindow } from "electron"
+import { safeStorage, session, shell, type BrowserWindow } from "electron"
 import {
   AuthFailure,
   normalizeServer,
@@ -17,6 +17,7 @@ import { AppSettingsManager } from "../auth/app-settings-manager"
 import { ServerManager } from "../auth/server-manager"
 import { encryptPassword, readSavedLogin } from "../auth/login-credential"
 import { openThirdPartyLoginWindow } from "../auth/third-party-auth"
+import { authorizeInBrowser } from "../auth/browser-login"
 import { createAccountOwner } from "./owner"
 
 type DesktopSDK = Pick<
@@ -31,6 +32,7 @@ export async function sdkAccounts(
   localOnly: boolean,
   focusedWriter?: () => boolean,
   onBound?: (session: import("./reminders").DesktopSession) => void,
+  beforeLeave?: (targetId: string) => void | Promise<void>,
   applicationRoute?: import("@magicchat/client-sdk/desktop").AccountOptions["applicationRoute"],
 ) {
   const entry = pathToFileURL(join(resourceRoot, "sdk", "entry.mjs")).href
@@ -69,6 +71,7 @@ export async function sdkAccounts(
     manager,
     focusedWriter,
     onBound,
+    beforeLeave,
     auth,
     servers: () => config.servers,
     ended,
@@ -97,7 +100,9 @@ export async function sdkAccounts(
     user: connection.user!,
     targetId: connection.targetId,
   })
+  let thirdParty: { targetId: string; cancel: () => void } | undefined
   return {
+    getInfo: async (targetId: string) => owner.info(targetId),
     getServer: async () => servers.activeProfile(),
     getServers: async () => servers.catalog(),
     checkServer: (id: string) => servers.inspect(servers.getProfile(id)),
@@ -145,29 +150,70 @@ export async function sdkAccounts(
       }),
     signInThirdParty: (input: ThirdPartySignInInput, parent: BrowserWindow) =>
       owner.run(async () => {
-        const connection = await owner.thirdParty(
-          input,
-          (server, name) => async (authorization) => {
-            // 每次授权用独立内存分区；临时 Cookie 的兑换仅由 SDK 完成。
-            const partition = session.fromPartition("sdk-auth-" + randomUUID())
-            partition.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
-            partition.setPermissionCheckHandler(() => false)
-            try {
-              const temporary = await openThirdPartyLoginWindow({
-                parent,
-                serverUrl: server.url,
-                serverSession: partition,
-                provider: { name, key: input.providerKey },
-                authorization,
-              })
-              return { callbackUrl: authorization.callbackUrl, token: temporary.token }
-            } finally {
-              await partition.clearStorageData({ storages: ["cookies"] })
-            }
-          },
-        )
-        return signedIn(connection)
+        const controller = new AbortController()
+        const cancel = () => controller.abort()
+        thirdParty = { targetId: input.targetId, cancel }
+        parent.once("closed", cancel)
+        parent.webContents.once("did-start-loading", cancel)
+        parent.webContents.once("render-process-gone", cancel)
+        try {
+          const connection = await owner.thirdParty(
+            input,
+            (server, name) => async (authorization) => {
+              // 隔离验收绝不唤起外部程序。旧服务器未声明能力时继续使用原有独立会话。
+              if (authorization.desktopBrowser && !localOnly) {
+                try {
+                  return await authorizeInBrowser(
+                    server.url,
+                    input.providerKey,
+                    authorization.desktopBrowser,
+                    authorization.signal,
+                    (url) => shell.openExternal(url),
+                  )
+                } finally {
+                  if (
+                    !controller.signal.aborted &&
+                    !authorization.signal.aborted &&
+                    !parent.isDestroyed()
+                  ) {
+                    if (parent.isMinimized()) parent.restore()
+                    parent.show()
+                    parent.focus()
+                  }
+                }
+              }
+              const partition = session.fromPartition("sdk-auth-" + randomUUID())
+              partition.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+              partition.setPermissionCheckHandler(() => false)
+              try {
+                const temporary = await openThirdPartyLoginWindow({
+                  parent,
+                  serverUrl: server.url,
+                  serverSession: partition,
+                  provider: { name, key: input.providerKey },
+                  authorization,
+                })
+                return { callbackUrl: authorization.callbackUrl, token: temporary.token }
+              } finally {
+                await partition.clearStorageData({ storages: ["cookies"] })
+              }
+            },
+            controller.signal,
+          )
+          return signedIn(connection)
+        } finally {
+          thirdParty = undefined
+          parent.removeListener("closed", cancel)
+          if (!parent.isDestroyed()) {
+            parent.webContents.removeListener("did-start-loading", cancel)
+            parent.webContents.removeListener("render-process-gone", cancel)
+          }
+        }
       }),
+    async cancelThirdParty(targetId: string) {
+      if (thirdParty && thirdParty.targetId === targetId) thirdParty.cancel()
+      return null
+    },
     list: () => owner.run(() => owner.list()),
     switchTo: (input: { targetId: string | null; key: string }) =>
       owner.run(() => owner.switchTo(input)),

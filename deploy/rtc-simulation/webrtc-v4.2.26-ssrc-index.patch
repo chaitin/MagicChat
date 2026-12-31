@@ -1,0 +1,156 @@
+diff --git a/peerconnection.go b/peerconnection.go
+index 2b860df..ac741db 100644
+--- a/peerconnection.go
++++ b/peerconnection.go
+@@ -1855,21 +1855,15 @@ func (pc *PeerConnection) configureRTPReceivers(
+ 	localTransceivers := append([]*RTPTransceiver{}, currentTransceivers...)
+ 
+ 	// Ensure we haven't already started a transceiver for this ssrc
+-	filteredTracks := append([]trackDetails{}, incomingTracks...)
+-	for _, incomingTrack := range incomingTracks {
+-		// If we already have a TrackRemote for a given SSRC don't handle it again
+-		for _, t := range localTransceivers {
+-			if receiver := t.Receiver(); receiver != nil {
+-				for _, track := range receiver.Tracks() {
+-					for _, ssrc := range incomingTrack.ssrcs {
+-						if ssrc == track.SSRC() {
+-							filteredTracks = filterTrackWithSSRC(filteredTracks, track.SSRC())
+-						}
+-					}
+-				}
++	existingSSRCs := make(map[SSRC]struct{}, len(localTransceivers))
++	for _, t := range localTransceivers {
++		if receiver := t.Receiver(); receiver != nil {
++			for _, track := range receiver.Tracks() {
++				existingSSRCs[track.SSRC()] = struct{}{}
+ 			}
+ 		}
+ 	}
++	filteredTracks := filterUnhandledTracks(incomingTracks, existingSSRCs)
+ 
+ 	for _, incomingTrack := range filteredTracks {
+ 		_ = runIfNewReceiver(incomingTrack, localTransceivers, pc.configureReceiver)
+diff --git a/sdp.go b/sdp.go
+index 8032f83..67c0639 100644
+--- a/sdp.go
++++ b/sdp.go
+@@ -58,6 +58,25 @@ func trackDetailsForRID(trackDetails []trackDetails, mid, rid string) *trackDeta
+ 	return nil
+ }
+ 
++// filterUnhandledTracks preserves SDP order and leaves the input unmodified.
++// A track sharing any SSRC with an existing receiver is already configured.
++func filterUnhandledTracks(incomingTracks []trackDetails, existingSSRCs map[SSRC]struct{}) []trackDetails {
++	filtered := make([]trackDetails, 0, len(incomingTracks))
++	for _, track := range incomingTracks {
++		handled := false
++		for _, ssrc := range track.ssrcs {
++			if _, ok := existingSSRCs[ssrc]; ok {
++				handled = true
++				break
++			}
++		}
++		if !handled {
++			filtered = append(filtered, track)
++		}
++	}
++	return filtered
++}
++
+ func filterTrackWithSSRC(incomingTracks []trackDetails, ssrc SSRC) []trackDetails {
+ 	filtered := []trackDetails{}
+ 	doesTrackHaveSSRC := func(t trackDetails) bool {
+diff --git a/ssrc_index_test.go b/ssrc_index_test.go
+new file mode 100644
+index 0000000..a0383b5
+--- /dev/null
++++ b/ssrc_index_test.go
+@@ -0,0 +1,88 @@
++// SPDX-FileCopyrightText: 2026 The Pion community <https://pion.ly>
++// SPDX-License-Identifier: MIT
++
++package webrtc
++
++import (
++	"fmt"
++	"math/rand"
++	"reflect"
++	"slices"
++	"testing"
++)
++
++// Reproduce the old repeated filtering, including duplicate/multi-SSRC tracks.
++func referenceUnhandledTracks(incoming []trackDetails, existing []SSRC) []trackDetails {
++	filtered := append([]trackDetails{}, incoming...)
++	for _, track := range incoming {
++		for _, old := range existing {
++			for _, ssrc := range track.ssrcs {
++				if ssrc == old {
++					filtered = filterTrackWithSSRC(filtered, old)
++				}
++			}
++		}
++	}
++	return filtered
++}
++
++func TestUnhandledTracksMatchesRepeatedFiltering(t *testing.T) {
++	rng := rand.New(rand.NewSource(20261208))
++	for trial := 0; trial < 500; trial++ {
++		incoming := make([]trackDetails, rng.Intn(120))
++		for i := range incoming {
++			incoming[i] = trackDetails{id: fmt.Sprint(i), mid: fmt.Sprint(i % 4)}
++			for n := rng.Intn(4); n > 0; n-- {
++				incoming[i].ssrcs = append(incoming[i].ssrcs, SSRC(rng.Intn(140)))
++			}
++		}
++		existing := make([]SSRC, rng.Intn(120))
++		index := make(map[SSRC]struct{})
++		for i := range existing {
++			existing[i] = SSRC(rng.Intn(140))
++			index[existing[i]] = struct{}{}
++		}
++		before := slices.Clone(incoming)
++		got := filterUnhandledTracks(incoming, index)
++		want := referenceUnhandledTracks(incoming, existing)
++		if !reflect.DeepEqual(got, want) {
++			t.Fatalf("trial %d: result differs", trial)
++		}
++		if !reflect.DeepEqual(incoming, before) && len(incoming) != 0 {
++			t.Fatal("filter modified input")
++		}
++		if len(got) > 0 {
++			got[0].id = "changed"
++			if !reflect.DeepEqual(incoming, before) {
++				t.Fatal("result aliases input track array")
++			}
++		}
++	}
++}
++
++func BenchmarkUnhandledTracks(b *testing.B) {
++	for _, count := range []int{25, 75, 100} {
++		incoming := make([]trackDetails, count)
++		existing := make([]SSRC, count-1)
++		index := make(map[SSRC]struct{})
++		for i := range incoming {
++			incoming[i] = trackDetails{ssrcs: []SSRC{SSRC(i + 1)}}
++			if i < len(existing) {
++				existing[i] = SSRC(i + 1)
++				index[existing[i]] = struct{}{}
++			}
++		}
++		b.Run(fmt.Sprintf("%d/repeated", count), func(b *testing.B) {
++			b.ReportAllocs()
++			for b.Loop() {
++				_ = referenceUnhandledTracks(incoming, existing)
++			}
++		})
++		b.Run(fmt.Sprintf("%d/indexed", count), func(b *testing.B) {
++			b.ReportAllocs()
++			for b.Loop() {
++				_ = filterUnhandledTracks(incoming, index)
++			}
++		})
++	}
++}

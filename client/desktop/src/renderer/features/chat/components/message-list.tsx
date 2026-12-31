@@ -5,6 +5,7 @@ import {
   forwardRef,
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   type ComponentPropsWithoutRef,
@@ -54,6 +55,7 @@ export const MessagePresentation = createContext<{
     topic: boolean
     revoke: boolean
     react: boolean
+    vote?: boolean
   }
   reeditable: ReadonlySet<string>
   status: (message: DesktopMessage) => string | undefined
@@ -156,6 +158,13 @@ export const MessageList = memo(function MessageList({
   const gapRef = useRef<HTMLDivElement>(null)
   const gapAutoArmedRef = useRef(true)
   const expandedMessageIdsRef = useRef({ conversationId: "", ids: new Set<string>() })
+  useLayoutEffect(
+    () => () => {
+      const viewport = historyRef.current
+      if (viewport) onViewportScroll(viewport)
+    },
+    [historyRef, onViewportScroll],
+  )
   useEffect(() => {
     if (loading || loadingBefore || beforeMessagesError || messages.length === 0) return
     const frame = window.requestAnimationFrame(() => {
@@ -344,7 +353,7 @@ export const MessageList = memo(function MessageList({
           type="button"
           variant="outline"
           size="sm"
-          className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover px-4 shadow-lg hover:bg-popover hover:text-xgui-brand dark:hover:bg-popover"
+          className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-popover/50 px-4 shadow-lg hover:bg-popover hover:text-xgui-brand dark:bg-popover/50 dark:hover:bg-popover"
           onClick={onScrollToBottom}
         >
           <HugeiconsIcon icon={ArrowDown02Icon} className="size-4" aria-hidden />
@@ -627,6 +636,8 @@ function MessageRow({
               initialExpanded={initialExpanded}
               onExpand={onExpand}
               choice={message.choice}
+              uiChoice={message.uiChoice}
+              uiAssets={message.uiAssets}
               showChoiceResponseCounts={showChoiceResponseCounts && !!message.choice}
               onReeditRevoked={
                 getDesktopMessageEditableBody(message) || presentation?.reeditable.has(message.id)
@@ -634,7 +645,12 @@ function MessageRow({
                   : undefined
               }
               onChoiceRespond={
-                message.virtualType === "topic_source" || message.deliveryStatus || !message.choice
+                message.virtualType ||
+                message.deliveryStatus ||
+                message.seq <= 0 ||
+                selectionActive ||
+                rights?.vote === false ||
+                (!message.choice && !message.uiChoice)
                   ? undefined
                   : (optionIds) => onSubmitChoice(message, optionIds)
               }

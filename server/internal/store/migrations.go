@@ -38,6 +38,11 @@ func RunGooseMigrations(db *gorm.DB, dialect string, migrationsDir string) error
 	if err := goose.SetDialect(dialect); err != nil {
 		return fmt.Errorf("set goose dialect: %w", err)
 	}
+	if dialect == "postgres" {
+		if err := repairMainMigrationOverlap(db, migrationsDir); err != nil {
+			return err
+		}
+	}
 	if err := goose.Up(sqlDB, migrationsDir); err != nil {
 		return fmt.Errorf("run goose migrations: %w", err)
 	}

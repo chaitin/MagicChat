@@ -3,5 +3,5 @@ export function isAllowedMainWindowPermission(
   isMainWindow: boolean,
   isMainFrame: boolean,
 ): boolean {
-  return permission === "notifications" && isMainWindow && isMainFrame
+  return ["notifications", "media", "display-capture"].includes(permission) && isMainWindow && isMainFrame
 }

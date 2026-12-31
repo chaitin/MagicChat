@@ -8,7 +8,8 @@ import {
   useRef,
   useState,
 } from "react"
-import { Modal, StyleSheet, View } from "react-native"
+import { StyleSheet, View } from "react-native"
+import { XGUINativeModal as Modal } from "./xgui-native-modal"
 import { useSafeAreaFrame } from "react-native-safe-area-context"
 import { Text } from "@/components/mi-sans-text"
 import Svg, { Path } from "react-native-svg"

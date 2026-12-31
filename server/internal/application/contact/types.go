@@ -109,6 +109,8 @@ type ListGroupsResult struct {
 }
 
 type ClientService interface {
+	ListMeetingTargets(context.Context, MeetingTargetQuery) (MeetingTargetPage, error)
+	ListMeetingMembers(context.Context, MeetingTargetQuery) (MeetingMemberPage, error)
 	List(context.Context, ListCommand) (ListResult, error)
 	ListUsers(context.Context, ListUsersCommand) (ListUsersResult, error)
 	ResolveUsers(context.Context, ResolveUsersCommand) (ResolveUsersResult, error)

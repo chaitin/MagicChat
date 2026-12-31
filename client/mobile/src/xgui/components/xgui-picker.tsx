@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import {
   Animated,
-  BackHandler,
   Easing,
   FlatList,
   PanResponder,
@@ -235,15 +234,6 @@ export function XGUIPicker<T extends XGUIPickerValue>({
     onOpenChange(nextOpen)
   }, [onCancel, onOpenChange])
 
-  useEffect(() => {
-    if (!rendered) return
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      handleOpenChange(false)
-      return true
-    })
-    return () => subscription.remove()
-  }, [rendered, handleOpenChange])
-
   const panResponder = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_, gesture) => gesture.dy > 8 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
     onPanResponderGrant: () => panelTranslateY.stopAnimation(),
@@ -264,7 +254,7 @@ export function XGUIPicker<T extends XGUIPickerValue>({
   }
 
   return (
-    rendered ? <XGUIOverlay priority={100_000}>
+    rendered ? <XGUIOverlay priority={100_000} onRequestClose={() => handleOpenChange(false)}>
       <View accessibilityViewIsModal style={styles.overlay}>
         <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
           <Pressable accessibilityLabel="关闭选择器" accessibilityRole="button" onPress={cancel} style={StyleSheet.absoluteFill} />

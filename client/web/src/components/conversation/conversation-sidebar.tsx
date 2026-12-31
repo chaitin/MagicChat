@@ -1,3 +1,4 @@
+import { RTCActiveMeetingBanner } from "@/features/rtc/rtc-provider"
 import * as React from "react"
 import { Plus } from "@/components/icons"
 import { toast } from "sonner"
@@ -295,6 +296,7 @@ export function ConversationSidebar({
             </TabsList>
           </Tabs>
         </div>
+        <RTCActiveMeetingBanner />
       </SidebarHeader>
       <SidebarContent onContextMenu={handleConversationListContextMenu}>
         <SidebarMenu className="px-2 pb-3">
