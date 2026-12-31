@@ -3,10 +3,11 @@ import { ActivityIndicator } from "react-native"
 import { App } from "expo-router/build/qualified-entry"
 import { renderRootComponent } from "expo-router/build/renderRootComponent"
 import { Room, RoomEvent } from "livekit-client"
-import AsyncStorage from "@react-native-async-storage/async-storage"
-import { login } from "@/data/auth/auth-api"
-import { accountStore } from "@/data/auth/account-runtime-instance"
-import { createAccountRecord } from "@/data/auth/account-store"
+import { prepareProductStorage } from "@/adapters/sdk/reset"
+import { openSDKManager } from "@/adapters/sdk/runtime"
+import { sdkServerTarget } from "@/adapters/sdk/target"
+import { preferenceStrings } from "@/adapters/sdk/preferences"
+import { rememberSession } from "@/application/session/account-recovery"
 import { savePushDelegation, savePushInstallation } from "@/notifications/push-registration-store"
 
 // This entry is selected only by app-test.init.gradle; the production entry
@@ -65,28 +66,26 @@ async function prepare() {
   const response = await fetch(base + "/__rtc-mobile/bootstrap", { headers })
   if (!response.ok) throw new Error("native fixture unavailable")
   const fixture = await response.json()
-  const index = await accountStore.hydrate()
-  const restored = index.accounts.some(account => account.userId === fixture.userId)
+  if (!(await prepareProductStorage(() => true))) throw new Error("native storage preparation failed")
+  const manager = openSDKManager()
+  if (!manager) throw new Error("native SDK unavailable")
+  const target = sdkServerTarget({ id: fixture.serverId, url: base })
+  const restored = (await manager.list()).some(account => account.userId === fixture.userId && account.serverId === target.serverId && account.serverUrl === target.serverUrl)
+  await preferenceStrings.setItem("@magicchat/servers/v1", JSON.stringify({
+    customServers: [{ id: fixture.serverId, url: base, name: "RTC native fixture", isBuiltIn: false }],
+    recentServerId: fixture.serverId, selectedServerId: fixture.serverId,
+  }))
   if (!restored) {
-    await AsyncStorage.setItem("@magicchat/servers/v1", JSON.stringify({
-      customServers: [{ id: fixture.serverId, url: base, name: "RTC native fixture", isBuiltIn: false }],
-      recentServerId: fixture.serverId, selectedServerId: fixture.serverId,
-    }))
-    await login(base, { account: fixture.email, password: fixture.password }, {
-      onMobileSession: async credential => {
-        const account = createAccountRecord({ serverId: fixture.serverId, url: base, userId: fixture.userId,
-          name: "Bob", email: fixture.email, lastUsedAt: new Date().toISOString() })
-        await accountStore.installAccount(account, credential)
-        await accountStore.commitActive(account.id, (await accountStore.hydrate()).revision)
-        const future = "2099-01-01T00:00:00.000Z"
-        await savePushInstallation({ appVersion: "2.9.2", environment: "development", installationId: fixture.installationId,
-          managementToken: "fixture-management-token", platform: "android", provider: "jpush", providerToken: "fixture-registration-token" })
-        await savePushDelegation({ accountId: account.id, expiresAt: future, grantId: fixture.grantId,
-          installationId: fixture.installationId, lastSyncedAt: new Date().toISOString(), platform: "android", privateRegistrationVersion: 3,
-          sendToken: "fixture-send-token", status: "registered", target: { id: fixture.serverId, url: base, userId: fixture.userId } })
-      },
-    })
+    const session = await manager.login({ ...target, email: fixture.email, password: fixture.password })
+    await rememberSession(preferenceStrings, manager, session)
+    const future = "2099-01-01T00:00:00.000Z"
+    await savePushInstallation({ appVersion: "3.1.0", environment: "development", installationId: fixture.installationId,
+      managementToken: "fixture-management-token", platform: "android", provider: "jpush", providerToken: "fixture-registration-token" })
+    await savePushDelegation({ accountId: session.account.key, expiresAt: future, grantId: fixture.grantId,
+      installationId: fixture.installationId, lastSyncedAt: new Date().toISOString(), platform: "android", privateRegistrationVersion: 3,
+      sendToken: "fixture-send-token", status: "registered", target: { id: fixture.serverId, url: base, userId: fixture.userId } })
   }
+  await manager.close()
   await observe({ event: "boot", restored })
 }
 

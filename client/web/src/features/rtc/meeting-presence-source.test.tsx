@@ -106,3 +106,19 @@ it("drops the previous service's meeting and opens only a freshly reported meeti
   await h.configure({ url: "https://meet.test" })
   expect(screen.queryByRole("button", { name: "会议进行中，查看或接管" })).toBeNull()
 })
+
+
+it("opens a trusted private incoming call once while keeping acceptance in the call page", async () => {
+ const sdk = testSDK(async <T,>() => ({enabled:true,url:"https://meet.test"}) as T)
+ const open = vi.spyOn(sdk.meetings,"open")
+ render(<ClientDataContext.Provider value={{me:{id:"alice"}} as ClientDataContextValue}><RTCProvider sdk={sdk}><p>Chat</p></RTCProvider></ClientDataContext.Provider>)
+ const frame = await screen.findByTitle("同步进行中的会议") as HTMLIFrameElement
+ const message = {kind:"magicmeet:incoming-call",account:"alice",call:{id}}
+ const receive = async (account="alice") => act(async()=>{fireEvent(window,new MessageEvent("message",{origin:"https://meet.test",source:frame.contentWindow,data:{...message,account}}))})
+ await receive("another-account")
+ expect(open).not.toHaveBeenCalled()
+ await receive()
+ await receive()
+ expect(open).toHaveBeenCalledTimes(1)
+ expect(open).toHaveBeenCalledWith({path:"/meetings/"+id,params:undefined})
+})

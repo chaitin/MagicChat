@@ -593,6 +593,7 @@ cargo clippy --locked --target wasm32-unknown-unknown -- -D warnings
 | `CHROMIUM=/path/to/chromium npm run test:web` | 本地 Chromium 的 Web Worker、OPFS 写入、关闭恢复和账号写入互斥 |
 | `npm run test:server` | 从 `client/sdk/` 通过 Go 测试覆盖层使用仓库根目录 `server/` 的真实路由和内存 SQLite。需 Go 及本地已有依赖，不修改服务端源码，不使用生产数据库 |
 | `npm run bench:history` | 临时数据库写入 100 万条合成消息，验证 200 次按 Seq 读取 30 条的索引和 P95。不代表完整 SDK 或手机交互性能 |
+| `npm run test:ios:sqlite` | 在 iOS 模拟器的系统 SQLite 上执行全部迁移，并验证转发文本、公开选项索引和撤回清理；需要 macOS 与 Xcode |
 | `npm run test:native` | 构建后运行移动宿主的实际 wasmi + SQLite 测试及 C 句柄测试 |
 | `npm run bench:history -- 10000000` | 千万条合成消息压力测试，需额外预留数据库、索引和 WAL 空间 |
 | `npm pack` | 将已构建的 JS、WASM 与说明封装成 npm 包，原生库单独交付 |
@@ -616,7 +617,7 @@ dependencies {
 
 ### iOS
 
-在 Xcode 中添加压缩包的 `ios/` 目录为本地 Swift Package，依赖 `MagicChatSDK`。最低 iOS 16；包含 arm64 设备、arm64 和 x86_64 模拟器的静态库以及 Swift 源码。在应用目标中使用 `import MagicChatSDK`，通过 `try Engine(serverID:serverURL:userID:sessionJSON:receive:)` 创建引擎。网络由 URLSession 与 URLSessionWebSocketTask 执行，凭据存入当前设备 Keychain，使用系统 SQLite。交付包不是已经编译、签名和真机测试过的应用。
+在 Xcode 中添加压缩包的 `ios/` 目录为本地 Swift Package，依赖 `MagicChatSDK`。最低 iOS 16；包含 arm64 设备、arm64 和 x86_64 模拟器的静态库以及 Swift 源码。在应用目标中使用 `import MagicChatSDK`，通过 `try Engine(serverID:serverURL:userID:sessionJSON:receive:)` 创建引擎。网络由 URLSession 与 URLSessionWebSocketTask 执行，凭据存入当前设备 Keychain，使用系统 SQLite。搜索迁移通过相关 CTE 分层提取消息正文，兼容系统 SQLite 的解析栈限制；只索引公开文本和选项标签，转发顺序与撤回清理规则保持一致。交付包不是已经编译、签名和真机测试过的应用。
 
 ### TypeScript 与原生边界
 

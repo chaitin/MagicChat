@@ -1,4 +1,5 @@
 -- Follow only public forward-item bodies; never walk choice answers or IDs.
+-- Separate CTE stages also fit the fixed parser stack in older iOS SQLite.
 DROP TRIGGER messages_search_insert;
 DROP TRIGGER messages_search_update;
 DROP VIEW IF EXISTS message_search_projection;
@@ -16,40 +17,46 @@ SELECT local_id,
              json_each(CASE WHEN json_extract(parent.body,'$.type')='forward_bundle'
                             THEN json_extract(parent.body,'$.items') ELSE '[]' END) AS item
         WHERE parent.depth<5 AND item.type='object'
+      ),
+      blocks(body_position,body_block,block_type) AS (
+        SELECT parent.position,block.value,block.type
+        FROM bodies AS parent,
+             json_each(CASE WHEN json_extract(parent.body,'$.type')='ui'
+                              AND json_extract(parent.body,'$.version')=1
+                              AND json_type(parent.body,'$.blocks')='array'
+                            THEN json_extract(parent.body,'$.blocks') ELSE '[]' END) AS top,
+             json_each(CASE
+               WHEN top.type<>'object' THEN '[]'
+               WHEN json_extract(top.value,'$.type')='row' AND json_type(top.value,'$.items')='array'
+                 THEN json_extract(top.value,'$.items')
+               ELSE json_array(json(top.value))
+             END) AS block
+      ),
+      block_text(body_position,public_text) AS (
+        SELECT body_position,CASE WHEN block_type='object' THEN
+          CASE json_extract(body_block,'$.type')
+            WHEN 'text' THEN json_extract(body_block,'$.text')
+            WHEN 'markdown' THEN json_extract(body_block,'$.text')
+            WHEN 'image' THEN json_extract(body_block,'$.alt')
+            WHEN 'link' THEN coalesce(json_extract(body_block,'$.title'),'') || ' ' || coalesce(json_extract(body_block,'$.url'),'')
+            WHEN 'button' THEN coalesce(json_extract(body_block,'$.title'),'') || ' ' || coalesce(json_extract(body_block,'$.url'),'')
+            WHEN 'choice' THEN coalesce(json_extract(body_block,'$.title'),'') || ' ' || coalesce((
+              SELECT group_concat(CASE WHEN option.type='object' THEN json_extract(option.value,'$.label') END,' ')
+              FROM json_each(body_block,'$.options') AS option
+            ),'')
+          END
+        END FROM blocks
+      ),
+      parts(position,public_text) AS (
+        SELECT parent.position,CASE
+          WHEN json_extract(parent.body,'$.type')='ui' THEN
+            CASE WHEN json_extract(parent.body,'$.version')=1 AND json_type(parent.body,'$.blocks')='array'
+            THEN coalesce((SELECT group_concat(public_text,' ') FROM block_text WHERE body_position=parent.position),'') END
+          ELSE coalesce(json_extract(parent.body,'$.content'),'') || ' ' || coalesce(json_extract(parent.body,'$.name'),'') || ' ' ||
+               coalesce(json_extract(parent.body,'$.caption'),'') || ' ' || coalesce(json_extract(parent.body,'$.transcript'),'') || ' ' || coalesce(json_extract(parent.body,'$.title'),'')
+        END FROM bodies AS parent WHERE json_extract(parent.body,'$.type')<>'forward_bundle'
       )
-      SELECT group_concat(public_text,' ') FROM (
-        SELECT CASE
-          WHEN json_extract(body,'$.type')='ui' THEN
-            CASE WHEN json_extract(body,'$.version')=1 AND json_type(body,'$.blocks')='array'
-            THEN coalesce((
-              SELECT group_concat(
-                CASE WHEN block.type='object' THEN
-                  CASE json_extract(block.value,'$.type')
-                    WHEN 'text' THEN json_extract(block.value,'$.text')
-                    WHEN 'markdown' THEN json_extract(block.value,'$.text')
-                    WHEN 'image' THEN json_extract(block.value,'$.alt')
-                    WHEN 'link' THEN coalesce(json_extract(block.value,'$.title'),'') || ' ' || coalesce(json_extract(block.value,'$.url'),'')
-                    WHEN 'button' THEN coalesce(json_extract(block.value,'$.title'),'') || ' ' || coalesce(json_extract(block.value,'$.url'),'')
-                    WHEN 'choice' THEN coalesce(json_extract(block.value,'$.title'),'') || ' ' || coalesce((
-                      SELECT group_concat(CASE WHEN option.type='object' THEN json_extract(option.value,'$.label') END,' ')
-                      FROM json_each(block.value,'$.options') AS option
-                    ),'')
-                  END
-                END, ' ')
-              FROM json_each(body,'$.blocks') AS top,
-                   json_each(CASE
-                     WHEN top.type<>'object' THEN '[]'
-                     WHEN json_extract(top.value,'$.type')='row' AND json_type(top.value,'$.items')='array'
-                       THEN json_extract(top.value,'$.items')
-                     ELSE json_array(json(top.value))
-                   END) AS block
-            ),'') END
-          ELSE coalesce(json_extract(body,'$.content'),'') || ' ' || coalesce(json_extract(body,'$.name'),'') || ' ' ||
-               coalesce(json_extract(body,'$.caption'),'') || ' ' || coalesce(json_extract(body,'$.transcript'),'') || ' ' || coalesce(json_extract(body,'$.title'),'')
-          END AS public_text
-        FROM bodies WHERE json_extract(body,'$.type')<>'forward_bundle'
-        ORDER BY position
-      )
+      SELECT group_concat(public_text,' ') FROM (SELECT public_text FROM parts ORDER BY position)
     ),'')
     ELSE coalesce(json_extract(data,'$.body.content'),'') || ' ' || coalesce(json_extract(data,'$.body.name'),'') || ' ' ||
          coalesce(json_extract(data,'$.body.caption'),'') || ' ' || coalesce(json_extract(data,'$.body.transcript'),'') || ' ' || coalesce(json_extract(data,'$.body.title'),'')

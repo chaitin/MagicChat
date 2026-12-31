@@ -31,6 +31,7 @@
     "test:web": "node tests/browser.mjs",
     "test:server": "node tests/server/run.mjs",
     "test:native": "cargo test --locked --release --manifest-path native/Cargo.toml",
+    "test:ios:sqlite": "node tests/ios-sqlite.mjs",
     "build:android": "npm run build:core && sh scripts/build-mobile.sh android && python3 scripts/package-mobile.py android",
     "build:ios": "npm run build:core && sh scripts/build-mobile.sh ios && python3 scripts/package-mobile.py ios",
     "bench:history": "node benchmarks/history.mjs",

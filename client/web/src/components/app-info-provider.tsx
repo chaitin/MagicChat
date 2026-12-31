@@ -6,8 +6,7 @@ import {
   type ReactNode,
 } from "react"
 
-import { defaultAppInfo, type AppInfo } from "@/lib/app-info"
-import { webAuth } from "@/sdk/runtime"
+import { defaultAppInfo, getClientInfo, type AppInfo } from "@/lib/app-info"
 import { AppInfoContext } from "@/lib/app-info-context"
 
 export function AppInfoProvider({ children }: { children: ReactNode }) {
@@ -25,9 +24,7 @@ export function AppInfoProvider({ children }: { children: ReactNode }) {
 
     async function loadAppInfo() {
       try {
-        const auth = await webAuth()
-        if (ignore) return
-        const info = await auth.getInfo()
+        const info = await getClientInfo()
 
         if (!ignore) {
           setAppInfo({

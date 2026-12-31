@@ -59,17 +59,21 @@ function withinViewport(
 
 export function MeetingFrame({
   url,
+  kind,
   onClose,
   onActivity,
   onClosing,
   onHandoff,
 }: {
   url: string
+  kind?: "call"
   onClose: () => void
   onActivity?: (active: boolean) => void
   onClosing?: (closing: boolean) => void
   onHandoff?: (pending: boolean) => void
 }) {
+  const isCall = kind === "call" || new URL(url).pathname === "/calls/new"
+  const label = isCall ? "通话" : "会议"
   const frame = useRef<HTMLIFrameElement>(null)
   const panel = useRef<HTMLElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -421,7 +425,7 @@ export function MeetingFrame({
   if (location.protocol === "https:" && source.protocol === "http:")
     return (
       <section
-        aria-label="会议页面"
+        aria-label={`${label}页面`}
         className="fixed inset-4 z-50 flex flex-col items-center justify-center gap-4 rounded-lg border bg-background p-6 shadow-xl"
       >
         <p role="status">
@@ -452,7 +456,7 @@ export function MeetingFrame({
   return (
     <section
       ref={panel}
-      aria-label="会议页面"
+      aria-label={`${label}页面`}
       style={{
         display: closing && !error ? "none" : undefined,
         ...(positioned
@@ -513,7 +517,7 @@ export function MeetingFrame({
                 通话中
               </span>
             ) : (
-              "会议"
+              label
             )}
           </div>
         )}
@@ -522,8 +526,10 @@ export function MeetingFrame({
             href={external.href}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="在新标签页打开会议"
-            title={transferring ? "正在转移会议…" : "在新标签页打开会议"}
+            aria-label={`在新标签页打开${label}`}
+            title={
+              transferring ? `正在转移${label}…` : `在新标签页打开${label}`
+            }
             aria-busy={transferring || undefined}
             onClick={(event) => {
               if (transfer.current) {
@@ -584,7 +590,7 @@ export function MeetingFrame({
             className={expanded && !minimized ? "ml-auto" : undefined}
             size="sm"
             variant="outline"
-            aria-label={minimized ? "返回会议" : "最小化"}
+            aria-label={minimized ? `返回${label}` : "最小化"}
             onClick={() => setMinimized(!minimized)}
           >
             {minimized ? (
@@ -612,10 +618,15 @@ export function MeetingFrame({
           <Button
             size="sm"
             variant="ghost"
-            aria-label={closing ? "正在离开…" : "关闭会议页"}
+            aria-label={closing ? "正在离开…" : `关闭${label}页`}
             disabled={closing}
             onClick={() => {
-              if (!window.confirm("确定离开会议并关闭窗口？")) return
+              if (
+                !window.confirm(
+                  `确定${isCall ? "挂断通话" : "离开会议"}并关闭窗口？`
+                )
+              )
+                return
               beginClosing()
               setError("")
               frame.current?.contentWindow?.postMessage(
@@ -651,7 +662,7 @@ export function MeetingFrame({
       >
         <iframe
           ref={frame}
-          title="MagicMeet 会议"
+          title={`MagicMeet ${label}`}
           src={source.href}
           onLoad={() => setLoading(false)}
           className={[
@@ -682,7 +693,7 @@ export function MeetingFrame({
         {loading && !floating && !minimized && (
           <LoadingState
             meeting
-            label="正在加载会议…"
+            label={`正在加载${label}…`}
             className="absolute inset-0 bg-background"
           />
         )}

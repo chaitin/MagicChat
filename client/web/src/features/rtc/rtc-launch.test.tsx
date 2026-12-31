@@ -1,3 +1,4 @@
+import { useOpenMeeting } from "./rtc-launch-context"
 import { testSDK } from "./test-sdk"
 import {
   render,
@@ -15,6 +16,19 @@ import {
   RTCNotificationSettings,
 } from "./rtc-provider"
 import type { MeetingLaunchRequest } from "../../../../shared/meeting-page"
+function MeetingLauncher() {
+  const { enabled, open } = useOpenMeeting()
+  return enabled ? (
+    <button
+      onClick={() =>
+        open("/", { conversation_id: "direct", media_mode: "audio" })
+      }
+    >
+      发起会议
+    </button>
+  ) : null
+}
+
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
@@ -33,18 +47,31 @@ it.each(["ready", "failed"])(
     )
     render(
       <RTCProvider sdk={sdk}>
-        <RTCButtons conversationId="direct" type="direct" />
+        <MeetingLauncher />
         <RTCRecordButton sessionId="record" />
       </RTCProvider>
     )
-    fireEvent.click(await screen.findByRole("button", { name: "语音通话" }))
-    const frame = (await screen.findByTitle("MagicMeet 会议")) as HTMLIFrameElement
+    fireEvent.click(await screen.findByRole("button", { name: "发起会议" }))
+    const frame = (await screen.findByTitle(
+      "MagicMeet 会议"
+    )) as HTMLIFrameElement
     const source = frame.contentWindow
-    const message = (data: unknown) => fireEvent(window, new MessageEvent("message", {
-      origin: "https://meet.example", source, data,
-    }))
+    const message = (data: unknown) =>
+      fireEvent(
+        window,
+        new MessageEvent("message", {
+          origin: "https://meet.example",
+          source,
+          data,
+        })
+      )
     const meetingID = "11111111-1111-4111-8111-111111111111"
-    message({ kind: "magicmeet:status", active: true, media_mode: "video", meeting_id: meetingID })
+    message({
+      kind: "magicmeet:status",
+      active: true,
+      media_mode: "video",
+      meeting_id: meetingID,
+    })
     const tab = {
       closed: false,
       close: vi.fn(),
@@ -70,7 +97,9 @@ it.each(["ready", "failed"])(
     message({ kind: "magicmeet:handoff-ready", id: command.id + "-stale" })
     expect(screen.getByTitle("MagicMeet 会议")).toBe(frame)
     message({ kind: "magicmeet:handoff-" + outcome, id: command.id })
-    await waitFor(() => expect(screen.getByTitle("MagicMeet 会议")).not.toBe(frame))
+    await waitFor(() =>
+      expect(screen.getByTitle("MagicMeet 会议")).not.toBe(frame)
+    )
     const next = screen.getByTitle("MagicMeet 会议") as HTMLIFrameElement
     expect(new URL(next.src).pathname).toBe("/meetings/record")
     if (outcome === "ready") {
@@ -92,12 +121,12 @@ it("embeds one persistent meeting page, minimizes it and closes only on a truste
   const open = vi.spyOn(window, "open").mockReturnValue(null)
   render(
     <RTCProvider sdk={testSDK(request as MeetingLaunchRequest)}>
-      <RTCButtons conversationId="direct" type="direct" />
+      <MeetingLauncher />
       <RTCRecordButton sessionId="meeting" />
       <RTCNotificationSettings />
     </RTCProvider>
   )
-  fireEvent.click(await screen.findByRole("button", { name: "语音通话" }))
+  fireEvent.click(await screen.findByRole("button", { name: "发起会议" }))
   const frame = (await screen.findByTitle(
     "MagicMeet 会议"
   )) as HTMLIFrameElement
@@ -149,7 +178,7 @@ it("embeds preferences separately and navigates ended records while retaining a 
   }))
   render(
     <RTCProvider sdk={testSDK(request as MeetingLaunchRequest)}>
-      <RTCButtons conversationId="direct" type="direct" />
+      <MeetingLauncher />
       <RTCRecordButton sessionId="record" />
       <RTCNotificationSettings />
     </RTCProvider>
@@ -186,7 +215,7 @@ it("embeds preferences separately and navigates ended records while retaining a 
     )
   status("https://evil.test", record.contentWindow, true)
   status("https://meet.example", window, true)
-  fireEvent.click(screen.getByRole("button", { name: "语音通话" }))
+  fireEvent.click(screen.getByRole("button", { name: "发起会议" }))
   await waitFor(() =>
     expect(
       new URL(
@@ -261,8 +290,12 @@ it("direct conversations expose only a voice call", async () => {
     url: "https://meet.example",
     enabled: true,
   }))
+  const startCall = vi.fn()
   render(
-    <RTCProvider sdk={testSDK(request as MeetingLaunchRequest)}>
+    <RTCProvider
+      sdk={testSDK(request as MeetingLaunchRequest)}
+      startCall={startCall}
+    >
       <RTCButtons conversationId="direct" type="direct" />
     </RTCProvider>
   )
@@ -270,10 +303,8 @@ it("direct conversations expose only a voice call", async () => {
   expect(screen.queryByRole("button", { name: "视频通话" })).toBeNull()
   expect(screen.getAllByRole("button")).toHaveLength(1)
   fireEvent.click(voice)
-  const frame = (await screen.findByTitle(
-    "MagicMeet 会议"
-  )) as HTMLIFrameElement
-  expect(new URL(frame.src).searchParams.get("media_mode")).toBe("audio")
+  expect(startCall).toHaveBeenCalledWith("direct")
+  expect(screen.queryByTitle("MagicMeet 会议")).toBeNull()
 })
 
 it("replaces inline preferences when the service URL changes on the same SDK while retaining an active call", async () => {
@@ -284,14 +315,14 @@ it("replaces inline preferences when the service URL changes on the same SDK whi
   const sdk = testSDK(request as MeetingLaunchRequest)
   render(
     <RTCProvider sdk={sdk}>
-      <RTCButtons conversationId="direct" type="direct" />
+      <MeetingLauncher />
       <RTCNotificationSettings />
     </RTCProvider>
   )
   const previous = (await screen.findByTitle(
     "会议通知设置"
   )) as HTMLIFrameElement
-  fireEvent.click(await screen.findByRole("button", { name: "语音通话" }))
+  fireEvent.click(await screen.findByRole("button", { name: "发起会议" }))
   const call = (await screen.findByTitle("MagicMeet 会议")) as HTMLIFrameElement
   fireEvent(
     window,
@@ -432,10 +463,10 @@ it("keeps a closing iframe alive and opens a queued launch only after cleanup, e
   )
   render(
     <RTCProvider sdk={sdk}>
-      <RTCButtons conversationId="direct" type="direct" />
+      <MeetingLauncher />
     </RTCProvider>
   )
-  const launch = await screen.findByRole("button", { name: "语音通话" })
+  const launch = await screen.findByRole("button", { name: "发起会议" })
   fireEvent.click(launch)
   const old = (await screen.findByTitle("MagicMeet 会议")) as HTMLIFrameElement
   const source = old.contentWindow
@@ -480,4 +511,28 @@ it("keeps a closing iframe alive and opens a queued launch only after cleanup, e
   )
   await waitFor(() => expect(screen.getByTitle("MagicMeet 会议")).not.toBe(old))
   expect(screen.getByTitle("MagicMeet 会议")).toBeVisible()
+})
+
+it("routes the browser voice button to the private call entry without native API access", async () => {
+  const sdk = testSDK(
+    async <T,>() => ({ url: "https://meet.example", enabled: true }) as T
+  )
+  const open = vi.spyOn(sdk.meetings, "open")
+  const direct = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+  render(
+    <RTCProvider sdk={sdk}>
+      <RTCButtons conversationId={direct} type="direct" />
+    </RTCProvider>
+  )
+  fireEvent.click(await screen.findByRole("button", { name: "语音通话" }))
+  const frame = (await screen.findByTitle(
+    "MagicMeet 通话"
+  )) as HTMLIFrameElement
+  expect(new URL(frame.src).pathname).toBe("/calls/new")
+  expect(new URL(frame.src).searchParams.get("conversation_id")).toBe(direct)
+  expect(open).toHaveBeenCalledWith({
+    path: "/calls/new",
+    params: { conversation_id: direct, media_mode: "audio" },
+  })
+  expect(screen.queryByTitle("MagicMeet 会议")).toBeNull()
 })

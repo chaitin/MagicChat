@@ -4,6 +4,7 @@ import { useState } from "react"
 import { MemoryRouter, Route, Routes } from "react-router"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { MeetingLaunchContext } from "@/features/rtc/rtc-launch-context"
 import { AppLayout } from "@/components/app-layout"
 import { LoginPage } from "@/pages/login-page"
 import { defaultAppInfo } from "@/lib/app-info"
@@ -64,6 +65,37 @@ vi.mock("@/lib/client-data-api", () => ({
 }))
 
 describe("AppLayout", () => {
+  it("exposes meeting home beside document home in the main navigation", async () => {
+    const open = vi.fn()
+    const user = userEvent.setup()
+    render(
+      <AppInfoContext.Provider
+        value={{
+          ...defaultAppInfo,
+          documentsEnabled: true,
+          setAuthenticated: vi.fn(),
+        }}
+      >
+        <MeetingLaunchContext.Provider
+          value={{
+            enabled: true,
+            url: "https://meet.example",
+            open,
+            reportError: vi.fn(),
+          }}
+        >
+          <MemoryRouter initialEntries={["/chat"]}>
+            <AppLayout />
+          </MemoryRouter>
+        </MeetingLaunchContext.Provider>
+      </AppInfoContext.Provider>
+    )
+    const navigation = screen.getByRole("navigation", { name: "主导航" })
+    expect(within(navigation).getByRole("link", { name: "文档" })).toBeVisible()
+    await user.click(within(navigation).getByRole("button", { name: "会议" }))
+    expect(open).toHaveBeenCalledWith("/", undefined)
+  })
+
   it("opens the document list inside the app and keeps navigation back to chat", async () => {
     const user = userEvent.setup()
     render(

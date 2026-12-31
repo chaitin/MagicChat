@@ -5,7 +5,7 @@ import { CHAT_TOOLS, type ChatTools } from "../shared/sdk-tools"
 import { OFFICE, type OfficeBridge } from "../shared/sdk-office"
 import { WRITE_CHANNELS, type WriteBridge } from "../shared/sdk-compose"
 import { MEDIA_SDK, type SdkMediaBridge } from "../shared/sdk-media"
-import { ACCOUNT_DATA_CHANNELS, type AccountDataChangedEvent } from "../shared/account-data"
+import { ACCOUNT_DATA_CHANNELS, type AccountDataChangedEvent, type CallMediaEffect } from "../shared/account-data"
 import {
   DESKTOP_CHANNELS,
   SDK_DESKTOP_STATUS,
@@ -250,6 +250,7 @@ const bridge: DesktopBridge = {
     invalidateAvatar: (input) => ipcRenderer.invoke(ACCOUNT_DATA_CHANNELS.invalidateAvatar, input),
     onSyncStateChange: (callback) => subscribe(ACCOUNT_DATA_CHANNELS.syncStateChanged, callback),
     onChanged: subscribeAccountDataChanged,
+    onCallMedia: (callback) => subscribe<CallMediaEffect>(ACCOUNT_DATA_CHANNELS.callMedia, callback),
     onConversationPresenceChanged: (callback) =>
       subscribe(ACCOUNT_DATA_CHANNELS.conversationPresenceChanged, callback),
   },
@@ -485,7 +486,14 @@ if (
     ...(writer ? { writer } : {}),
     ...(chatTools ? { chatTools } : {}),
     ...(sdkMedia ? { sdkMedia } : {}),
-    ...(sdkOffice ? { sdkOffice, taskWindows: bridge.taskWindows } : {}),
+    ...(sdkOffice
+      ? {
+          sdkOffice,
+          taskWindows: bridge.taskWindows,
+          openMeeting: bridge.openMeeting,
+          meetingPreferences: bridge.meetingPreferences,
+        }
+      : {}),
     reader,
     auth: { ...bridge.auth, accounts },
     accountData: {
@@ -505,6 +513,8 @@ if (
         : {}),
       ...(sdkOffice
         ? {
+            rtc: bridge.accountData.rtc,
+            onCallMedia: bridge.accountData.onCallMedia,
             getProfile: bridge.accountData.getProfile,
             updateProfile: bridge.accountData.updateProfile,
             uploadProfileAvatar: bridge.accountData.uploadProfileAvatar,

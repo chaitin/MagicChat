@@ -2,6 +2,7 @@ import ArrowRight01Icon from "@hugeicons/core-free-icons/dist/esm/ArrowRight01Ic
 import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon"
 import Calendar01Icon from "@hugeicons/core-free-icons/dist/esm/Calendar01Icon"
 import CheckmarkSquare02Icon from "@hugeicons/core-free-icons/dist/esm/CheckmarkSquare02Icon"
+import Video01Icon from "@hugeicons/core-free-icons/dist/esm/Video01Icon"
 import File01Icon from "@hugeicons/core-free-icons/dist/esm/File01Icon"
 import Target01Icon from "@hugeicons/core-free-icons/dist/esm/Target01Icon"
 import { AppIcon, type IconData } from "@/components/icons/app-icon"
@@ -12,7 +13,7 @@ import { KeyboardAwareScreen } from "@/components/layout/keyboard-aware-screen"
 import type { XGUIColors } from "@/xgui/theme/colors"
 import { useXGUITheme } from "@/xgui"
 
-export type OfficeEntryKey = "calendar" | "documents" | "goals" | "projects" | "tasks"
+export type OfficeEntryKey = "meetings" | "calendar" | "documents" | "goals" | "projects" | "tasks"
 
 type OfficeEntry = {
   icon: IconData
@@ -23,6 +24,7 @@ type OfficeEntry = {
 const OFFICE_ENTRIES: OfficeEntry[] = [
   { icon: Briefcase01Icon, key: "projects", label: "项目" },
   { icon: File01Icon, key: "documents", label: "文档" },
+  { icon: Video01Icon, key: "meetings", label: "会议" },
   { icon: CheckmarkSquare02Icon, key: "tasks", label: "任务" },
   { icon: Calendar01Icon, key: "calendar", label: "日历" },
   { icon: Target01Icon, key: "goals", label: "目标" },
@@ -33,9 +35,10 @@ const OFFICE_ENTRY_GROUPS = [
 ]
 const OFFICE_ROW_HEIGHT = PixelRatio.roundToNearestPixel(60)
 
-export function OfficeView({ onEntry, projectsOnly = false }: {
+export function OfficeView({ onEntry, projectsOnly = false, meetingsEnabled = false }: {
   onEntry: (key: OfficeEntryKey) => void
   projectsOnly?: boolean
+  meetingsEnabled?: boolean
 }) {
   const { colors } = useXGUITheme()
   return (
@@ -50,7 +53,7 @@ export function OfficeView({ onEntry, projectsOnly = false }: {
             key={entries[0]?.key}
             style={{ backgroundColor: colors.background2 }}
           >
-            {entries.map((entry, index) => {
+            {entries.filter((entry) => entry.key !== "meetings" || meetingsEnabled).map((entry, index, visible) => {
               return (
                 <Pressable
                   accessibilityLabel={`打开${entry.label}`}
@@ -81,7 +84,7 @@ export function OfficeView({ onEntry, projectsOnly = false }: {
                     color={colors.textPlaceholder}
                     size={iconSizes.chevron}
                   />
-                  {index < entries.length - 1 ? (
+                  {index < visible.length - 1 ? (
                     <View
                       pointerEvents="none"
                       style={[
@@ -103,6 +106,7 @@ export function OfficeView({ onEntry, projectsOnly = false }: {
 function getEntryColor(key: OfficeEntryKey, colors: XGUIColors) {
   if (key === "projects") return colors.brand
   if (key === "documents") return colors.blue
+  if (key === "meetings") return colors.brand
   if (key === "tasks") return colors.indigo
   if (key === "calendar") return colors.yellow
   return colors.destructive

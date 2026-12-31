@@ -36,6 +36,7 @@ export default defineConfig({
         directory,
         path.resolve(directory, "../../assets"),
         path.resolve(directory, "../shared"),
+        path.resolve(directory, "../integrations"),
       ],
     },
   },

@@ -286,8 +286,8 @@ export function useRTCModuleActions() {
   const launch = useContext(Context);
   return launch?.enabled
     ? {
-        openMeetings: (mode: "audio" | "video") =>
-          launch.open("/", { media_mode: mode }),
+        openMeetings: (mode?: "audio" | "video") =>
+          launch.open("/", mode ? { media_mode: mode } : undefined),
         openSettings: () => launch.open("/", { settings: "1" }),
       }
     : null;

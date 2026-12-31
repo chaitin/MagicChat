@@ -221,16 +221,12 @@ async function harness(platform: "native", nativeSystem: any = null, os = "andro
 }
 
 for (const platform of ["native"] as const) {
-  test("desktop overlay permission is requested before media acquisition, and refusal still permits a call", async () => {
-    for (const allowed of [true, false]) {
-      let requested = false
-      const h = await harness("native", { requestDesktopAudioDockPermissionAsync: async () => { requested = true; return allowed } })
-      await h.media.requestPermissions(false)
-      assert.equal(requested, true)
-      assert.deepEqual(h.events, ["microphone"], "Android permission checks do not open a second capture session")
-      await h.media.requestPermissions(true)
-      assert.deepEqual(h.events, ["microphone", "microphone", "camera"])
-    }
+  test("Android call admission does not open overlay settings before media permissions", async () => {
+    const h = await harness("native", { requestDesktopAudioDockPermissionAsync: () => assert.fail("optional overlay settings must not block answering") })
+    await h.media.requestPermissions(false)
+    assert.deepEqual(h.events, ["microphone"], "Android permission checks do not open a second capture session")
+    await h.media.requestPermissions(true)
+    assert.deepEqual(h.events, ["microphone", "microphone", "camera"])
   })
   test("iOS meeting permissions never request Android's desktop overlay permission", async () => {
     const h = await harness("native", { requestDesktopAudioDockPermissionAsync: () => assert.fail("Android-only permission") }, "ios")

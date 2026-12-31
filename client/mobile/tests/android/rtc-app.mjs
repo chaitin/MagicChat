@@ -27,7 +27,7 @@ assert.equal(shell("getprop", "ro.kernel.qemu").trim(), "1")
 assert.equal(shell("getprop", "sys.boot_completed").trim(), "1")
 const apiLevel = Number(shell("getprop", "ro.build.version.sdk").trim())
 assert.ok(apiLevel >= 33)
-const packageID = "cloud.baizhi.chat.rtc.e2e"
+const packageID = "cloud.baizhi.chat.sdkcandidate"
 assert.equal(shell("pm", "list", "packages", packageID).trim(), "", "another run owns the native fixture APK")
 const api = async (route, body) => {
   return new Promise((resolve, reject) => {
@@ -94,11 +94,18 @@ try {
   run("install", "-t", path.join(root, "android/app/build/outputs/apk/rtcE2e/app-rtcE2e.apk"))
   installed = true
   for (const permission of ["POST_NOTIFICATIONS", "RECORD_AUDIO", "BLUETOOTH_CONNECT"]) shell("pm", "grant", packageID, "android.permission." + permission)
+  assert.match(shell("dumpsys", "package", packageID), /android\.permission\.POST_NOTIFICATIONS: granted=true/)
   if (apiLevel >= 34) shell("appops", "set", packageID, "USE_FULL_SCREEN_INTENT", "ignore")
   shell("input", "keyevent", "224"); shell("wm", "dismiss-keyguard")
   shell("am", "start", "-W", "-n", packageID + "/cloud.baizhi.chat.MainActivity")
   await until(async () => (await api("/status")).events.some(e => e.event === "boot" && !e.restored), "first account preparation", 60000)
   await until(() => /消息|联系人|我的/.test(ui()), "production authenticated application shell", 60000)
+  tapLabel(ui(), "办公")
+  const office = ui()
+  assert.ok(office.includes("打开文档") && office.includes("打开会议"), "documents and meetings share the office entry")
+  tapLabel(office, "打开会议")
+  await until(() => ui().includes("发起会议"), "meeting home opens without creating a call", 30000)
+  console.log("PASS Android office navigation: documents and meetings, meeting home")
   const originalPID = shell("pidof", packageID).trim()
   shell("am", "force-stop", packageID)
   const incoming = await api("/incoming", {})
@@ -123,7 +130,7 @@ try {
   await until(async () => (await api("/status")).receivedPackets >= 20, "native microphone RTP reaches real caller", 20000)
   const status = await api("/status")
   const inbound = Math.max(...status.events.filter(event => event.event === "audio").map(event => event.packets))
-  tapLabel(ui(), "离开会议")
+  tapLabel(ui(), "挂断")
   await until(async () => {
     const state = await api("/status")
     return state.activeLeases === 0 && state.unconfirmedRooms === 0
@@ -134,6 +141,7 @@ try {
   // This fixture exposes only lifecycle states and packet counters, so a failed
   // run leaves enough evidence to distinguish identity, transport and UI faults.
   try { console.error("Native fixture outcomes: " + JSON.stringify(await api("/status"))) } catch {}
+  try { console.error("Native bridge probe: " + command("probe")) } catch {}
   throw error
 } finally {
   if (installed) { try { shell("am", "force-stop", packageID) } catch {}; run("uninstall", packageID) }

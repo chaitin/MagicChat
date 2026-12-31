@@ -16,7 +16,10 @@ afterEach(() => {
 it("keeps meeting loader metrics and phase stable until the embedded document loads", () => {
   let now = 123
   vi.spyOn(Date, "now").mockImplementation(() => now)
-  const props = { url: "https://meet.example/?media_mode=video", onClose: vi.fn() }
+  const props = {
+    url: "https://meet.example/?media_mode=video",
+    onClose: vi.fn(),
+  }
   const view = render(<MeetingFrame {...props} />)
   const loading = screen.getByRole("status")
   const spinner = loading.querySelector("span")!
@@ -781,11 +784,12 @@ it.each(["小窗播放", "最小化"])(
     f.status(true)
     Object.assign(f.bounds, { left: 160, top: 560, width: 320, height: 180 })
     vi.mocked(f.shell.getBoundingClientRect).mockImplementation(
-      () => ({
-        ...f.bounds,
-        left: parseFloat(f.shell.style.left) || f.bounds.left,
-        top: parseFloat(f.shell.style.top) || f.bounds.top,
-      }) as DOMRect
+      () =>
+        ({
+          ...f.bounds,
+          left: parseFloat(f.shell.style.left) || f.bounds.left,
+          top: parseFloat(f.shell.style.top) || f.bounds.top,
+        }) as DOMRect
     )
     fireEvent.click(screen.getByRole("button", { name: label }))
     expect(f.shell.style.top).toBe("560px")
@@ -824,7 +828,6 @@ it.each(["小窗播放", "最小化"])(
   }
 )
 
-
 it("keeps the meeting running when window-close confirmation is cancelled", () => {
   const f = windowFixture()
   const post = vi.spyOn(f.iframe.contentWindow!, "postMessage")
@@ -834,4 +837,18 @@ it("keeps the meeting running when window-close confirmation is cancelled", () =
   expect(post).not.toHaveBeenCalled()
   expect(screen.queryByText("正在离开…")).toBeNull()
   expect(screen.getByTitle("MagicMeet 会议")).toBe(f.iframe)
+})
+
+it("presents a received private call as a call on the session route", () => {
+  render(
+    <MeetingFrame
+      url="https://meet.example/meetings/12345678-1234-4123-8123-123456789abc"
+      kind="call"
+      onClose={vi.fn()}
+    />
+  )
+  expect(screen.getByRole("region", { name: "通话页面" })).toBeTruthy()
+  expect(screen.getByTitle("MagicMeet 通话")).toBeTruthy()
+  expect(screen.getByRole("link", { name: "在新标签页打开通话" })).toBeTruthy()
+  expect(screen.queryByRole("region", { name: "会议页面" })).toBeNull()
 })

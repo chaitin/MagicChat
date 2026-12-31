@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"app/internal/application/oidcprovider"
+	"app/internal/auth"
 	"app/internal/config"
 	"app/internal/store"
 
@@ -122,7 +123,7 @@ func jointCertificates(t *testing.T, dir string) *tls.Config {
 			t.Fatal(err)
 		}
 		uri, _ := url.Parse("spiffe://magic" + name + "/rtc")
-		cert := &x509.Certificate{SerialNumber: big.NewInt(int64(i + 2)), Subject: pkix.Name{CommonName: name}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(6 * time.Hour), DNSNames: []string{"localhost"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, URIs: []*url.URL{uri}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}
+		cert := &x509.Certificate{SerialNumber: big.NewInt(int64(i + 2)), Subject: pkix.Name{CommonName: name}, NotBefore: now.Add(-time.Minute), NotAfter: now.Add(6 * time.Hour), DNSNames: []string{"localhost", "chat.localtest.me", "meet.localtest.me"}, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, URIs: []*url.URL{uri}, KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}}
 		d, err := x509.CreateCertificate(rand.Reader, cert, ca, &k.PublicKey, key)
 		if err != nil {
 			t.Fatal(err)
@@ -163,6 +164,12 @@ func TestRTCJointServices(t *testing.T) {
 	if err := store.RunGooseMigrations(chatDB, "postgres", "../../migrations"); err != nil {
 		t.Fatal(err)
 	}
+	if err := store.EnsureMessagePartitionWindow(context.Background(), chatDB, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MaintainEventPartitions(context.Background(), chatDB, config.ConversationEventsConfig{}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
 	chatListener := jointListener(t)
 	var err error
 	if os.Getenv("MAGICMEET_JOINT_MOBILE") != "" {
@@ -174,7 +181,13 @@ func TestRTCJointServices(t *testing.T) {
 	}
 	chatPort := chatListener.Addr().(*net.TCPAddr).Port
 	chatOrigin := "https://" + chatListener.Addr().String()
+	chatHostname := "127.0.0.1"
+	if os.Getenv("MAGICMEET_JOINT_SAME_SITE") == "1" {
+		chatHostname = "chat.localtest.me"
+		chatOrigin = "https://" + net.JoinHostPort(chatHostname, strconv.Itoa(chatPort))
+	}
 	meetHTTP := jointAddress(t)
+	meetOperations := jointAddress(t)
 
 	target, _ := url.Parse("http://" + meetHTTP)
 	front := httptest.NewUnstartedServer(httputil.NewSingleHostReverseProxy(target))
@@ -199,6 +212,9 @@ func TestRTCJointServices(t *testing.T) {
 	t.Cleanup(front.Close)
 	// Separate browser hostnames prevent a host-only Chat cookie being sent to Meet.
 	meetOrigin := strings.Replace(front.URL, "127.0.0.1", "localhost", 1)
+	if os.Getenv("MAGICMEET_JOINT_SAME_SITE") == "1" {
+		meetOrigin = strings.Replace(front.URL, "127.0.0.1", "meet.localtest.me", 1)
+	}
 	if address := os.Getenv("MAGICMEET_TEST_WEBHOOK_LISTEN"); address != "" {
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
@@ -215,7 +231,7 @@ func TestRTCJointServices(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	cfg := config.Config{Server: config.ServerConfig{PublicHostname: "127.0.0.1", ClientHTTPSPort: uint16(chatPort), AdminHTTPSPort: uint16(chatPort)}, Admin: config.AdminConfig{Password: "joint-admin"}, Apps: config.AppsConfig{AIAssistantSecret: "joint-test"}, RTC: config.RTCConfig{Enabled: true}, MagicMeet: config.MagicMeetConfig{Enabled: true, PublicURL: meetOrigin}}
+	cfg := config.Config{Server: config.ServerConfig{PublicHostname: chatHostname, ClientHTTPSPort: uint16(chatPort), AdminHTTPSPort: uint16(chatPort)}, Admin: config.AdminConfig{Password: "joint-admin"}, Apps: config.AppsConfig{AIAssistantSecret: "joint-test"}, RTC: config.RTCConfig{Enabled: true}, MagicMeet: config.MagicMeetConfig{Enabled: true, PublicURL: meetOrigin}}
 	manager := oidcprovider.NewManager(chatDB, chatOrigin)
 	state, err := manager.Get(ctx)
 	if err != nil {
@@ -247,7 +263,10 @@ func TestRTCJointServices(t *testing.T) {
 	})
 	if web := os.Getenv("MAGICCHAT_TEST_WEB"); web != "" {
 		router.Static("/assets", filepath.Join(web, "assets"))
-		router.File("/login", filepath.Join(web, "index.html"))
+		router.Static("/sdk", filepath.Join(web, "sdk"))
+		for _, route := range []string{"/login", "/init", "/chat", "/chat/*", "/contacts", "/projects", "/documents"} {
+			router.File(route, filepath.Join(web, "index.html"))
+		}
 	}
 	t.Cleanup(func() { cancel(); _ = flush(context.Background()) })
 	chat := httptest.NewUnstartedServer(router)
@@ -302,7 +321,7 @@ func TestRTCJointServices(t *testing.T) {
 	command := exec.Command(binary)
 	command.Stdout = logFile
 	command.Stderr = logFile
-	vars := map[string]string{"DATABASE_URL": meetDSN, "MEET_ORIGIN": meetOrigin, "MEET_LISTEN": meetHTTP, "MAGICCHAT_ISSUER": chatOrigin, "MAGICCHAT_CLIENT_ID": "magicmeet-joint", "MAGICCHAT_CLIENT_GENERATION": strconv.FormatInt(state.Clients[0].Generation, 10), "MAGICCHAT_CLIENT_SECRET_FILE": filepath.Join(dir, "oidc-client-secret"), "OIDC_CA_FILE": filepath.Join(dir, "ca.pem"), "MEET_ENCRYPTION_KEY": strings.Repeat("12", 32), "MEET_ENCRYPTION_KEY_ID": "joint", "MEET_CSRF_KEY": strings.Repeat("34", 32), "MEET_MEDIA_ORIGINS": meetOrigin + "," + chatOrigin, "RTC_ENABLED": "true", "RTC_CAPACITY_VERIFIED": "true", "RTC_MAX_ROOMS": "10", "RTC_MAX_SEATS": "100", "RTC_MAX_ADMISSIONS": "100", "RTC_MAX_INVITATIONS": "100", "RTC_MAX_NOTIFICATION_DELIVERIES": "1000", "RTC_CREDENTIAL_KEY": strings.Repeat("56", 32), "LIVEKIT_URL": "wss" + strings.TrimPrefix(meetOrigin, "https"), "LIVEKIT_INTERNAL_URL": os.Getenv("LIVEKIT_TEST_URL"), "LIVEKIT_API_KEY": os.Getenv("LIVEKIT_TEST_API_KEY"), "LIVEKIT_API_SECRET": os.Getenv("LIVEKIT_TEST_API_SECRET")}
+	vars := map[string]string{"DATABASE_URL": meetDSN, "MEET_ORIGIN": meetOrigin, "MEET_LISTEN": meetHTTP, "MEET_OPERATIONS_LISTEN": meetOperations, "MAGICCHAT_ISSUER": chatOrigin, "MAGICCHAT_CLIENT_ID": "magicmeet-joint", "MAGICCHAT_CLIENT_GENERATION": strconv.FormatInt(state.Clients[0].Generation, 10), "MAGICCHAT_CLIENT_SECRET_FILE": filepath.Join(dir, "oidc-client-secret"), "OIDC_CA_FILE": filepath.Join(dir, "ca.pem"), "MEET_ENCRYPTION_KEY": strings.Repeat("12", 32), "MEET_ENCRYPTION_KEY_ID": "joint", "MEET_CSRF_KEY": strings.Repeat("34", 32), "MEET_MEDIA_ORIGINS": meetOrigin + "," + chatOrigin, "RTC_ENABLED": "true", "RTC_CAPACITY_VERIFIED": "true", "RTC_MAX_ROOMS": "10", "RTC_MAX_SEATS": "100", "RTC_MAX_ADMISSIONS": "100", "RTC_MAX_INVITATIONS": "100", "RTC_MAX_NOTIFICATION_DELIVERIES": "1000", "RTC_CREDENTIAL_KEY": strings.Repeat("56", 32), "LIVEKIT_URL": "wss" + strings.TrimPrefix(meetOrigin, "https"), "LIVEKIT_INTERNAL_URL": os.Getenv("LIVEKIT_TEST_URL"), "LIVEKIT_API_KEY": os.Getenv("LIVEKIT_TEST_API_KEY"), "LIVEKIT_API_SECRET": os.Getenv("LIVEKIT_TEST_API_SECRET")}
 	// Inherit executable/system settings, but explicitly replace test configuration.
 	if static := os.Getenv("MAGICMEET_TEST_WEB"); static != "" {
 		vars["MEET_STATIC_DIR"] = static
@@ -352,7 +371,7 @@ func TestRTCJointServices(t *testing.T) {
 		t.Fatalf("timeout: %s; source deliveries: %v", label, deliveries)
 	}
 	wait("production Meet readiness", func() bool {
-		res, e := client.Get(meetOrigin + "/health/ready")
+		res, e := client.Get("http://" + meetOperations + "/health/ready")
 		if e != nil {
 			return false
 		}
@@ -360,6 +379,8 @@ func TestRTCJointServices(t *testing.T) {
 		return res.StatusCode == 200
 	})
 	nativeTokens := map[*http.Client]string{}
+	nativeChatTokens := map[*http.Client]string{}
+	nativeAuthIDs := map[*http.Client]string{}
 	var nativeLogin func(*http.Client) string
 	request := func(c *http.Client, method, address string, body any, key, csrf string) (int, map[string]any) {
 		t.Helper()
@@ -441,10 +462,14 @@ func TestRTCJointServices(t *testing.T) {
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("X-RTC-Device-ID", "joint-device")
 			if strings.HasSuffix(address, "/api/client/auth/oidc-bootstrap") {
-				chatURL, _ := url.Parse(chatOrigin)
-				for _, cookie := range c.Jar.Cookies(chatURL) {
-					if cookie.Name == "user_session" {
-						r.Header.Set("Authorization", "Bearer "+cookie.Value)
+				if token := nativeChatTokens[c]; token != "" {
+					r.Header.Set("Authorization", "Bearer "+token)
+				} else {
+					chatURL, _ := url.Parse(chatOrigin)
+					for _, cookie := range c.Jar.Cookies(chatURL) {
+						if cookie.Name == "user_session" {
+							r.Header.Set("Authorization", "Bearer "+cookie.Value)
+						}
 					}
 				}
 			}
@@ -478,6 +503,7 @@ func TestRTCJointServices(t *testing.T) {
 		auth := jsonRequest("POST", meetOrigin+"/api/v1/native/session", map[string]any{"transaction": login["transaction"], "verifier": verifier, "code": authorization["code"], "state": authorization["state"]})
 		// The client is scoped to the same account even though the issuer cookie and
 		// meeting native token are isolated credentials.
+		nativeAuthIDs[c] = auth["auth_session_id"].(string)
 		return auth["token"].(string)
 	}
 
@@ -528,8 +554,9 @@ func TestRTCJointServices(t *testing.T) {
 	})
 	t.Log("client_secret_basic refresh preserves the original account authentication session")
 	directory := success(request(client, "GET", meetOrigin+"/api/v1/directory/users?limit=100", nil, "", ""))
-	if len(directory["items"].([]any)) < 2 {
-		t.Fatal("OIDC user directory missing candidates")
+	items := directory["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["sub"] != bob.ID {
+		t.Fatal("OIDC user directory must include the peer and exclude the current user")
 	}
 	direct := success(request(client, "POST", meetOrigin+"/api/v1/conversations/direct", map[string]any{"user_id": bob.ID}, "", csrf))
 	directAgain := success(request(client, "POST", meetOrigin+"/api/v1/conversations/direct", map[string]any{"user_id": bob.ID}, "", csrf))
@@ -587,7 +614,7 @@ func TestRTCJointServices(t *testing.T) {
 		}
 		go func(cmd *exec.Cmd, result chan error) { result <- cmd.Wait() }(command, done)
 		wait("restarted meeting service", func() bool {
-			res, err := client.Get(meetOrigin + "/health/ready")
+			res, err := client.Get("http://" + meetOperations + "/health/ready")
 			if err != nil {
 				return false
 			}
@@ -895,8 +922,55 @@ func TestRTCJointServices(t *testing.T) {
 			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	// Revoking the actual parent must converge in both browser and native sessions.
-	if err := chatDB.Model(&store.UserSession{}).Where("user_id=?", alice.ID).Update("expires_at", time.Now().Add(-time.Second)).Error; err != nil {
+	// Cover the refresh-backed parent used by real desktop/mobile SDK logins.
+	// Access-token expiry alone must not revoke that still-valid parent.
+	nativeAccount := newClient()
+	loginBody, _ := json.Marshal(map[string]string{"email": alice.Email, "password": "test-password"})
+	nativeRequest, _ := http.NewRequest("POST", chatOrigin+"/api/client/auth/login", bytes.NewReader(loginBody))
+	nativeRequest.Header.Set("Content-Type", "application/json")
+	nativeRequest.Header.Set("X-MagicChat-Native-Session", "2")
+	nativeResponse, err := nativeAccount.Do(nativeRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nativeEnvelope map[string]any
+	err = json.NewDecoder(nativeResponse.Body).Decode(&nativeEnvelope)
+	_ = nativeResponse.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	nativeData := success(nativeResponse.StatusCode, nativeEnvelope)
+	credential, ok := nativeData["mobile_session"].(map[string]any)
+	if !ok {
+		t.Fatal("native account login did not return a native session")
+	}
+	nativeChatTokens[nativeAccount], ok = credential["token"].(string)
+	if !ok || nativeChatTokens[nativeAccount] == "" {
+		t.Fatal("native account credential missing")
+	}
+	_ = nativeLogin(nativeAccount)
+	var nativeParent store.UserSession
+	if err := chatDB.Where("token_hash=?", auth.HashSessionToken(nativeChatTokens[nativeAccount])).First(&nativeParent).Error; err != nil {
+		t.Fatal(err)
+	}
+	if nativeParent.RefreshTokenHash == nil {
+		t.Fatal("native parent must have a refresh lifetime")
+	}
+	if err := chatDB.Model(&nativeParent).Update("expires_at", time.Now().Add(-time.Second)).Error; err != nil {
+		t.Fatal(err)
+	}
+	var checkedAt time.Time
+	if err := meetDB.Table("meet_auth_sessions").Select("checked_at").Where("id=?", nativeAuthIDs[nativeAccount]).Scan(&checkedAt).Error; err != nil {
+		t.Fatal(err)
+	}
+	wait("native refresh-backed parent remains valid after access expiry", func() bool {
+		var n int64
+		return meetDB.Table("meet_auth_sessions").Where("id=? AND status='active' AND checked_at>?", nativeAuthIDs[nativeAccount], checkedAt).Count(&n).Error == nil && n == 1
+	})
+	t.Log("native access expiry preserves the refresh-backed parent")
+	// Revoke the complete parent lifetime, including native refresh credentials.
+	revokedAt := time.Now().Add(-time.Second)
+	if err := chatDB.Model(&store.UserSession{}).Where("user_id=?", alice.ID).Updates(map[string]any{"expires_at": revokedAt, "refresh_expires_at": revokedAt, "refresh_absolute_expires_at": revokedAt}).Error; err != nil {
 		t.Fatal(err)
 	}
 	started := time.Now()

@@ -123,12 +123,6 @@ export class MobileRTCMedia implements RTCMediaPort {
     this.listeners.forEach((fn) => fn());
   };
   async requestPermissions(video: boolean) {
-    if (Platform.OS === "android") {
-      const system = requireOptionalNativeModule<{
-        requestDesktopAudioDockPermissionAsync?: () => Promise<boolean>;
-      }>("MagicChatRTCSystem");
-      await system?.requestDesktopAudioDockPermissionAsync?.();
-    }
     // Permission checks must not open and immediately release a second
     // camera/microphone session just before LiveKit starts its own capture.
     if (

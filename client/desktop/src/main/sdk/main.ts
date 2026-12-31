@@ -370,6 +370,7 @@ async function start() {
         office.get,
         developmentUrl,
         systemServices,
+        () => integrations?.mayUseMicrophone() ?? false,
       )
     : undefined
   const platform =
@@ -465,6 +466,8 @@ async function start() {
     })
   }
   const beforeQuit = (event: Electron.Event) => {
+    // Integration guards can cancel or defer quitting before teardown starts.
+    if (event.defaultPrevented) return
     event.preventDefault()
     if (quitting) return
     quitting = true
@@ -542,7 +545,10 @@ async function start() {
       }
     }
   })
-  win.on("focus", () => { desktop?.focus(); integrations?.setForeground(true) })
+  win.on("focus", () => {
+    desktop?.focus()
+    integrations?.setForeground(true)
+  })
   win.on("show", () => integrations?.setForeground(true))
   win.on("restore", () => integrations?.setForeground(true))
   win.on("minimize", () => integrations?.setForeground(false))

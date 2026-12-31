@@ -755,3 +755,15 @@ for (const stage of ['permission', 'request'])
       'a retired device cannot compete for the replacement lease',
     )
   })
+
+
+test('private audio entry requires one conversation and never launches the meeting form', async (t) => {
+  const { client, calls } = await fixture(t)
+  const params = {conversation_id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', media_mode: 'audio'}
+  const result = await client.meetings.open({path: '/calls/new', params})
+  assert.equal(new URL(result.url).pathname, '/calls/new')
+  assert.equal(new URL(result.url).searchParams.get('conversation_id'), params.conversation_id)
+  assert.equal(calls.some(op => op.action === 'external'), false)
+  await assert.rejects(client.meetings.open({path: '/calls/new'}), /invalid_meeting_params/)
+  await assert.rejects(client.meetings.open({path: '/calls/new', params: {...params, media_mode: 'video'}}), /invalid_meeting_params/)
+})

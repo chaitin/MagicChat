@@ -8,7 +8,7 @@ gradle.beforeProject { project ->
     project.android.buildTypes.create('rtcE2e') {
       initWith project.android.buildTypes.release
       signingConfig project.android.signingConfigs.debug
-      applicationIdSuffix '.rtc.e2e'
+      applicationIdSuffix '.sdkcandidate'
       matchingFallbacks = ['release']
       minifyEnabled false
       shrinkResources false

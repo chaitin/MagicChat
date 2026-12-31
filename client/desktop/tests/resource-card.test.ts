@@ -1,10 +1,7 @@
 import { normalizeDocumentCardMetadata } from "../../sdk/typescript/document-card.ts"
 import assert from "node:assert/strict"
 import test from "node:test"
-import {
-  documentCardPresentation,
-  meetingCardPresentation,
-} from "../../shared/resource-card.ts"
+import { documentCardPresentation, meetingCardPresentation } from "../../shared/resource-card.ts"
 import { normalizeDesktopMessageDetails } from "../src/main/account/message-normalizer.ts"
 import { normalizeMeetingReference } from "../../shared/meeting-reference.ts"
 
@@ -78,5 +75,24 @@ test("meeting cards retain their body while text is not interpreted as a meeting
   assert.deepEqual(
     normalizeDesktopMessageDetails({ body: { type: "text", content: card.description, rtc } }).body,
     { type: "text", content: card.description },
+  )
+})
+
+test("private call cards open calls while meeting cards keep their meeting action", () => {
+  const reference = normalizeMeetingReference({
+    session_id: "11111111-1111-4111-8111-111111111111",
+    purpose: "call_started",
+    version: 1,
+    kind: "call",
+    media_mode: "audio",
+  })!
+  assert.equal(meetingCardPresentation(reference, "语音通话").action, "打开通话")
+  assert.equal(
+    meetingCardPresentation({ ...reference, kind: "meeting" }, "语音会议").action,
+    "打开会议",
+  )
+  assert.equal(
+    meetingCardPresentation({ ...reference, purpose: "session_ended" }, "语音通话已结束").action,
+    "查看记录",
   )
 })

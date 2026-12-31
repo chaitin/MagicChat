@@ -95,7 +95,9 @@ function sdkAssets(): Plugin {
       if (
         !wasm?.includes("previousFollowing") ||
         !wasm.includes("messages.sendWithDraft") ||
-        !files.get(base + "typescript/attachments.js")?.includes("attachments.preview") ||
+        !files
+          .get(base + "typescript/attachments.js")
+          ?.includes("attachments.preview") ||
         !files
           .get(base + "typescript/draft-session.js")
           ?.includes("pendingReview") ||
@@ -167,6 +169,7 @@ export default defineConfig({
         __dirname,
         path.resolve(__dirname, "../../assets"),
         path.resolve(__dirname, "../shared"),
+        path.resolve(__dirname, "../integrations"),
         path.resolve(__dirname, "../sdk/dist"),
       ],
     },

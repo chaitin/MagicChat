@@ -117,7 +117,12 @@ test("native call shortcuts hide groups and expose only voice calls in direct ch
   exports
     .useRTCConversationActions({ id: "direct", type: "direct" })[0]
     .onPress();
-  assert.deepEqual(selected, [meeting]);
+  assert.deepEqual(selected, [], "a direct voice call must not join an existing meeting");
+  assert.deepEqual(begin, [["direct", "audio"], ["direct", "audio"]]);
+  const call = { ...meeting, id: "call", kind: "call" };
+  state.sessions = [call];
+  exports.useRTCConversationActions({ id: "direct", type: "direct" })[0].onPress();
+  assert.deepEqual(selected, [call]);
   state.creationEnabled = false;
   state.sessions = [];
   assert.equal(

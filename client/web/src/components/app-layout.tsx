@@ -1,4 +1,5 @@
-import { FileText } from "@/components/icons"
+import { useOpenMeeting } from "@/features/rtc/rtc-launch-context"
+import { FileText, VideoIcon } from "@/components/icons"
 import { Suspense } from "react"
 import { LoadingState } from "@/components/loading-state"
 import { ProfileAvatarImage } from "@/features/profile/profile-avatar-image"
@@ -75,6 +76,7 @@ type ThemeValue = (typeof themeItems)[number]["value"]
 
 export function AppLayout() {
   const { documentsEnabled } = useAppInfo()
+  const meetings = useOpenMeeting()
   const { conversations, me, refreshMe } = useClientData()
   const totalUnreadCount = conversations.reduce(
     (total, conversation) =>
@@ -128,6 +130,18 @@ export function AppLayout() {
                 onNotificationAnimationEnd={handleNotificationAnimationEnd}
               />
             ))}
+          {meetings.enabled && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="会议"
+              title="会议"
+              onClick={() => meetings.open("/")}
+            >
+              <VideoIcon className="size-4" aria-hidden="true" />
+            </Button>
+          )}
         </nav>
         <div className="flex flex-col items-center gap-2">
           <HomepageLink />

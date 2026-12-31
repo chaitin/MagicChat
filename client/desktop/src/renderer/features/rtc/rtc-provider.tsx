@@ -15,6 +15,8 @@ import type { MeetingPresence } from "../../../../../integrations/typescript/int
 type Launch = { url: string; enabled: boolean; identity_origin?: string }
 const Context = createContext<
   | (Launch & {
+      callReady?: boolean
+      startCall?: (conversationId: string) => void
       reportError: (message: string) => void
       targetId: string
       ongoing: MeetingPresence | null
@@ -25,10 +27,14 @@ export function RTCProvider({
   children,
   request,
   targetId,
+  startCall,
+  callReady,
 }: {
   children: ReactNode
   request: MeetingLaunchRequest
   targetId: string
+  startCall?: (conversationId: string) => void
+  callReady?: boolean
 }) {
   const [error, setError] = useState("")
   const [configuration, setConfiguration] = useState<{
@@ -60,10 +66,15 @@ export function RTCProvider({
       setPresence({ scope: presenceScope, meeting: event.meetingPresence ?? null })
     })
     const version = revision
-    void request<MeetingPresence | null>("/rtc/presence").then((meeting) => {
-      if (!cancelled && revision === version) setPresence({ scope: presenceScope, meeting })
-    }).catch(() => {})
-    return () => { cancelled = true; stop?.() }
+    void request<MeetingPresence | null>("/rtc/presence")
+      .then((meeting) => {
+        if (!cancelled && revision === version) setPresence({ scope: presenceScope, meeting })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+      stop?.()
+    }
   }, [request, targetId, launch?.enabled, presenceScope])
   useEffect(() => {
     if (!launch?.enabled || !launch.url) return
@@ -104,6 +115,8 @@ export function RTCProvider({
           ? {
               ...launch,
               reportError: setError,
+              startCall,
+              callReady,
               targetId,
               ongoing:
                 launch.enabled && presence?.scope === presenceScope ? presence.meeting : null,
@@ -154,14 +167,16 @@ function useOpen() {
   }
 }
 export function RTCButtons({ conversationId, type }: { conversationId: string; type: string }) {
-  const { enabled, open } = useOpen()
+  const { enabled } = useOpen()
+  const launch = useContext(Context)
   return enabled && type === "direct" ? (
     <Button
       variant="ghost"
       size="icon"
       aria-label="语音通话"
       title="语音通话"
-      onClick={() => open("/", { conversation_id: conversationId, media_mode: "audio" })}
+      disabled={launch?.callReady === false}
+      onClick={() => launch?.startCall?.(conversationId)}
     >
       <PhoneIcon className="size-4" aria-hidden />
     </Button>
@@ -230,4 +245,9 @@ export function RTCNotificationSettings({ disabled = false }: { disabled?: boole
 }
 export function RTCSettingsButton() {
   return <RTCNotificationSettings />
+}
+
+export function useRTCModuleActions() {
+  const { enabled, open } = useOpen()
+  return enabled ? { openMeetings: () => open("/") } : null
 }

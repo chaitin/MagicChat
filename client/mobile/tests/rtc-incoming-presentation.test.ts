@@ -47,26 +47,30 @@ const snapshot = (patch: Partial<RTCSession>): RTCSession => ({
   lease: null,
   ...patch,
 });
-for (const scenario of [
-  "ended",
-  "minimized-ended",
-  "unconnected-meeting",
-  "active",
-  "joining",
-  "recovering",
-  "blocked",
-  "minimized-blocked",
-  "retry-blocked",
-  "viewing-meeting",
-  "departed-meeting",
-  "joining-meeting",
-  "recovering-meeting",
-  "clock-ahead",
-  "clock-behind",
-  "disabled-incoming",
-  "disabled-active",
-])
-  test(`mobile incoming controls with ${scenario} selection`, async (t) => {
+const presentationScenarios = [
+  { kind: "meeting", scenario: "ended" },
+  { kind: "meeting", scenario: "minimized-ended" },
+  { kind: "meeting", scenario: "unconnected-meeting" },
+  { kind: "meeting", scenario: "active" },
+  { kind: "meeting", scenario: "joining" },
+  { kind: "meeting", scenario: "recovering" },
+  { kind: "meeting", scenario: "blocked" },
+  { kind: "meeting", scenario: "minimized-blocked" },
+  { kind: "meeting", scenario: "retry-blocked" },
+  { kind: "meeting", scenario: "viewing-meeting" },
+  { kind: "meeting", scenario: "departed-meeting" },
+  { kind: "meeting", scenario: "joining-meeting" },
+  { kind: "meeting", scenario: "recovering-meeting" },
+  { kind: "meeting", scenario: "clock-ahead" },
+  { kind: "meeting", scenario: "clock-behind" },
+  { kind: "meeting", scenario: "disabled-incoming" },
+  { kind: "meeting", scenario: "disabled-active" },
+  { kind: "call", scenario: "ended" },
+  { kind: "call", scenario: "active" },
+  { kind: "call", scenario: "minimized-blocked" },
+];
+for (const { kind, scenario } of presentationScenarios)
+  test(`mobile ${kind} incoming controls with ${scenario} selection`, async (t) => {
     const skew =
       scenario === "clock-ahead"
         ? 60000
@@ -79,6 +83,7 @@ for (const scenario of [
     );
     const incoming = snapshot({
       id: "incoming",
+      kind,
       status: "ringing",
       allowed_actions: ["accept", "reject"],
       invitations: [
@@ -91,7 +96,7 @@ for (const scenario of [
       ],
     });
     const selected = snapshot({
-      kind: scenario.endsWith("meeting") ? "meeting" : "call",
+      kind,
       status: scenario.endsWith("meeting") ? "active" : "ended",
     });
     if (
@@ -247,6 +252,8 @@ for (const scenario of [
         if (name === "./floating-meeting-surface")
           return { FloatingMeetingSurface: "FloatingMeetingSurface" };
         if (name === "./meeting-page") return { MeetingPage: "MeetingPage" };
+        if (name === "./private-call-page")
+          return { PrivateCallPage: "PrivateCallPage" };
         if (name === "@/components/navigation/app-header")
           return { AppHeader: "AppHeader" };
         if (name === "@/components/buttons/compact-icon-button")
@@ -341,7 +348,8 @@ for (const scenario of [
               layoutEffects[index] = { dependencies, cleanup: fn() };
             },
           };
-        if ((name.endsWith("/rtc") || name.endsWith("/sdk/meetings"))) return { incomingRTCInvitations };
+        if (name.endsWith("/rtc") || name.endsWith("/sdk/meetings"))
+          return { incomingRTCInvitations };
         if (name === "react-native")
           return {
             Modal: "Modal",
@@ -369,7 +377,10 @@ for (const scenario of [
             Alert: { alert: (...args: unknown[]) => alerts.push(args) },
           };
         if (name === "@/xgui")
-          return { XGUIButton: "Button", useXGUITheme: () => ({ colors: {} }) };
+          return {
+            XGUIButton: "Button",
+            useXGUITheme: () => ({ colors: {} }),
+          };
         if (name === "@/components/mi-sans-text") return { Text: "Text" };
         return {};
       },
@@ -437,6 +448,37 @@ for (const scenario of [
       visit(node.props?.mediaControls);
     }
     visit(tree);
+    if (kind === "call") {
+      const page = nodes.find((node) => node.type === "PrivateCallPage");
+      assert.ok(page, "private calls use the native call page");
+      assert.equal(
+        nodes.some((node) => node.type === "MeetingPage"),
+        false,
+      );
+      assert.equal(page.props.controller, controller);
+      assert.equal(page.props.media, media);
+      assert.equal(page.props.incoming, scenario === "ended");
+      assert.equal(
+        page.props.session,
+        scenario === "ended" ? incoming : selected,
+      );
+      assert.equal(page.props.mini, scenario === "minimized-blocked");
+      const surface = nodes.find(
+        (node) => node.type === "FloatingMeetingSurface",
+      );
+      assert.equal(surface.props.mini, scenario === "minimized-blocked");
+      if (scenario === "minimized-blocked") surface.props.onRestore();
+      else tree.props.onRequestClose();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(
+        systemStarts,
+        0,
+        "audio call minimization needs no video PiP",
+      );
+      assert.equal(leaves, 0, "minimizing retains the call");
+      assert.equal(alerts.length, 0);
+      return;
+    }
     const page = nodes.find((node) => node.type === "MeetingPage");
     if (scenario === "minimized-blocked") {
       assert.equal(
@@ -999,7 +1041,7 @@ for (const scenario of [
       assert.equal(render().props.modal, false);
       pipListener(false, true);
       render();
-      selected.kind = "call";
+      selected.kind = "meeting";
       restored.props.onRequestClose();
       nodes.length = 0;
       visit(render());

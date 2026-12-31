@@ -9,8 +9,8 @@ import type { IntegrationClient } from "@/adapters/sdk/contracts";
 import { resolveRTCPushRoute } from "@/adapters/sdk/push";
 import { createMeetingSession } from "@/infrastructure/rtc/meeting-session";
 
-import * as Notifications from "expo-notifications";
 import { attachRTCSystem } from "./rtc-system";
+import { requestRTCNotifications } from "./notification-permission";
 import { useLocalSearchParams } from "expo-router";
 
 import {
@@ -75,6 +75,7 @@ import {
 } from "@/infrastructure/rtc/device-id";
 import { FloatingMeetingSurface } from "./floating-meeting-surface";
 import { MeetingPage } from "./meeting-page";
+import { PrivateCallPage } from "./private-call-page";
 import { participantMatches } from "@/domain/rtc/participant";
 import type { AuthenticatedTarget } from "@/core/server-target";
 
@@ -88,7 +89,7 @@ const Context = createContext<{
   moduleOpen: boolean;
   launchMode?: "audio" | "video";
   launchRevision: number;
-  openMeetings: (mode: "audio" | "video") => void;
+  openMeetings: (mode?: "audio" | "video") => void;
   scope: string;
   setSettings: (value: boolean) => void;
 } | null>(null);
@@ -182,19 +183,13 @@ function ReadyMobileRTCProvider({
     runtime.module.getSnapshot,
   );
   useEffect(() => {
-    let mounted = true;
-    const subscription = Notifications.addNotificationReceivedListener(
-      (notification) => {
-        const event = notification.request.content.data?.event;
-        if (mounted && typeof event === "string" && event.startsWith("rtc."))
-          void runtime.controller.refresh();
-      },
-    );
-    return () => {
-      mounted = false;
-      subscription.remove();
-    };
-  }, [runtime, session]);
+    if (!configuration.enabled) return;
+    void requestRTCNotifications();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void requestRTCNotifications();
+    });
+    return () => subscription.remove();
+  }, [configuration.enabled]);
   useEffect(
     () =>
       attachRTCSystem(
@@ -352,12 +347,12 @@ export function useRTCConversationActions(
         (s.conversation_id === conversation.id ||
           s.conversation_ids?.includes(conversation.id)) &&
         s.status !== "ended" &&
-        s.kind === "meeting",
+        s.kind === "call",
     );
     if (!meeting && !state.creationEnabled) return [];
     const audio = {
       icon: PhoneData,
-      label: meeting ? "加入会议" : "语音通话",
+      label: "语音通话",
       onPress: () => {
         if (meeting) runtime.controller.select(meeting);
         else void runtime.controller.begin(conversation.id, "audio");
@@ -487,7 +482,7 @@ function CallHost({
   useEffect(() => {
     void configureSystemPictureInPicture(
       runtime.scope,
-      pictureInPictureCall,
+      pictureInPictureCall && session?.kind !== "call",
       session?.media_mode === "audio",
     ).catch(() => {});
     return () => {
@@ -495,7 +490,7 @@ function CallHost({
         () => {},
       );
     };
-  }, [runtime.scope, pictureInPictureCall, session?.media_mode]);
+  }, [runtime.scope, pictureInPictureCall, session?.media_mode, session?.kind]);
   useEffect(() => {
     let restoreRequested = false;
     let startingPresentation:
@@ -598,11 +593,11 @@ function CallHost({
     (owns || !invitation || dismissedInvitation === invitationKey)
   );
   const floating =
-    Platform.OS !== "ios" &&
+    (Platform.OS !== "ios" || session?.kind === "call") &&
     hidden &&
     owns &&
     !!session &&
-    (session.media_mode === "video" || audioMini) &&
+    (session.kind === "call" || session.media_mode === "video" || audioMini) &&
     session.status !== "ended";
   const available = !!(
     runtime.origin &&
@@ -664,7 +659,10 @@ function CallHost({
     setFullScreen(false);
     setAudioMini(false);
     if (runtime.settings) runtime.setSettings(false);
-    else if (Platform.OS === "ios" && owns && session?.status !== "ended")
+    else if (session?.kind === "call" && (owns || invitation)) {
+      if (!owns && invitation) setDismissedInvitation(invitationKey);
+      controller.minimize();
+    } else if (Platform.OS === "ios" && owns && session?.status !== "ended")
       minimizeMeeting();
     else if (owns || invitation) {
       if (!owns && invitation) setDismissedInvitation(invitationKey);
@@ -689,7 +687,7 @@ function CallHost({
         <FloatingMeetingSurface
           mini={!!floating && !systemPiP}
           dock={
-            Platform.OS !== "ios" &&
+            (Platform.OS !== "ios" || session?.kind === "call") &&
             presented &&
             hidden &&
             !floating &&
@@ -724,11 +722,13 @@ function CallHost({
                   runtime.settings
                     ? "来电设置"
                     : session
-                      ? session.status === "ended"
-                        ? "会议详情"
-                        : session.media_mode === "audio"
-                          ? "语音会议"
-                          : "视频会议"
+                      ? session.kind === "call"
+                        ? "语音通话"
+                        : session.status === "ended"
+                          ? "会议详情"
+                          : session.media_mode === "audio"
+                            ? "语音会议"
+                            : "视频会议"
                       : runtime.launchMode
                         ? runtime.launchMode === "audio"
                           ? "发起语音会议"
@@ -739,107 +739,122 @@ function CallHost({
                 safeArea={false}
               />
             )}
-          <MeetingPage
-            key={runtime.scope + ":" + runtime.origin}
-            origin={runtime.origin}
-            controller={controller}
-            media={media}
-            request={runtime.request}
-            session={session ?? undefined}
-            settings={runtime.settings}
-            launchMode={runtime.launchMode}
-            launchRevision={runtime.launchRevision}
-            visible={
-              presented &&
-              (!hidden ||
-                !!floating ||
-                (owns && session?.media_mode === "audio") ||
-                systemPiP)
-            }
-            mini={hidden || !!floating || systemPiP}
-            fullScreen={fullScreen || systemPiP}
-            systemPiP={systemPiP}
-            mediaControls={
-              !systemPiP &&
-              !floating &&
-              owns &&
-              !!session &&
-              !hidden &&
-              !runtime.settings &&
-              fullScreenControls && (
-                <View
-                  style={{
-                    position: "absolute",
-                    top: 8 + (fullScreen ? insets.top : 0),
-                    right: 8 + insets.right,
-                    zIndex: 2,
-                    flexDirection: "row",
-                    padding: 2,
-                    borderRadius: 22,
-                    backgroundColor: "#16161699",
-                  }}
-                >
-                  {session.media_mode === "video" &&
-                    state.mediaActive &&
-                    state.camera && (
-                      <CompactIconButton
-                        icon={CameraRotated01Icon}
-                        accessibilityLabel="翻转摄像头"
-                        buttonSize={36}
-                        iconColor="white"
-                        disabled={state.busy || state.recovering}
-                        loading={switchingCamera}
-                        onPress={() => {
-                          setSwitchingCamera(true);
-                          void media
-                            .switchCamera()
-                            .catch(() => {
-                              const now = controller.getSnapshot();
-                              if (
-                                now.selected?.id === session.id &&
-                                now.camera &&
-                                now.mediaActive
-                              )
-                                Alert.alert(
-                                  "无法翻转摄像头",
-                                  "请检查另一侧镜头是否可用，或关闭摄像头后重新打开。",
-                                );
-                            })
-                            .finally(() => setSwitchingCamera(false));
-                        }}
-                      />
-                    )}
-                  <CompactIconButton
-                    icon={fullScreen ? MinimizeScreenIcon : MaximizeScreenIcon}
-                    accessibilityLabel={
-                      fullScreen
-                        ? "退出全屏"
-                        : session?.media_mode === "audio"
-                          ? "全屏会议"
-                          : "全屏视频"
-                    }
-                    buttonSize={36}
-                    iconColor="white"
-                    onPress={() => {
-                      setFullScreenControls(false);
-                      setFullScreen(!fullScreen);
+          {session?.kind === "call" && !runtime.settings ? (
+            <PrivateCallPage
+              key={session.id}
+              controller={controller}
+              media={media}
+              session={session}
+              incoming={!owns && !!invitation}
+              mini={hidden || !!floating}
+            />
+          ) : (
+            <MeetingPage
+              key={runtime.scope + ":" + runtime.origin}
+              origin={runtime.origin}
+              controller={controller}
+              media={media}
+              request={runtime.request}
+              session={session ?? undefined}
+              settings={runtime.settings}
+              launchMode={runtime.launchMode}
+              launchRevision={runtime.launchRevision}
+              visible={
+                presented &&
+                (!hidden ||
+                  !!floating ||
+                  (owns && session?.media_mode === "audio") ||
+                  systemPiP)
+              }
+              mini={hidden || !!floating || systemPiP}
+              fullScreen={fullScreen || systemPiP}
+              systemPiP={systemPiP}
+              mediaControls={
+                !systemPiP &&
+                !floating &&
+                owns &&
+                !!session &&
+                !hidden &&
+                !runtime.settings &&
+                fullScreenControls && (
+                  <View
+                    style={{
+                      position: "absolute",
+                      top: 8 + (fullScreen ? insets.top : 0),
+                      right: 8 + insets.right,
+                      zIndex: 2,
+                      flexDirection: "row",
+                      padding: 2,
+                      borderRadius: 22,
+                      backgroundColor: "#16161699",
                     }}
-                  />
-                  <CompactIconButton
-                    icon={PictureInPictureOnIcon}
-                    accessibilityLabel="画中画"
-                    buttonSize={36}
-                    iconColor="white"
-                    onPress={minimizeMeeting}
-                  />
-                </View>
-              )
-            }
-            controlsVisible={fullScreenControls && !systemPiP && !floating}
-            onToggleControls={() => setFullScreenControls(!fullScreenControls)}
-            onMenuOpenChange={handleMenuOpenChange}
-            pictureInPictureScope={runtime.scope}
-          />
+                  >
+                    {session.media_mode === "video" &&
+                      state.mediaActive &&
+                      state.camera && (
+                        <CompactIconButton
+                          icon={CameraRotated01Icon}
+                          accessibilityLabel="翻转摄像头"
+                          buttonSize={36}
+                          iconColor="white"
+                          disabled={state.busy || state.recovering}
+                          loading={switchingCamera}
+                          onPress={() => {
+                            setSwitchingCamera(true);
+                            void media
+                              .switchCamera()
+                              .catch(() => {
+                                const now = controller.getSnapshot();
+                                if (
+                                  now.selected?.id === session.id &&
+                                  now.camera &&
+                                  now.mediaActive
+                                )
+                                  Alert.alert(
+                                    "无法翻转摄像头",
+                                    "请检查另一侧镜头是否可用，或关闭摄像头后重新打开。",
+                                  );
+                              })
+                              .finally(() => setSwitchingCamera(false));
+                          }}
+                        />
+                      )}
+                    <CompactIconButton
+                      icon={
+                        fullScreen ? MinimizeScreenIcon : MaximizeScreenIcon
+                      }
+                      accessibilityLabel={
+                        fullScreen
+                          ? "退出全屏"
+                          : session?.media_mode === "audio"
+                            ? "全屏会议"
+                            : "全屏视频"
+                      }
+                      buttonSize={36}
+                      iconColor="white"
+                      onPress={() => {
+                        setFullScreenControls(false);
+                        setFullScreen(!fullScreen);
+                      }}
+                    />
+                    <CompactIconButton
+                      icon={PictureInPictureOnIcon}
+                      accessibilityLabel="画中画"
+                      buttonSize={36}
+                      iconColor="white"
+                      onPress={minimizeMeeting}
+                    />
+                  </View>
+                )
+              }
+              controlsVisible={fullScreenControls && !systemPiP && !floating}
+              onToggleControls={() =>
+                setFullScreenControls(!fullScreenControls)
+              }
+              onMenuOpenChange={handleMenuOpenChange}
+              pictureInPictureScope={runtime.scope}
+            />
+          )}
         </FloatingMeetingSurface>
       </View>
     </XGUIOverlay>

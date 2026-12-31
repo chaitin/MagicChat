@@ -5,6 +5,8 @@ import type { MeetingPresence } from "./meeting-presence-source"
 type Launch = { url: string; enabled: boolean }
 export const MeetingLaunchContext = createContext<
   | (Launch & {
+      accountId?: string
+      startCall?: (conversationId: string) => void
       reportError: (message: string) => void
       open: (path: string, params?: Record<string, string>) => void
       sdk?: IntegrationClient

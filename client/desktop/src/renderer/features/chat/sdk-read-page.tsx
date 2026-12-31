@@ -1,7 +1,7 @@
 import { UIMessageCard } from "./ui-message"
 import { openDocumentEvent, type OpenDocumentDetail } from "../documents/document-navigation"
 import { DocumentsPage } from "../documents/documents-page"
-import { RTCProvider } from "../rtc/rtc-provider"
+import { DesktopRTC } from "../rtc/desktop-rtc"
 import {
   Activity,
   useEffect,
@@ -520,18 +520,10 @@ export function SdkReadPage(props: ShellProps) {
 }
 function MeetingWorkspace(props: ShellProps) {
   const targetId = props.connection.targetId
-  const request = useMemo(
-    () =>
-      async <T,>(path: string): Promise<T> =>
-        (await unwrap(
-          window.desktop!.accountData.rtc({ targetId, path, method: "GET", deviceId: "desktop" }),
-        )) as T,
-    [targetId],
-  )
   return (
-    <RTCProvider targetId={targetId} request={request}>
+    <DesktopRTC targetId={targetId} userId={props.connection.user!.id}>
       <Workspace key={targetId} {...props} />
-    </RTCProvider>
+    </DesktopRTC>
   )
 }
 function Workspace(props: ShellProps) {

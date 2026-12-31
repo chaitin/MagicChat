@@ -39,9 +39,11 @@ type PresenceScope = {
 export function RTCProvider({
   children,
   sdk,
+  startCall,
 }: {
   children: ReactNode
   sdk: IntegrationClient | null
+  startCall?: (conversationId: string) => void
 }) {
   const [error, setError] = useState("")
   const [configuration, setConfiguration] = useState<{
@@ -53,9 +55,10 @@ export function RTCProvider({
     sdk: IntegrationClient | null
     url: string
     active: boolean
+    kind?: "call"
     closing?: boolean
     handoff?: boolean
-    next?: { id: number; url: string }
+    next?: { id: number; url: string; kind?: "call" }
   } | null>(null)
   const pageSequence = useRef(0)
   const account = useContext(ClientDataContext)?.me.id
@@ -99,6 +102,30 @@ export function RTCProvider({
       window.removeEventListener("focus", focus)
     }
   }, [sdk])
+  const openPage = (
+    path: string,
+    params?: Record<string, string>,
+    kind?: "call"
+  ) => {
+    if (!sdk) return
+    void sdk.meetings
+      .open({ path, params })
+      .then(({ url }) => {
+        const id = ++pageSequence.current
+        setPage((current) => {
+          if (current?.sdk === sdk && (current.closing || current.handoff))
+            return { ...current, next: { id, url, kind } }
+          return current?.sdk === sdk && (current.active || current.url === url)
+            ? current
+            : { id, sdk, url, active: false, kind }
+        })
+      })
+      .catch((reason) =>
+        setError(integrationErrorMessage(reason, "打开会议失败"))
+      )
+  }
+  const incomingCall = useRef<string | null>(null)
+
   return (
     <Context.Provider
       value={
@@ -106,6 +133,8 @@ export function RTCProvider({
           ? {
               ...launch,
               sdk: sdk ?? undefined,
+              accountId: account,
+              startCall,
               ongoing:
                 !launch.enabled || (page?.sdk === sdk && page.active)
                   ? null
@@ -113,28 +142,7 @@ export function RTCProvider({
                     ? presence.meeting
                     : null,
               reportError: setError,
-              open: (path, params) => {
-                if (!sdk) return
-                void sdk.meetings
-                  .open({ path, params })
-                  .then(({ url }) => {
-                    const id = ++pageSequence.current
-                    setPage((current) => {
-                      if (
-                        current?.sdk === sdk &&
-                        (current.closing || current.handoff)
-                      )
-                        return { ...current, next: { id, url } }
-                      return current?.sdk === sdk &&
-                        (current.active || current.url === url)
-                        ? current
-                        : { id, sdk, url, active: false }
-                    })
-                  })
-                  .catch((reason) =>
-                    setError(integrationErrorMessage(reason, "打开会议失败"))
-                  )
-              },
+              open: openPage,
             }
           : null
       }
@@ -146,12 +154,26 @@ export function RTCProvider({
           origin={launch.url}
           account={account}
           onChange={(meeting) => setPresence({ scope: presenceScope, meeting })}
+          onIncoming={(call) => {
+            const key = call
+              ? JSON.stringify([account, launch.url, call.id])
+              : null
+            if (key === incomingCall.current) return
+            incomingCall.current = key
+            if (call)
+              openPage(
+                "/meetings/" + encodeURIComponent(call.id),
+                undefined,
+                "call"
+              )
+          }}
         />
       )}
       {page?.sdk === sdk && (
         <MeetingFrame
           key={page.id}
           url={page.url}
+          kind={page.kind}
           onClose={() =>
             setPage((current) =>
               current?.id === page.id
@@ -222,6 +244,7 @@ export function RTCButtons({
   type: string
 }) {
   const { enabled, open } = useOpen()
+  const launch = useContext(Context)
   return enabled && type === "direct" ? (
     <Button
       variant="ghost"
@@ -229,7 +252,13 @@ export function RTCButtons({
       aria-label="语音通话"
       title="语音通话"
       onClick={() =>
-        open("/", { conversation_id: conversationId, media_mode: "audio" })
+        launch?.startCall
+          ? launch.startCall(conversationId)
+          : open("/calls/new", {
+              conversation_id: conversationId,
+              media_mode: "audio",
+              ...(launch?.accountId ? { account_id: launch.accountId } : {}),
+            })
       }
     >
       <PhoneIcon className="size-4" aria-hidden />

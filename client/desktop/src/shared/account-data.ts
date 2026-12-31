@@ -12,6 +12,7 @@ export type RTCRequestInput = {
 
 export const ACCOUNT_DATA_CHANNELS = {
   rtc: "desktop-next:v1:rtc-request",
+  callMedia: "desktop-next:v1:private-call-media",
   initialize: "desktop-next:v1:account-data-initialize",
   refreshAll: "desktop-next:v1:account-data-refresh-all",
   getSyncState: "desktop-next:v1:account-data-sync-state-get",
@@ -106,7 +107,11 @@ export type MessageSendFailure = {
   clientMessageId: string
   message: string
 }
+export type CallMediaEffect = { targetId: string; callLease: string; id: string; op: string; args?: unknown }
+
 export type AccountDataChangedEvent = {
+  callLease?: string
+  callState?: import("../../../integrations/typescript/meeting-media").RTCCoreState
   meetingPresence?: import("../../../integrations/typescript/integrations").MeetingPresence | null
   meetingConfiguration?: import("../../../shared/meeting-page").MeetingLaunch
   rtc?: boolean
@@ -937,6 +942,7 @@ export interface AccountDataBridge {
   getAvatar(input: AvatarRequest): Promise<AuthResult<AvatarResult>>
   invalidateAvatar(input: Omit<AvatarRequest, "theme">): Promise<AuthResult<null>>
   onSyncStateChange(callback: (event: AccountDataSyncEvent) => void): () => void
+  onCallMedia(callback: (event: CallMediaEffect) => void): () => void
   onChanged(callback: (event: AccountDataChangedEvent) => void): () => void
   onConversationPresenceChanged(callback: (event: ConversationPresenceEvent) => void): () => void
 }

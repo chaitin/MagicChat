@@ -128,7 +128,7 @@ export function meetingCardPresentation(
     tone: ended ? "neutral" : video ? "indigo" : "blue",
     label: `${video ? "视频" : "语音"}${call ? "通话" : "会议"}`,
     badge: ended ? "已结束" : call ? "通话邀请" : "会议邀请",
-    action: ended ? "查看记录" : "打开会议",
+    action: ended ? "查看记录" : call ? "打开通话" : "打开会议",
     detail: ended && time ? `通话时长 ${time}` : content,
   };
 }

@@ -1,5 +1,7 @@
+import { useRTCModuleActions } from "@/features/rtc/rtc-provider"
 import { useEffect, useState } from "react"
 import {
+  Video01Icon,
   ChatIcon,
   ContentWritingIcon,
   CrosshairIcon,
@@ -108,11 +110,13 @@ export function AppRail({
   onCatalogChange: (catalog: ServerCatalog) => void
 }) {
   const { showToast } = useAnimatedToast()
+  const meetings = useRTCModuleActions()
   const navigationItems = [
     { id: "chat", label: "聊天", icon: ChatIcon },
     { id: "contacts", label: "通讯录", icon: UserSquareIcon },
     { id: "projects", label: "项目管理", icon: FolderClosedIcon },
     { id: "documents", label: "文档", icon: ContentWritingIcon },
+    { id: "meetings", label: "会议", icon: Video01Icon },
     { id: "goals", label: "目标管理", icon: CrosshairIcon },
     { id: "drive", label: "云网盘", icon: FloppyDiskIcon },
   ] as const
@@ -149,7 +153,11 @@ export function AppRail({
 
         <nav className="flex flex-1 flex-col gap-2" aria-label="主导航">
           {navigationItems
-            .filter((item) => item.id !== "documents" || documentsEnabled)
+            .filter(
+              (item) =>
+                (item.id !== "documents" || documentsEnabled) &&
+                (item.id !== "meetings" || !!meetings),
+            )
             .map((item) => {
               const active = activeSection === item.id
               return (
@@ -168,7 +176,9 @@ export function AppRail({
                         item.id === "chat" && hasUnreadMessages ? "聊天，有未读消息" : item.label
                       }
                       aria-current={active ? "page" : undefined}
-                      onClick={() => onSectionChange(item.id)}
+                      onClick={() =>
+                        item.id === "meetings" ? meetings?.openMeetings() : onSectionChange(item.id)
+                      }
                     >
                       <HugeiconsIcon icon={item.icon} aria-hidden />
                       {item.id === "chat" && hasUnreadMessages && (

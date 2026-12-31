@@ -91,6 +91,7 @@ function component(path: string, name: string) {
       if (name === "../conversation-list-preview") return { formatConversationSummary: () => "" }
       if (name.endsWith("animated-toast-provider"))
         return { useAnimatedToast: () => ({ showToast: noop }) }
+      if (name === "@/features/rtc/rtc-provider") return { useRTCModuleActions: () => null }
       if (name === "@/lib/utils") return { cn: () => "" }
       return new Proxy({}, { get: (_target, key) => key })
     },

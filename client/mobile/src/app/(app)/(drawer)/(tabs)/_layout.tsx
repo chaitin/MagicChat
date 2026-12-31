@@ -1,5 +1,3 @@
-import { useRTCModuleActions } from "@/features/rtc/rtc-provider";
-import Video01Icon from "@hugeicons/core-free-icons/dist/esm/Video01Icon";
 import AddCircleIcon from "@hugeicons/core-free-icons/dist/esm/AddCircleIcon";
 import Briefcase01Icon from "@hugeicons/core-free-icons/dist/esm/Briefcase01Icon";
 import BubbleChatIcon from "@hugeicons/core-free-icons/dist/esm/BubbleChatIcon";
@@ -18,7 +16,6 @@ import { formatUnreadCount } from "@/features/messages/conversation-list-model";
 import { buildCreateGroupConversationHref } from "@/navigation/conversations";
 import {
   XGUIPopoverMenu,
-  XGUIActionSheet,
   XGUITabbar,
   XGUITabbarItem,
   useXGUITheme,
@@ -124,8 +121,6 @@ function AppTabHeader({
   const anchorRef = useRef<View>(null);
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [meetingSheetOpen, setMeetingSheetOpen] = useState(false);
-  const meetings = useRTCModuleActions();
   const { colors } = useXGUITheme();
 
   return (
@@ -146,20 +141,6 @@ function AppTabHeader({
       <XGUIPopoverMenu
         anchorRef={anchorRef}
         items={[
-          ...(meetings
-            ? [
-                {
-                  icon: (props: { color: string; size: number }) => (
-                    <AppIcon icon={Video01Icon} {...props} />
-                  ),
-                  label: "发起会议",
-                  onPress: () => {
-                    setMenuOpen(false);
-                    setMeetingSheetOpen(true);
-                  },
-                },
-              ]
-            : []),
           {
             icon: (props) => <AppIcon icon={BubbleChatIcon} {...props} />,
             label: "发起群聊",
@@ -178,15 +159,7 @@ function AppTabHeader({
         open={menuOpen}
         width={140}
       />
-      <XGUIActionSheet
-        open={meetingSheetOpen}
-        onOpenChange={setMeetingSheetOpen}
-        cancelLabel="取消"
-        actions={(["video", "audio"] as const).map((mode) => ({
-          label: mode === "video" ? "视频会议" : "语音会议",
-          onPress: () => meetings?.openMeetings(mode),
-        }))}
-      />
+
     </>
   );
 }

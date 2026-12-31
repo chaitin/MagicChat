@@ -101,7 +101,11 @@
     "prestart": "pnpm sdk:build",
     "preandroid": "pnpm sdk:build",
     "preios": "pnpm sdk:build",
-    "preweb": "pnpm sdk:build"
+    "preweb": "pnpm sdk:build",
+    "test:rtc:android:app": "node tests/android/rtc-app.mjs",
+    "test:rtc:ios:app:build": "node tests/ios/build-app.mjs",
+    "test:rtc:ios:app": "node tests/ios/rtc-app.mjs",
+    "test:rtc:ios": "node tests/ios/rtc-smoke.mjs"
   },
   "private": true,
   "packageManager": "pnpm@10.32.1"

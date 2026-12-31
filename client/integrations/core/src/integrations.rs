@@ -128,11 +128,25 @@ fn meeting_url(config: &Value, a: &Value) -> Result<String> {
         return Err("meeting_disabled".into());
     }
     let path = a["path"].as_str().unwrap_or("/");
-    if path != "/" {
+    if path != "/" && path != "/calls/new" {
         uuid(
             path.strip_prefix("/meetings/")
                 .ok_or("invalid_meeting_path")?,
         )?;
+    }
+    if path == "/calls/new" {
+        uuid(
+            a["params"]["conversation_id"]
+                .as_str()
+                .ok_or("invalid_meeting_params")?,
+        )?;
+        if a["params"]["media_mode"]
+            .as_str()
+            .is_some_and(|mode| mode != "audio")
+            || !a["params"]["settings"].is_null()
+        {
+            return Err("invalid_meeting_params".into());
+        }
     }
     let mut url = Url::parse(&format!("{}{}", text(config, "url")?, path))
         .map_err(|_| "invalid_meeting_path")?;
@@ -141,6 +155,9 @@ fn meeting_url(config: &Value, a: &Value) -> Result<String> {
             let value = value.as_str().ok_or("invalid_meeting_params")?;
             match key.as_str() {
                 "conversation_id" => {
+                    uuid(value)?;
+                }
+                "account_id" if path == "/calls/new" => {
                     uuid(value)?;
                 }
                 "media_mode" if matches!(value, "audio" | "video") => {}

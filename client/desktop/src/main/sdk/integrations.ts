@@ -6,7 +6,7 @@ import {
 import { desktopIntegrationHost } from "../../../../integrations/hosts/integration-desktop"
 import { integrationNetwork } from "../../../../integrations/hosts/integration-network"
 import { applicationRequest, applicationResult } from "../../../../integrations/hosts/application"
-import { app, type BrowserWindow } from "electron"
+import { app, dialog, type BrowserWindow } from "electron"
 import { join } from "node:path"
 import { DocumentWorkspace } from "../document-workspace"
 import { MeetingWindow } from "../meeting-window"
@@ -15,6 +15,7 @@ import { DESKTOP_CHANNELS, type MeetingNotificationPreferences } from "../../sha
 import { ACCOUNT_DATA_CHANNELS, type RTCRequestInput } from "../../shared/account-data"
 import { AuthFailure, isRecord } from "../../shared/auth"
 import type { Accounts, Register } from "./office-host"
+import { privateCalls } from "./private-calls"
 import {
   documentWorkspacePath,
   type DocumentWorkspaceTarget,
@@ -50,12 +51,20 @@ export function installIntegrations(
             if (context?.cleanup && op.action === "external") return integrationNetwork(op, signal)
             scope.check()
             if (op.action === "browser") {
-              const configuration = op.body?.configuration as import("../../../../shared/meeting-page").MeetingLaunch | undefined
+              const configuration = op.body?.configuration as
+                | import("../../../../shared/meeting-page").MeetingLaunch
+                | undefined
               const match = /^\/api\/v1\/meetings\/active\?offset=(\d+)$/.exec(op.path)
-              if (!configuration || !match || op.method !== "GET" || op.url !== configuration.url + op.path)
+              if (
+                !configuration ||
+                !match ||
+                op.method !== "GET" ||
+                op.url !== configuration.url + op.path
+              )
                 throw new AuthFailure("invalid_request", "会议读取请求无效")
               const value = await preferences.activeMeetings(
-                { ...credentials(targetId), launch: async () => configuration }, Number(match[1]),
+                { ...credentials(targetId), launch: async () => configuration },
+                Number(match[1]),
               )
               scope.check()
               if (signal.aborted) throw new AuthFailure("cancelled", "请求已取消")
@@ -112,10 +121,18 @@ export function installIntegrations(
     accounts.workspace(raw.targetId).check()
     return raw as Record<string, unknown> & { targetId: string }
   }
+  const call = privateCalls(accounts, main, integration)
   handle(ACCOUNT_DATA_CHANNELS.rtc, async (raw) => {
     const { targetId, path, method } = input(raw) as unknown as RTCRequestInput
+    if (typeof path === "string" && path.startsWith("/rtc/call/"))
+      return call(raw as RTCRequestInput)
     const scope = accounts.workspace(targetId)
     if (method !== "GET") throw new AuthFailure("invalid_request", "会议入口只支持读取")
+    if (path === "/rtc/modules") {
+      const snapshot = await (await integration(targetId)).modules.get()
+      scope.check()
+      return snapshot
+    }
     if (path === "/rtc/launch") {
       const snapshot = await (await integration(targetId)).modules.get()
       if (snapshot.meetingError || !snapshot.meetings)
@@ -185,24 +202,57 @@ export function installIntegrations(
     meetings.closeAll()
     preferences.close()
   }
+  const confirmCallLeave = () =>
+    dialog.showMessageBoxSync({
+      type: "question",
+      buttons: ["取消", "挂断并离开"],
+      defaultId: 0,
+      cancelId: 0,
+      message: "当前仍有语音通话，确定挂断并离开吗？",
+    }) === 1
+  let stoppingCall = false
   const beforeQuit = (event: Electron.Event) => {
-    if (!documents.canClose() || !meetings.canQuit()) event.preventDefault()
+    if (!documents.canClose() || !meetings.canQuit()) {
+      event.preventDefault()
+      return
+    }
+    if (call.isActive()) {
+      event.preventDefault()
+      if (stoppingCall || !confirmCallLeave()) return
+      stoppingCall = true
+      void boundClient
+        ?.then((client) => client.meetings.control.stop())
+        .then(() => app.quit())
+        .catch(() => {
+          dialog.showErrorBox("无法结束通话", "通话清理尚未完成，请重试。")
+        })
+        .finally(() => {
+          stoppingCall = false
+        })
+    }
   }
   app.prependListener("before-quit", beforeQuit)
   return {
-    beforeLeave(targetId: string) {
+    mayUseMicrophone: call.mayUseMicrophone,
+    async beforeLeave(targetId: string) {
       accounts.workspace(targetId).check()
       if (
         !documents.canClose("请确认文档已保存或同步，确定切换或退出账号吗？") ||
         !meetings.canQuit()
       )
         throw new AuthFailure("cancelled", "已取消账号交接")
+      if (call.isActive()) {
+        if (!confirmCallLeave()) throw new AuthFailure("cancelled", "已取消账号交接")
+        await (await integration(targetId)).meetings.control.stop()
+      }
     },
     setForeground(active: boolean) {
-      void boundClient?.then(async (client) => {
-        await client.modules.setForeground(active)
-        if (active) await client.meetings.presence.refresh()
-      }).catch(() => {})
+      void boundClient
+        ?.then(async (client) => {
+          await client.modules.setForeground(active)
+          if (active) await client.meetings.presence.refresh()
+        })
+        .catch(() => {})
     },
     bind(session: import("./reminders").DesktopSession) {
       const generation = ++binding
@@ -219,7 +269,10 @@ export function installIntegrations(
               const window = main()
               if (window && !window.isDestroyed())
                 window.webContents.send(ACCOUNT_DATA_CHANNELS.changed, {
-                  targetId: session.targetId, revision: 0, domains: [], conversationIds: [],
+                  targetId: session.targetId,
+                  revision: 0,
+                  domains: [],
+                  conversationIds: [],
                   meetingPresence: event.data,
                 })
               return
